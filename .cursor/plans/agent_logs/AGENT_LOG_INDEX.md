@@ -12,26 +12,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_01_ExecutiveProducer_PM.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `v1_6_0_release`
-- `wk134_llm_verification`
-- `wk135_inventory_ui`
-- `wk136_chat_hang_gpt5`
-- `v1_6_1_release`
-- `wk137_initial_goblin_wave`
-- `wk138_adventure_ledger_foundation`
+- `wk142_dynamic_rescue_revenge`
+- `wk143_dragon_hunt_showcase`
+- `wk144_hero_agency_content_tuning` — Created .cursor/plans/wk144_playtest_pause_checklist.md.; Kept the roadmap pause intact: no new quests, quest templates, or boss-chain content before Jaimie playtests.
+- `wk145_hero_ai_significance_hysteresis` — Planned WK145 as a non-quest stabilization sprint during the WK144 playtest pause.; Delegated AI implementation to Agent 06 and closed the worker after it produced the patch.
+- `wk146_quest_playtest_launcher_readiness` — Created the WK146 playtest-readiness sprint plan in .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md.; Delegated engine, UI, and tooling work to GPT-5.5 high-effort subagents per Jaimie's instruction.
+- `wk147_normal_difficulty_rebalance_goto_flag` — Onboarded as Agent 01 and updated the WK147 plan from draft to in-progress with approved defaults.; Wrote the WK147 PM hub kickoff with ownership-correct prompts and wave order.
+- `wk148_ranger_rest_stability_monster_damage`
 
-**Archived sprints:** 124
+**Archived sprints:** 134
 - `wk7-ui-polish`
 - `v1.3-visual-polish-journey-ai`
 - `wk6-audio-buildmenu-fogbounties-explorexp`
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `…`
-- `wk130_sidebar_chat_ux`
-- `wk131_items_inventory`
-- `mythos_lag_fix`
-- `wk132_pois_roundout`
-- `wk133_quests_vertical_slice`
+- `v1_6_0_release`
+- `wk138_adventure_ledger_foundation`
+- `wk139_boss_encounter_core_elites`
+- `wk140_hero_daily_life_ai`
+- `wk141_blackbanners_toll_epic_boss_quest`
 
 ### 02 — GameDirector_ProductOwner
 
@@ -55,26 +55,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_03_TechnicalDirector_Architecture.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk76_round_b2_engine_selection_facade`
-- `wk77_round_b2_input_handler_split`
-- `wk78_round_b2_engine_lifecycle_facade`
-- `wk86_round_b_worldgen_extract`
 - `wk133_quests_vertical_slice`
 - `wk137_initial_goblin_wave`
 - `wk138_adventure_ledger_foundation`
+- `wk139_boss_encounter_core_elites`
+- `wk141_blackbanners_toll_epic_boss_quest`
+- `wk142_dynamic_rescue_revenge`
+- `wk147_normal_difficulty_rebalance_goto_flag`
 
-**Archived sprints:** 60
+**Archived sprints:** 64
 - `wk33-terrain-lair-economy-prefabs`
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk3-ui-polish-1080p-pixelart`
 - `wk4-new-enemy-skeleton-archer`
 - `…`
-- `wk67_round_a2_ai_boundary`
-- `wk68_building_interaction_and_render_lastmile`
-- `wk69_round_b1_simengine_decomposition`
-- `wk71_round_b2_hero_mixin_split`
 - `wk75_round_b2_engine_actions_facade`
+- `wk76_round_b2_engine_selection_facade`
+- `wk86_round_b_worldgen_extract`
+- `wk77_round_b2_input_handler_split`
+- `wk78_round_b2_engine_lifecycle_facade`
 
 ### 04 — NetworkingDeterminism_Lead
 
@@ -104,26 +104,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_05_GameplaySystemsDesigner.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk119_round_b_systemrunner_deadwiring` — 1. game/sim/system_runner.py: DELETED via `git rm` (staged, NOT committed). The whole dead module — SystemRunner dataclass + its never-called update_all(ctx, dt).; 2. game/sim_engine.py (~L44): removed the import line `from game.sim.system_runner import SystemRunner`.
-- `wk124_hero_kit_ai_and_ui_fixes` — config.py: added WIZARD_ATTACK_RANGE_TILES=4.5, WIZARD_SPELL_COLOR=(170,90,230), WIZARD_SPELL_SIZE_PX=4 (after HERO_SPEED); CLERIC_HEAL_RADIUS_TILES=4, CLERIC_HEAL_AMOUNT=8, CLERIC_HEAL_COOLDOWN_MS=2500, CLERIC_HEAL_MIN_TARGET_PCT=0.85; RANGER_GLOBAL_FRONTIER_STRIDE_TILES=8, RANGER_REROAM_COMMIT_MS=8000 (after the existing RANGER_FRONTIER_* block, for Agent 06 to READ).; game/entities/hero.py: (1) imported the 3 WIZARD_* consts; (2) attack_range branch -- added elif wizard: attack_range = TILE_SIZE * WIZARD_ATTACK_RANGE_TILES (ranger/melee branches untouched); (3) is_ranged_attacker = self.hero_class in ('ranger','wizard') (was ranger-only); (4) added self._heal_cooldown_until_ms = 0 near the attack-range init; (5) NEW method get_ranged_spec(self) returning kind=magic/color=WIZARD_SPELL_COLOR/size_px=WIZARD_SPELL_SIZE_PX for wizard ONLY, else None.
-- `wk131_items_inventory` — game/content/items.py (NEW): ItemDef dataclass (item_id,name,slot,rarity,buy/sell price,attack/defense/speed/max_hp,style,effect,flavor) + 22-item registry (10 weapons, 4 armor, 5 accessories, 3 consumables). to_shop_dict() reproduces the pre-WK131 hardcoded shop dicts byte-compatibly (same name/type/style/price/stats keys, plus an 'id' key); blacksmith_price = buy*0.6 reproduces all 6 legacy smith prices exactly. No RNG, no sim-time, no config.py edits.; game/systems/loot.py (NEW): LootSystem on a single get_rng('loot') stream (injectable). roll_enemy_drop: bosses (bandit_lord/demon_overlord) ALWAYS drop from rare+ pool; regular enemies 7% common drop. roll_poi_drop: 35% item chance in addition to gold, pool by tier (<=2 common, 3 uncommon, >=4 rare+). grant_item -> hero.receive_item. Constructing draws zero RNG; rolls only inside kill/interaction handlers.
-- `wk132_pois_roundout` — game/entities/poi.py: 5 new POIDefinitions (poi_mysterious_well 1x1 t2 uncommon 'well'; poi_ruined_outpost 3x3 t3 uncommon 'outpost' vision_radius=5; poi_windmill_ruin 2x2 t1 rare 'windmill' frontier-only; poi_ancient_ruins 5x5 t3 rare 'ruins'; poi_dragon_cave 3x3 t5 legendary 'boss' mountains/high). PointOfInterest gains grants_vision=False runtime flag (WK132).; game/systems/poi_interaction.py: 4 new handlers + dispatch entries. _handle_well: ONE interaction-stream draw picks gold 40% (tier-scaled randint) / item 25% (roll_poi_drop, miss pays 10*tier consolation gold) / 1-2 monsters 20% (shared poi_combat_triggered emitter) / reveal-nearest-undiscovered-POI 15% (unbounded cascade); one-time, depletes. _handle_outpost: phase 1 reuses the combat pipeline (tier-scaled, 10s retry cooldown); phase 2 claims when no living enemy is within 8 tiles of centre (via _sim_engine; clear when unwired) -> grants_vision=True permanent. _handle_windmill: one-time knowledge, fog reveal 8, no cascade, repair-quest transform explicitly deferred. _handle_ruins: fog reveal 15 + cascade-discover nearest + tier gold + roll_poi_drop(3)=uncommon pool; persistent landmark. _handle_boss: poi_dragon_cave -> Dragon. Behavior-preserving refactors: _cascade_discover_nearest + _emit_combat_spawn + module _tier_enemy_types factored out of knowledge/combat handlers (existing tests byte-green).
-- `wk133_quests_vertical_slice` — game/systems/quest.py: NEW QuestSystem.on_giver_destroyed(giver_id, event_bus) -- early-returns when not self.quests (digest guard); fails (reason='giver_destroyed', escrow consumed, QUEST_FAILED + HUD toast via existing _fail) every OPEN quest whose giver_id matches and accepted_by is None; SKIPS accepted quests (they survive and pay normally); prunes failed quests immediately so get_active_quests/view.quests stop carrying them the same tick.; game/systems/quest.py: QA gap 1 FIXED -- new raid_lair branch in update() calls _repin_idle_raider(quest, hero): an accepted raider that is HeroState.IDLE with target None AND fit (hp >= 60% max_hp) gets hero.target = lair + set_target_position(lair center) + state=MOVING. Never hijacks FIGHTING/RESTING/SHOPPING/RETREATING heroes or heroes carrying any target; wounded (<60%) idle raiders keep their normal retreat/rest cycle. Lazy HeroState import (no entity import cycle); no RNG; only reachable when quests exist (inside update's digest guard).
-- `wk137_initial_goblin_wave`
 - `wk138_adventure_ledger_foundation` — Added game/content/quest_chains.py with a declarative Relic of the Old Shrine chain definition (scout_location -> collect_item -> deliver_item), stable ids, and a gold reward profile. The relic is represented as authoritative quest facts rather than a live item object.; Added game/systems/quest_chain.py with QuestChainSystem and QuestChainInstance runtime state. State uses primitive facts/history only, resolves live targets from stable ids at tick time, archives completed/failed chains, and early-returns when no chains are live.
+- `wk139_boss_encounter_core_elites` — Added game/content/bosses.py with BossDef/BossPhaseDef/BossAbilityDef content for The Goblin Warchief (war_banner above 50% HP, rally at/below 50% HP) and a reusable boss registry.; Added game/content/elite_affixes.py with deterministic banner_bearer/ironhide/frenzied affixes, spawn-time rolling helpers, spawn-time aura application, and elite fact records.
+- `wk141_blackbanners_toll_epic_boss_quest`
+- `wk142_dynamic_rescue_revenge`
+- `wk143_dragon_hunt_showcase`
+- `wk144_hero_agency_content_tuning`
+- `wk147_normal_difficulty_rebalance_goto_flag`
 
-**Archived sprints:** 33
+**Archived sprints:** 39
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk4-new-enemy-skeleton-archer`
 - `wk5-demolition-projectiles-workers`
 - `v1.3-visual-polish-journey-ai`
 - `…`
-- `wk65_round0_deslop_foundation`
-- `wk70_round_c1_buildingdef_registry`
-- `wk72_round_c2_entity_dedup`
-- `wk73_round_b2_enemy_stats_table`
-- `wk114_round_b_zombie_building_purge`
+- `wk124_hero_kit_ai_and_ui_fixes`
+- `wk131_items_inventory`
+- `wk132_pois_roundout`
+- `wk133_quests_vertical_slice`
+- `wk137_initial_goblin_wave`
 
 ### 06 — AIBehaviorDirector_LLM
 
@@ -131,26 +131,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_06_AIBehaviorDirector_LLM.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk124_hero_kit_ai_and_ui_fixes`
-- `wk127_midgame_idle_defend_pin` — T5 game/entities/hero_rest.py: 3 sites is_damaged -> is_under_attack (rest_at_building start-guard, update_resting pop-out, can_rest_at_home) — permanent chip damage no longer blocks resting at home forever nor ejects resting heroes; a FRESH hit (3s window) still does.; T6 tests/test_wk127_midgame_idle.py: test_damaged_castle_does_not_pin_heroes — pins the castle half of the r1 router fix (was regression-unprotected).
-- `wk132_pois_roundout`
-- `wk133_quests_vertical_slice`
-- `wk134_llm_verification`
-- `wk136_chat_hang_gpt5`
 - `wk138_adventure_ledger_foundation`
+- `wk140_hero_daily_life_ai`
+- `wk143_dragon_hunt_showcase`
+- `wk144_hero_agency_content_tuning`
+- `r4_final_smoke_test_isolation_repair`
+- `r1_significance_hysteresis`
+- `wk147_normal_difficulty_rebalance_goto_flag`
 
-**Archived sprints:** 22
+**Archived sprints:** 28
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk4-new-enemy-skeleton-archer`
 - `wk6-audio-buildmenu-fogbounties-explorexp`
 - `v1.3-visual-polish-journey-ai`
 - `…`
-- `wk84_round_d_zones_extract`
-- `wk85_round_d_handle_idle_split`
-- `wk110_round_b_ai_vocab`
-- `wk112_round_b_direct_prompt_validator`
-- `wk120_round_b_task_router_extract`
+- `wk127_midgame_idle_defend_pin`
+- `wk132_pois_roundout`
+- `wk133_quests_vertical_slice`
+- `wk134_llm_verification`
+- `wk136_chat_hang_gpt5`
 
 ### 07 — ContentScenarioDirector
 
@@ -173,26 +173,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_08_UX_UI_Director.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk68_building_interaction_and_render_lastmile`
-- `wk130_sidebar_chat_ux` — game/ui/hud_layout.py: LEFT_COL_W 224->246 (RADAR_MINIMAP_W aliases it); HERO_MENU_CHAT_MIN_H 152->190; HERO_MENU_CHAT_PREFERRED_H 220->280; NEW HERO_MENU_CHAT_MAX_FRAC=0.45 (was inline 0.38 in hero_menu_chat_desired_h).; game/ui/hud_watch_card.py: WATCH_CARD_CHAT_H 150->190; derived WATCH_CARD_FULL_H_WITH_CHAT now 446 (NO_CHAT stays 236) via existing component-sum expressions.
-- `wk131_items_inventory` — game/ui/hero_panel.py: NEW module helpers format_gear_line(prefix,name,bonus) -> 'W: Iron Sword (+5)', format_accessory_mods(dict) -> '+2 atk, +2 def' (non-zero atk/def/spd/hp only), wrap_bag_names(names, max_chars=38, max_lines=3) word-wrap with ellipsis cap, fit_panel_line(font,text,max_w) pixel-true ellipsize (char-count truncation alone can overflow the 246px column with wide glyphs). _render_standard_hero Gear block now renders W/A lines WITH key stat, NEW 'Acc: <name> (<mods>)' line (Acc: None when empty), NEW 'Bag: n/cap' line + wrapped backpack names in font_tiny, +3px pad before the next divider when bag names render. Data: live hero dicts (hero.weapon/armor/accessory legacy dicts, hero.backpack ItemDefs, backpack_capacity) with HeroInventorySnapshot overrides when a profile is supplied (weapon_attack/armor_defense/accessory_name/backpack WK131 fields). All new lines go through TextLabel.render -> global text-surface cache (same dirty-gate pattern as the rest of the panel); content height flows through the existing last_content_height measure pass.; game/ui/hud_watch_card.py: render_hero_watch_card_infocard draws a compact 'Weapon / Armor' gear line (font_tiny, ellipsized to card width) in the stats-band slack under the XP bar, ONLY when it fits inside the existing stats_h allotment (it fits exactly: painted stats bottom 45px + 2 + 11px line = 58 = WATCH_CARD_STATS_COMPACT_H). Card height and ALL WATCH_CARD_* constants unchanged; chat band already absorbs a variable painted bottom via painted_stats_bottom_override, so the chat band starts below the gear line with no layout-constant change. Cached via (text,width) sig in hud._watch_gear_sig/_watch_gear_label_surf (dirty-gated, set via setattr - no hud.py edit).
 - `wk133_quests_vertical_slice`
 - `wk135_inventory_ui`
 - `wk135_quickfix_stray_tan_squares`
 - `wk138_adventure_ledger_foundation` — game/ui/quest_view_panel.py: added active quest-chain rendering to the existing board. It now pulls quest_chain snapshots from the sim/read-model, resolves assigned hero/reward/current phase, and renders chain status plus completed/current/upcoming phase labels. Full-size layouts show the chain card with the current objective; compact layouts now compress into a smaller title + summary/objective/timeline stack so the 1024x576 create modal stays readable without overlap.; tests/test_wk138_quest_chain_ui.py: NEW deterministic pygame fixture coverage for the active chain board, completed/failed outcomes, and compact small-row rendering. The tests also save proof PNGs under docs/screenshots/wk138_quest_chain_ui_panels.
+- `wk142_dynamic_rescue_revenge` — game/ui/quest_view_panel.py: added a WK142 rescue/revenge story-line helper for Blackbanner chains so the Adventure Ledger now surfaces the captive hero or fallen hero, the captor or revenge boss, the target location when known, and the current rescued/avenged outcome state while preserving the existing phase timeline and completion footer.; tests/test_wk142_rescue_ui.py: NEW deterministic pygame coverage for active and completed rescue/revenge states in the compact ledger, the full ledger, and the quest-create modal; proof PNGs are written to docs/screenshots/wk142_rescue_revenge_ui/.
+- `wk143_dragon_hunt_showcase` — game/ui/quest_view_panel.py: added Ashwing-specific ledger rendering so active/offered rows show the phase, Ashwing identity, weakness, prep, exposed fire warning, hoard reward, and victory title; completed rows show the same Ashwing facts plus outcome/memory. The helper accepts both older and newer live-fact keys and preserves the existing Blackbanner rescue/revenge path.; tests/test_wk143_dragon_ui.py: NEW deterministic pygame coverage for active and completed Ashwing ledger snapshots at 246x300 and 320x120, writing proof PNGs under docs/screenshots/wk143_dragon_hunt_ui/.
+- `wk147_normal_difficulty_rebalance_goto_flag` — game/ui/hud.py: added HUD.show_center_error(message, duration_ms=2500) with a large centered readable auto-dismissing overlay.; game/ui/command_bar.py: added Go-To command bar button with N hotkey chip, $10 tooltip, and place_goto_flag action; made command button widths derive from the button count.
 
-**Archived sprints:** 43
+**Archived sprints:** 46
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk3-ui-polish-1080p-pixelart`
 - `wk4-new-enemy-skeleton-archer`
 - `wk6-audio-buildmenu-fogbounties-explorexp`
 - `…`
-- `wk52_attachment_phase3_radar_alerts_memorial`
-- `v16_r5_hud_perf_worldspace_ui`
-- `wk60_v159_gameplay_fun`
 - `wk61_playtest_polish`
 - `wk62_architecture_cleanup_baseline`
+- `wk68_building_interaction_and_render_lastmile`
+- `wk130_sidebar_chat_ux`
+- `wk131_items_inventory`
 
 ### 09 — ArtDirector_Pixel_Animation_VFX
 
@@ -200,26 +200,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_09_ArtDirector_Pixel_Animation_VFX.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk118_round_b_ursina_app_frame`
-- `wk122_round_b_hud_upload_fullband`
-- `wk123_round_b_hud_upload_multiband`
-- `white_squares_unit_atlas_sampler_fix`
 - `wk124_hero_kit_ai_and_ui_fixes`
 - `wk133_quests_vertical_slice` — game/graphics/ursina_unit_sync.py: new QuestGiverRenderState NamedTuple + attach_quest_giver_states(snapshot, engine) (render-boundary export, see hook_point).; game/graphics/ursina_unit_sync.py sync_snapshot_quest_givers(): NPC body switched from the untextured herald-gold quad to the tax-collector atlas-UV billboard (PM-designated humanoid stand-in): r._sync_unit_atlas_billboard(ent, obj_id, qg, 'worker', 'tax_collector', ...) at PEASANT_SCALE_XZ/Y (the exact sync_snapshot_tax_collector call shape); QuestGiverRenderState carries no state/anim fields so base_clip_from_dto resolves to the looping 'idle' clip; Herald label now at TAX_COLLECTOR_SPEC.label_y/scale. Marker call (sync_quest_giver_marker(ent, qg.is_open)) + quest_giver:<giver_id> keying + underground gate + _OVERLAY_CHILD_ATTRS teardown all unchanged.
 - `wk126_urgent_font_cache_crash`
+- `wk141_blackbanners_toll_epic_boss_quest` — Added tests/test_wk141_blackbanner_visuals.py to pin the existing WK139 boss/elite language for Blackbanner: Rusk Blackbanner crown/name readability, Blackbanner Toll-Taker elite badge readability, and Toll Banner/Smoke Retreat telegraph clear-state behavior.; No production graphics changes were needed. The current WK139 renderer already makes the bandit_lord boss and bandit elite readable with crown/name/badge/telegraph markers.
+- `wk142_dynamic_rescue_revenge` — Added tests/test_wk142_rescue_visuals.py to pin the existing boss crown/name/telegraph and elite badge language for Rusk Blackbanner and the Blackbanner Toll-Taker. The test proves no new renderer markers are needed for this wave.; Captured docs/screenshots/wk142_rescue_revenge_boss/boss_encounter_showcase.png with the existing deterministic boss showcase scenario and inspected the PNG. The same boss/elite language stays readable at gameplay zoom.
+- `wk143_dragon_hunt_showcase` — game/graphics/enemy_sprites.py: added a procedural dragon sprite branch so Ashwing reads as a dragon body/wings/head/tail/flame silhouette instead of a generic enemy blob.; Repair: renamed the procedural sprite factory's local enemy-kind selector to `enemy_kind` / `body_kind` so the dragon path no longer depends on a shadow-prone `et` name, and added a direct regression pin for procedural dragon clip creation.
+- `wk147_normal_difficulty_rebalance_goto_flag`
 
-**Archived sprints:** 49
+**Archived sprints:** 53
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk3-ui-polish-1080p-pixelart`
 - `wk4-new-enemy-skeleton-archer`
 - `v1.3-visual-polish-journey-ai`
 - `…`
-- `wk62_architecture_cleanup_baseline`
-- `wk66_round_a1_render_boundary`
-- `wk109_round_b_ursina_fog_overlay`
-- `wk117_round_b_ursina_app_ui_overlay`
 - `wk116_round_b_ursina_app_input`
+- `wk118_round_b_ursina_app_frame`
+- `wk122_round_b_hud_upload_fullband`
+- `wk123_round_b_hud_upload_multiband`
+- `white_squares_unit_atlas_sampler_fix`
 
 ### 10 — PerformanceStability_Lead
 
@@ -227,26 +227,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_10_PerformanceStability_Lead.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk58_ursina_entities_overload`
 - `wk65_round0_deslop_foundation` — ursina_renderer.py: net -205 LOC (215 deletions / 10 doc-comment insertions). Deleted: _unit_anim_surface (dead), the unreachable underground render block + 2 orphaned helpers, _apply_poi_mystery_state (no-op) + all 3 call sites, 5 dead env-scale consts.; pygame_renderer.py: +5 LOC logging adoption only (import get_logger + module _log + log-on-swallow around vfx render; still swallows).
 - `wk66_round_a1_render_boundary`
 - `wk67_round_a2_ai_boundary`
 - `wk68_building_interaction_and_render_lastmile`
 - `wk125_paused_walltime_hero_freeze`
 - `wk137_initial_goblin_wave`
+- `wk143_dragon_hunt_showcase`
 
-**Archived sprints:** 24
+**Archived sprints:** 25
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk3-ui-polish-1080p-pixelart`
 - `wk4-new-enemy-skeleton-archer`
 - `wk5-demolition-projectiles-workers`
 - `…`
-- `wk47_unit_instancing_core`
 - `wk49_hero_profile_foundation`
 - `wk50_llm_context_direct_prompts`
 - `wk52_attachment_phase3_radar_alerts_memorial`
 - `v16_r5_hud_perf_worldspace_ui`
+- `wk58_ursina_entities_overload`
 
 ### 11 — QA_TestEngineering_Lead
 
@@ -254,26 +254,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_11_QA_TestEngineering_Lead.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk124_hero_kit_ai_and_ui_fixes`
-- `wk91_round_b_ursina_building_sync`
-- `wk121_round_b_watch_card_maximize_bug`
-- `wk131_items_inventory`
 - `wk133_quests_vertical_slice`
 - `wk137_initial_goblin_wave`
-- `wk138_adventure_ledger_foundation` — Verified WK138 end to end without any code edits; the existing quest-chain tests and QA gates already covered the sprint.; Captured and inspected the WK138 ui_panels screenshot set and confirmed the quest-chain board/modal are readable without overlap.
+- `wk138_adventure_ledger_foundation`
+- `wk140_hero_daily_life_ai` — Verified Agent 06's log for sprint_id, round_id, status, commands_run, evidence, blockers, follow-ups/recommended_next_actions, and AI archaeology note.; Ran the requested WK140 focused tests, existing AI regression tests, WK67 boundary test, and qa_smoke --quick.
+- `wk141_blackbanners_toll_epic_boss_quest` — Ran the requested WK141, WK138/WK139/WK140, WK67, and qa_smoke verification gates.; Inspected the WK141 boss/UI proof PNGs under docs/screenshots/wk141_blackbanner_boss and docs/screenshots/wk141_blackbanner_ui.
+- `wk143_dragon_hunt_showcase` — Ran the WK143 focused pytest batch, the WK139/WK141/WK142 regression slice, WK67, validate_assets, and the full qa_smoke gate.; Validated Agent 05/06/08/09/10/12/14 logs as JSON and confirmed each contains the wk143_dragon_hunt_showcase sprint entry.
+- `wk147_normal_difficulty_rebalance_goto_flag` — Onboarded as Agent 11 and read AGENTS.md, required rules, PM WK147 kickoff prompt, and WK147 log entries for Agents 03, 05 including r1_followup_smoke_repair, 06, 08, 09, and 12.; Ran the mandatory qa_smoke --quick gate and recorded a PASS.
 
-**Archived sprints:** 98
+**Archived sprints:** 102
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk3-ui-polish-1080p-pixelart`
 - `wk4-new-enemy-skeleton-archer`
 - `wk5-demolition-projectiles-workers`
 - `…`
-- `wk110_round_b_ai_vocab`
-- `wk120_round_b_task_router_extract`
-- `wk118_round_b_ursina_app_frame`
-- `wk116_round_b_ursina_app_input`
 - `wk117_round_b_ursina_app_ui_overlay`
+- `wk121_round_b_watch_card_maximize_bug`
+- `wk91_round_b_ursina_building_sync`
+- `wk124_hero_kit_ai_and_ui_fixes`
+- `wk131_items_inventory`
 
 ### 11_verify — QA_Verifier
 
@@ -291,15 +291,15 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_12_ToolsDevEx_Lead.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk9-sim-render-tests-ui`
-- `wk47_unit_instancing_core`
 - `wk61_playtest_polish`
 - `wk65_round0_deslop_foundation`
 - `tooling_roll_agent_logs_fix`
 - `wk67_round_a2_ai_boundary` — tools/screenshot_scenarios.py: added URSINA_CAPTURE_SCENARIOS entry 'ursina_melee_combat' (patch_path=tools/wk67_combat_capture_patch.py, default_ticks=480 (~8s warmup so terrain/models/shaders load before the grab; the held pose is tick-independent), default_out_subdir=wk67_combat, stem=ursina_melee_combat, env={KINGDOM_URSINA_REVEAL_ON_START=1, KINGDOM_URSINA_EDITORCAMERA=0, KINGDOM_URSINA_CAM_FOCUS_BUILDING_TYPE=castle, KINGDOM_URSINA_CAM_FOCUS_SPAN=16}).; tools/screenshot_scenarios.py: added scenario_ursina_melee_combat(engine, *, seed) builder (pygame Shot path, mirrors the Ursina patch: warrior hero + goblin adjacent near the castle, hero FIGHTING+target=enemy, _force_strike apply hook stamps attack/hurt one-shot triggers) and registered it in the get_scenario if-ladder (after wk61_hero_menu_chat).
 - `wk124_hero_kit_ai_and_ui_fixes`
+- `wk143_dragon_hunt_showcase`
+- `wk147_normal_difficulty_rebalance_goto_flag` — tools/screenshot_scenarios.py: added and registered wk147_goto_flag_verify with three deterministic proof shots: command bar button, live marker comparison, and HUD.show_center_error overlay.; tools/screenshot_scenarios.py: seeded a normal explore bounty and Go-To bounty near owned buildings, then clears unrelated spawned enemies/perf/wave UI noise in per-shot apply hooks without clearing the seeded bounties.
 
-**Archived sprints:** 7
+**Archived sprints:** 9
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk3-ui-polish-1080p-pixelart`
@@ -307,6 +307,8 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - `wk5-demolition-projectiles-workers`
 - `v1.3-visual-polish-journey-ai`
 - `wk8-engine-entities-refactor`
+- `wk9-sim-render-tests-ui`
+- `wk47_unit_instancing_core`
 
 ### 13 — SteamRelease_Ops_Marketing
 
@@ -332,8 +334,9 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 
 **Rolling sprints (most recent kept):**
 - `wk65_round0_deslop_foundation` — Grep-confirmed AudioSystem.emit_from_events was dead: zero call sites across game/ ai/ tools/ tests/. The only audio_system.py hit was the definition (line 234); rg "\.emit_from_events\(" returned zero call sites anywhere.; VFXSystem.emit_from_events (game/graphics/vfx.py:66,79) is a DIFFERENT class and was NOT touched.
-- `wk6-audio-buildmenu-fogbounties-explorexp` — Final Build A file list: 6 SFX files (build, bounty, weapons) + 1 ambient loop (day_loop.ogg), single files per event.; Event → sound key mapping aligned to Agent 03 contract: building_placed → build_place, ranged_projectile → ranger_shot/skeleton_archer_shot.
+- `wk6-audio-buildmenu-fogbounties-explorexp` — Final Build A file list: 6 SFX files (build, bounty, weapons) + 1 ambient loop (day_loop.ogg), single files per event.; Event â†’ sound key mapping aligned to Agent 03 contract: building_placed â†’ build_place, ranged_projectile â†’ ranger_shot/skeleton_archer_shot.
 - `wk79_round_c_audio_split`
+- `wk143_dragon_hunt_showcase`
 
 **Archived sprints:** 0
 

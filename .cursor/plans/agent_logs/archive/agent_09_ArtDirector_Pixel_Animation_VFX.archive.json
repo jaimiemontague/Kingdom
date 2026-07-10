@@ -5499,6 +5499,322 @@
           "notes": "Behavior-preserving caching only; no commit/add/push. _queue_pointer_motion_event / _pointer_event_pos unchanged (still queue MOUSEMOTION every frame; stationary pointer yields identical pos). Sidebar split-drag path bypasses _engine_screen_pos_for_pointer and is unaffected; drag state changes camera/mouse keys so no stale cache across drags."
         }
       }
+    },
+    "wk118_round_b_ursina_app_frame": {
+      "sprint_meta": {
+        "created_utc": "2026-06-01T00:00:00Z",
+        "notes": "WK118 Round B (Agent 09, W1): extract the ~245-line per-frame update() closure out of UrsinaApp.run() (game/graphics/ursina_app.py, was 669 LOC) into NEW sibling game/graphics/ursina_app_frame.py as run_frame(owner, dt) (owner-arg byte-faithful pure-move; same principle as WK113/116/117). EXACTLY 3 changes to the body: (1) dropped first line dt = time.dt (dt is now the function PARAMETER); (2) added pan_speed = 55.0 as the FIRST line of run_frame (it was a run() local the closure captured, so it travels with the body); (3) self.->owner. everywhere. Nested _chat_captures_keyboard() closure kept verbatim. All app-method calls kept as owner.<wrapper> hops (not rewritten to direct module calls). All function-local imports kept function-local exactly. run() collapsed to the ~7-line shim per plan sec3 (lazy-imports ursina_app_frame and calls run_frame(self, time.dt); time.dt read STAYS in the shim, not in run_frame). ursina_app.py 669 -> 423 LOC."
+      },
+      "rounds": {
+        "wk118_w1": {
+          "sprint_id": "wk118_round_b_ursina_app_frame",
+          "round_id": "wk118_w1",
+          "status": "done",
+          "role": "WAVE W1 - extract the per-frame update() loop out of ursina_app.py run() into NEW ursina_app_frame.run_frame(owner, dt); byte-faithful owner-arg pure-move. Live frame-loop behavior (pan/zoom, camera transitions, terrain clamp, hero-follow, zone fog, auto-exit, HUD upload) has NO headless runtime coverage -> DEFERRED to Sovereign end test; PM verbatim-diff gate is the PRIMARY faithfulness proof this sprint.",
+          "what_i_changed": {
+            "game/graphics/ursina_app_frame.py (NEW, 265 LOC)": [
+              "Created with the plan sec2 skeleton (docstring + module-top import set). run_frame(owner: \"UrsinaApp\", dt) -> None contains the moved update() body.",
+              "Body moved VERBATIM from ursina_app.py run()'s inner update() (HEAD L418-663) with EXACTLY 3 changes: (1) DROPPED dt = time.dt (dt is now the param); (2) ADDED pan_speed = 55.0 as the first line (was the run() local at HEAD L416 the closure captured); (3) self.->owner. everywhere.",
+              "Nested _chat_captures_keyboard() closure kept verbatim inside run_frame (captures the local eng = owner.engine).",
+              "All app-method calls kept as owner.<wrapper> hops (owner._sync_headless_ui_canvas_to_window, _queue_pointer_motion_event, _virtual_screen_pos, _pointer_event_pos, _sidebar_split_drag_active, _engine_screen_pos_for_pointer, _record_fps_probe_stage_ms, _install_worker_scale_comparison_shot, _record_fps_probe_sample, _maybe_auto_screenshot_then_quit, _sync_ursina_camera_fov_from_zoom, begin_camera_underground_transition, begin_camera_surface_transition, update_zone_fog_color) - NOT rewritten to direct module fns.",
+              "Module-top imports per plan sec2 (grep-confirmed each used by the body): import time as pytime (pytime.perf_counter); import config (config.ZOOM_STEP); from ursina import Vec3, camera, held_keys, mouse; from game.graphics.ursina_input_debug import is_ursina_debug_input_enabled, print_wk20_input_line; from game.input_manager import InputEvent; + TYPE_CHECKING UrsinaApp. DID NOT import time (the time.dt read stays in the run() shim). DID NOT add pygame/Texture/Image/math/zlib/Vec2/scene/window (none referenced by the body).",
+              "ADDED import os BEYOND the plan sec2 set: the body references os.environ.get(\"KINGDOM_URSINA_REVEAL_ON_START\",...) at HEAD L549 (auto-reveal hook). Per the plan import-set rule (add a module-top import ONLY if the moved body references the name), os is required. REPORTED to PM as the one addition beyond the documented sec2 set.",
+              "Function-local imports kept function-local exactly: from config import TILE_SIZE; from ursina import application; import sys; from game.graphics.terrain_height import get_terrain_height, is_initialized as _terrain_ok; from config import UNDERGROUND_DEPTH."
+            ],
+            "game/graphics/ursina_app.py (669 -> 423 LOC)": [
+              "Replaced the entire run() method (HEAD L415-669) with the ~7-line shim per plan sec3: def run(self): def update(): from game.graphics import ursina_app_frame; ursina_app_frame.run_frame(self, time.dt); import __main__; __main__.update = update; self.app.run().",
+              "Dropped the run()-local pan_speed = 55.0 (it moved into run_frame as its first line). time.dt read stays in the shim's update() (time is already module-top imported via from ursina import ... time ...)."
+            ]
+          },
+          "how_to_test": {
+            "import_smoke": "python -c \"import game.graphics.ursina_app\" ; python -c \"import game.graphics.ursina_app_frame\"",
+            "self_count": "python -c \"import ast,io; t=ast.parse(io.open('game/graphics/ursina_app_frame.py',encoding='utf-8-sig').read()); print('self count =', sum(1 for n in ast.walk(t) if isinstance(n,ast.Name) and n.id=='self'))\"",
+            "signature": "python -c \"import game.graphics.ursina_app_frame as m; import inspect; print(list(inspect.signature(m.run_frame).parameters))\"",
+            "sibling_seam_tests": "python -m pytest tests/test_wk105_ursina_app_debug_probe.py tests/test_wk113_ursina_app_camera.py tests/test_wk116_ursina_app_input.py tests/test_wk117_ursina_app_ui_overlay.py -q"
+          },
+          "evidence": {
+            "self_verify_raw": "1) python -c \"import game.graphics.ursina_app\" -> OK ursina_app ; python -c \"import game.graphics.ursina_app_frame\" -> OK ursina_app_frame (both clean; only pygame pkg_resources deprecation warning).\n2) AST self-identifier count on ursina_app_frame.py -> self count = 0\n3) inspect.signature(run_frame).parameters -> ['owner', 'dt']\n4) python -m pytest tests/test_wk105_ursina_app_debug_probe.py tests/test_wk113_ursina_app_camera.py tests/test_wk116_ursina_app_input.py tests/test_wk117_ursina_app_ui_overlay.py -q -> 118 passed, 1 warning in 26.77s\n5) ursina_app.py lines = 423 (was 669); ursina_app_frame.py lines = 265. run() is now the 7-line shim (L415-423): def update() lazy-imports ursina_app_frame and calls run_frame(self, time.dt); import __main__; __main__.update = update; self.app.run()."
+          },
+          "deferred": "Live Ursina frame loop (pan/zoom, camera transitions, terrain clamp, hero-follow auto-transition, zone fog, auto-exit/auto-screenshot, HUD->GPU upload) is NOT exercised by any headless gate (WK67 digest/determinism_guard/qa_smoke drive the pygame/sim path, not the live Ursina frame loop) -> DEFERRED to Sovereign end test per feedback_ursina_deferred_screenshots. PM verbatim-diff gate (plan sec6) is the PRIMARY proof: run_frame body must be byte-identical to the original update() modulo ONLY the 2 documented structural diffs (dt=time.dt drop + pan_speed=55.0 hoist).",
+          "report_to_pm": "DONE. self count = 0; run_frame signature = ['owner','dt']; ursina_app.py 669 -> 423 LOC (run() is the 7-line shim). 118 sibling seam tests green. ONE deviation to flag: added 'import os' beyond the plan sec2 import set because the moved body references os.environ.get(...) at HEAD L549 (allowed by the import-set rule). Did NOT commit. Ready for PM verbatim-diff gate (Wave 2 = Agent 11 seam test + DoD)."
+        }
+      }
+    },
+    "wk122_round_b_hud_upload_fullband": {
+      "sprint_meta": {
+        "created_utc": "2026-06-01T00:00:00Z",
+        "notes": "WK122 Round B (Agent 09, W1): single behavior-preserving fix to the HUD->GPU upload path in game/graphics/ursina_app_ui_overlay.py::_refresh_ui_overlay_texture. MEASURED: hud_texture_upload normally 0.4-10ms but periodically SPIKES to 41-47ms every few frames @ 20 heroes live. Root cause: dirty-region scan yields ONE spanning band dirty_min..dirty_max; since the HUD changes at BOTH the top (status/resource row) and the bottom (radar minimap unit dots move every frame), that band spans nearly the full screen height most frames, then runs the slow PNMImage round-trip (setRamImageAs(sub_bytes) -> store(sub_pnm) -> load_sub_image) which is ~44ms for a near-full band -- SLOWER than a single direct full upload. Render-only; no sim/AI; fingerprint/scan/small-band logic untouched."
+      },
+      "rounds": {
+        "wk122_w1": {
+          "sprint_id": "wk122_round_b_hud_upload_fullband",
+          "round_id": "wk122_w1",
+          "status": "done",
+          "role": "WAVE W1 - one behavior-preserving fix to the dirty-region branch of _refresh_ui_overlay_texture: when the dirty band is large, skip the slow PNMImage load_sub_image round-trip and do a direct full-texture upload instead. Same final on-screen pixels (full upload of raw_data vs sub-upload of a subset of the same bytes). Live HUD->GPU upload has no headless runtime coverage -> live FPS-spike verification DEFERRED to Sovereign end test per feedback_ursina_deferred_screenshots; shipped behind import/test/digest gates.",
+          "what_i_changed": {
+            "game/graphics/ursina_app_ui_overlay.py": [
+              "Dirty-region branch (after `sub_h = dirty_max - dirty_min + 1`): added gate `if sub_h > int(sz[1] * 0.4): panda_tex.setRamImageAs(raw_data, \"RGBA\")` (direct full upload, the proven path) `else:` the EXISTING small-band load_sub_image try/except block UNCHANGED (now indented one level under else). Threshold = 40% of surface height per spec.",
+              "Small-band path (radar-only / thin deltas) preserved verbatim -- genuinely cheaper there. `owner._hud_prev_raw = raw_data` at the end of the branch left unchanged.",
+              "Diagnostic (one-time, silent unless KINGDOM_FPS_SLOWLOG set): after `sz = surf.get_size()` added a guarded one-shot print `[hud-size] surface=<sz> camera_aspect=<...>` gated by KINGDOM_FPS_SLOWLOG not in ('','0') and `owner._hud_size_logged` first-time flag.",
+              "NOT changed: _hud_quick_fingerprint, the top/bottom dirty-row scan, the small-band load_sub_image branch, the full-init/resize paths. Behavior-preserving; render-only."
+            ]
+          },
+          "how_to_test": [
+            "SDL_VIDEODRIVER=dummy python -c \"import game.graphics.ursina_app_ui_overlay; print('IMPORT_OK')\"",
+            "python -m pytest -q",
+            "python tools/qa_smoke.py --quick",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q"
+          ],
+          "evidence": {
+            "import_check": {
+              "cmd": "python -c \"import game.graphics.ursina_app_ui_overlay; print('IMPORT_OK')\"",
+              "result": "IMPORT_OK",
+              "status": "PASS"
+            },
+            "pytest_full": {
+              "cmd": "python -m pytest -q",
+              "result": "1504 passed, 4 skipped in 259.40s",
+              "baseline": "~1504 passed / 4 skipped",
+              "status": "PASS (no new failures)"
+            },
+            "qa_smoke": {
+              "cmd": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "result": "[qa_smoke] DONE: PASS (all stages exit_code=0; determinism_guard PASS)",
+              "status": "PASS"
+            },
+            "wk67_ai_boundary": {
+              "cmd": "python -m pytest tests/test_wk67_ai_boundary.py -q",
+              "result": "10 passed",
+              "status": "PASS (digest unaffected; render-only change)"
+            }
+          },
+          "notes": "Found a PRE-EXISTING uncommitted working-tree change in this file (WK121 _hud_quick_sig reuse, L96-100) that is NOT in HEAD; it is not mine and was left as-is. My fix is isolated to the dirty-band gate + the slowlog print. Prompt line refs were ~3 lines off vs actual code (e.g. sub_h at L158 not L155, prev_raw at L187 not L184); adapted to actual code. DID NOT COMMIT."
+        }
+      }
+    },
+    "wk123_round_b_hud_upload_multiband": {
+      "sprint_meta": {
+        "created_utc": "2026-06-01T00:00:00Z",
+        "notes": "WK123 Round B (Agent 09, W1): one behavior-preserving optimization to game/graphics/ursina_app_ui_overlay.py::_refresh_ui_overlay_texture. The WK122 single-band logic computed ONE spanning band dirty_min..dirty_max; with the HUD changing at BOTH the top status row (gold/wave) and the bottom-left radar (a dot per unit, ~80-monster swarm) the band spanned nearly full height and tripped the WK122 0.4*H cap into a full ~5.3MB setRamImageAs (~8-11ms). Replaced with a numpy MULTI-BAND approach: per-row dirty mask via np.any(cur!=prev,axis=1), contiguous run-finding via np.diff on the padded int mask, merge runs separated by <8 clean rows, then upload ONLY the merged runs (top run + bottom run, skipping the static middle) via the same load_sub_image mechanism. Full-upload fallback when total dirty rows > 0.5*H OR merged runs > 6, and on any per-band exception. Union of uploaded runs == exact changed rows -> pixel-identical to a full upload. Render-only; live FPS verification DEFERRED to Sovereign end test per feedback_ursina_deferred_screenshots."
+      },
+      "rounds": {
+        "wk123_w1": {
+          "sprint_id": "wk123_round_b_hud_upload_multiband",
+          "round_id": "wk123_w1",
+          "status": "done",
+          "role": "WAVE W1 - replace the single-band dirty-region upload in _refresh_ui_overlay_texture with a numpy multi-band approach that uploads only the actual contiguous changed row-runs (top status row + bottom radar) instead of a full-height spanning band. Behavior-preserving (identical final pixels); render-only. Live HUD->GPU upload has no headless runtime coverage -> live FPS-spike verification DEFERRED to Sovereign end test per feedback_ursina_deferred_screenshots; shipped behind import/test/digest gates.",
+          "what_i_changed": {
+            "game/graphics/ursina_app_ui_overlay.py": [
+              "Replaced the WK122 single-band dirty logic (top-scan/bottom-scan -> dirty_min..dirty_max -> 0.4*H cap -> single load_sub_image) with a numpy multi-band path inside the same 'else:' branch (existing texture, same size).",
+              "Per-row dirty mask: cur=np.frombuffer(raw_data).reshape(H,row_stride); prev=...(_hud_prev_raw); dirty=np.any(cur!=prev,axis=1) (~0.3-0.6ms).",
+              "not dirty.any() -> skip upload entirely (fingerprint false positive); still set _hud_prev_raw at end.",
+              "Contiguous run-finding: edges=np.diff(concat([0],dirty.int8,[0])); starts=where(edges==1); ends=where(edges==-1)-1. Merge runs separated by <8 clean rows (GAP=8) to avoid tiny fragmented uploads.",
+              "Path decision: total_dirty > 0.5*H OR len(merged) > 6 -> direct full setRamImageAs(raw_data) (cheaper than many sub-uploads). Else: per merged run [r0,r1] call local helper _upload_band(r0,r1).",
+              "_upload_band(r0,r1): factored from the WK122 single-band sub-upload verbatim -- builds temp PandaTexture of just those rows, store()->PNMImage, load_sub_image at panda_y=H-r0-sub_h (GPU y=0 at bottom; pygame top-down RAM). Same mechanism as before, per run.",
+              "On ANY exception during band upload -> fall back to full setRamImageAs(raw_data) and stop (never leave a partial frame). Outer try also falls back to full upload on numpy/setup failure.",
+              "PRESERVED unchanged: _hud_quick_fingerprint + quick-sig gate, size-change/full-init upload paths, GPU Y-inversion setup (texture_scale=(1,-1), texture_offset=(0,1)), and the 'owner._hud_prev_raw = raw_data' assignment at end of branch."
+            ]
+          },
+          "how_to_test": [
+            "SDL_VIDEODRIVER=dummy python -c \"import game.graphics.ursina_app_ui_overlay; print('IMPORT_OK')\"",
+            "python -m pytest -q",
+            "python tools/qa_smoke.py --quick",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q"
+          ],
+          "evidence": {
+            "import": {
+              "cmd": "SDL_VIDEODRIVER=dummy python -c 'import game.graphics.ursina_app_ui_overlay; print(IMPORT_OK)'",
+              "result": "IMPORT_OK"
+            },
+            "pytest_full": {
+              "cmd": "python -m pytest -q",
+              "result": "1503 passed, 5 skipped, 1 warning (baseline match; no new failures)"
+            },
+            "qa_smoke": {
+              "cmd": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "DONE: PASS"
+            },
+            "wk67_ai_boundary": {
+              "cmd": "python -m pytest tests/test_wk67_ai_boundary.py -q",
+              "result": "10 passed (digest unaffected; render-only)"
+            },
+            "pixel_identity_check": "Standalone numpy harness on a 1080x1920 top(rows0-18)+bottom(rows1040-1075) dirty pattern: runs found [(0,18),(1040,1075)], not merged (gap>>8), union of uploaded rows == exact dirty rows (np.array_equal True). 55 dirty rows < 540 (0.5*H) and 2 runs <= 6 -> multi-band path taken (was full ~5.3MB upload under WK122). Small-gap(<8) runs merge correctly; merged-band re-uploads clean gap rows with identical bytes -> pixels still identical. >6 fragmented runs -> full-upload fallback."
+          },
+          "notes": "Behavior-preserving render-only. The union of uploaded row-runs is exactly the set of changed rows, so on-screen texture == full upload, just cheaper. Did NOT commit/add/push per prompt."
+        }
+      }
+    },
+    "white_squares_unit_atlas_sampler_fix": {
+      "sprint_meta": {
+        "created_utc": "2026-06-02T00:00:00Z",
+        "notes": "White-squares unit fix (GPU instancing default path). Units rendered as solid WHITE squares: the instanced fragment shader sampled its atlas via the RESERVED Panda3D auto-input p3d_Texture0, which Panda auto-binds to texture stage 0 (empty on the raw instanced GeomNode -> default WHITE), overriding the manual set_shader_input. Renamed the atlas sampler to a CUSTOM name unitAtlas in both the GLSL and the two renderer binds so the manual bind takes effect. Positions were already correct (they come from the custom-named instanceData samplerBuffer), confirming the mechanism was binding-not-data."
+      },
+      "rounds": {
+        "white_squares_fix_w1": {
+          "sprint_id": "white_squares_unit_atlas_sampler_fix",
+          "round_id": "white_squares_fix_w1",
+          "status": "done",
+          "role": "Agent 09 ArtDirector. Fix confirmed visual bug: instanced units render as solid white squares (no sprite texture). Render-only; no sim/gameplay change.",
+          "what_i_changed": {
+            "game/graphics/instanced_unit_shader.py": [
+              "L49: uniform sampler2D p3d_Texture0; -> uniform sampler2D unitAtlas;",
+              "L54: vec4 texColor = texture(p3d_Texture0, uvs); -> texture(unitAtlas, uvs);",
+              "Vertex shader, discard (a<0.08), UV math, and compile(shader_includes=False) call all unchanged."
+            ],
+            "game/graphics/instanced_unit_renderer.py": [
+              "L232 (_ensure_initialized, outside geom): set_shader_input(\"p3d_Texture0\", panda_atlas) -> set_shader_input(\"unitAtlas\", panda_atlas).",
+              "L239 (_ensure_initialized, inside geom): same rename to \"unitAtlas\".",
+              "Shadow shader / shadow geom NOT touched (it does not sample the atlas)."
+            ]
+          },
+          "root_cause": "p3d_Texture0 is a reserved Panda3D auto-input bound to node texture stage 0 (empty -> default white, opaque alpha=1 passes the a<0.08 discard), which overrode the manual set_shader_input. instanceData (custom name) bound fine, so positions were correct -> proved binding-not-data.",
+          "how_to_test": [
+            "SDL_VIDEODRIVER=dummy python -c \"import game.graphics.instanced_unit_shader; print('SHADER_OK')\"",
+            "python -c \"import game.graphics.instanced_unit_renderer; print('IMPORT_OK')\"",
+            "python -m pytest -q",
+            "python tools/qa_smoke.py --quick",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q"
+          ],
+          "grep_check": "grep p3d_Texture0 in both instanced unit files = no matches after rename. Unrelated p3d_Texture0 in terrain_fog_shader.py / ursina_sprite_unlit_shader.py / terrain_geomipterrain.py left untouched.",
+          "evidence": {
+            "shader_import": "SHADER_OK",
+            "renderer_import": "IMPORT_OK",
+            "pytest_full": "1503 passed, 5 skipped, 1 warning (matches baseline; no new failures)",
+            "wk67_ai_boundary": "10 passed (render-only)",
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "PASS",
+              "tail": "[qa_smoke] DONE: PASS; determinism_guard PASS"
+            }
+          },
+          "notes": "Render-only; no sim/gameplay change. Live verification that units now show sprite textures (not white) deferred to orchestrator/Sovereign per feedback_ursina_deferred_screenshots (headless agent cannot screenshot game/graphics/ursina_* GPU path). DID NOT commit/add/push per prompt."
+        },
+        "invisible_units_atlas_stage0_w2": {
+          "sprint_id": "white_squares_unit_atlas_sampler_fix",
+          "round_id": "invisible_units_atlas_stage0_w2",
+          "status": "done",
+          "role": "Agent 09 ArtDirector. Fix instanced units rendering INVISIBLE (transparent) after the w1 white-squares fix. Render-only; no sim/gameplay change.",
+          "what_i_changed": {
+            "game/graphics/instanced_unit_shader.py": [
+              "fragment: uniform sampler2D unitAtlas; -> uniform sampler2D p3d_Texture0; (reverted to the reserved Panda auto-input).",
+              "fragment: vec4 texColor = texture(unitAtlas, uvs); -> texture(p3d_Texture0, uvs);",
+              "Vertex shader, discard (a<0.08), UV math, and compile(shader_includes=False) call all unchanged."
+            ],
+            "game/graphics/instanced_unit_renderer.py": [
+              "_ensure_initialized (outside geom): deleted self._geom_node_outside.set_shader_input(\"unitAtlas\", panda_atlas) and replaced with self._geom_node_outside.set_texture(panda_atlas, 1) so Panda auto-binds stage-0 tex to the shader p3d_Texture0 (mirrors legacy Entity.texture path). Added explanatory comment.",
+              "_ensure_initialized (inside geom): deleted self._geom_node_inside.set_shader_input(\"unitAtlas\", panda_atlas) and replaced with self._geom_node_inside.set_texture(panda_atlas, 1).",
+              "KEPT both set_shader_input(\"instanceData\", ...) binds (samplerBuffer position source — binds fine, units were already positioned correctly).",
+              "Shadow shader / shadow geom NOT touched (it does not sample the atlas)."
+            ]
+          },
+          "root_cause": "w1 renamed the sampler to a custom name unitAtlas + set_shader_input(\"unitAtlas\", atlas). For a sampler2D, set_shader_input did not bind here (texture-unit clash with the instanceData samplerBuffer / bind did not take) -> sampler read unbound -> texture() returned transparent -> units INVISIBLE. The reserved p3d_Texture0 auto-input + NodePath.set_texture(atlas, priority=1) on stage 0 is exactly how the working legacy Entity.texture billboard path binds, so it is the proven mechanism.",
+          "how_to_test": [
+            "SDL_VIDEODRIVER=dummy python -c \"import game.graphics.instanced_unit_shader; print('SHADER_OK')\"",
+            "python -c \"import game.graphics.instanced_unit_renderer; print('IMPORT_OK')\"",
+            "python -m pytest -q",
+            "python tools/qa_smoke.py --quick",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q"
+          ],
+          "instancedata_retained": true,
+          "evidence": {
+            "shader_import": "SHADER_OK",
+            "renderer_import": "IMPORT_OK",
+            "pytest_full": "1503 passed, 5 skipped, 1 warning in 244.40s (matches baseline; no new failures)",
+            "wk67_ai_boundary": "10 passed in 16.53s (render-only)",
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "PASS",
+              "tail": "[qa_smoke] DONE: PASS"
+            }
+          },
+          "notes": "Live pixel-diff instanced vs legacy deferred to the orchestrator (headless agents cannot screenshot-verify game/graphics/ursina_* per the deferred-screenshot exception). Shader compiles at import; p3d_Texture0 is now auto-bound by Panda to the stage-0 atlas placed by set_texture."
+        },
+        "invisible_units_vflip_atlassource_w3": {
+          "sprint_id": "white_squares_unit_atlas_sampler_fix",
+          "round_id": "invisible_units_vflip_atlassource_w3",
+          "status": "done",
+          "role": "Agent 09 ArtDirector. Fix instanced units STILL rendering INVISIBLE after w2. Root cause found by comparing to the working legacy billboard path. Render-only; no sim/gameplay change.",
+          "what_i_changed": {
+            "game/graphics/instanced_unit_shader.py": [
+              "VERTEX shader: replaced `uvs = uvRegion.xy + p3d_MultiTexCoord0 * uvRegion.zw;` with a V-FLIPPED form mirroring the legacy texture_offset `1.0 - v - vh`:",
+              "    float _v0 = 1.0 - uvRegion.y - uvRegion.w;   // V-flip: pygame top-down -> GL bottom-up (matches legacy texture_offset)",
+              "    uvs = vec2(uvRegion.x + p3d_MultiTexCoord0.x * uvRegion.z,",
+              "               _v0 + p3d_MultiTexCoord0.y * uvRegion.w);",
+              "U component formula unchanged (negative uvRegion.z width still handles the horizontal facing-flip). Fragment shader (p3d_Texture0 sampler), discard (a<0.08), and compile(shader_includes=False) all UNCHANGED."
+            ],
+            "game/graphics/instanced_unit_renderer.py": [
+              "_ensure_initialized: atlas-source line changed from `self._atlas_tex = pygame_surface_to_ursina_texture(atlas_surf, cache_key=\"unit_instancing_atlas_v1\")` to `self._atlas_tex = UnitAtlasBuilder.get().get_ursina_texture()` (the SAME atlas Texture object as the legacy `_sync_unit_atlas_billboard`, built via TerrainTextureBridge).",
+              "Removed the now-unused `from game.graphics.ursina_texture_bridge import pygame_surface_to_ursina_texture` import (no other reference in the module).",
+              "KEPT `panda_atlas = self._atlas_tex._texture`, both `set_texture(panda_atlas, 1)` stage binds, the FT_nearest mag/min filter calls on panda_atlas, and both `set_shader_input(\"instanceData\", ...)` binds.",
+              "Shadow shader / shadow geom NOT touched (it does not sample the atlas)."
+            ]
+          },
+          "root_cause": "Two mismatches vs the proven legacy billboard path. (1) The legacy texture_offset V-flips the atlas V coord (`1.0 - v - vh`) for the pygame top-down -> GL bottom-up convention; the instanced shader used uvRegion.y DIRECTLY, sampling the mirrored (empty/transparent) V band -> texColor.a ~ 0 -> the `if (texColor.a < 0.08) discard;` made every unit invisible. (2) The instanced path built its atlas via a different converter (pygame_surface_to_ursina_texture) than the legacy `UnitAtlasBuilder.get_ursina_texture()`, risking divergent V handling. Both now match the legacy setup; the atlas surface itself was confirmed good (2048x2048, warrior idle0 at uv (0,0,0.0234,0.0234)).",
+          "how_to_test": [
+            "SDL_VIDEODRIVER=dummy python -c \"import game.graphics.instanced_unit_shader; print('SHADER_OK')\"",
+            "python -c \"import game.graphics.instanced_unit_renderer; print('IMPORT_OK')\"",
+            "python -m pytest -q",
+            "python tools/qa_smoke.py --quick",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q"
+          ],
+          "get_ursina_texture_used": true,
+          "set_texture_binding_retained": true,
+          "instancedata_retained": true,
+          "evidence": {
+            "shader_import": "SHADER_OK",
+            "renderer_import": "IMPORT_OK",
+            "pytest_full": "1503 passed, 5 skipped, 1 warning in 244.47s (matches baseline; no new failures)",
+            "wk67_ai_boundary": "10 passed in 16.60s (render-only)",
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "PASS",
+              "tail": "[qa_smoke] DONE: PASS"
+            }
+          },
+          "notes": "Live pixel-diff instanced vs legacy deferred to the orchestrator (headless agents cannot screenshot-verify game/graphics/ursina_* per the deferred-screenshot exception). Instanced path now matches the proven legacy billboard: same atlas Texture object (get_ursina_texture), same V-flip in UV, same p3d_Texture0/set_texture stage-0 bind, instanceData samplerBuffer untouched."
+        },
+        "revert_instancing_to_opt_in_w4": {
+          "sprint_id": "white_squares_unit_atlas_sampler_fix",
+          "round_id": "revert_instancing_to_opt_in_w4",
+          "status": "done",
+          "role": "Agent 09 ArtDirector. Revert GPU-instanced unit renderer to OPT-IN (default OFF) until the texture-binding bug (units invisible) is fixed via interactive GPU debugging. Render-only; one-line behavior flip + comment.",
+          "what_i_changed": {
+            "game/graphics/ursina_renderer.py": [
+              "update() instancing gate (~L589): changed default from enabled to OPT-IN.",
+              "Before: if os.environ.get(\"KINGDOM_URSINA_INSTANCING\", \"1\") != \"0\":",
+              "After:  if os.environ.get(\"KINGDOM_URSINA_INSTANCING\", \"0\") == \"1\":",
+              "Updated comment: instancing is OPT-IN (default OFF) — set KINGDOM_URSINA_INSTANCING=1 to enable; known unresolved texture-binding bug (units invisible) pending interactive GPU debugging; default legacy per-Entity billboard path renders units correctly."
+            ]
+          },
+          "why": "The instanced path still renders units transparent/invisible (w1-w3 attempts: atlas sampler rename, texture-stage-0 reserved-input avoidance, V-flip atlas source — none resolved it). Needs interactive GPU debugging. Default must be the legacy per-Entity billboard path, which renders units correctly.",
+          "left_in_place": "instanced_unit_renderer.py / instanced_unit_shader.py edits and the bounties/rubble sync remain (only reached when KINGDOM_URSINA_INSTANCING=1; starting point for future debugging; harmless when not reached).",
+          "how_to_test": [
+            "python -c \"import game.graphics.ursina_renderer; print(IMPORT_OK)\" (SDL_VIDEODRIVER=dummy)",
+            "grep -n KINGDOM_URSINA_INSTANCING game/graphics/ursina_renderer.py",
+            "python -m pytest -q",
+            "python tools/qa_smoke.py --quick",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q"
+          ],
+          "evidence": {
+            "renderer_import": "IMPORT_OK",
+            "instancing_gate": "L591: if os.environ.get(\"KINGDOM_URSINA_INSTANCING\", \"0\") == \"1\":  (default OFF / opt-in confirmed via grep)",
+            "pytest_full": "1503 passed, 5 skipped, 1 warning in 250.88s (matches baseline; no new failures)",
+            "wk67_ai_boundary": "10 passed in 17.43s (render-only)",
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "PASS",
+              "tail": "[qa_smoke] DONE: PASS"
+            }
+          },
+          "notes": "Instancing reverted to opt-in; default legacy renders units; instanced texture bug deferred to interactive debugging. Did NOT commit/add/push."
+        }
+      }
     }
   }
 }

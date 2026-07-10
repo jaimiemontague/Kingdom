@@ -2073,6 +2073,120 @@
           "blockers": []
         }
       }
+    },
+    "wk9-sim-render-tests-ui": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk9_sim-render_tests_ui_8f93dd8e.plan.md",
+        "notes": "WK9 final verification and pytest gate integration."
+      },
+      "rounds": {
+        "wk9_r2_verification": {
+          "round_id": "wk9_r2_verification",
+          "status": "done",
+          "what_i_changed": {
+            "files": [
+              "tools/qa_smoke.py"
+            ],
+            "summary": "Integrated pytest into the mandatory quick QA gate and re-verified tooling under WK9 sim/render separation.",
+            "details": [
+              "Added a pytest stage to `qa_smoke --quick` using `python -m pytest tests/`.",
+              "Made pytest mandatory in quick mode: nonzero pytest exit fails the gate.",
+              "Added explicit failure when `tests/` is missing to keep the unit-test gate enforceable."
+            ]
+          },
+          "how_to_test": [
+            "python tools/qa_smoke.py --quick",
+            "python tools/validate_assets.py --report",
+            "python tools/determinism_guard.py",
+            "python -c \"import tools.observe_sync, tools.qa_smoke, tools.determinism_guard, tools.capture_screenshots; print('tools_import_ok')\"",
+            "python tools/capture_screenshots.py --scenario base_overview --seed 3 --out docs/screenshots/wk9_tooling_verify/base_overview_seed3 --size 1280x720 --ticks 0"
+          ],
+          "evidence": {
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "PASS",
+              "notes": "Quick gate now includes pytest. Output shows `pytest (unit tests)` stage and `29 passed` before profile runs."
+            },
+            "pytest_via_gate": {
+              "command": "python -m pytest tests/",
+              "exit_code": 0,
+              "status": "PASS",
+              "notes": "Executed inside qa_smoke quick; 29 tests passed in 0.15s."
+            },
+            "validate_assets": {
+              "command": "python tools/validate_assets.py --report",
+              "exit_code": 0,
+              "status": "PASS",
+              "notes": "[validate_assets] SUMMARY errors=0 warns=0"
+            },
+            "determinism_guard": {
+              "command": "python tools/determinism_guard.py",
+              "exit_code": 0,
+              "status": "PASS",
+              "notes": "[determinism_guard] PASS: no violations found"
+            },
+            "tool_imports": {
+              "command": "python -c \"import tools.observe_sync, tools.qa_smoke, tools.determinism_guard, tools.capture_screenshots; print('tools_import_ok')\"",
+              "exit_code": 0,
+              "status": "PASS",
+              "notes": "All core tooling modules import successfully with WK9 renderer structure."
+            },
+            "capture_screenshots": {
+              "command": "python tools/capture_screenshots.py --scenario base_overview --seed 3 --out docs/screenshots/wk9_tooling_verify/base_overview_seed3 --size 1280x720 --ticks 0",
+              "exit_code": 0,
+              "status": "PASS",
+              "notes": "Capture runner executed successfully and wrote manifest + 4 PNG outputs."
+            }
+          },
+          "bugs_found": [],
+          "blockers": []
+        }
+      }
+    },
+    "wk47_unit_instancing_core": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/unit_instancing_master_plan_09d73f6a.plan.md",
+        "notes": "WK47 R1 baseline atlas + Ursina perf stress harness"
+      },
+      "rounds": {
+        "wk47_r1_baseline_atlas": {
+          "sprint_id": "wk47_unit_instancing_core",
+          "round_id": "wk47_r1_baseline_atlas",
+          "status": "done",
+          "what_i_changed": "Added tools/perf_stress_test.py: SimEngine populates warrior guild + N/2 warriors + N/2 goblins; Ursina boots with application.asset_folder forced to repo root; frames are driven via Ursina app.run() + __main__.update timing UrsinaRenderer.update(build_snapshot()) per frame (matches game loop). Prints avg/min/max ms, avg FPS, 1% low FPS (worst 1% frame-time mean), p99 ms; writes tools/perf_stress_baseline_wk47.json (last_run + rolling history). Default --warmup 30.",
+          "commands_run": [
+            {
+              "command": "python tools/perf_stress_test.py --units 200 --frames 300",
+              "exit_code": 0
+            },
+            {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            "perf_stress_sample": {
+              "command": "python tools/perf_stress_test.py --units 200 --frames 300",
+              "exit_code": 0,
+              "note": "Representative baseline on dev machine (see tools/perf_stress_baseline_wk47.json last_run)."
+            }
+          },
+          "blockers": [],
+          "recommended_next_actions": [
+            "Agent 10 (WK47 validation round): run perf_stress_test at 200/500/1000 units with instancing on/off per PM hub."
+          ]
+        }
+      }
     }
   }
 }

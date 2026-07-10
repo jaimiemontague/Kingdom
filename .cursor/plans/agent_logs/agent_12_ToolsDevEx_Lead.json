@@ -9,120 +9,6 @@
     "Structure nests rounds inside sprints to keep history organized."
   ],
   "sprints": {
-    "wk9-sim-render-tests-ui": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/wk9_sim-render_tests_ui_8f93dd8e.plan.md",
-        "notes": "WK9 final verification and pytest gate integration."
-      },
-      "rounds": {
-        "wk9_r2_verification": {
-          "round_id": "wk9_r2_verification",
-          "status": "done",
-          "what_i_changed": {
-            "files": [
-              "tools/qa_smoke.py"
-            ],
-            "summary": "Integrated pytest into the mandatory quick QA gate and re-verified tooling under WK9 sim/render separation.",
-            "details": [
-              "Added a pytest stage to `qa_smoke --quick` using `python -m pytest tests/`.",
-              "Made pytest mandatory in quick mode: nonzero pytest exit fails the gate.",
-              "Added explicit failure when `tests/` is missing to keep the unit-test gate enforceable."
-            ]
-          },
-          "how_to_test": [
-            "python tools/qa_smoke.py --quick",
-            "python tools/validate_assets.py --report",
-            "python tools/determinism_guard.py",
-            "python -c \"import tools.observe_sync, tools.qa_smoke, tools.determinism_guard, tools.capture_screenshots; print('tools_import_ok')\"",
-            "python tools/capture_screenshots.py --scenario base_overview --seed 3 --out docs/screenshots/wk9_tooling_verify/base_overview_seed3 --size 1280x720 --ticks 0"
-          ],
-          "evidence": {
-            "qa_smoke": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "Quick gate now includes pytest. Output shows `pytest (unit tests)` stage and `29 passed` before profile runs."
-            },
-            "pytest_via_gate": {
-              "command": "python -m pytest tests/",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "Executed inside qa_smoke quick; 29 tests passed in 0.15s."
-            },
-            "validate_assets": {
-              "command": "python tools/validate_assets.py --report",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "[validate_assets] SUMMARY errors=0 warns=0"
-            },
-            "determinism_guard": {
-              "command": "python tools/determinism_guard.py",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "[determinism_guard] PASS: no violations found"
-            },
-            "tool_imports": {
-              "command": "python -c \"import tools.observe_sync, tools.qa_smoke, tools.determinism_guard, tools.capture_screenshots; print('tools_import_ok')\"",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "All core tooling modules import successfully with WK9 renderer structure."
-            },
-            "capture_screenshots": {
-              "command": "python tools/capture_screenshots.py --scenario base_overview --seed 3 --out docs/screenshots/wk9_tooling_verify/base_overview_seed3 --size 1280x720 --ticks 0",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "Capture runner executed successfully and wrote manifest + 4 PNG outputs."
-            }
-          },
-          "bugs_found": [],
-          "blockers": []
-        }
-      }
-    },
-    "wk47_unit_instancing_core": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/unit_instancing_master_plan_09d73f6a.plan.md",
-        "notes": "WK47 R1 baseline atlas + Ursina perf stress harness"
-      },
-      "rounds": {
-        "wk47_r1_baseline_atlas": {
-          "sprint_id": "wk47_unit_instancing_core",
-          "round_id": "wk47_r1_baseline_atlas",
-          "status": "done",
-          "what_i_changed": "Added tools/perf_stress_test.py: SimEngine populates warrior guild + N/2 warriors + N/2 goblins; Ursina boots with application.asset_folder forced to repo root; frames are driven via Ursina app.run() + __main__.update timing UrsinaRenderer.update(build_snapshot()) per frame (matches game loop). Prints avg/min/max ms, avg FPS, 1% low FPS (worst 1% frame-time mean), p99 ms; writes tools/perf_stress_baseline_wk47.json (last_run + rolling history). Default --warmup 30.",
-          "commands_run": [
-            {
-              "command": "python tools/perf_stress_test.py --units 200 --frames 300",
-              "exit_code": 0
-            },
-            {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0
-            },
-            {
-              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "qa_smoke": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "perf_stress_sample": {
-              "command": "python tools/perf_stress_test.py --units 200 --frames 300",
-              "exit_code": 0,
-              "note": "Representative baseline on dev machine (see tools/perf_stress_baseline_wk47.json last_run)."
-            }
-          },
-          "blockers": [],
-          "recommended_next_actions": [
-            "Agent 10 (WK47 validation round): run perf_stress_test at 200/500/1000 units with instancing on/off per PM hub."
-          ]
-        }
-      }
-    },
     "wk61_playtest_polish": {
       "sprint_meta": {
         "plan_ref": ".cursor/plans/wk61_playtest_polish.plan.md",
@@ -674,6 +560,79 @@
           ],
           "follow_ups": [
             "Agent 05 or the shared gameplay owner needs to restore the missing ASHWING_BOSS_DEF export/import path so the repository-wide smoke gate can load tests/conftest.py again."
+          ]
+        }
+      }
+    },
+    "wk147_normal_difficulty_rebalance_goto_flag": {
+      "rounds": {
+        "r1_kickoff": {
+          "sprint_id": "wk147_normal_difficulty_rebalance_goto_flag",
+          "round_id": "r1_kickoff",
+          "status": "partial_known_qa_blocker",
+          "what_i_changed": [
+            "tools/screenshot_scenarios.py: added and registered wk147_goto_flag_verify with three deterministic proof shots: command bar button, live marker comparison, and HUD.show_center_error overlay.",
+            "tools/screenshot_scenarios.py: seeded a normal explore bounty and Go-To bounty near owned buildings, then clears unrelated spawned enemies/perf/wave UI noise in per-shot apply hooks without clearing the seeded bounties.",
+            "tests/test_wk147_goto_flag_scenario.py: added focused scenario registration, metadata, seeded-bounty, and overlay-hook coverage."
+          ],
+          "commands_run": [
+            {
+              "command": "python -m pytest tests/test_wk147_goto_flag.py tests/test_wk147_goto_ai.py tests/test_wk147_goto_flag_scenario.py -q",
+              "exit_code": 0,
+              "note": "17 passed, 1 warning"
+            },
+            {
+              "command": "python tools/capture_screenshots.py --scenario wk147_goto_flag_verify --seed 3 --out docs/screenshots/wk147_goto_flag_verify --size 1920x1080 --ticks 480",
+              "exit_code": 0,
+              "note": "initial capture wrote 3 PNGs; inspected and found unrelated wave/perf noise, then iterated scenario cleanup"
+            },
+            {
+              "command": "python -m pytest tests/test_wk147_goto_flag_scenario.py -q",
+              "exit_code": 0,
+              "note": "1 passed, 1 warning after capture cleanup hook changes; rerun after final string cleanup also passed"
+            },
+            {
+              "command": "python tools/capture_screenshots.py --scenario wk147_goto_flag_verify --seed 3 --out docs/screenshots/wk147_goto_flag_verify --size 1920x1080 --ticks 480",
+              "exit_code": 0,
+              "note": "final capture wrote 3 PNGs plus manifest; inspected all three final PNGs"
+            },
+            {
+              "command": "python -m pytest tests/test_wk147_goto_flag.py tests/test_wk147_goto_ai.py -q",
+              "exit_code": 0,
+              "note": "PM exact focused command: 16 passed, 1 warning"
+            },
+            {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 1,
+              "note": "determinism_guard PASS; pytest phase failed with 7 failed, 2026 passed, 5 skipped, 1 xfailed, 1 warning in 1621.31s; WK147 tests passed inside run"
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0,
+              "note": "log JSON validated after this entry was written"
+            }
+          ],
+          "evidence": {
+            "screenshots_inspected": [
+              "docs/screenshots/wk147_goto_flag_verify/wk147_goto_flag__01_command_bar_button.png",
+              "docs/screenshots/wk147_goto_flag_verify/wk147_goto_flag__02_marker_comparison.png",
+              "docs/screenshots/wk147_goto_flag_verify/wk147_goto_flag__03_center_error_overlay.png"
+            ],
+            "screenshot_verdict": "PASS: command-bar shot shows Go-To button with N hotkey; marker comparison shows normal gold $75 marker beside cyan/green GO Go-To marker near town buildings; center-error shot shows a large centered HUD error overlay reading Go-To Flag must be within 5 tiles of a player building.",
+            "manifest": "docs/screenshots/wk147_goto_flag_verify/manifest.json schema_version=1.1, relpath-only outputs",
+            "manifest_hashes": {
+              "wk147_goto_flag__01_command_bar_button.png": "a69ba99275fe5210c4e399df26d871eca1908285a18031b4c949cad331ecc6c6",
+              "wk147_goto_flag__02_marker_comparison.png": "37070fd4282ef3fba9c56f78487c943f0675db11221815c6ad825e17e238c7cd",
+              "wk147_goto_flag__03_center_error_overlay.png": "be41a7f040cf2476c689ff8b9ad2e113a388562c34a5c7f0a6296548b5e8b590"
+            },
+            "focused_tests": "WK147 Go-To mechanics/AI command passed; new screenshot scenario test passed.",
+            "qa_smoke": "Still red from out-of-scope older failures; determinism_guard passed and all WK147 tests passed during the smoke run."
+          },
+          "blockers": [
+            "python tools/qa_smoke.py --quick exits 1 from out-of-scope failures: tests/test_wk126_quest_soak.py::test_soak_heroes_accept_quests_over_time; tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay; tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop; tests/test_wk139_boss_encounters.py::test_warchief_banner_phase_transitions_to_rally_and_reinforces_when_thin; tests/test_wk139_boss_ui.py::test_boss_status_panel_renders_and_saves_png; tests/test_wk139_elite_affixes.py::test_banner_bearer_ironhide_frenzied_apply_spawn_time_effects; tests/test_wk65_engine_sim_hero_characterization.py::test_deterministic_sim_digest_matches_baseline."
+          ],
+          "follow_ups": [
+            "PM/owning agents should continue routing the seven existing qa_smoke failures; no additional Agent 12 screenshot tooling follow-up is required for WK147 visual proof."
           ]
         }
       }
