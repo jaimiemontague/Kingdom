@@ -9,77 +9,6 @@
     "Structure nests rounds inside sprints to keep history organized."
   ],
   "sprints": {
-    "wk61_playtest_polish": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/wk61_playtest_polish.plan.md",
-        "notes": "WK61 playtest polish — Agent 12 owns Ursina capture scenarios for hold-G tax overlay evidence."
-      },
-      "rounds": {
-        "wk61_r10_v159_economy_pacing_ux": {
-          "sprint_id": "wk61_playtest_polish",
-          "round_id": "wk61_r10_v159_economy_pacing_ux",
-          "round_meta": {
-            "wave": 2,
-            "build_target": "hold-G tax overlay Ursina capture scenario for Agent 11 sign-off",
-            "plan_ref": ".cursor/plans/wk61_r10_v1.5.9_9ecaca05.plan.md"
-          },
-          "status": "done",
-          "what_i_changed": {
-            "summary": "Added WK61 R10 hold-G Ursina capture tooling: patch seeds tax gold + forces G held (clone of R7), screenshot_scenarios entry wk61_hold_g_tax_overlay with WK60 starting buildings, and run_ursina_capture_once.py --scenario/--ticks/--out wiring.",
-            "files_created": [
-              "tools/wk61_r10_capture_patch.py"
-            ],
-            "files_modified": [
-              "tools/screenshot_scenarios.py",
-              "tools/run_ursina_capture_once.py"
-            ]
-          },
-          "commands_run": [
-            {
-              "cmd": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "notes": "PASS"
-            },
-            {
-              "cmd": "python tools/run_ursina_capture_once.py --scenario wk61_hold_g_tax_overlay --ticks 5400 --out docs/screenshots/wk61_r10_hold_g",
-              "exit_code": 0,
-              "notes": "PNG saved; patch seeded tax on house, marketplace, ranger_guild, rogue_guild, warrior_guild, wizard_guild"
-            },
-            {
-              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
-              "exit_code": 0,
-              "notes": "Log JSON validated"
-            }
-          ],
-          "evidence": {
-            "qa_smoke": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "ursina_capture": {
-              "command": "python tools/run_ursina_capture_once.py --scenario wk61_hold_g_tax_overlay --ticks 5400 --out docs/screenshots/wk61_r10_hold_g",
-              "exit_code": 0,
-              "png": "docs/screenshots/wk61_r10_hold_g/hold_g_tax_overlay_20260523_134524_910.png",
-              "seeded_tax_types": [
-                "house",
-                "marketplace",
-                "ranger_guild",
-                "rogue_guild",
-                "warrior_guild",
-                "wizard_guild"
-              ],
-              "visual_note": "Wide overview capture; Agent 11 should confirm multiple building dollar labels visible (Agent 03 overlay may need zoom or camera framing if absent)."
-            }
-          },
-          "blockers": [],
-          "follow_ups": [
-            "Agent 11: inspect docs/screenshots/wk61_r10_hold_g/ for multiple building dollar labels (including dollar-zero acceptable per R10 spec)",
-            "If labels not visible in capture PNG, consult Agent 03 on overlay sync timing or camera zoom for scenario"
-          ]
-        }
-      }
-    },
     "wk65_round0_deslop_foundation": {
       "sprint_meta": {
         "plan_ref": ".cursor/plans/wk65_round0_deslop_foundation.plan.md",
@@ -633,6 +562,129 @@
           ],
           "follow_ups": [
             "PM/owning agents should continue routing the seven existing qa_smoke failures; no additional Agent 12 screenshot tooling follow-up is required for WK147 visual proof."
+          ]
+        }
+      }
+    },
+    "wk148_ranger_rest_stability_monster_damage": {
+      "rounds": {
+        "r1_repro_fix_balance_qa": {
+          "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+          "round_id": "r1_repro_fix_balance_qa",
+          "status": "repro_complete_gate_output_detached",
+          "what_i_changed": [
+            "tools/observe_sync.py: added deterministic ranger_guild_rest_stability setup with one injured ranger and a damaged-but-not-under-attack Rangers Guild; samples sim time, position/displacement, state, HP, damage-since-home, target/target-position, inside building, home building, and damaged/under-attack status at 60 Hz.",
+            "tools/observe_sync.py: added rolling one-second counters for inside toggles, state toggles, >=0.75-tile rest snaps, and >1.25-tile teleport violations; --qa fails on rapid oscillation and also requires a valid enter/heal/exit lifecycle; --trace-out preserves all samples as JSON.",
+            "tools/screenshot_scenarios.py: added ranger_guild_rest_stability as a nine-frame one-tick temporal capture; per-frame manifest metadata records state, inside flag, position, HP, and guild safety state.",
+            "docs/screenshots/wk148_ranger_rest_stability: generated the PM-requested rolling capture plus ranger_rest_trace_seed3_pre_fix.json; preserved an immutable byte-identical pre-fix PNG sequence under pre_fix/.",
+            ".cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json: added this exact WK148 sprint/round entry. No gameplay, AI, balance, asset, version, changelog, git commit, or push changes were made."
+          ],
+          "how_to_test": [
+            "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_after_fix.json",
+            "python tools/observe_sync.py --seconds 8 --seed 1 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
+            "python tools/observe_sync.py --seconds 8 --seed 7 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
+            "python tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability --size 1920x1080 --ticks 480",
+            "python tools/qa_smoke.py --quick"
+          ],
+          "commands_run": [
+            {
+              "command": "python -m py_compile tools/observe_sync.py tools/screenshot_scenarios.py tools/capture_screenshots.py",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            {
+              "command": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json",
+              "exit_code": 1,
+              "status": "EXPECTED_PRE_FIX_FAIL",
+              "note": "Observed 60 entries, 60 exits, 120 inside toggles, 120 one-tile rest snaps, max 40 toggles/snaps in one second, and zero HP healed."
+            },
+            {
+              "command": "python tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability --size 1920x1080 --ticks 480",
+              "exit_code": 0,
+              "status": "PASS_AFTER_ONE_VISUAL_ITERATION",
+              "note": "Initial capture exposed fog variation between temporal frames; scenario apply hook was updated to restore full visibility, final command wrote nine clean PNGs and manifest."
+            },
+            {
+              "command": "python tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability/pre_fix --size 1920x1080 --ticks 480",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Preserved nine pre-fix PNGs whose hashes match the inspected rolling captures byte-for-byte."
+            },
+            {
+              "command": "python tools/observe_sync.py --seconds 2 --seed 3 --heroes 1 --scenario inside_combat_repro --qa --log-every 120",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Existing observer scenario still runs after the setup signature extension."
+            },
+            {
+              "command": "python tools/determinism_guard.py",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": null,
+              "status": "NATURAL_COMPLETION_OUTPUT_DETACHED",
+              "note": "The underlying qa_smoke process and its pytest child continued after the output-wait attachment was closed. Independent process monitoring confirmed natural progression through full pytest, WK131 soak, WK137 balance probe, and observe_sync profiles before exit. Final output/exit code was unavailable because the original stream had detached; PM directed Agent 12 not to rerun the long suite, and Agent 11 owns the authoritative final gate."
+            },
+            {
+              "command": "python -m json.tool docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json; python -m json.tool docs/screenshots/wk148_ranger_rest_stability/manifest.json; git diff --check -- tools/observe_sync.py tools/screenshot_scenarios.py",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Validated after the exact WK148 sprint/round entry was written."
+            }
+          ],
+          "evidence": {
+            "root_cause_handoff": "The trace holds home damaged=1 and under_attack=0. ai/basic_ai.py BasicAI.handle_resting ejects whenever rest_building.is_damaged, while game/entities/hero_rest.py can_rest_at_home only rejects is_under_attack. Therefore each safe re-entry is followed by an unconditional chip-damage ejection and a one-tile pop-out, repeating every three ticks until stuck recovery diverts the ranger. Agent 12 did not edit either owner file.",
+            "pre_fix_trace": "docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json",
+            "pre_fix_trace_sha256": "d328f4354ef66504ae70e022280489be6ad5b0c4c97ad638eb522233fb1f20a9",
+            "pre_fix_counters": {
+              "rest_entries": 60,
+              "rest_exits": 60,
+              "rest_inside_toggles": 120,
+              "rest_state_toggles": 182,
+              "rest_position_snaps": 120,
+              "rest_teleport_violations": 0,
+              "max_inside_toggles_1s": 40,
+              "max_state_toggles_1s": 60,
+              "max_position_snaps_1s": 40,
+              "rest_heal_delta": 0,
+              "rest_rapid_oscillation_events": 1
+            },
+            "trace_excerpt": [
+              "tick=0001 sim_ms=00016 pos=(3808.0,4256.0) disp_tiles=1.00 state=RESTING hp=48/60 inside=1 damaged=1 under_attack=0",
+              "tick=0002 sim_ms=00033 pos=(3840.0,4256.0) disp_tiles=1.00 state=IDLE hp=48/60 inside=0 damaged=1 under_attack=0",
+              "tick=0004 sim_ms=00066 pos=(3808.0,4256.0) disp_tiles=1.00 state=RESTING hp=48/60 inside=1 damaged=1 under_attack=0",
+              "tick=0005 sim_ms=00083 pos=(3840.0,4256.0) disp_tiles=1.00 state=IDLE hp=48/60 inside=0 damaged=1 under_attack=0"
+            ],
+            "screenshots_inspected": [
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__01.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__02.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__03.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__04.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__05.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__06.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__07.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__08.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__09.png"
+            ],
+            "screenshot_verdict": "Final inspected sequence visibly alternates outside ranger, hidden inside ranger, and outside ranger again at one-tick spacing. Manifest states repeat IDLE/outside -> MOVING/outside -> RESTING/inside, and HP remains 48/60. Frames 01/04/07 share hash a83bc50e..., 02/05/08 share 406bd510..., and 03/06/09 share e0a6a582..., proving the three-state visual loop repeats exactly.",
+            "preserved_pre_fix_capture": "docs/screenshots/wk148_ranger_rest_stability/pre_fix/manifest.json",
+            "preserved_pre_fix_manifest_sha256": "5d1948a313a826970d945dd7ae89d0a951ed6648feb9b1e8b242580a95fd7733",
+            "artifact_validation": "Trace JSON, rolling manifest JSON, py_compile, determinism_guard, existing inside_combat observer scenario, and git diff --check all exited 0."
+          },
+          "blockers": [
+            "python tools/qa_smoke.py --quick ran through its full profile and exited naturally, but its final output/exit code was unavailable after the original output attachment detached. Agent 11 must collect the authoritative final gate result after owner fixes."
+          ],
+          "follow_ups": [
+            "Agent 06: use the root-cause handoff above; the owner fix should align BasicAI.handle_resting with the is_under_attack safety contract rather than ejecting for permanent chip damage, then run the exact seed-3 observer command.",
+            "Agent 05: complete any hero-owner integration only if Agent 06 finds the repair crosses into game/entities; do not weaken the observer thresholds while implementing the separately assigned monster damage pass.",
+            "Agent 11: run the exact observer for seeds 1, 3, and 7. Expected after fix: one entry, one exit, at least 10 HP healed, zero rapid-oscillation flag, zero teleport violations, and command exit 0; then overwrite only the rolling capture directory, not pre_fix/."
           ]
         }
       }

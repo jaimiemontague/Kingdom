@@ -7,6 +7,16 @@ import pygame
 from game.graphics.font_cache import get_font
 
 
+_GOTO_FLAG_OUTLINE = (0, 70, 65)
+_GOTO_FLAG_FILL = (34, 235, 204)
+_GOTO_FLAG_ACCENT = (110, 255, 120)
+_GOTO_LABEL_COLOR = (210, 255, 245)
+
+
+def _is_goto_bounty(bounty: object) -> bool:
+    return str(getattr(bounty, "bounty_type", "explore") or "explore").lower() == "goto"
+
+
 class BountyRenderer:
     """Render-only bounty marker rendering.
 
@@ -41,43 +51,95 @@ class BountyRenderer:
             entry = {}
             self._cache[bid] = entry
 
+        is_goto = _is_goto_bounty(bounty)
+        pole_dark = _GOTO_FLAG_OUTLINE if is_goto else (80, 50, 25)
+        pole_mid = (0, 136, 116) if is_goto else (139, 90, 43)
         pygame.draw.line(
             surface,
-            (80, 50, 25),
+            pole_dark,
             (screen_x, screen_y),
             (screen_x, screen_y - 30),
             5,
         )
         pygame.draw.line(
             surface,
-            (139, 90, 43),
+            pole_mid,
             (screen_x, screen_y),
             (screen_x, screen_y - 30),
             3,
         )
 
-        flag_points = [
-            (screen_x, screen_y - 30),
-            (screen_x + 20, screen_y - 25),
-            (screen_x, screen_y - 20),
-        ]
-        pygame.draw.polygon(surface, (100, 80, 0), flag_points)
-        pygame.draw.polygon(surface, (255, 215, 0), flag_points)
+        if is_goto:
+            flag_outline = [
+                (screen_x, screen_y - 34),
+                (screen_x + 24, screen_y - 30),
+                (screen_x + 24, screen_y - 20),
+                (screen_x + 12, screen_y - 24),
+                (screen_x, screen_y - 18),
+            ]
+            flag_points = [
+                (screen_x + 1, screen_y - 32),
+                (screen_x + 21, screen_y - 29),
+                (screen_x + 21, screen_y - 22),
+                (screen_x + 12, screen_y - 25),
+                (screen_x + 1, screen_y - 20),
+            ]
+            pygame.draw.polygon(surface, _GOTO_FLAG_OUTLINE, flag_outline)
+            pygame.draw.polygon(surface, _GOTO_FLAG_FILL, flag_points)
+            pygame.draw.line(
+                surface,
+                _GOTO_FLAG_ACCENT,
+                (screen_x + 4, screen_y - 26),
+                (screen_x + 16, screen_y - 26),
+                2,
+            )
+            pygame.draw.polygon(
+                surface,
+                _GOTO_FLAG_OUTLINE,
+                [
+                    (screen_x - 5, screen_y - 5),
+                    (screen_x, screen_y - 10),
+                    (screen_x + 5, screen_y - 5),
+                    (screen_x, screen_y),
+                ],
+            )
+            pygame.draw.polygon(
+                surface,
+                _GOTO_FLAG_ACCENT,
+                [
+                    (screen_x - 3, screen_y - 5),
+                    (screen_x, screen_y - 8),
+                    (screen_x + 3, screen_y - 5),
+                    (screen_x, screen_y - 2),
+                ],
+            )
+        else:
+            flag_points = [
+                (screen_x, screen_y - 30),
+                (screen_x + 20, screen_y - 25),
+                (screen_x, screen_y - 20),
+            ]
+            pygame.draw.polygon(surface, (100, 80, 0), flag_points)
+            pygame.draw.polygon(surface, (255, 215, 0), flag_points)
 
         font = get_font(16)
         reward_val = int(getattr(bounty, "reward", 0) or 0)
         cached_surf = entry.get("reward_surf")
         cached_rect = entry.get("reward_rect")
-        if entry.get("reward_val") != reward_val or cached_surf is None:
+        reward_label = "GO" if is_goto else f"${reward_val}"
+        reward_color = _GOTO_LABEL_COLOR if is_goto else (255, 255, 255)
+        reward_key = (reward_label, reward_color)
+        if entry.get("reward_key") != reward_key or cached_surf is None:
             entry["reward_val"] = reward_val
-            cached_surf = font.render(f"${reward_val}", True, (255, 255, 255))
+            entry["reward_key"] = reward_key
+            cached_surf = font.render(reward_label, True, reward_color)
             cached_rect = cached_surf.get_rect(center=(0, 0))
             entry["reward_surf"] = cached_surf
             entry["reward_rect"] = cached_rect
 
         if cached_surf is not None and cached_rect is not None:
             rect = cached_rect.copy()
-            rect.center = (screen_x + 10, screen_y - 35)
+            rect.center = (screen_x + (13 if is_goto else 10), screen_y - (38 if is_goto else 35))
             surface.blit(cached_surf, rect)
 
         responders = int(getattr(bounty, "responders", getattr(bounty, "ui_responders", 0)) or 0)

@@ -13,12 +13,13 @@ Usage:
 import os
 import sys
 import argparse
+import json
 import math
 import random
 import subprocess
 import sys
 import time
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 
 # Headless pygame setup (safe for CI / no-window environments)
@@ -159,6 +160,7 @@ def _scenario_setup(
     heroes: list,
     buildings: list,
     enemies: list,
+    peasants: list,
     bounty_system: BountySystem,
     castle,
     market,
@@ -187,6 +189,57 @@ def _scenario_setup(
                 gx, gy = world.world_to_grid(float(h.x), float(h.y))
                 ex, ey = world.grid_to_world(gx + 1, gy)
                 enemies.append(Goblin(ex + TILE_SIZE / 2, ey + TILE_SIZE / 2))
+        return
+
+    if scenario == "ranger_guild_rest_stability":
+        # WK148: reproduce the player-visible ranger flicker without relying on
+        # combat timing. A previously damaged (but no longer under-attack)
+        # guild is safe to enter. The pre-fix resting handler nevertheless
+        # ejects the ranger merely because the guild has permanent chip damage,
+        # creating an enter/exit loop several times per second.
+        ranger_guild = next(
+            (
+                b
+                for b in buildings
+                if str(getattr(getattr(b, "building_type", None), "value", getattr(b, "building_type", "")))
+                == "ranger_guild"
+            ),
+            None,
+        )
+        if ranger_guild is None:
+            return
+
+        # Keep terrain around the guild deterministic and traversable.
+        width, height = getattr(ranger_guild, "size", (2, 2))
+        for gy in range(int(ranger_guild.grid_y) - 3, int(ranger_guild.grid_y) + int(height) + 4):
+            for gx in range(int(ranger_guild.grid_x) - 3, int(ranger_guild.grid_x) + int(width) + 4):
+                world.set_tile(gx, gy, TileType.GRASS)
+
+        ranger_guild.hp = max(1, int(getattr(ranger_guild, "max_hp", 200)) - 40)
+        ranger_guild.last_damage_time_ms = None
+
+        ranger = Hero(
+            float(ranger_guild.center_x) + float(TILE_SIZE),
+            float(ranger_guild.center_y),
+            hero_class="ranger",
+        )
+        ranger.name = "WK148 Trace Ranger"
+        ranger.debug_id = "wk148-ranger"
+        ranger.home_building = ranger_guild
+        ranger.hp = max(1, int(ranger.max_hp) - 12)
+        ranger.hp_when_left_home = int(ranger.max_hp)
+        ranger.damage_since_left_home = 12
+        ranger.gold = 120
+        ranger.state = ranger.state.IDLE
+        ranger.target = None
+        ranger.target_position = None
+        heroes[:] = [ranger]
+        enemies.clear()
+        peasants.clear()
+        try:
+            bounty_system.bounties.clear()
+        except Exception:
+            pass
         return
 
 
@@ -286,6 +339,7 @@ def main() -> int:
             "intent_bounty",
             "hero_stuck_repro",
             "inside_combat_repro",
+            "ranger_guild_rest_stability",
             "interior_view",
             "quest_panel",
             "conversation",
@@ -297,6 +351,12 @@ def main() -> int:
     ap.add_argument("--realtime", action="store_true", help="run the sim in (approx) real time so pygame ticks/cooldowns advance")
     ap.add_argument("--llm", action="store_true", help="enable LLM brain (mock provider) to observe decisions")
     ap.add_argument("--qa", action="store_true", help="enable QA assertions (nonzero exit on failure)")
+    ap.add_argument(
+        "--trace-out",
+        type=str,
+        default="",
+        help="optional JSON trace artifact path (relative paths resolve from repo root)",
+    )
     ap.add_argument("--qa-warmup-ticks", type=int, default=240, help="wait N ticks before starting QA assertions")
     ap.add_argument(
         "--speed-multiplier",
@@ -407,7 +467,7 @@ def main() -> int:
         place_intent_bounty_scenario(bounty_system=bounty_system, castle=castle, seed=int(args.seed))
 
     # WK2 deterministic repro scenarios (tools-only setup).
-    if args.scenario in ("hero_stuck_repro", "inside_combat_repro"):
+    if args.scenario in ("hero_stuck_repro", "inside_combat_repro", "ranger_guild_rest_stability"):
         _scenario_setup(
             scenario=str(args.scenario),
             seed=int(args.seed),
@@ -415,6 +475,7 @@ def main() -> int:
             heroes=heroes,
             buildings=buildings,
             enemies=enemies,
+            peasants=peasants,
             bounty_system=bounty_system,
             castle=castle,
             market=market,
@@ -480,7 +541,21 @@ def main() -> int:
     qa_seen_bounty_target = False
 
     # WK2 scenario counters (deterministic repro harness).
-    scenario_counters = {"stuck_events": 0, "unstuck_attempts": 0, "inside_attack_blocks": 0, "max_stuck_ms": 0}
+    scenario_counters = {
+        "stuck_events": 0,
+        "unstuck_attempts": 0,
+        "inside_attack_blocks": 0,
+        "max_stuck_ms": 0,
+        "rest_entries": 0,
+        "rest_exits": 0,
+        "rest_inside_toggles": 0,
+        "rest_state_toggles": 0,
+        "rest_position_snaps": 0,
+        "rest_teleport_violations": 0,
+        "max_inside_toggles_1s": 0,
+        "max_state_toggles_1s": 0,
+        "max_position_snaps_1s": 0,
+    }
     _prev_stuck_active: dict[int, bool] = {}
     _prev_unstuck_attempts: dict[int, int] = {}
     _any_can_attack_field = False
@@ -489,6 +564,125 @@ def main() -> int:
     # wk12 Chronos: occupancy QA (conditional on Building having occupants or heroes_resting).
     _prev_hero_inside: dict[int, object] = {}  # id(hero) -> building or None
     qa_occupancy_violations: list[str] = []
+
+    # WK148 ranger-rest temporal trace. Samples are taken after every 60 Hz sim
+    # update. Three or more inside/outside toggles or >=0.75-tile position snaps
+    # in a rolling second is rapid oscillation; a normal entry and eventual exit
+    # are allowed. A >1.25-tile single-tick jump is a separate teleport fault.
+    ranger_rest_hero = heroes[0] if str(args.scenario) == "ranger_guild_rest_stability" and heroes else None
+    ranger_rest_initial_hp = int(getattr(ranger_rest_hero, "hp", 0)) if ranger_rest_hero is not None else 0
+    ranger_rest_samples: list[dict] = []
+    ranger_rest_prev: dict | None = None
+    ranger_rest_inside_toggle_ticks: deque[int] = deque()
+    ranger_rest_state_toggle_ticks: deque[int] = deque()
+    ranger_rest_position_snap_ticks: deque[int] = deque()
+
+    def _building_type_label(building) -> str:
+        raw = getattr(building, "building_type", "") if building is not None else ""
+        return str(getattr(raw, "value", raw) or "-")
+
+    def _target_position_label(target_position) -> str:
+        if not isinstance(target_position, (tuple, list)) or len(target_position) < 2:
+            return "-"
+        return f"({float(target_position[0]):.1f},{float(target_position[1]):.1f})"
+
+    def _sample_ranger_rest(tick: int, sim_ms: int) -> None:
+        nonlocal ranger_rest_prev
+        hero = ranger_rest_hero
+        if hero is None:
+            return
+
+        state_name = str(getattr(getattr(hero, "state", None), "name", getattr(hero, "state", "?")))
+        inside = bool(getattr(hero, "is_inside_building", False))
+        inside_building = getattr(hero, "inside_building", None)
+        home = getattr(hero, "home_building", None)
+        x = float(getattr(hero, "x", 0.0))
+        y = float(getattr(hero, "y", 0.0))
+        displacement_tiles = 0.0
+        if ranger_rest_prev is not None:
+            displacement_tiles = math.hypot(x - float(ranger_rest_prev["x"]), y - float(ranger_rest_prev["y"])) / float(TILE_SIZE)
+
+        sample = {
+            "tick": int(tick),
+            "sim_time_ms": int(sim_ms),
+            "x": x,
+            "y": y,
+            "displacement_tiles": displacement_tiles,
+            "state": state_name,
+            "hp": int(getattr(hero, "hp", 0)),
+            "max_hp": int(getattr(hero, "max_hp", 0)),
+            "damage_since_left_home": int(getattr(hero, "damage_since_left_home", 0)),
+            "target": hero_target_label(hero),
+            "target_position": list(getattr(hero, "target_position", None) or []),
+            "inside": inside,
+            "inside_building": _building_type_label(inside_building),
+            "home_building": _building_type_label(home),
+            "home_is_damaged": bool(getattr(home, "is_damaged", False)) if home is not None else False,
+            "home_is_under_attack": bool(getattr(home, "is_under_attack", False)) if home is not None else False,
+        }
+
+        changed = ranger_rest_prev is None
+        if ranger_rest_prev is not None:
+            if inside != bool(ranger_rest_prev["inside"]):
+                changed = True
+                scenario_counters["rest_inside_toggles"] += 1
+                if inside:
+                    scenario_counters["rest_entries"] += 1
+                else:
+                    scenario_counters["rest_exits"] += 1
+                ranger_rest_inside_toggle_ticks.append(int(tick))
+
+            if state_name != str(ranger_rest_prev["state"]):
+                changed = True
+                scenario_counters["rest_state_toggles"] += 1
+                ranger_rest_state_toggle_ticks.append(int(tick))
+
+            rest_related_snap = displacement_tiles >= 0.75 and (
+                inside != bool(ranger_rest_prev["inside"])
+                or state_name == "RESTING"
+                or str(ranger_rest_prev["state"]) == "RESTING"
+            )
+            if rest_related_snap:
+                changed = True
+                scenario_counters["rest_position_snaps"] += 1
+                ranger_rest_position_snap_ticks.append(int(tick))
+            if displacement_tiles > 1.25:
+                scenario_counters["rest_teleport_violations"] += 1
+
+        for window in (
+            ranger_rest_inside_toggle_ticks,
+            ranger_rest_state_toggle_ticks,
+            ranger_rest_position_snap_ticks,
+        ):
+            while window and int(tick) - int(window[0]) >= 60:
+                window.popleft()
+        scenario_counters["max_inside_toggles_1s"] = max(
+            int(scenario_counters["max_inside_toggles_1s"]), len(ranger_rest_inside_toggle_ticks)
+        )
+        scenario_counters["max_state_toggles_1s"] = max(
+            int(scenario_counters["max_state_toggles_1s"]), len(ranger_rest_state_toggle_ticks)
+        )
+        scenario_counters["max_position_snaps_1s"] = max(
+            int(scenario_counters["max_position_snaps_1s"]), len(ranger_rest_position_snap_ticks)
+        )
+
+        ranger_rest_samples.append(sample)
+        # Keep console evidence readable: print every transition during the
+        # first half-second (enough to expose repeated flicker), then one sample
+        # per second. The JSON artifact retains every 60 Hz sample.
+        if (changed and int(tick) < 30) or int(tick) % 60 == 0:
+            print(
+                "[ranger-rest] sample"
+                f" tick={int(tick):04d} sim_ms={int(sim_ms):05d}"
+                f" pos=({x:.1f},{y:.1f}) disp_tiles={displacement_tiles:.2f}"
+                f" state={state_name} hp={sample['hp']}/{sample['max_hp']}"
+                f" damage_since_left_home={sample['damage_since_left_home']}"
+                f" target={sample['target']} target_pos={_target_position_label(sample['target_position'])}"
+                f" inside={int(inside)} inside_building={sample['inside_building']}"
+                f" home={sample['home_building']} damaged={int(sample['home_is_damaged'])}"
+                f" under_attack={int(sample['home_is_under_attack'])}"
+            )
+        ranger_rest_prev = sample
 
     def _hero_intent_label(h) -> str:
         # Prefer new explicit intent if present.
@@ -563,6 +757,9 @@ def main() -> int:
             h.update(sim_dt, game_state)
         for p in peasants:
             p.update(sim_dt, game_state)
+
+        if str(args.scenario) == "ranger_guild_rest_stability":
+            _sample_ranger_rest(t, int(now_ms()))
 
         # Populate bounty contract fields (responders/tier) before any claims/cleanup so QA can observe >0.
         if hasattr(bounty_system, "update_ui_metrics"):
@@ -762,6 +959,38 @@ def main() -> int:
     # Restore default time behavior for any subsequent runs in the same Python process.
     set_sim_now_ms(None)
 
+    if ranger_rest_hero is not None:
+        final_hp = int(getattr(ranger_rest_hero, "hp", 0))
+        scenario_counters["rest_heal_delta"] = final_hp - int(ranger_rest_initial_hp)
+        rapid = (
+            int(scenario_counters["max_inside_toggles_1s"]) >= 3
+            or int(scenario_counters["max_position_snaps_1s"]) >= 3
+            or int(scenario_counters["max_state_toggles_1s"]) >= 5
+        )
+        scenario_counters["rest_rapid_oscillation_events"] = int(rapid)
+        if str(args.trace_out).strip():
+            trace_path = Path(str(args.trace_out).strip())
+            if not trace_path.is_absolute():
+                trace_path = PROJECT_ROOT / trace_path
+            trace_path.parent.mkdir(parents=True, exist_ok=True)
+            trace_payload = {
+                "schema_version": "1.0",
+                "scenario": str(args.scenario),
+                "seed": int(args.seed),
+                "sample_hz": 60,
+                "thresholds": {
+                    "rapid_inside_toggles_per_1s": 3,
+                    "rapid_state_toggles_per_1s": 5,
+                    "rapid_position_snaps_per_1s": 3,
+                    "position_snap_tiles": 0.75,
+                    "teleport_tiles_per_tick": 1.25,
+                },
+                "summary": dict(scenario_counters),
+                "samples": ranger_rest_samples,
+            }
+            trace_path.write_text(json.dumps(trace_payload, indent=2), encoding="utf-8")
+            print(f"[ranger-rest] trace={trace_path}")
+
     if args.qa:
         failed = False
         # If the run is configured with bounties, require existence + at least one responder.
@@ -794,6 +1023,31 @@ def main() -> int:
         if str(args.scenario) == "inside_combat_repro" and _any_can_attack_field:
             if int(scenario_counters.get("inside_attack_blocks", 0)) <= 0:
                 print("[qa] FAIL: inside_combat_repro expected >=1 inside_attack_blocks when can_attack field exists")
+                failed = True
+
+        if str(args.scenario) == "ranger_guild_rest_stability":
+            if int(scenario_counters.get("rest_rapid_oscillation_events", 0)) > 0:
+                print(
+                    "[qa] FAIL: ranger_guild_rest_stability observed rapid rest oscillation"
+                    f" (max_inside_toggles_1s={int(scenario_counters.get('max_inside_toggles_1s', 0))},"
+                    f" max_state_toggles_1s={int(scenario_counters.get('max_state_toggles_1s', 0))},"
+                    f" max_position_snaps_1s={int(scenario_counters.get('max_position_snaps_1s', 0))})"
+                )
+                failed = True
+            if int(scenario_counters.get("rest_teleport_violations", 0)) > 0:
+                print("[qa] FAIL: ranger_guild_rest_stability observed >1.25-tile single-tick teleport")
+                failed = True
+            if int(scenario_counters.get("rest_entries", 0)) < 1:
+                print("[qa] FAIL: ranger_guild_rest_stability expected the ranger to enter the guild")
+                failed = True
+            if int(scenario_counters.get("rest_exits", 0)) < 1:
+                print("[qa] FAIL: ranger_guild_rest_stability expected the healed ranger to exit the guild")
+                failed = True
+            if int(scenario_counters.get("rest_heal_delta", 0)) < 10:
+                print("[qa] FAIL: ranger_guild_rest_stability expected at least 10 HP healed")
+                failed = True
+            if bool(getattr(ranger_rest_hero, "is_inside_building", False)):
+                print("[qa] FAIL: ranger_guild_rest_stability ranger remained inside after the lifecycle window")
                 failed = True
 
         # wk12 Chronos: occupancy assertions (Inn or base Building occupants).
@@ -836,6 +1090,17 @@ def main() -> int:
                 f" unstuck_attempts={int(scenario_counters.get('unstuck_attempts', 0))}"
                 f" inside_attack_blocks={int(scenario_counters.get('inside_attack_blocks', 0))}"
                 f" max_stuck_ms={int(scenario_counters.get('max_stuck_ms', 0))}"
+                f" rest_entries={int(scenario_counters.get('rest_entries', 0))}"
+                f" rest_exits={int(scenario_counters.get('rest_exits', 0))}"
+                f" rest_inside_toggles={int(scenario_counters.get('rest_inside_toggles', 0))}"
+                f" rest_state_toggles={int(scenario_counters.get('rest_state_toggles', 0))}"
+                f" rest_position_snaps={int(scenario_counters.get('rest_position_snaps', 0))}"
+                f" rest_teleport_violations={int(scenario_counters.get('rest_teleport_violations', 0))}"
+                f" max_inside_toggles_1s={int(scenario_counters.get('max_inside_toggles_1s', 0))}"
+                f" max_state_toggles_1s={int(scenario_counters.get('max_state_toggles_1s', 0))}"
+                f" max_position_snaps_1s={int(scenario_counters.get('max_position_snaps_1s', 0))}"
+                f" rest_heal_delta={int(scenario_counters.get('rest_heal_delta', 0))}"
+                f" rest_rapid_oscillation_events={int(scenario_counters.get('rest_rapid_oscillation_events', 0))}"
             )
         except Exception:
             pass

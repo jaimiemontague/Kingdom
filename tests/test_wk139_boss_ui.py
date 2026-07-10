@@ -131,7 +131,7 @@ def _make_engine_with_boss_ui_state() -> GameEngine:
         now_ms=1000,
     )
 
-    boss.take_damage(30)
+    boss.take_damage(int(boss.max_hp * 0.5) + 1)
     set_sim_now_ms(2000)
     ctx = SystemContext(
         heroes=list(engine.sim.heroes),

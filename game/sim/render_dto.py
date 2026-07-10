@@ -143,6 +143,7 @@ class BountyDTO:
     reward: int
     responders: int
     attractiveness_tier: str  # "low" | "med" | "high"
+    bounty_type: str = "explore"
 
 
 # ---------------------------------------------------------------------------
@@ -273,4 +274,5 @@ def bounty_dto_from(b: object) -> BountyDTO:
         reward=int(getattr(b, "reward", 0) or 0),
         responders=responders,
         attractiveness_tier=tier,
+        bounty_type=str(getattr(b, "bounty_type", "explore") or "explore"),
     )

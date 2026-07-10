@@ -125,6 +125,8 @@ def handle_mousedown(ih: "InputHandler", event):
                 # WK135: inventory window — modal click consumed / open request.
                 if action == "inventory_click":
                     return
+                if action == "quest_tracker_click":
+                    return
                 if isinstance(action, dict) and action.get("type") == "open_inventory":
                     hero = action.get("hero")
                     inv = getattr(c.hud, "inventory_panel", None)
@@ -182,6 +184,9 @@ def handle_mousedown(ih: "InputHandler", event):
                     return
                 if action == "place_bounty":
                     c.place_bounty()
+                    return
+                if action == "place_goto_flag":
+                    c.place_goto_flag()
                     return
         except Exception:
             pass

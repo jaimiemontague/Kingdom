@@ -5,7 +5,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from config import BOUNTY_BLACK_FOG_DISTANCE_PENALTY, TILE_SIZE
+from config import (
+    BOUNTY_BLACK_FOG_DISTANCE_PENALTY,
+    GOTO_FLAG_ATTRACT_RADIUS_TILES,
+    GOTO_FLAG_STRONG_RADIUS_TILES,
+    TILE_SIZE,
+)
 from game.entities.hero import HeroState
 from game.sim.direct_prompt_commit import DIRECT_PROMPT_TARGET_TYPE
 from game.sim.hero_guardrails_tunables import BOUNTY_COMMIT_WINDOW_S
@@ -186,6 +191,25 @@ def score_bounty(
     except Exception:
         dist_tiles = 10.0
 
+    btype = getattr(bounty, "bounty_type", "explore")
+    if btype == "goto":
+        if getattr(hero, "state", None) in (HeroState.FIGHTING, HeroState.RETREATING):
+            return -1.0
+
+        strong_radius = max(0.1, float(GOTO_FLAG_STRONG_RADIUS_TILES))
+        attract_radius = max(strong_radius + 0.1, float(GOTO_FLAG_ATTRACT_RADIUS_TILES))
+        if dist_tiles > attract_radius:
+            return -1.0 - min(1.0, (dist_tiles - attract_radius) * 0.05)
+
+        risk = float(bounty.estimate_risk(enemies)) if hasattr(bounty, "estimate_risk") else 0.0
+        if dist_tiles <= strong_radius:
+            proximity = 1.0 - max(0.0, dist_tiles) / strong_radius
+            base = 1.6 + 0.9 * proximity
+        else:
+            falloff = (dist_tiles - strong_radius) / (attract_radius - strong_radius)
+            base = 0.65 - 0.45 * max(0.0, min(1.0, falloff))
+        return base - 0.35 * risk
+
     # WK6: Check if bounty is in black fog and apply distance penalty (uncertainty), but never exclude.
     is_black_fog = False
     if world and hasattr(world, "visibility"):
@@ -227,7 +251,6 @@ def score_bounty(
         dist_w = 1.0
         risk_w = 1.0
 
-    btype = getattr(bounty, "bounty_type", "explore")
     if cls == "rogue" and btype == "explore":
         type_bonus += 1.0
     if cls == "wizard" and btype == "defend_building":

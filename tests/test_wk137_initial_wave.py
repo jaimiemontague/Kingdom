@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from config import INITIAL_WAVE, InitialWaveConfig, WAVE_EVENT
+from config import GOBLIN_ATTACK, INITIAL_WAVE, InitialWaveConfig, WAVE_EVENT
 from game.entities.enemy import ENEMY_STATS, Goblin, GoblinWarchief
 from game.events import EventBus
 from game.sim.determinism import set_sim_seed
@@ -114,9 +114,9 @@ def test_warchief_stats_spec_math() -> None:
     gob = ENEMY_STATS["goblin"]
     wc = ENEMY_STATS["goblin_warchief"]
 
-    assert wc.hp == 2 * gob.hp == 60
-    assert gob.attack_power == 10  # GOBLIN_ATTACK * 2
-    assert wc.attack_power == 15 == int(1.5 * gob.attack_power)
+    assert wc.hp == 2 * gob.hp
+    assert gob.attack_power == GOBLIN_ATTACK * 2
+    assert wc.attack_power == GOBLIN_ATTACK * 3 == int(1.5 * gob.attack_power)
     assert wc.speed == gob.speed
     assert wc.is_boss is True
     assert wc.name == "The Goblin Warchief"
@@ -125,9 +125,10 @@ def test_warchief_stats_spec_math() -> None:
 
 def test_warchief_instance_attrs() -> None:
     e = GoblinWarchief(0.0, 0.0)
-    assert e.hp == 60
-    assert e.max_hp == 60
-    assert e.attack_power == 15
+    wc = ENEMY_STATS["goblin_warchief"]
+    assert e.hp == wc.hp
+    assert e.max_hp == wc.hp
+    assert e.attack_power == wc.attack_power
     assert e.enemy_type == "goblin_warchief"
     assert getattr(e, "name", None) == "The Goblin Warchief"
     assert getattr(e, "is_boss", False) is True

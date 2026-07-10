@@ -75,7 +75,7 @@ class InitialWaveConfig:
     """
     enabled: bool = True
     trigger_sec: float = float(os.getenv("KINGDOM_INITIAL_WAVE_SEC", "30.0"))  # sim-seconds
-    goblin_count: int = int(os.getenv("KINGDOM_INITIAL_WAVE_GOBLINS", "10"))   # WK137 tuning lever
+    goblin_count: int = int(os.getenv("KINGDOM_INITIAL_WAVE_GOBLINS", "11"))   # WK147 normal rebalance lever
     reward_gold: int = 60
     name: str = "Goblin Warband"
     # WK137 r2: clustered-spawn jitter half-width (tiles). 0 = all enemies on one
@@ -278,8 +278,14 @@ CLERIC_HEAL_COOLDOWN_MS = 2500      # per-cleric cooldown between heals (sim-ms)
 CLERIC_HEAL_MIN_TARGET_PCT = 0.85   # only heal allies below this health fraction
 
 # Enemy settings
-GOBLIN_HP = 30
-GOBLIN_ATTACK = 5
+# WK149: exact 1.40x outgoing monster-damage scale.  Keep this as a rational
+# pair so integer combat never depends on floating-point or banker's rounding.
+# Enemy difficulty is composed first; the final outgoing hit is scaled once.
+MONSTER_DAMAGE_SCALE_NUMERATOR = 7
+MONSTER_DAMAGE_SCALE_DENOMINATOR = 5
+
+GOBLIN_HP = 40
+GOBLIN_ATTACK = 7
 GOBLIN_SPEED = 90.0  # px/sec (baked: old 1.5 * 60)
 GOBLIN_SPAWN_INTERVAL = 3500   # wk15: lower = more frequent waves (was 5000)
 
@@ -288,21 +294,28 @@ GOBLIN_SPAWN_INTERVAL = 3500   # wk15: lower = more frequent waves (was 5000)
 MAX_ALIVE_ENEMIES = 80         # WK61-R12: raised from 48 for doubled wave counts
 
 # Additional enemy types (lairs)
-WOLF_HP = 22
-WOLF_ATTACK = 4
+WOLF_HP = 30
+WOLF_ATTACK = 6
 WOLF_SPEED = 138.0  # px/sec (baked: old 2.3 * 60)
 
 SKELETON_HP = 55
-SKELETON_ATTACK = 7
+SKELETON_ATTACK = 9
 SKELETON_SPEED = 66.0  # px/sec (baked: old 1.1 * 60)
 
 # Skeleton Archer (ranged kiter)
 SKELETON_ARCHER_HP = 40
-SKELETON_ARCHER_ATTACK = 4
+SKELETON_ARCHER_ATTACK = 6
 SKELETON_ARCHER_SPEED = 81.0  # px/sec (baked: old 1.35 * 60)
 SKELETON_ARCHER_ATTACK_RANGE_TILES = 6.0
 SKELETON_ARCHER_MIN_RANGE_TILES = 2.0
 SKELETON_ARCHER_ATTACK_COOLDOWN_MS = 1400
+
+# WK147: Go-To Flag (cheap local hero nudge; implemented as bounty_type="goto").
+GOTO_FLAG_COST = 10
+GOTO_FLAG_ATTRACT_RADIUS_TILES = 15
+GOTO_FLAG_STRONG_RADIUS_TILES = 5
+GOTO_FLAG_BUILDING_PROXIMITY_TILES = 5
+GOTO_FLAG_HOTKEY = "n"
 
 # Lair settings (release tuning)
 # (~2/3 reduction from 6 -> 2)

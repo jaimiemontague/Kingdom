@@ -9,7 +9,7 @@ from typing import Any
 from config import TILE_SIZE
 from game.content.bosses import BossAbilityDef, BossDef, BossPhaseDef, BOSS_DEFS, boss_def_for_enemy_type
 from game.content.elite_affixes import apply_elite_affixes, spawn_elite_enemy
-from game.entities.enemy import Goblin
+from game.entities.enemy import Goblin, scale_monster_damage
 from game.events import GameEventType
 from game.sim.contracts import (
     BossEncounterSnapshot,
@@ -1163,7 +1163,10 @@ class BossEncounterSystem(GameSystem):
 
         range_tiles = float(ability.payload.get("range", 0.0) or 0.0)
         angle_degrees = float(ability.payload.get("angle_degrees", 0.0) or 0.0)
-        damage = int(ability.payload.get("damage", 0) or 0)
+        # Cooldown abilities bypass Enemy.do_attack, so apply the same final
+        # outgoing scale here exactly once (currently Ashwing's fire breath).
+        base_damage = int(ability.payload.get("damage", 0) or 0)
+        damage = scale_monster_damage(base_damage)
         status = str(ability.payload.get("status", "") or "")
         shape = str(ability.payload.get("shape", "") or "")
         impact_event = str(ability.payload.get("impact_event", "") or "")

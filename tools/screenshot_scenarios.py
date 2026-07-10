@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from config import STARTING_BUILDINGS, TAX_STASH_BUILDING_TYPES, TILE_SIZE, MAP_WIDTH, MAP_HEIGHT
+from config import GOTO_FLAG_COST, STARTING_BUILDINGS, TAX_STASH_BUILDING_TYPES, TILE_SIZE, MAP_WIDTH, MAP_HEIGHT
 from ai.behaviors import daily_life
 from game.content.bosses import BossAbilityDef, BossDef, BossPhaseDef
 from game.entities.building import Building
@@ -488,6 +488,152 @@ def scenario_base_overview(engine, *, seed: int) -> list[Shot]:
             zoom=1.6,
             meta={"scenario": "base_overview", "seed": int(seed), "zoom": 1.6, "ui": "ui_default"},
             apply=_apply_ui_default,
+        ),
+    ]
+
+
+def scenario_wk147_goto_flag_verify(engine, *, seed: int) -> list[Shot]:
+    """
+    WK147 visual proof: command bar Go-To control, live world marker styling, and
+    HUD.show_center_error overlay. This is screenshot setup only; mechanics remain
+    owned by game systems.
+    """
+    _clear_dynamic_entities(engine)
+    _clear_non_castle_buildings(engine)
+    _reveal_all(engine.world)
+
+    # Keep seeded bounties stable during --ticks advancement.
+    engine.heroes = []
+
+    castle = next((b for b in engine.buildings if getattr(b, "building_type", "") == "castle"), None)
+    if castle is None:
+        castle = _place_building(engine, "castle", MAP_WIDTH // 2 - 1, MAP_HEIGHT // 2 - 1)
+
+    cgx = int(getattr(castle, "grid_x", MAP_WIDTH // 2))
+    cgy = int(getattr(castle, "grid_y", MAP_HEIGHT // 2))
+
+    # Put readable owned buildings close to the seeded marker pair.
+    _place_building(engine, "marketplace", max(2, cgx + 5), max(2, cgy - 2))
+    _place_building(engine, "inn", max(2, cgx - 7), max(2, cgy + 1))
+
+    normal_gx = max(2, min(MAP_WIDTH - 3, cgx - 5))
+    normal_gy = max(2, min(MAP_HEIGHT - 3, cgy + 5))
+    goto_gx = max(2, min(MAP_WIDTH - 3, cgx + 5))
+    goto_gy = max(2, min(MAP_HEIGHT - 3, cgy + 5))
+    normal_x, normal_y = _tile_center_px(normal_gx, normal_gy)
+    goto_x, goto_y = _tile_center_px(goto_gx, goto_gy)
+
+    normal_bounty = engine.bounty_system.place_bounty(
+        normal_x,
+        normal_y,
+        reward=75,
+        bounty_type="explore",
+    )
+    goto_bounty = engine.bounty_system.place_bounty(
+        goto_x,
+        goto_y,
+        reward=int(GOTO_FLAG_COST),
+        bounty_type="goto",
+    )
+    normal_bounty.responders = 1
+    normal_bounty.responder_count = 1
+    normal_bounty.attractiveness_tier = "med"
+    normal_bounty.ui_responders = 1
+    normal_bounty.ui_attractiveness = "med"
+    goto_bounty.responders = 2
+    goto_bounty.responder_count = 2
+    goto_bounty.attractiveness_tier = "high"
+    goto_bounty.ui_responders = 2
+    goto_bounty.ui_attractiveness = "high"
+
+    cx = float(getattr(castle, "center_x", getattr(castle, "x", 0.0)))
+    cy = float(getattr(castle, "center_y", getattr(castle, "y", 0.0)))
+    marker_cx = (normal_x + goto_x) / 2.0
+    marker_cy = (normal_y + goto_y) / 2.0
+
+    def _clear_selection(eng: Any) -> None:
+        eng.enemies = []
+        eng.peasants = []
+        eng.guards = []
+        eng.show_perf = False
+        eng.selected_hero = None
+        eng.selected_building = None
+        eng.selected_enemy = None
+        eng.selected_peasant = None
+        hud = getattr(eng, "hud", None)
+        if hud is not None:
+            try:
+                hud._wave_toast_text = None
+                hud._wave_toast_countdown_end_ms = 0
+            except Exception:
+                pass
+        if hasattr(eng, "debug_panel"):
+            eng.debug_panel.visible = False
+        if hasattr(eng, "building_panel"):
+            eng.building_panel.deselect()
+
+    def _show_ui(eng: Any) -> None:
+        _clear_selection(eng)
+        eng.screenshot_hide_ui = False
+
+    def _show_world_markers(eng: Any) -> None:
+        _clear_selection(eng)
+        eng.screenshot_hide_ui = True
+
+    def _show_center_error(eng: Any) -> None:
+        _show_ui(eng)
+        show_center_error = getattr(getattr(eng, "hud", None), "show_center_error", None)
+        if callable(show_center_error):
+            show_center_error(
+                "Go-To Flag must be within 5 tiles of a player building.",
+                duration_ms=2500,
+            )
+
+    shared_meta = {
+        "scenario": "wk147_goto_flag_verify",
+        "seed": int(seed),
+        "goto_bounty_type": "goto",
+        "goto_reward": int(GOTO_FLAG_COST),
+        "normal_bounty_type": "explore",
+        "normal_reward": 75,
+        "normal_grid": [int(normal_gx), int(normal_gy)],
+        "goto_grid": [int(goto_gx), int(goto_gy)],
+    }
+
+    return [
+        Shot(
+            filename="wk147_goto_flag__01_command_bar_button.png",
+            label="WK147 Go-To command bar button",
+            center_x=cx,
+            center_y=cy,
+            zoom=1.0,
+            ticks=0,
+            apply=_show_ui,
+            meta={**shared_meta, "proof": "goto_command_bar_button"},
+        ),
+        Shot(
+            filename="wk147_goto_flag__02_marker_comparison.png",
+            label="WK147 Go-To marker vs normal bounty marker",
+            center_x=marker_cx,
+            center_y=marker_cy,
+            zoom=2.0,
+            ticks=0,
+            apply=_show_world_markers,
+            meta={**shared_meta, "proof": "goto_marker_distinct_from_normal_bounty"},
+        ),
+        Shot(
+            filename="wk147_goto_flag__03_center_error_overlay.png",
+            label="WK147 HUD center error overlay",
+            center_x=cx,
+            center_y=cy,
+            zoom=1.0,
+            ticks=0,
+            apply=_show_center_error,
+            meta={
+                **shared_meta,
+                "proof": "hud_show_center_error",
+                "error_text": "Go-To Flag must be within 5 tiles of a player building.",
+            },
         ),
     ]
 
@@ -3287,6 +3433,118 @@ def scenario_hero_agency_showcase(engine, *, seed: int) -> list[Shot]:
     ]
 
 
+def scenario_ranger_guild_rest_stability(engine, *, seed: int) -> list[Shot]:
+    """WK148 temporal proof frames for the ranger/guild rest oscillation.
+
+    The matching observer trace is the primary pass/fail proof. These tightly
+    spaced frames make the same pre-fix outside -> hidden-inside -> outside
+    cycle visually inspectable. The PM command supplies 480 ticks globally;
+    negative per-shot offsets intentionally reduce this scenario to zero ticks
+    for the initial frame and one deterministic 60 Hz tick between later frames.
+    """
+    del seed  # Setup is deterministic and contains no random choices.
+
+    castle = next(
+        (b for b in engine.buildings if str(getattr(getattr(b, "building_type", None), "value", getattr(b, "building_type", ""))) == "castle"),
+        None,
+    )
+    if castle is None:
+        raise RuntimeError("ranger_guild_rest_stability requires the starting castle")
+
+    _clear_non_castle_buildings(engine)
+    _clear_dynamic_entities(engine)
+    engine.heroes = []
+    engine.peasants = []
+    engine.guards = []
+
+    guild_gx = int(castle.grid_x) + 6
+    guild_gy = int(castle.grid_y) + 1
+    ranger_guild = _place_building(engine, "ranger_guild", guild_gx, guild_gy)
+    ranger_guild.hp = max(1, int(ranger_guild.max_hp) - 40)
+    ranger_guild.last_damage_time_ms = None
+
+    # Flatten the local patch so route-to-building always chooses the same
+    # adjacent tile, independent of procedural terrain at the requested seed.
+    width, height = getattr(ranger_guild, "size", (2, 2))
+    for gy in range(guild_gy - 3, guild_gy + int(height) + 4):
+        for gx in range(guild_gx - 3, guild_gx + int(width) + 4):
+            engine.world.set_tile(gx, gy, TileType.GRASS)
+
+    ranger = _place_hero(
+        engine,
+        "ranger",
+        float(ranger_guild.center_x) + float(TILE_SIZE),
+        float(ranger_guild.center_y),
+    )
+    ranger.name = "WK148 Trace Ranger"
+    ranger.debug_id = "wk148-ranger"
+    ranger.home_building = ranger_guild
+    ranger.hp = max(1, int(ranger.max_hp) - 12)
+    ranger.hp_when_left_home = int(ranger.max_hp)
+    ranger.damage_since_left_home = 12
+    ranger.gold = 120
+    ranger.state = ranger.state.IDLE
+    ranger.target = None
+    ranger.target_position = None
+
+    _reveal_all(engine.world)
+    engine.screenshot_hide_ui = True
+    engine.show_perf = False
+    engine.selected_hero = None
+    engine.selected_building = None
+    engine.selected_enemy = None
+    engine.selected_peasant = None
+    if hasattr(engine, "debug_panel"):
+        engine.debug_panel.visible = False
+
+    def _apply_frame(eng: Any, meta: dict[str, Any]) -> None:
+        # Engine visibility updates run between temporal frames; restore the
+        # fully revealed proof view so fog changes cannot masquerade as flicker.
+        _reveal_all(eng.world)
+        eng.screenshot_hide_ui = True
+        eng.show_perf = False
+        eng.selected_hero = None
+        eng.selected_building = None
+        eng.selected_enemy = None
+        eng.selected_peasant = None
+        if hasattr(eng, "debug_panel"):
+            eng.debug_panel.visible = False
+        state = getattr(getattr(ranger, "state", None), "name", getattr(ranger, "state", "?"))
+        meta.update(
+            {
+                "state": str(state),
+                "inside": bool(getattr(ranger, "is_inside_building", False)),
+                "x": float(ranger.x),
+                "y": float(ranger.y),
+                "hp": int(ranger.hp),
+                "guild_is_damaged": bool(ranger_guild.is_damaged),
+                "guild_is_under_attack": bool(ranger_guild.is_under_attack),
+            }
+        )
+
+    shots: list[Shot] = []
+    for frame in range(1, 10):
+        meta: dict[str, Any] = {
+            "scenario": "ranger_guild_rest_stability",
+            "frame": int(frame),
+            "sample_interval_ticks": 0 if frame == 1 else 1,
+        }
+        per_shot_ticks = -480 if frame == 1 else -479
+        shots.append(
+            Shot(
+                filename=f"ranger_guild_rest_stability__{frame:02d}.png",
+                label=f"WK148 ranger rest temporal frame {frame:02d}",
+                center_x=float(ranger_guild.center_x),
+                center_y=float(ranger_guild.center_y),
+                zoom=2.0,
+                ticks=per_shot_ticks,
+                meta=meta,
+                apply=lambda eng, frame_meta=meta: _apply_frame(eng, frame_meta),
+            )
+        )
+    return shots
+
+
 def get_scenario(engine, scenario_name: str, *, seed: int) -> list[Shot]:
     scenario_name = str(scenario_name).strip()
     if scenario_name == "building_catalog":
@@ -3295,6 +3553,10 @@ def get_scenario(engine, scenario_name: str, *, seed: int) -> list[Shot]:
         return scenario_enemy_catalog(engine, seed=int(seed))
     if scenario_name == "base_overview":
         return scenario_base_overview(engine, seed=int(seed))
+    if scenario_name == "wk147_goto_flag_verify":
+        return scenario_wk147_goto_flag_verify(engine, seed=int(seed))
+    if scenario_name == "ranger_guild_rest_stability":
+        return scenario_ranger_guild_rest_stability(engine, seed=int(seed))
     if scenario_name == "ui_panels":
         return scenario_ui_panels(engine, seed=int(seed))
     if scenario_name == "ui_pause_menu":

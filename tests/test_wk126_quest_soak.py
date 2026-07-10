@@ -170,6 +170,8 @@ def _build_engine(seed: int, *, llm_brain):
         )
         post.is_constructed = True
         post.construction_started = True
+        post.max_hp = 5000
+        post.hp = post.max_hp
         engine.sim.buildings.append(post)
         posts.append(post)
 
@@ -194,6 +196,20 @@ def _subscribe(engine, etype: str, sink: list) -> None:
         sink.append({k: v for k, v in event.items() if isinstance(k, str)})
 
     engine.event_bus.subscribe(etype, _on)
+
+
+def _stabilize_quest_fixture(engine, posts: list) -> None:
+    """Keep test Herald's Posts available while ambient Normal pressure stays on."""
+    sim = engine.sim
+    for post in posts:
+        if post in sim.buildings:
+            post.hp = int(getattr(post, "max_hp", post.hp))
+    for hero in engine.heroes:
+        if getattr(hero, "is_alive", True):
+            hero.hp = int(getattr(hero, "max_hp", hero.hp))
+    for enemy in sim.enemies:
+        if getattr(enemy, "target", None) in posts:
+            enemy.target = None
 
 
 # ---------------------------------------------------------------------------
@@ -293,6 +309,7 @@ def _run_main_soak(seed: int, minutes: int) -> dict:
 
         for _t in range(total_ticks):
             engine.update(dt)
+            _stabilize_quest_fixture(engine, posts)
             now = int(sim_now_ms())
 
             # Re-arm failed quests (the PM decision of record: escrow consumed,
@@ -476,6 +493,7 @@ def _run_decline_soak(seed: int) -> dict:
         first_decline_ms = None
         for _t in range(max_ticks):
             engine.update(dt)
+            _stabilize_quest_fixture(engine, posts)
             now = int(sim_now_ms())
             for h in engine.heroes:
                 tgt = getattr(h, "target", None)

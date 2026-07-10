@@ -52,6 +52,65 @@ PROJECTILE_BILLBOARD_SCALE = 0.075
 # Vertical lift: match enemy sprite center (ENEMY_SCALE*0.5) so arrows aren't drawn under terrain.
 PROJECTILE_BILLBOARD_Y = ENEMY_SCALE * 0.5
 
+_BOUNTY_GOLD_COLOR = color.rgb(1.0, 0.84, 0.0)
+_GOTO_BOUNTY_FLAG_COLOR = color.rgb(0.08, 0.92, 0.78)
+_GOTO_BOUNTY_TEXT_COLOR = color.rgb(0.72, 1.0, 0.86)
+
+
+def _bounty_type_key(bounty: object) -> str:
+    return str(getattr(bounty, "bounty_type", "explore") or "explore").lower()
+
+
+def _bounty_marker_style(
+    bounty: object,
+    reward: int,
+    base_flag_scale: tuple[float, float, float],
+) -> tuple[tuple[object, ...], str, object, object, tuple[float, float, float], float, float]:
+    if _bounty_type_key(bounty) == "goto":
+        return (
+            ("goto",),
+            "GO",
+            _GOTO_BOUNTY_FLAG_COLOR,
+            _GOTO_BOUNTY_TEXT_COLOR,
+            (base_flag_scale[0] * 0.82, base_flag_scale[1] * 1.42, base_flag_scale[2]),
+            0.08,
+            0.17,
+        )
+    return (
+        ("normal", int(reward)),
+        f"${int(reward)}",
+        _BOUNTY_GOLD_COLOR,
+        _BOUNTY_GOLD_COLOR,
+        base_flag_scale,
+        0.08,
+        0.15,
+    )
+
+
+def _apply_bounty_marker_style(
+    flag,
+    reward_text,
+    *,
+    style_key: tuple[object, ...],
+    label: str,
+    flag_color,
+    text_color,
+    flag_scale: tuple[float, float, float],
+    text_scale: float,
+) -> None:
+    if (
+        getattr(flag, "_ks_bounty_style_key", None) == style_key
+        and getattr(reward_text, "_ks_bounty_style_key", None) == style_key
+    ):
+        return
+    flag.color = flag_color
+    flag.scale = Vec3(*flag_scale)
+    reward_text.text = label
+    reward_text.color = text_color
+    reward_text.world_scale = Vec3(text_scale, text_scale, text_scale)
+    flag._ks_bounty_style_key = style_key
+    reward_text._ks_bounty_style_key = style_key
+
 
 def sync_snapshot_projectiles(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", active_ids: set) -> None:
     # Projectiles — VFX billboards. Arrows (WK5) plus WK124 magic (wizard spell)
@@ -138,6 +197,15 @@ def sync_snapshot_bounties(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", ac
         bx = float(getattr(b, "x", 0))
         by = float(getattr(b, "y", 0))
         reward = int(getattr(b, "reward", 0))
+        (
+            style_key,
+            label,
+            flag_color,
+            text_color,
+            flag_scale,
+            flag_offset_x,
+            text_scale,
+        ) = _bounty_marker_style(b, reward, r._BOUNTY_FLAG_SCALE)
 
         wx, wz = sim_px_to_world_xz(bx, by)
         terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
@@ -147,8 +215,18 @@ def sync_snapshot_bounties(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", ac
             parts = r._bounty_entities[bid]
             pole_y = terrain_y + r._BOUNTY_POLE_HEIGHT * 0.5
             parts[0].position = Vec3(wx, pole_y, wz)  # pole
-            parts[1].position = Vec3(wx + 0.08, terrain_y + r._BOUNTY_POLE_HEIGHT - r._BOUNTY_FLAG_OFFSET_Y, wz)  # flag
+            parts[1].position = Vec3(wx + flag_offset_x, terrain_y + r._BOUNTY_POLE_HEIGHT - r._BOUNTY_FLAG_OFFSET_Y, wz)  # flag
             parts[2].position = Vec3(wx, terrain_y + r._BOUNTY_POLE_HEIGHT + r._BOUNTY_TEXT_OFFSET_Y, wz)  # text
+            _apply_bounty_marker_style(
+                parts[1],
+                parts[2],
+                style_key=style_key,
+                label=label,
+                flag_color=flag_color,
+                text_color=text_color,
+                flag_scale=flag_scale,
+                text_scale=text_scale,
+            )
         else:
             # Create new flag assembly: pole + pennant + reward text
             pole = Entity(
@@ -158,26 +236,28 @@ def sync_snapshot_bounties(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", ac
                 position=Vec3(wx, terrain_y + r._BOUNTY_POLE_HEIGHT * 0.5, wz),
                 shader=unlit_shader,
             )
-            # Gold pennant flag — offset slightly to the side of the pole
+            # Bounty pennant flag - gold for normal, cyan/green for goto.
             flag = Entity(
                 model="quad",
-                color=color.rgb(1.0, 0.84, 0.0),  # gold
-                scale=Vec3(*r._BOUNTY_FLAG_SCALE),
-                position=Vec3(wx + 0.08, terrain_y + r._BOUNTY_POLE_HEIGHT - r._BOUNTY_FLAG_OFFSET_Y, wz),
+                color=flag_color,
+                scale=Vec3(*flag_scale),
+                position=Vec3(wx + flag_offset_x, terrain_y + r._BOUNTY_POLE_HEIGHT - r._BOUNTY_FLAG_OFFSET_Y, wz),
                 billboard=True,
                 shader=unlit_shader,
             )
-            # Reward text label above the flag
+            # Marker label above the flag.
             reward_text = Text(
-                text=f"${reward}",
+                text=label,
                 position=(0, 0),
                 scale=1.0,
-                color=color.rgb(1.0, 0.84, 0.0),
+                color=text_color,
                 billboard=True,
                 parent=scene,
             )
             reward_text.world_position = Vec3(wx, terrain_y + r._BOUNTY_POLE_HEIGHT + r._BOUNTY_TEXT_OFFSET_Y, wz)
-            reward_text.world_scale = Vec3(0.15, 0.15, 0.15)
+            reward_text.world_scale = Vec3(text_scale, text_scale, text_scale)
+            flag._ks_bounty_style_key = style_key
+            reward_text._ks_bounty_style_key = style_key
 
             # Mythos S1 (`scene-entities-ignore`): renderer-managed props — no update/input.
             mark_scene_ignore(pole)

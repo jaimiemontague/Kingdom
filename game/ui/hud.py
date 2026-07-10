@@ -32,6 +32,7 @@ from game.ui.hud_layout import (
 from game.ui.interior_view_panel import InteriorViewPanel
 from game.ui.inventory_panel import InventoryPanel
 from game.ui.micro_view_manager import MicroViewManager, ViewMode
+from game.ui.quest_tracker_overlay import QuestTrackerOverlay
 from game.ui.quest_view_panel import QuestViewPanel
 from game.ui.speed_control import SpeedControlBar
 from game.ui.theme import UITheme
@@ -238,6 +239,7 @@ class HUD:
             slice_border=self._button_slice_border,
         )
         self._quest_panel = QuestViewPanel(self.theme)
+        self._quest_tracker = QuestTrackerOverlay(self.theme)
         self._chat_panel = ChatPanel(self.theme)
         self._right_close_button = Button(
             rect=pygame.Rect(0, 0, 1, 1),
@@ -254,6 +256,10 @@ class HUD:
         self._speed_rect: pygame.Rect | None = None
         self.messages: list[dict] = []
         self.message_duration = 3000
+        self._center_error_text: str = ""
+        self._center_error_until_ms: int = 0
+        self._center_error_cache_key: tuple[str, int] | None = None
+        self._center_error_cache: pygame.Surface | None = None
 
         self._pin_slot = PinSlot()
         self.pin_button_rect: pygame.Rect | None = None
@@ -731,6 +737,92 @@ class HUD:
         from game.ui import hud_messages
         return hud_messages.add_message(self, text, color)
 
+    def show_center_error(self, message: str, duration_ms: int = 2500) -> None:
+        text = str(message or "").strip()
+        if not text:
+            return
+        duration = max(1, int(duration_ms or 2500))
+        self._center_error_text = text
+        self._center_error_until_ms = int(pygame.time.get_ticks()) + duration
+        self._center_error_cache_key = None
+
+    def _wrap_center_error_text(
+        self,
+        text: str,
+        font: pygame.font.Font,
+        max_width: int,
+    ) -> list[str]:
+        words = str(text or "").split()
+        if not words:
+            return []
+        lines: list[str] = []
+        current = ""
+        for word in words:
+            candidate = word if not current else f"{current} {word}"
+            if current and font.size(candidate)[0] > max_width:
+                lines.append(current)
+                current = word
+            else:
+                current = candidate
+        if current:
+            lines.append(current)
+        return lines
+
+    def _get_center_error_surface(self, surface: pygame.Surface) -> pygame.Surface | None:
+        text = self._center_error_text
+        if not text:
+            return None
+        max_text_w = max(80, min(760, int(surface.get_width()) - 120))
+        cache_key = (text, max_text_w)
+        if self._center_error_cache_key == cache_key and self._center_error_cache is not None:
+            return self._center_error_cache
+
+        font = self.font_large
+        lines = self._wrap_center_error_text(text, font, max_text_w)
+        if not lines:
+            return None
+        rendered = [font.render(line, True, (255, 245, 235)) for line in lines]
+        line_h = max(font.get_linesize(), max(s.get_height() for s in rendered))
+        pad_x = 28
+        pad_y = 20
+        panel_w = max(s.get_width() for s in rendered) + pad_x * 2
+        panel_h = line_h * len(rendered) + pad_y * 2
+        panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
+        rect = panel.get_rect()
+        pygame.draw.rect(panel, (34, 22, 24, 238), rect, border_radius=8)
+        pygame.draw.rect(panel, (255, 108, 92), rect, 3, border_radius=8)
+        inner = rect.inflate(-8, -8)
+        if inner.width > 0 and inner.height > 0:
+            pygame.draw.rect(panel, (110, 54, 54), inner, 1, border_radius=6)
+
+        y = pad_y
+        for line, surf in zip(lines, rendered):
+            x = (panel_w - surf.get_width()) // 2
+            shadow = font.render(line, True, (20, 12, 14))
+            panel.blit(shadow, (x + 2, y + 2))
+            panel.blit(surf, (x, y))
+            y += line_h
+
+        self._center_error_cache_key = cache_key
+        self._center_error_cache = panel
+        return panel
+
+    def _render_center_error(self, surface: pygame.Surface) -> None:
+        if not self._center_error_text:
+            return
+        if int(pygame.time.get_ticks()) >= int(self._center_error_until_ms):
+            self._center_error_text = ""
+            self._center_error_until_ms = 0
+            self._center_error_cache_key = None
+            self._center_error_cache = None
+            return
+        panel = self._get_center_error_surface(surface)
+        if panel is None:
+            return
+        x = (surface.get_width() - panel.get_width()) // 2
+        y = (surface.get_height() - panel.get_height()) // 2
+        surface.blit(panel, (x, y))
+
     def update(self) -> None:
         from game.ui import hud_messages
         return hud_messages.update_messages(self)
@@ -923,6 +1015,8 @@ class HUD:
         self._render_memorial_button(surface, memorial, game_state)
 
         self.quit_rect = self._top_bar.render(surface, top, game_state)
+        game_state["hud_top_bar"] = self._top_bar
+        self._quest_tracker.render(surface, game_state, top)
 
         placing = game_state.get("placing_building_type")
         if placing != self._last_placing:
@@ -1055,6 +1149,7 @@ class HUD:
                 self.inventory_panel.close()
             else:
                 self.inventory_panel.render(surface, cursor_pos=cursor_pos)
+        self._render_center_error(surface)
 
     def is_mouse_over_menu(
         self,
@@ -1104,6 +1199,9 @@ class HUD:
         if self.inventory_panel.visible:
             self.inventory_panel.handle_click((x, y))
             return "inventory_click"
+
+        if self._quest_tracker.handle_click((x, y)):
+            return "quest_tracker_click"
 
         bio = getattr(self, "building_interior_overlay", None)
         if bio is not None and getattr(bio, "visible", False):

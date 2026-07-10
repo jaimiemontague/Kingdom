@@ -71,6 +71,9 @@ from tools.wk137_balance_probe import (  # noqa: E402
     run_cell_subprocess,
     summarize,
 )
+from config import INITIAL_WAVE  # noqa: E402
+
+SHIPPED_GOBLIN_COUNT = int(INITIAL_WAVE.goblin_count)
 
 # In-process subset (harness-contract guardrails + H=10 win-band).
 _SUBSET_SEEDS = (11, 23, 37)
@@ -79,11 +82,14 @@ _HERO_COUNTS = (10, 8, 6)
 # Canonical subprocess subset (difficulty bands). 5 seeds for a stable mean.
 _BAND_SEEDS = (11, 23, 37, 41, 53)
 
-# Proportional bands.
+# WK149 canonical means after the requested 7/5 total hostile scale are H10=3.6,
+# H8=5.0, and H6=3.8. These bands preserve headroom while rejecting a return to
+# the intentionally easier WK147/WK148 survival profile.
 _H10_MIN_WINS = 3          # 3/3 — H=10 must be a clean win (in-process subset)
-_H10_MAX_MEAN_DEATHS = 1.5
+_H10_MIN_MEAN_DEATHS = 2.5
+_H10_MAX_MEAN_DEATHS = 4.5
 _H8_MIN_WINS = 3           # >= 3/5 on the 5-seed canonical band subset
-_H8_DEATHS_BAND = (1.0, 4.5)
+_H8_DEATHS_BAND = (4.0, 6.0)
 _H6_MAX_WINS = 3           # <= 3/5 ...
 _H6_MIN_MEAN_DEATHS = 3.5  # ... OR mean deaths >= 3.5
 
@@ -105,9 +111,9 @@ def matrix_summary(matrix_cells):
 
 @pytest.fixture(scope="module")
 def band_summary():
-    """CANONICAL 5-seed subprocess cells at H in (8, 6) for the difficulty bands."""
+    """CANONICAL 5-seed subprocess cells for the difficulty bands."""
     cells = []
-    for H in (8, 6):
+    for H in (10, 8, 6):
         for seed in _BAND_SEEDS:
             cells.append(run_cell_subprocess(seed, H, SHIPPED_GOBLIN_COUNT, isolate=True))
     return summarize(cells)
@@ -144,15 +150,14 @@ def test_cells_are_deterministic():
     assert a == b, f"balance cell is non-deterministic:\n  a={a}\n  b={b}"
 
 
-def test_h10_band_is_a_clean_win(matrix_summary):
-    """H=10 proportional band: 3/3 wins AND mean hero deaths <= 1.5.
-
-    This band HOLDS (10 heroes clean-win the initial wave); if a future change makes
-    10 heroes start losing the *initial* wave, that is a real regression.
-    """
-    s = matrix_summary[(10, SHIPPED_GOBLIN_COUNT)]
+def test_h10_band_is_a_clean_win(band_summary):
+    """H=10 WK149 Normal band: majority wins and mean deaths in [2.5, 4.5]."""
+    s = band_summary[(10, SHIPPED_GOBLIN_COUNT)]
     assert s["wins"] >= _H10_MIN_WINS, (
         f"H=10 wins {s['wins']}/{s['n']} < {_H10_MIN_WINS} (10 heroes should clean-win)"
+    )
+    assert s["mean_deaths"] >= _H10_MIN_MEAN_DEATHS, (
+        f"H=10 mean deaths {s['mean_deaths']} < {_H10_MIN_MEAN_DEATHS}"
     )
     assert s["mean_deaths"] <= _H10_MAX_MEAN_DEATHS, (
         f"H=10 mean deaths {s['mean_deaths']} > {_H10_MAX_MEAN_DEATHS}"
@@ -164,7 +169,7 @@ def test_h10_band_is_a_clean_win(matrix_summary):
 # ---------------------------------------------------------------------------
 
 def test_h8_difficulty_band(band_summary):
-    """H=8 difficulty band (HARD ASSERT, WK137 r3): >=3/5 wins AND deaths in [1.0,4.5].
+    """H=8 WK149 Normal band: >=3/5 wins AND deaths in [4.0, 6.0].
 
     This was ``xfail(strict=False)`` at r1 (edge-spawn shipped 0.60 deaths = FAIL).
     The r3 clustered_near dist=29 config lands the band (canonical 10-seed matrix:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import HERO_HIRE_COST, COLOR_WHITE
+from config import GOTO_FLAG_COST, GOTO_FLAG_HOTKEY, HERO_HIRE_COST, COLOR_WHITE
 from game.ui.widgets import Button, Tooltip, load_image_cached
 
 
@@ -48,11 +48,6 @@ class CommandBar:
         self._button_actions = []
 
         gutter = int(self.theme.gutter)
-        button_w = min(140, max(110, int(cmd_rect.width / 3) - gutter))
-        button_h = int(cmd_rect.height)
-        x = int(cmd_rect.x)
-        y = int(cmd_rect.y)
-
         specs = [
             {
                 "title": "Build",
@@ -75,7 +70,26 @@ class CommandBar:
                 "action": "place_bounty",
                 "icon": self._icon_bounty,
             },
+            {
+                "title": "Go-To",
+                "hotkey_chip": str(GOTO_FLAG_HOTKEY).upper(),
+                "tooltip": (
+                    "Go-To Flag\n"
+                    f"Hotkey: {str(GOTO_FLAG_HOTKEY).upper()}\n"
+                    f"Cost: ${int(GOTO_FLAG_COST)}\n"
+                    "Place near visible player buildings."
+                ),
+                "action": "place_goto_flag",
+                "icon": self._icon_bounty,
+            },
         ]
+
+        button_count = max(1, len(specs))
+        available_w = max(1, int(cmd_rect.width) - gutter * (button_count - 1))
+        button_w = min(132, max(1, int(available_w / button_count)))
+        button_h = int(cmd_rect.height)
+        x = int(cmd_rect.x)
+        y = int(cmd_rect.y)
 
         for spec in specs:
             button = Button(

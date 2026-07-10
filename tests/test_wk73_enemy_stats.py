@@ -107,17 +107,17 @@ CLASS_NAMES = {
 # ---------------------------------------------------------------------------
 EXPECTED_STATS = {
     "goblin": dict(
-        hp=30, max_hp=30, attack_power=10, speed=90.0,
+        hp=40, max_hp=40, attack_power=14, speed=90.0,
         xp_reward=25, gold_reward=15, color=(139, 69, 19), size=18,
         has_attackers=True, is_boss=False,
     ),
     "wolf": dict(
-        hp=22, max_hp=22, attack_power=4, speed=138.0,
+        hp=30, max_hp=30, attack_power=6, speed=138.0,
         xp_reward=20, gold_reward=9, color=(160, 160, 160), size=18,
         has_attackers=False, is_boss=False,
     ),
     "skeleton": dict(
-        hp=55, max_hp=55, attack_power=7, speed=66.0,
+        hp=55, max_hp=55, attack_power=9, speed=66.0,
         xp_reward=35, gold_reward=21, color=(220, 220, 240), size=18,
         has_attackers=False, is_boss=False,
     ),
@@ -133,7 +133,7 @@ EXPECTED_STATS = {
     ),
     # WK137: Goblin Warchief — initial-wave boss; 2x goblin HP / 1.5x goblin attack.
     "goblin_warchief": dict(
-        hp=60, max_hp=60, attack_power=15, speed=90.0,
+        hp=80, max_hp=80, attack_power=21, speed=90.0,
         xp_reward=50, gold_reward=40, color=(96, 48, 12), size=24,
         has_attackers=True, is_boss=True, name="The Goblin Warchief",
     ),
@@ -157,7 +157,7 @@ EXPECTED_STATS = {
     # SkeletonArcher: behavioral subclass (not in ENEMY_STATS). Stats + ranged
     # fields captured verbatim from its __init__. No `attackers`.
     "skeleton_archer": dict(
-        hp=40, max_hp=40, attack_power=4, speed=81.0,
+        hp=40, max_hp=40, attack_power=6, speed=81.0,
         xp_reward=35, gold_reward=21, color=(200, 200, 220), size=18,
         has_attackers=False, is_boss=False,
         attack_range=192.0, min_range=64.0, attack_cooldown_max=1400,

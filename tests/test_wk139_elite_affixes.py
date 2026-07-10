@@ -53,10 +53,12 @@ def test_banner_bearer_ironhide_frenzied_apply_spawn_time_effects():
     assert elite.elite_courage_bonus == 1
     assert elite.elite_spawn_markers == ("banner", "shield", "rage")
     assert elite.defense == 3
-    assert elite.max_hp == 36
-    assert elite.hp == 36
+    base_attack = int(elite.attack_power)
+    expected_ironhide_hp = 48
+    assert elite.max_hp == expected_ironhide_hp
+    assert elite.hp == expected_ironhide_hp
     assert elite.get_attack_bonus() == 2
-    assert elite.effective_attack_power == 12
+    assert elite.effective_attack_power == base_attack + 2
     assert ally.get_attack_bonus() == 2
     assert elite.elite_facts == facts
     assert facts[0]["spawn_marker"] == "banner"
@@ -65,9 +67,9 @@ def test_banner_bearer_ironhide_frenzied_apply_spawn_time_effects():
     assert facts[2]["frenzy_attack_bonus"] == 4
     assert facts[0]["buffed_enemy_ids"] == (ally.entity_id,)
 
-    elite.take_damage(25)
+    elite.take_damage(int(expected_ironhide_hp * 0.75))
     assert elite.elite_frenzy_active is True
-    assert elite.effective_attack_power == 16
+    assert elite.effective_attack_power == base_attack + 6
 
 
 def test_spawn_elite_enemy_rolls_once_and_applies_aura():

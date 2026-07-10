@@ -12,26 +12,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_01_ExecutiveProducer_PM.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk142_dynamic_rescue_revenge`
 - `wk143_dragon_hunt_showcase`
 - `wk144_hero_agency_content_tuning` — Created .cursor/plans/wk144_playtest_pause_checklist.md.; Kept the roadmap pause intact: no new quests, quest templates, or boss-chain content before Jaimie playtests.
 - `wk145_hero_ai_significance_hysteresis` — Planned WK145 as a non-quest stabilization sprint during the WK144 playtest pause.; Delegated AI implementation to Agent 06 and closed the worker after it produced the patch.
 - `wk146_quest_playtest_launcher_readiness` — Created the WK146 playtest-readiness sprint plan in .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md.; Delegated engine, UI, and tooling work to GPT-5.5 high-effort subagents per Jaimie's instruction.
 - `wk147_normal_difficulty_rebalance_goto_flag` — Onboarded as Agent 01 and updated the WK147 plan from draft to in-progress with approved defaults.; Wrote the WK147 PM hub kickoff with ownership-correct prompts and wave order.
-- `wk148_ranger_rest_stability_monster_damage`
+- `wk148_ranger_rest_stability_monster_damage` — Created the WK148 plan and ownership-correct staged PM assignments.; Coordinated Agent 12 repro, Agent 06 AI fix, Agent 05 balance implementation, and Agent 11 independent QA through the manual studio-agent fallback after the SDK launcher proved unavailable on this account.
+- `wk149_monster_damage_40pct`
 
-**Archived sprints:** 134
+**Archived sprints:** 135
 - `wk7-ui-polish`
 - `v1.3-visual-polish-journey-ai`
 - `wk6-audio-buildmenu-fogbounties-explorexp`
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `…`
-- `v1_6_0_release`
 - `wk138_adventure_ledger_foundation`
 - `wk139_boss_encounter_core_elites`
 - `wk140_hero_daily_life_ai`
 - `wk141_blackbanners_toll_epic_boss_quest`
+- `wk142_dynamic_rescue_revenge`
 
 ### 02 — GameDirector_ProductOwner
 
@@ -104,26 +104,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_05_GameplaySystemsDesigner.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk138_adventure_ledger_foundation` — Added game/content/quest_chains.py with a declarative Relic of the Old Shrine chain definition (scout_location -> collect_item -> deliver_item), stable ids, and a gold reward profile. The relic is represented as authoritative quest facts rather than a live item object.; Added game/systems/quest_chain.py with QuestChainSystem and QuestChainInstance runtime state. State uses primitive facts/history only, resolves live targets from stable ids at tick time, archives completed/failed chains, and early-returns when no chains are live.
 - `wk139_boss_encounter_core_elites` — Added game/content/bosses.py with BossDef/BossPhaseDef/BossAbilityDef content for The Goblin Warchief (war_banner above 50% HP, rally at/below 50% HP) and a reusable boss registry.; Added game/content/elite_affixes.py with deterministic banner_bearer/ironhide/frenzied affixes, spawn-time rolling helpers, spawn-time aura application, and elite fact records.
 - `wk141_blackbanners_toll_epic_boss_quest`
 - `wk142_dynamic_rescue_revenge`
 - `wk143_dragon_hunt_showcase`
 - `wk144_hero_agency_content_tuning`
 - `wk147_normal_difficulty_rebalance_goto_flag`
+- `wk148_ranger_rest_stability_monster_damage`
 
-**Archived sprints:** 39
+**Archived sprints:** 40
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk4-new-enemy-skeleton-archer`
 - `wk5-demolition-projectiles-workers`
 - `v1.3-visual-polish-journey-ai`
 - `…`
-- `wk124_hero_kit_ai_and_ui_fixes`
 - `wk131_items_inventory`
 - `wk132_pois_roundout`
 - `wk133_quests_vertical_slice`
 - `wk137_initial_goblin_wave`
+- `wk138_adventure_ledger_foundation`
 
 ### 06 — AIBehaviorDirector_LLM
 
@@ -131,26 +131,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_06_AIBehaviorDirector_LLM.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk138_adventure_ledger_foundation`
 - `wk140_hero_daily_life_ai`
 - `wk143_dragon_hunt_showcase`
 - `wk144_hero_agency_content_tuning`
 - `r4_final_smoke_test_isolation_repair`
 - `r1_significance_hysteresis`
 - `wk147_normal_difficulty_rebalance_goto_flag`
+- `wk148_ranger_rest_stability_monster_damage`
 
-**Archived sprints:** 28
+**Archived sprints:** 29
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk4-new-enemy-skeleton-archer`
 - `wk6-audio-buildmenu-fogbounties-explorexp`
 - `v1.3-visual-polish-journey-ai`
 - `…`
-- `wk127_midgame_idle_defend_pin`
 - `wk132_pois_roundout`
 - `wk133_quests_vertical_slice`
 - `wk134_llm_verification`
 - `wk136_chat_hang_gpt5`
+- `wk138_adventure_ledger_foundation`
 
 ### 07 — ContentScenarioDirector
 
@@ -254,26 +254,26 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_11_QA_TestEngineering_Lead.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk133_quests_vertical_slice`
 - `wk137_initial_goblin_wave`
 - `wk138_adventure_ledger_foundation`
 - `wk140_hero_daily_life_ai` — Verified Agent 06's log for sprint_id, round_id, status, commands_run, evidence, blockers, follow-ups/recommended_next_actions, and AI archaeology note.; Ran the requested WK140 focused tests, existing AI regression tests, WK67 boundary test, and qa_smoke --quick.
 - `wk141_blackbanners_toll_epic_boss_quest` — Ran the requested WK141, WK138/WK139/WK140, WK67, and qa_smoke verification gates.; Inspected the WK141 boss/UI proof PNGs under docs/screenshots/wk141_blackbanner_boss and docs/screenshots/wk141_blackbanner_ui.
 - `wk143_dragon_hunt_showcase` — Ran the WK143 focused pytest batch, the WK139/WK141/WK142 regression slice, WK67, validate_assets, and the full qa_smoke gate.; Validated Agent 05/06/08/09/10/12/14 logs as JSON and confirmed each contains the wk143_dragon_hunt_showcase sprint entry.
 - `wk147_normal_difficulty_rebalance_goto_flag` — Onboarded as Agent 11 and read AGENTS.md, required rules, PM WK147 kickoff prompt, and WK147 log entries for Agents 03, 05 including r1_followup_smoke_repair, 06, 08, 09, and 12.; Ran the mandatory qa_smoke --quick gate and recorded a PASS.
+- `wk148_ranger_rest_stability_monster_damage` — Added a durable chipped-but-safe Rangers Guild regression that fails on the pre-WK148 BasicAI is_damaged ejection and now requires a full heal plus exactly one enter and one exit event.; Added an exhaustive 10-archetype by 3-difficulty hostile damage matrix through the real Enemy.do_attack delivery boundary, including deterministic 6/5 rounding and exactly-once application.
 
-**Archived sprints:** 102
+**Archived sprints:** 103
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk3-ui-polish-1080p-pixelart`
 - `wk4-new-enemy-skeleton-archer`
 - `wk5-demolition-projectiles-workers`
 - `…`
-- `wk117_round_b_ursina_app_ui_overlay`
 - `wk121_round_b_watch_card_maximize_bug`
 - `wk91_round_b_ursina_building_sync`
 - `wk124_hero_kit_ai_and_ui_fixes`
 - `wk131_items_inventory`
+- `wk133_quests_vertical_slice`
 
 ### 11_verify — QA_Verifier
 
@@ -291,15 +291,15 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - **Archive**: `C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom/.cursor/plans/agent_logs/archive/agent_12_ToolsDevEx_Lead.archive.json`
 
 **Rolling sprints (most recent kept):**
-- `wk61_playtest_polish`
 - `wk65_round0_deslop_foundation`
 - `tooling_roll_agent_logs_fix`
 - `wk67_round_a2_ai_boundary` — tools/screenshot_scenarios.py: added URSINA_CAPTURE_SCENARIOS entry 'ursina_melee_combat' (patch_path=tools/wk67_combat_capture_patch.py, default_ticks=480 (~8s warmup so terrain/models/shaders load before the grab; the held pose is tick-independent), default_out_subdir=wk67_combat, stem=ursina_melee_combat, env={KINGDOM_URSINA_REVEAL_ON_START=1, KINGDOM_URSINA_EDITORCAMERA=0, KINGDOM_URSINA_CAM_FOCUS_BUILDING_TYPE=castle, KINGDOM_URSINA_CAM_FOCUS_SPAN=16}).; tools/screenshot_scenarios.py: added scenario_ursina_melee_combat(engine, *, seed) builder (pygame Shot path, mirrors the Ursina patch: warrior hero + goblin adjacent near the castle, hero FIGHTING+target=enemy, _force_strike apply hook stamps attack/hurt one-shot triggers) and registered it in the get_scenario if-ladder (after wk61_hero_menu_chat).
 - `wk124_hero_kit_ai_and_ui_fixes`
 - `wk143_dragon_hunt_showcase`
 - `wk147_normal_difficulty_rebalance_goto_flag` — tools/screenshot_scenarios.py: added and registered wk147_goto_flag_verify with three deterministic proof shots: command bar button, live marker comparison, and HUD.show_center_error overlay.; tools/screenshot_scenarios.py: seeded a normal explore bounty and Go-To bounty near owned buildings, then clears unrelated spawned enemies/perf/wave UI noise in per-shot apply hooks without clearing the seeded bounties.
+- `wk148_ranger_rest_stability_monster_damage` — tools/observe_sync.py: added deterministic ranger_guild_rest_stability setup with one injured ranger and a damaged-but-not-under-attack Rangers Guild; samples sim time, position/displacement, state, HP, damage-since-home, target/target-position, inside building, home building, and damaged/under-attack status at 60 Hz.; tools/observe_sync.py: added rolling one-second counters for inside toggles, state toggles, >=0.75-tile rest snaps, and >1.25-tile teleport violations; --qa fails on rapid oscillation and also requires a valid enter/heal/exit lifecycle; --trace-out preserves all samples as JSON.
 
-**Archived sprints:** 9
+**Archived sprints:** 10
 - `wk1-broad-sweep-midweek-endweek`
 - `wk2-hero-polish-ai-sprites`
 - `wk3-ui-polish-1080p-pixelart`
@@ -309,6 +309,7 @@ It lists which sprints live in rolling logs vs archives, so you can look up hist
 - `wk8-engine-entities-refactor`
 - `wk9-sim-render-tests-ui`
 - `wk47_unit_instancing_core`
+- `wk61_playtest_polish`
 
 ### 13 — SteamRelease_Ops_Marketing
 

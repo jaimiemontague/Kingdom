@@ -9,79 +9,6 @@
     "Structure nests rounds inside sprints to keep history organized."
   ],
   "sprints": {
-    "wk133_quests_vertical_slice": {
-      "sprint_meta": {
-        "created_utc": "2026-06-10T00:00:00Z"
-      },
-      "rounds": {
-        "r1_kickoff": {
-          "sprint_id": "wk133_quests_vertical_slice",
-          "round_id": "r1_kickoff (11_QA wave 3)",
-          "status": "done",
-          "round_meta": {
-            "role": "Agent 11 QA_TestEngineering_Lead",
-            "wave": "Wave 3 verification: WK126-T10 quest soak + wk114 registry re-pin + full gate stack + wk126 coverage review",
-            "model": "claude-fable-5[1m]",
-            "depends_on": "Waves 1-2 (05/07/03/06/08/09/15) quest system in uncommitted working tree",
-            "behavior_preserving": true,
-            "production_code_edited": false,
-            "files_created": [
-              "tests/test_wk126_quest_soak.py"
-            ],
-            "files_edited": [
-              "tests/test_wk114_zombie_building_purge.py (legitimate re-pin 19->20: HeraldPost)"
-            ],
-            "do_not_commit": "honored - no git commands run"
-          },
-          "prompt_summary": "T10: deterministic headless quest soak (DETERMINISTIC_SIM=1, dummy SDL, NO sanitized harness): (a) heroes organically accept quests, (b) declined giver not re-approached >=15 sim-min (mock <50g decline), (c) all four quest types complete + taxed payout, (d) no quest-marker overlay-entity leak, (e) WK67 digest backstop. Fix wk114 registry pin 19->20. Run full suite + qa_smoke --quick + wk67 digest, wait for each. Review the nine wk126 test files.",
-          "wk114_repin": {
-            "file": "tests/test_wk114_zombie_building_purge.py",
-            "change": "factory BUILDING_REGISTRY length pin 19 -> 20 (Agent 07 legitimately registered HeraldPost in WK126/WK133); added an explicit \"'herald_post' in registry\" assert + history comment (27 pre-purge -> 19 post-WK114 -> 20 post-WK126). No clean derivation exists (registry is a curated subset of BUILDING_DEFS: 20 of 45 - castle/house/farm/lairs/POIs are not factory keys), so the pin stays a literal with the zombie-absence asserts unchanged (the actual contract)."
-          },
-          "soak_design": {
-            "file": "tests/test_wk126_quest_soak.py (5 tests)",
-            "seed": 20260610,
-            "subprocess_isolation": "wk131 pattern: file doubles as __main__ runner; each scenario in a fresh python subprocess (module-singleton contamination lesson).",
-            "scenario_main": "GameEngine(headless=True) + BasicAI(llm_brain=None) (deterministic-accept decision of record), 10 heroes (6 warriors/2 rangers/2 clerics; clerics keep the party over the 0.65 approach health gate), enemies/lairs/POIs FULLY enabled, 2 constructed Herald's Posts by the castle, 4 quests armed across the 2 givers (raid_lair 140g / explore_far 140g / slay goblin x3 60g / find_poi 60g), <=15 sim-min with >=6 sim-min minimum soak; escrow debit asserted at arming; failed quests re-armed (PM decision: escrow consumed, giver re-armable).",
-            "scenario_decline": "Same engine + LLMBrain('mock'): three 40g raid offers on one giver (< the MockProvider 50g threshold -> every verdict DECLINES via the explore/retreat carrier); run monitors EVERY quest_offer commit every tick for 15.5 sim-min past the first decline.",
-            "per_type_completion": {
-              "raid_lair": "DRIVEN: organic first (lair hp capped 25 at arming); 60s after accept the raider is teleported adjacent, lair capped 2hp, defenders within 8 tiles capped 1hp, raider hp topped up, objective re-pinned after combat detours. Lair still dies to REAL combat -> LAIR_CLEARED -> on_lair_cleared payout.",
-              "slay_enemy_type": "DRIVEN: from accept+15s a 1-HP goblin spawns beside the ACCEPTING hero every 8s (cap 12); kills flow through real combat -> ENEMY_KILLED -> on_enemy_killed counter (progress 3/3).",
-              "find_poi": "ORGANIC in the shipped seed (accepting hero walked to the POI); position-drive fallback armed at accept+60s exercises the REAL proximity poll if a future seed needs it.",
-              "explore_far": "DRIVEN: position-drive to the frontier tile at accept+60s; REAL fog reveal (HERO_VISION_TILES=7 > 3-tile radius + diagonal) flips tiles SEEN and the detector poll completes."
-            },
-            "acceptance_is_never_forced": "every accept rode the seeded 15% approach roll + walk + arrival pipeline (commits telemetry proves the walks); drives only engineer COMPLETION conditions per the T10 brief.",
-            "measured_main": "4 quest_started (all organic), all 4 types completed, payouts exactly reward - int(reward*TAX_RATE) (45/45/105/105), 0 failures in the shipped tuning (earlier tunings: raiders died to lair defenders twice -> survival drive added), 6+ sim-min soak, 6 approach commits.",
-            "measured_decline": "9 declines, 35 quest_offer commits, 0 accidental accepts, first decline @2.27 sim-min, watched 17.77 sim-min, ZERO commits inside any (hero,giver) 15-min decline window.",
-            "leak_test": "(d) REAL offscreen Ursina: 8 giver billboards w/ '!' marker + Herald label via the real render collaborator, killed via the REAL UrsinaRenderer._destroy_removed_entities, 3 add/remove cycles -> scene.entities returns to baseline every cycle (WK123 C1 pattern; skips cleanly without a Panda3D pipe).",
-            "digest_backstop": "(e) pins the _AI_DECISION_DIGEST golden constant in tests/test_wk67_ai_boundary.py to b73961... so a silent re-baseline cannot pass the suite."
-          },
-          "gates": {
-            "full_suite": "PASS - 1209 passed, 9 skipped, 36 warnings in 1052.91s (0:17:33), exit 0 (python -m pytest tests/ -q)",
-            "qa_smoke_quick": "PASS - determinism_guard PASS; base PASS 32.1s; intent_bounty PASS 17.5s; hero_stuck_repro PASS 9.6s; no-enemies PASS 30.5s; mock-LLM PASS 33.6s; DONE: PASS, exit 0",
-            "wk67_digest": "PASS - 10 passed, 1 warning in 19.36s, exit 0 (byte-identical, golden b73961... untouched)",
-            "wk126_soak": "PASS - 5 passed in 157.38s (incl. REAL offscreen-Ursina leak test, not skipped)",
-            "wk114_repin": "PASS - 36 passed in 0.19s",
-            "ops_note": "full suite takes ~17.5 min: it EXCEEDS the 10-min background-task cap; three earlier 'crashes' were just the runner killing pytest mid-run (faulthandler dump artifact). Run it foreground/unbounded."
-          },
-          "coverage_review_wk126_tests": {
-            "verdict": "No weakened coverage found; the eight implementation test files are thorough (74 tests incl. RNG-position digest-safety, bin-110 order, value-copy snapshot boundary, escrow/affordability, decline re-consideration with advanced clock).",
-            "gaps_noted": [
-              "GAP (production, Agent 06/05 follow-up): a quest raider pulled into combat with lair defenders never gets re-pointed at the lair objective afterwards - the raid dangles until the hero dies or wanders off (observed twice in soak tuning; the soak documents and drives around it). No test pins 'raider resumes objective after a combat detour' because the behavior does not exist.",
-              "GAP (production, Agent 05 follow-up): destroying a Herald's Post culls its QuestGiver but an OPEN quest on that giver stays in QuestSystem.quests forever (is_target_alive only checks the quest TARGET, not the giver) - unreachable open offer + consumed escrow. No test covers post-destroyed-with-open-quest.",
-              "minor: test_wk126_ai_view_quests pins only the EMPTY build_ai_view tuples; populated-tuple content is covered indirectly (llm_decision/soak) but not by a direct build_ai_view test with a live quest.",
-              "minor: decline cooldown vs giver RE-ARM not explicitly tested (cooldown is per giver_id so a re-armed giver stays skipped - implicitly correct, untested).",
-              "note: marker leak through the INSTANCED renderer branch relies on the same _destroy_removed_entities path (covered); PM live-capture already verified '!' on/off visually."
-            ]
-          },
-          "production_bugs_filed_to_pm": [
-            "wk126 raid-quest re-engagement gap (Agent 06): accepted raid_lair objective is dropped after combat detours and never re-pinned.",
-            "wk126 orphaned open quest when its Herald's Post is destroyed before acceptance (Agent 05): escrow consumed, offer unreachable, quest never cleaned up.",
-            "harness hazard (pre-existing, not wk126): a hero whose home_building is the Castle crashes in transfer_taxes_to_home (Castle has no add_tax_gold) - real game never castle-homes heroes; documented in the soak."
-          ]
-        }
-      }
-    },
     "wk137_initial_goblin_wave": {
       "sprint_meta": {
         "created_utc": "2026-06-10T00:00:00Z",
@@ -992,6 +919,293 @@
           "blockers": [],
           "follow_ups": [
             "No QA-owned follow-ups. WK147 is ready for PM close or human spot-check from the current QA evidence."
+          ]
+        }
+      }
+    },
+    "wk148_ranger_rest_stability_monster_damage": {
+      "sprint_meta": {
+        "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+        "created_utc": "2026-07-10T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk148_ranger_rest_stability_monster_damage.plan.md",
+        "goal": "Independent final QA for ranger guild rest stability and approximately 20 percent higher hostile monster damage."
+      },
+      "rounds": {
+        "r1_repro_fix_balance_qa": {
+          "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+          "round_id": "r1_repro_fix_balance_qa",
+          "status": "done",
+          "round_meta": {
+            "role": "Agent 11 QA_TestEngineering_Lead",
+            "reports_to": "Agent 01 (PM)",
+            "production_code_edited": false,
+            "manual_studio_agent_fallback": true,
+            "orchestrator_receipt_run": false,
+            "orchestrator_note": "Parent assignment explicitly designated this run as a manual studio-agent fallback with no orchestrator receipt."
+          },
+          "files_touched": [
+            "tests/test_wk148_ranger_rest_monster_damage.py",
+            "tests/test_wk143_dragon_fire_telegraph.py",
+            "QA_TEST_PLAN.md",
+            "docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed1_after_fix.json",
+            "docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_after_fix.json",
+            "docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed7_after_fix.json",
+            "docs/screenshots/wk148_ranger_rest_stability/manifest.json",
+            "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__01.png through __09.png",
+            "docs/screenshots/wk148_ranger_rest_stability/agent11_qa_smoke_quick.txt",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json"
+          ],
+          "what_i_changed": [
+            "Added a durable chipped-but-safe Rangers Guild regression that fails on the pre-WK148 BasicAI is_damaged ejection and now requires a full heal plus exactly one enter and one exit event.",
+            "Added an exhaustive 10-archetype by 3-difficulty hostile damage matrix through the real Enemy.do_attack delivery boundary, including deterministic 6/5 rounding and exactly-once application.",
+            "Added modifier-order coverage for difficulty, elite self bonuses, aura, and frenzy before the one final hostile scale; added real friendly delivery guards for hero, Guard, and Guardhouse.",
+            "Updated the QA-owned WK143 Ashwing fire-breath expected raw damage and defense-adjusted HP baseline from 24 to 29.",
+            "Documented the WK148 regression commands and thresholds in QA_TEST_PLAN.md.",
+            "Ran independent seed traces, recaptured and visually inspected the nine-frame temporal proof, compared it against immutable pre_fix evidence, ran focused/determinism gates, and completed the authoritative qa_smoke --quick gate in the foreground."
+          ],
+          "commands_run": [
+            {
+              "cmd": "python tools/observe_sync.py --seconds 8 --seed 1 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed1_after_fix.json",
+              "exit_code": 0,
+              "result": "PASS: one entry, one exit, +12 HP, zero rapid oscillation and zero teleport violations."
+            },
+            {
+              "cmd": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_after_fix.json",
+              "exit_code": 0,
+              "result": "PASS: one entry, one exit, +12 HP, zero rapid oscillation and zero teleport violations."
+            },
+            {
+              "cmd": "python tools/observe_sync.py --seconds 8 --seed 7 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed7_after_fix.json",
+              "exit_code": 0,
+              "result": "PASS: one entry, one exit, +12 HP, zero rapid oscillation and zero teleport violations."
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q",
+              "exit_code": 0,
+              "result": "36 passed, 1 warning in 0.56s."
+            },
+            {
+              "cmd": "python tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability --size 1920x1080 --ticks 480",
+              "exit_code": 0,
+              "result": "Wrote nine PNGs and manifest; all nine current PNGs opened and inspected."
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py tests/test_enemy.py tests/test_hero.py tests/test_wk127_midgame_idle.py tests/test_wk72_entity_dedup.py tests/test_wk73_enemy_stats.py tests/test_wk137_initial_wave.py tests/test_wk139_boss_encounters.py tests/test_wk139_elite_affixes.py -q",
+              "exit_code": 0,
+              "result": "122 passed, 1 warning in 34.49s."
+            },
+            {
+              "cmd": "python tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS: no violations found."
+            },
+            {
+              "cmd": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "result": "PASS in 1008.8s foreground wall time: determinism guard PASS; 2074 items collected; 2068 passed, 5 skipped, 1 xfailed, 1 warning in 955.89s; all 13 observe_sync profiles plus direct_prompt_integration exited 0; [qa_smoke] DONE: PASS. Full stream preserved in agent11_qa_smoke_quick.txt with explicit EXIT_CODE=0."
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+              "exit_code": 0,
+              "result": "Valid JSON after this exact WK148 entry was written."
+            }
+          ],
+          "evidence": {
+            "pre_fix_reference": {
+              "trace": "docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json",
+              "sha256": "d328f4354ef66504ae70e022280489be6ad5b0c4c97ad638eb522233fb1f20a9",
+              "counters": "60 entries, 60 exits, 120 inside toggles, 120 position snaps, max 40 toggles/snaps in one second, +0 HP, one rapid-oscillation event.",
+              "visual": "Immutable pre_fix frames 04, 05, and 06 were opened and visibly repeat outside/IDLE -> outside/MOVING -> hidden-inside/RESTING; frames 07-09 repeat the same cycle by manifest state and byte-identical hashes."
+            },
+            "post_fix_seed_counters": {
+              "seed_1": {
+                "rest_entries": 1,
+                "rest_exits": 1,
+                "rest_inside_toggles": 2,
+                "rest_state_toggles": 3,
+                "rest_position_snaps": 2,
+                "rest_teleport_violations": 0,
+                "max_inside_toggles_1s": 1,
+                "max_position_snaps_1s": 1,
+                "rest_heal_delta": 12,
+                "rest_rapid_oscillation_events": 0,
+                "trace_sha256": "8e7968561f83a5a4d71b98ea6da13eff9427770de9fdf2b95d7aebfaf57c55d8"
+              },
+              "seed_3": {
+                "rest_entries": 1,
+                "rest_exits": 1,
+                "rest_inside_toggles": 2,
+                "rest_state_toggles": 3,
+                "rest_position_snaps": 2,
+                "rest_teleport_violations": 0,
+                "max_inside_toggles_1s": 1,
+                "max_position_snaps_1s": 1,
+                "rest_heal_delta": 12,
+                "rest_rapid_oscillation_events": 0,
+                "trace_sha256": "3bf1d6b3856249e328208a72c71b4de8d06fac33639e75b863d5325c0b489fa7"
+              },
+              "seed_7": {
+                "rest_entries": 1,
+                "rest_exits": 1,
+                "rest_inside_toggles": 2,
+                "rest_state_toggles": 3,
+                "rest_position_snaps": 2,
+                "rest_teleport_violations": 0,
+                "max_inside_toggles_1s": 1,
+                "max_position_snaps_1s": 1,
+                "rest_heal_delta": 12,
+                "rest_rapid_oscillation_events": 0,
+                "trace_sha256": "896cfe4c2112ca255fe795e342744e6fc3db64a2aaef6c63633719c9483da9ce"
+              },
+              "lifecycle": "Every seed went 48/60 HP outside/MOVING -> one RESTING/inside phase with progressive healing -> 60/60 HP -> one exit -> MOVING toward patrol."
+            },
+            "damage_matrix_easy_normal_hard_old_to_new": {
+              "goblin": "10->12; 14->17; 18->22",
+              "wolf": "4->5; 6->7; 8->10",
+              "skeleton": "6->7; 9->11; 12->14",
+              "skeleton_archer": "4->5; 6->7; 8->10",
+              "spider": "3->4; 4->5; 5->6",
+              "bandit": "6->7; 9->11; 12->14",
+              "goblin_warchief": "15->18; 21->25; 27->32",
+              "bandit_lord": "14->17; 20->24; 26->31",
+              "demon_overlord": "21->25; 30->36; 39->47",
+              "dragon": "27->32; 39->47; 51->61"
+            },
+            "damage_special_and_ordering": "Ashwing fire-breath payload 24 resolves/emits 29 exactly once; Easy goblin 10 plus banner/frenzied self bonuses becomes 12 then scales to 14, active frenzy becomes 16 then scales to 19, and a +2 aura ally becomes 16 then scales to 19.",
+            "friendly_baselines": "Real delivery assertions remained hero 10, Guard 8, and Guardhouse 12 per arrow (two arrows delivered [12,12]).",
+            "screenshots_inspected": [
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__01.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__02.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__03.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__04.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__05.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__06.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__07.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__08.png",
+              "docs/screenshots/wk148_ranger_rest_stability/ranger_guild_rest_stability__09.png"
+            ],
+            "screenshot_verdict": "PASS: current frame 01 shows the ranger outside, frame 02 shows the ordinary approach transition, frame 03 shows the ranger hidden inside, and frames 03-09 are byte-identical SHA-256 e0a6a582... with RESTING/inside=true. Unlike immutable pre_fix, frames 04/05/07/08 never return to the outside hashes/states.",
+            "authoritative_gate": {
+              "result": "PASS",
+              "exit_code": 0,
+              "wall_time_seconds": 1008.8,
+              "pytest": "2068 passed, 5 skipped, 1 xfailed, 1 warning in 955.89s",
+              "full_output": "docs/screenshots/wk148_ranger_rest_stability/agent11_qa_smoke_quick.txt",
+              "full_output_sha256": "cc8b52fccba0cbe786103998085203a06583a991f0b29f2000c96b6164671a4b",
+              "full_output_bytes": 248510
+            },
+            "known_nonblockers": [
+              "The one pytest warning remains the existing pygame/pkg_resources deprecation warning.",
+              "Some broad observe_sync profiles still report known duplicate hero names; this is pre-existing and documented in Agent 11 onboarding."
+            ]
+          },
+          "blockers": [],
+          "follow_ups": [
+            "No QA-owned follow-up is required. WK148 ranger rest stability and monster damage are independently green for PM close."
+          ]
+        }
+      }
+    },
+    "wk149_monster_damage_40pct": {
+      "sprint_meta": {
+        "sprint_id": "wk149_monster_damage_40pct",
+        "plan_ref": ".cursor/plans/wk149_monster_damage_40pct.plan.md",
+        "goal": "Independently verify that hostile monster damage is 1.40x total across every difficulty without stacking the WK148 1.20x scale."
+      },
+      "rounds": {
+        "r1_scale_and_qa": {
+          "sprint_id": "wk149_monster_damage_40pct",
+          "round_id": "r1_scale_and_qa",
+          "status": "blocked",
+          "round_meta": {
+            "role": "Agent 11 QA_TestEngineering_Lead",
+            "reports_to": "Agent 01 (PM)",
+            "production_code_edited": false,
+            "manual_studio_agent_fallback": true,
+            "orchestrator_receipt_run": false,
+            "authoritative_full_gate_completed": false
+          },
+          "what_i_changed": [
+            "Updated the durable hostile-damage matrix to retain every pre-WK148 -> WK148 -> WK149 value and require exactly one 7/5 scale from the pre-WK148 hit, explicitly rejecting a 7/5 scale of the already-scaled WK148 value.",
+            "Updated deterministic rounding to numerator/denominator 7/5 with n=0..10 -> [0,1,3,4,6,7,8,10,11,13,14].",
+            "Updated modifier coverage to require effective hits 12->17 and 16->22, including real Enemy.do_attack delivery for both a self-modified elite and an aura ally.",
+            "Updated Ashwing fire breath from WK148 raw 29 to WK149 raw 34 and retained the defense-derived hero HP assertion.",
+            "Kept the ranger-rest lifecycle and hero/Guard/Guardhouse friendly baselines in the focused regression batch.",
+            "After the interrupted broad gate exposed two stale WK147/WK148 initial-wave survival upper bounds, updated only the QA-owned WK149 H10/H8 bands around the deterministic means H10=3.6 and H8=5.0. Production tuning was not changed."
+          ],
+          "files_touched": [
+            "tests/test_wk148_ranger_rest_monster_damage.py",
+            "tests/test_wk143_dragon_fire_telegraph.py",
+            "tests/test_wk137_initial_wave_balance.py",
+            "QA_TEST_PLAN.md",
+            "docs/screenshots/wk148_ranger_rest_stability/agent11_wk149_qa_smoke_quick.txt",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json"
+          ],
+          "commands_run": [
+            {
+              "cmd": "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q",
+              "exit_code": 0,
+              "result": "36 passed, 1 warning in 0.51s."
+            },
+            {
+              "cmd": "python tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS: no violations found."
+            },
+            {
+              "cmd": "python tools/qa_smoke.py --quick 2>&1 | Tee-Object -FilePath docs/screenshots/wk148_ranger_rest_stability/agent11_wk149_qa_smoke_quick.txt",
+              "exit_code": -1,
+              "result": "INTERRUPTED BY PM at approximately 55 percent after 947.2s; pytest collected 2074 items and exposed two stale initial-wave balance expectations at 50 percent. The stream had continued through WK144 tests when stopped. This is not a full-gate PASS."
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk137_initial_wave_balance.py -q -vv",
+              "exit_code": 1,
+              "result": "Before expectation update: 2 failed, 2 passed, 1 xpassed, 1 warning in 161.44s. Only H10 mean deaths 3.6 > old 3.0 and H8 mean deaths 5.0 > old 4.5 failed; composition and determinism passed."
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk137_initial_wave_balance.py -q -vv",
+              "exit_code": 0,
+              "result": "After QA-owned WK149 band update: 4 passed, 1 xpassed, 1 warning in 148.18s."
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+              "exit_code": 0,
+              "result": "Valid JSON after this exact WK149 entry was written."
+            }
+          ],
+          "evidence": {
+            "complete_damage_matrix_pre_wk148_to_wk148_to_wk149": {
+              "goblin": "Easy 10->12->14; Normal 14->17->20; Hard 18->22->25",
+              "wolf": "Easy 4->5->6; Normal 6->7->8; Hard 8->10->11",
+              "skeleton": "Easy 6->7->8; Normal 9->11->13; Hard 12->14->17",
+              "skeleton_archer": "Easy 4->5->6; Normal 6->7->8; Hard 8->10->11",
+              "spider": "Easy 3->4->4; Normal 4->5->6; Hard 5->6->7",
+              "bandit": "Easy 6->7->8; Normal 9->11->13; Hard 12->14->17",
+              "goblin_warchief": "Easy 15->18->21; Normal 21->25->29; Hard 27->32->38",
+              "bandit_lord": "Easy 14->17->20; Normal 20->24->28; Hard 26->31->36",
+              "demon_overlord": "Easy 21->25->29; Normal 30->36->42; Hard 39->47->55",
+              "dragon": "Easy 27->32->38; Normal 39->47->55; Hard 51->61->71"
+            },
+            "no_stacking": "Each of the 30 cells asserts WK149 == round_half_up(pre-WK148 * 7/5) and WK149 != round_half_up(WK148 * 7/5). Normal Goblin is 14->17->20; the forbidden stacked result would be 24.",
+            "registry_and_delivery": "The focused suite requires the canonical registry plus SkeletonArcher to equal exactly ten factories, then exercises real Enemy.do_attack once in all 30 cells. SkeletonArcher's projectile remains visual metadata after the common instant-hit boundary.",
+            "rounding_and_order": "Constants are exactly 7/5; n=0..10 is [0,1,3,4,6,7,8,10,11,13,14]. Easy Goblin modifier totals 12 and 16 become 17 and 22 after composition; both self-modified and aura-ally live delivery produce one [22] hit.",
+            "ashwing": "Fire-breath payload 24 emits raw 34 once at the boss cooldown-ability boundary, and hero HP decreases by max(1, 34-defense).",
+            "friendly_and_ranger": "Focused PASS retains hero 10, Guard 8, Guardhouse [12,12], and the chipped-safe Rangers Guild lifecycle with full healing plus exactly one enter and one exit.",
+            "initial_wave_characterization": "Before the QA update, H10 mean deaths were 3.6 against old max 3.0 and H8 mean deaths were 5.0 against old max 4.5; H6 XPASSed its >=3.5 hard-match condition at mean 3.8. After updating H10 to [2.5,4.5] and H8 to [4.0,6.0], active assertions passed (4 passed, 1 legacy-marker XPASS).",
+            "partial_smoke": {
+              "result": "INTERRUPTED_NOT_PASS",
+              "collected": 2074,
+              "progress_when_stopped": "approximately 55 percent",
+              "full_output": "docs/screenshots/wk148_ranger_rest_stability/agent11_wk149_qa_smoke_quick.txt",
+              "note": "PM explicitly directed Agent 11 not to rerun the full gate after correcting the isolated stale expectations."
+            }
+          },
+          "blockers": [
+            "WK149 cannot receive authoritative full-smoke signoff from this run: qa_smoke --quick was intentionally stopped at approximately 55 percent and was not rerun after the initial-wave expectation correction."
+          ],
+          "follow_ups": [
+            "Before sprint close or any save-state commit, run the complete foreground gate from repo root and require exit 0 plus [qa_smoke] DONE: PASS: python tools/qa_smoke.py --quick",
+            "After a full automated PASS, Jaimie should play Normal and at least one Easy or Hard encounter to approve game feel from repo root: python main.py --no-llm"
           ]
         }
       }

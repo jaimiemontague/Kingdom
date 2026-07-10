@@ -710,6 +710,11 @@ class GameEngine:
         from game.engine_facades import actions
         return actions.place_bounty(self)
 
+    def place_goto_flag(self, screen_pos: tuple[int, int] | None = None):
+        """Place a Go-To Flag at the current mouse position."""
+        from game.engine_facades import actions
+        return actions.place_goto_flag(self, screen_pos)
+
     def update(self, dt: float):
         """Update game state."""
         from game.engine_facades import lifecycle

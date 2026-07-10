@@ -2951,6 +2951,98 @@
           }
         }
       }
+    },
+    "wk138_adventure_ledger_foundation": {
+      "sprint_meta": {
+        "created_utc": "2026-06-14T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk138_adventure_ledger_foundation.plan.md",
+        "role": "Agent 06 AIBehaviorDirector_LLM",
+        "sprint_id": "wk138_adventure_ledger_foundation",
+        "title": "WK138 Adventure Ledger Foundation - bounded quest-chain AI/prompt support"
+      },
+      "rounds": {
+        "r1_kickoff": {
+          "round_id": "r1_kickoff",
+          "sprint_id": "wk138_adventure_ledger_foundation",
+          "status": "done",
+          "round_meta": {
+            "role": "Agent 06 AIBehaviorDirector_LLM",
+            "reports_to": "Agent 01 (PM)",
+            "launched_by": "PM hub WK138 kickoff",
+            "completed_utc": "2026-06-14T00:00:00Z",
+            "phase": "Single lane: ai/** + tests only. No game/systems/ui/graphics/config edits."
+          },
+          "what_i_changed": {
+            "ai/quest_chain_context.py": [
+              "NEW structured quest-chain snapshot/prompt helpers: summarize_quest_chain(s), select_focus_quest_chain, quest_chain_status_allowed_actions, quest_chain_action_meanings, quest_chain_prompt_block.",
+              "Only primitive snapshot data is emitted: chain id/name/type/status, assigned hero, current phase id/title/objective, known target, reward/stakes, and phase history.",
+              "Re-summarizing an already summarized chain now preserves phase_history even when the input only exposes phase_history (not history)."
+            ],
+            "ai/context_builder.py": [
+              "Hero contexts now carry summarized quest_chains when present so the prompt layer can see bounded chain facts."
+            ],
+            "ai/profile_context_adapter.py": [
+              "Autonomous context now carries quest_chains through the compacted situation; QUEST_CHAIN moments get a top-level quest_chain prompt block from the selected focus chain."
+            ],
+            "ai/decision_moments.py": [
+              "Added DecisionMomentType.QUEST_CHAIN and the QUEST_CHAIN moment selector, with forced-retreat gating before flavor when HP/supplies/danger are bad.",
+              "No eligible quest chains returns early before any AI RNG draw."
+            ],
+            "ai/prompt_templates.py": [
+              "Added bounded quest-chain autonomous verbs/fallbacks: accept_chain, decline_chain, continue_phase, retreat_to_heal."
+            ],
+            "ai/providers/mock/autonomous.py": [
+              "Mock provider now answers quest-chain moments deterministically, choosing accept/continue/decline/retreat from bounded state instead of inventing new quest facts."
+            ],
+            "ai/behaviors/llm_bridge.py": [
+              "apply_llm_decision now routes quest-chain verbs, drives pursuit/retreat behavior, and applies the decline cooldown without widening the AI's authoritative state surface."
+            ],
+            "ai/behaviors/view_compat.py": [
+              "Legacy view compatibility now exposes quest_chains so existing prompt-building paths can see the structured snapshot."
+            ],
+            "tests/test_wk138_quest_chain_ai_policy.py": [
+              "NEW policy coverage for no-chain early return, active-chain continue_phase, forced retreat, accept_chain, and decline_chain using mock providers only."
+            ],
+            "tests/test_wk138_quest_prompt_context.py": [
+              "NEW prompt-context coverage proving active-chain prompts include current phase/history/reward/stakes and no-chain prompts omit quest-chain facts."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": "python -m pytest tests/test_wk138_quest_chain_ai_policy.py tests/test_wk138_quest_prompt_context.py -q",
+              "exit_code": 0,
+              "result": "7 passed, 1 warning in 2.36s"
+            },
+            {
+              "command": "python -m pytest tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "result": "10 passed, 1 warning in 18.02s"
+            },
+            {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "result": "Smoke log ended [qa_smoke] DONE: PASS; end-to-end log shows 1884 passed, 5 skipped, 1 xfailed, 1 warning in 851.94s (0:14:11)"
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+              "exit_code": 0,
+              "result": "Valid JSON"
+            }
+          ],
+          "evidence": {
+            "prompt_context": "Active-chain prompt snapshots include chain id/name/current phase/objective/known target/reward/stakes/phase history; no-chain snapshots omit quest_chain facts entirely.",
+            "policy": "Mock autonomous decisions stay bounded to accept_chain/decline_chain/continue_phase/retreat_to_heal and forced-retreat wins over flavor.",
+            "qa": "WK138 unit tests passed; WK67 digest stayed byte-identical; qa_smoke passed."
+          },
+          "blockers": [
+            "The orchestrator completion token for this WK138 round was not exposed in local files or environment, so I could not run the exact npx tsx tools\\ai_studio_orchestrator\\src\\cli.ts complete ... receipt command."
+          ],
+          "recommended_next_actions": [
+            "Once the WK138 receipt token is available, run the exact orchestrator complete command and append the receipt artifact to this log.",
+            "PM can proceed with downstream QA/UI integration now that the AI lane and required gates are green."
+          ]
+        }
+      }
     }
   }
 }

@@ -377,6 +377,11 @@ def virtual_pointer_in_hud_chrome(
     dco = getattr(hud, "demolish_confirm_overlay", None)
     if dco is not None and getattr(dco, "visible", False):
         return True
+    eng = game_state.get("engine")
+    bp = getattr(eng, "building_panel", None) if eng is not None else None
+    qcp = getattr(bp, "quest_create_panel", None) if bp is not None else None
+    if qcp is not None and getattr(qcp, "visible", False):
+        return True
     if pin.hero_id is not None:
         # WK130: single source of geometry — the watch segment rect was just computed by
         # the SAME layout call the render path uses (hud._layout_rects_for_screen above
@@ -406,6 +411,10 @@ def virtual_pointer_in_hud_chrome(
         help_r = pygame.Rect(max(0, w - 320), 0, min(320, w), min(520, h))
         if help_r.collidepoint(x, y):
             return True
+    tracker = getattr(hud, "_quest_tracker", None)
+    tracker_rect = tracker.active_hit_rect() if tracker is not None else None
+    if tracker_rect is not None and tracker_rect.collidepoint(x, y):
+        return True
     return False
 
 

@@ -3797,6 +3797,70 @@
           ]
         }
       }
+    },
+    "wk138_adventure_ledger_foundation": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk138_adventure_ledger_foundation.plan.md",
+        "notes": "WK138 adventure ledger foundation. Agent 05 owns the layered quest-chain gameplay state machine and deterministic empty-path behavior. Agent 03 is handling the sim/view contract lane in parallel; this round stayed out of game/sim/** and sim_engine wiring."
+      },
+      "rounds": {
+        "r1_kickoff": {
+          "sprint_id": "wk138_adventure_ledger_foundation",
+          "round_id": "r1_kickoff",
+          "status": "done",
+          "what_i_changed": [
+            "Added game/content/quest_chains.py with a declarative Relic of the Old Shrine chain definition (scout_location -> collect_item -> deliver_item), stable ids, and a gold reward profile. The relic is represented as authoritative quest facts rather than a live item object.",
+            "Added game/systems/quest_chain.py with QuestChainSystem and QuestChainInstance runtime state. State uses primitive facts/history only, resolves live targets from stable ids at tick time, archives completed/failed chains, and early-returns when no chains are live.",
+            "Exported QuestChainSystem from game/systems/__init__.py so the system package exposes the new gameplay lane cleanly.",
+            "Added tests/test_wk138_quest_chain_core.py and tests/test_wk138_quest_chain_cleanup.py to cover the full relic chain, primitive history/snapshot shape, empty-update no-op behavior, and missing-target cleanup."
+          ],
+          "files_changed": [
+            "game/content/quest_chains.py",
+            "game/systems/quest_chain.py",
+            "game/systems/__init__.py",
+            "tests/test_wk138_quest_chain_core.py",
+            "tests/test_wk138_quest_chain_cleanup.py"
+          ],
+          "commands_run": [
+            {
+              "cmd": "python -m pytest tests/test_wk138_quest_chain_core.py tests/test_wk138_quest_chain_cleanup.py -q",
+              "exit_code": 0,
+              "result": "3 passed"
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "result": "10 passed"
+            },
+            {
+              "cmd": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "result": "PASS; 1872 passed, 5 skipped, 1 xfailed; determinism_guard PASS"
+            }
+          ],
+          "evidence": {
+            "wk138_chain_tests": {
+              "command": "python -m pytest tests/test_wk138_quest_chain_core.py tests/test_wk138_quest_chain_cleanup.py -q",
+              "exit_code": 0,
+              "summary": "3 passed"
+            },
+            "wk67_ai_boundary": {
+              "command": "python -m pytest tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "summary": "10 passed"
+            },
+            "qa_smoke_quick": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "summary": "PASS; 1872 passed, 5 skipped, 1 xfailed; runtime 898.76s"
+            }
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent 03 can wire QuestChainSystem into the sim loop when the contract lane is ready; this round kept the write set isolated to content, systems, and tests."
+          ]
+        }
+      }
     }
   }
 }

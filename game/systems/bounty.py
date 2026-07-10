@@ -126,7 +126,7 @@ class Bounty:
         if self.claimed:
             return False
 
-        if self.bounty_type == "explore":
+        if self.bounty_type in ("explore", "goto"):
             return True
 
         # Targeted bounties must have a target that still exists.
@@ -225,9 +225,9 @@ class BountySystem(GameSystem):
             if bounty.claimed:
                 continue
 
-            # Only "explore" bounties are proximity-claimed.
+            # Only location bounties are proximity-claimed.
             # Typed bounties (e.g. attack_lair) are completed by their owning system (ex: lair_cleared).
-            if getattr(bounty, "bounty_type", "explore") != "explore":
+            if getattr(bounty, "bounty_type", "explore") not in ("explore", "goto"):
                 continue
             
             for hero in heroes:
@@ -353,4 +353,3 @@ class BountySystem(GameSystem):
     def cleanup(self):
         """Remove claimed bounties."""
         self.bounties = [b for b in self.bounties if not b.claimed]
-

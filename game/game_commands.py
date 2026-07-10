@@ -141,6 +141,7 @@ class GameStateCommands(Protocol):
     def request_display_settings(self, display_mode: str, window_size: Any = None) -> None: ...
     def try_hire_hero(self) -> None: ...
     def place_bounty(self) -> None: ...
+    def place_goto_flag(self) -> None: ...
     def process_command(self, cmd: str) -> None: ...
 
     # Engine-private hooks still needed by InputHandler for window drag, speed, etc.
@@ -406,6 +407,9 @@ class EngineCommandHub:
 
     def place_bounty(self) -> None:
         self._engine.place_bounty()
+
+    def place_goto_flag(self) -> None:
+        self._engine.place_goto_flag()
 
     def process_command(self, cmd: str) -> None:
         self._engine.process_command(cmd)

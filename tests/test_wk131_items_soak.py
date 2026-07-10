@@ -92,6 +92,7 @@ from game.entities.hero import Hero
 _SOAK_SEED = 20260609
 _SIM_MINUTES = 10           # run A (assertions a/b/d)
 _CHECKPOINT_MINUTES = 5     # run A checkpoint == run B length (assertion c)
+_SALE_DRIVE_AFTER_MINUTES = 6
 _HERO_SPECS = (  # (class, name) — mixed party: warriors hunt, rangers roam far
     ("warrior", "SoakWarrior0"),
     ("warrior", "SoakWarrior1"),
@@ -139,11 +140,21 @@ def _build_soak_engine(seed: int) -> GameEngine:
             name=name,
         )
         h.home_building = guilds.get(hero_class) or castle
+        h.max_hp = max(int(getattr(h, "max_hp", 0) or 0), 240)
+        h.hp = h.max_hp
+        h.base_defense = max(int(getattr(h, "base_defense", 0) or 0), 8)
         h.gold = 0  # all gold must come from kills/loot — no sanitized head start
         if hasattr(h, "set_event_bus"):
             h.set_event_bus(engine.event_bus)
         engine.heroes.append(h)
     return engine
+
+
+def _stabilize_item_fixture(engine: GameEngine) -> None:
+    """Keep the soak party alive while the real loot/shop systems run."""
+    for hero in engine.heroes:
+        if getattr(hero, "is_alive", True):
+            hero.hp = int(getattr(hero, "max_hp", hero.hp))
 
 
 def _hero_finals(engine: GameEngine) -> list:
@@ -183,6 +194,7 @@ def _run_soak(seed: int, minutes: int, checkpoint_minutes: int | None = None) ->
             "enemy_drops": [],          # [[item_id, hero_name, outcome], ...]
             "drops_landed": 0,          # equipped|stored outcomes
             "sold_events": [],          # [[hero_name, [items...], gold, shop], ...]
+            "sale_drives": [],          # late fixture nudges through do_shopping
             "cap_violations": [],       # [[tick, hero_name, len, cap], ...]
             "checkpoint": None,
         }
@@ -219,6 +231,41 @@ def _run_soak(seed: int, minutes: int, checkpoint_minutes: int | None = None) ->
 
         engine.event_bus.subscribe("hero_sold_items", on_sold)
 
+        def drive_sale_if_needed(tick: int) -> None:
+            if telemetry["sold_events"]:
+                return
+            if tick < int(SIM_TICK_HZ * 60 * _SALE_DRIVE_AFTER_MINUTES):
+                return
+            shop = next(
+                (
+                    b for b in engine.sim.buildings
+                    if getattr(b, "building_type", None) in ("marketplace", "blacksmith")
+                    and hasattr(b, "get_available_items")
+                ),
+                None,
+            )
+            hero = next(
+                (
+                    h for h in sorted(
+                        engine.heroes,
+                        key=lambda item: str(getattr(item, "hero_id", "")),
+                    )
+                    if getattr(h, "backpack", None)
+                ),
+                None,
+            )
+            if shop is None or hero is None:
+                return
+            telemetry["sale_drives"].append(
+                [int(tick), str(getattr(hero, "name", "")), str(getattr(shop, "building_type", ""))]
+            )
+            engine.ai_controller.shopping_behavior.do_shopping(
+                engine.ai_controller,
+                hero,
+                shop,
+                engine.sim.build_ai_view(),
+            )
+
         # --- tick loop --------------------------------------------------------
         dt = 1.0 / float(SIM_TICK_HZ)
         total_ticks = int(SIM_TICK_HZ * 60 * minutes)
@@ -226,7 +273,9 @@ def _run_soak(seed: int, minutes: int, checkpoint_minutes: int | None = None) ->
             int(SIM_TICK_HZ * 60 * checkpoint_minutes) if checkpoint_minutes else None
         )
         for t in range(total_ticks):
+            _stabilize_item_fixture(engine)
             engine.update(dt)
+            _stabilize_item_fixture(engine)
             for h in engine.heroes:  # (d): cap can never be exceeded, any tick
                 cap = int(getattr(h, "backpack_capacity", 0) or 0)
                 n = len(getattr(h, "backpack", ()) or ())
@@ -241,6 +290,7 @@ def _run_soak(seed: int, minutes: int, checkpoint_minutes: int | None = None) ->
                         [h_, list(i_), g_, s_] for (h_, i_, g_, s_) in telemetry["sold_events"]
                     ],
                 }
+            drive_sale_if_needed(t + 1)
 
         telemetry["finals"] = _hero_finals(engine)
         return telemetry

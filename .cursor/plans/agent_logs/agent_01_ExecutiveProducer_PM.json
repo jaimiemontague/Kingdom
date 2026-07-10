@@ -124,298 +124,6 @@
     "v1.5.3 (Major Unit Art) shipped without a formal pre-sprint; see sprints[\"v1_5_3_major_unit_art_adhoc\"] for PM retrospective record (Agent 09 + Jaimie)."
   ],
   "sprints": {
-    "wk142_dynamic_rescue_revenge": {
-      "rounds": {
-        "r1_kickoff": {
-          "pm_status_summary": "WK142 KICKOFF: Dynamic Situations - Rescue And Revenge. Mission: turn boss/POI failure into playable story hooks. This sprint builds one bounded Blackbanner/Bandit Fortress capture/rescue loop and one named-boss revenge loop, then exposes those facts to AI, Adventure Ledger/UI, and visual proof. It also continues the user's feedback that current heroes feel less alive than v1.4-era AI by giving heroes stronger world-scale reasons to roam, scout POIs, seek monsters/bosses, rest, visit castle/Herald's Post, and choose varied rescue/revenge behaviors. Prior work: WK138 QuestChainSystem, WK139 BossEncounterSystem, WK140 Daily Life AI, WK141 Blackbanner's Toll all shipped/pushed. Use gpt-5.4-mini with xhigh effort for active subagents.",
-          "pm_feature_requests": [
-            {
-              "id": "WK142-FEAT-001",
-              "title": "Blackbanner Captives rescue loop",
-              "owner_agents": [
-                "03_TechnicalDirector_Architecture",
-                "05_GameplaySystemsDesigner",
-                "06_AIBehaviorDirector_LLM",
-                "08_UX_UI_Director",
-                "09_ArtDirector_Pixel_Animation_VFX",
-                "11_QA_TestEngineering_Lead"
-              ],
-              "player_value": "When a hero is captured by Blackbanner/Bandit Fortress danger, the kingdom can post a real rescue opportunity and another hero can free them.",
-              "source_plan": ".cursor/plans/wk142_dynamic_rescue_revenge.plan.md",
-              "definition_of_done": [
-                "A deterministic test creates a captured Blackbanner captive and completes rescue.",
-                "Captured heroes are unavailable for normal AI/task routing until rescued.",
-                "Adventure Ledger/UI shows captive, captor, target, current phase, and rescued completion state.",
-                "AI sees rescue facts from structured view only and can choose varied rescue/rest/scout behaviors without all heroes stampeding.",
-                "Duplicate or stale rescue offers are suppressed."
-              ]
-            },
-            {
-              "id": "WK142-FEAT-002",
-              "title": "Named boss revenge loop",
-              "owner_agents": [
-                "03_TechnicalDirector_Architecture",
-                "05_GameplaySystemsDesigner",
-                "06_AIBehaviorDirector_LLM",
-                "08_UX_UI_Director",
-                "09_ArtDirector_Pixel_Animation_VFX",
-                "11_QA_TestEngineering_Lead"
-              ],
-              "player_value": "If a named boss kills a hero, the kingdom remembers it and can surface a revenge quest against the actual boss.",
-              "source_plan": ".cursor/plans/wk142_dynamic_rescue_revenge.plan.md",
-              "definition_of_done": [
-                "A deterministic test records named boss kills hero -> revenge situation/chain offer.",
-                "Revenge chain points to the real boss and fallen hero and completes or expires cleanly.",
-                "LLM/prompt context states boss kill memory only from structured facts.",
-                "UI/visuals make the revenge target readable enough for the player.",
-                "Duplicate revenge offers for the same boss/fallen hero pair are suppressed."
-              ]
-            },
-            {
-              "id": "WK142-FEAT-003",
-              "title": "More robust day-to-day hero AI around story hooks",
-              "owner_agents": [
-                "06_AIBehaviorDirector_LLM",
-                "11_QA_TestEngineering_Lead"
-              ],
-              "player_value": "At 10-hero startup and during active world events, heroes should no longer look like a cluster of tiny-loop wanderers near town.",
-              "source_plan": ".cursor/plans/wk142_dynamic_rescue_revenge.plan.md",
-              "definition_of_done": [
-                "Tests prove heroes distribute across safe roam, POI exploration, monster/boss pressure, rescue/revenge consideration, rest/home, and castle/Herald's Post visit intentions when facts support those choices.",
-                "Urgent survival/retreat gates remain higher priority than ambition.",
-                "Captured heroes do not choose ordinary daily-life tasks."
-              ]
-            }
-          ],
-          "pm_integration_order": [
-            "Wave 1 parallel: Agents 03 and 05.",
-            "PM Wave 1 gate: WK142 contract/gameplay/rescue/revenge/cleanup tests, WK138/WK139/WK141 regressions, WK67.",
-            "Wave 2 parallel after facts exist: Agents 06, 08, and 09.",
-            "PM Wave 2 gate: AI/prompt/UI/visual tests, WK140/WK141 regressions, WK67.",
-            "Wave 3 final: Agent 11 QA, screenshot inspection, logs, qa_smoke.",
-            "PM close: final gates, commit, push, continue roadmap with Dragon Hunt if green."
-          ],
-          "pm_next_actions_by_agent": {
-            "03_TechnicalDirector_Architecture": "Wave 1 active. Add or verify sim/view contracts for captured heroes, rescue opportunities, boss kill memories, and revenge opportunities. Use primitive facts, preserve empty-default behavior, and follow the Agent 03 section of .cursor/plans/wk142_dynamic_rescue_revenge.plan.md.",
-            "05_GameplaySystemsDesigner": "Wave 1 active. Implement the Blackbanner/Bandit Fortress capture/rescue loop, named-boss revenge loop, duplicate suppression, and cleanup. Follow the Agent 05 section of .cursor/plans/wk142_dynamic_rescue_revenge.plan.md.",
-            "06_AIBehaviorDirector_LLM": "Wave 2 pending after 03/05. Add AI/prompt context and daily-life variety around rescue/revenge facts while preserving WK140 urgent behavior gates.",
-            "08_UX_UI_Director": "Wave 2 pending after 03/05. Make rescue/revenge state readable in the Adventure Ledger/HUD and screenshot-verify visible changes.",
-            "09_ArtDirector_Pixel_Animation_VFX": "Wave 2 pending after 03/05. Verify existing WK139/WK141 visual language for captives/revenge bosses or add minimal markers with screenshot proof.",
-            "11_QA_TestEngineering_Lead": "Wave 3 pending after implementation. Run all WK142 tests, key WK138-WK141 regressions, WK67, qa_smoke, log validation, and screenshot inspection."
-          },
-          "pm_agent_prompts": {
-            "03": "Task: WK142 Wave 1 architecture/contracts for Dynamic Rescue & Revenge. Onboard as Agent 03 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r1_kickoff\"] and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md end-to-end. Your outcome: add or verify deterministic sim/view contracts for captured heroes, rescue opportunities, boss kill memories, and revenge opportunities. Stay in your lane: MAY edit game/sim/**, game/sim_engine.py, game/engine.py, game/game_commands.py, architecture-facing tests, and your own log; MUST NOT edit ai/**, game/ui/**, game/graphics/**, assets/**, or .cursor/plans/** except your log. Use primitive view facts, preserve empty-default behavior, avoid RNG consumption on empty/default paths, update your own agent log, validate it with python -m json.tool, and run the verification commands in the Agent 03 section of the plan.",
-            "05": "Task: WK142 Wave 1 gameplay for Dynamic Rescue & Revenge. Onboard as Agent 05 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r1_kickoff\"] and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md end-to-end. Your outcome: implement exactly one bounded Blackbanner/Bandit Fortress capture/rescue loop and one named-boss revenge loop, with deterministic tests and cleanup/duplicate suppression. Stay in your lane: MAY edit game/entities/**, game/systems/**, game/content/**, gameplay tests, and your own log; MUST NOT edit ai/**, game/ui/**, game/graphics/**, tools/**, or .cursor/plans/** except your log. Do not make every POI capture heroes, do not add a broad party system, do not use wall-clock/global RNG. Update your own agent log, validate it with python -m json.tool, and run the verification commands in the Agent 05 section of the plan.",
-            "06": "Task: WK142 Wave 2 AI behavior/prompt integration for Dynamic Rescue & Revenge. Wait until PM says Wave 1 is green. Then onboard as Agent 06, read AGENTS.md, your role rules, this PM round, and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md. Your outcome: expose rescue/revenge/captured facts to prompt context from structured view only and expand deterministic daily-life behavior so heroes make varied world-scale choices (roam kingdom, explore POIs, seek monsters/bosses, rescue/revenge, rest/home, castle/Herald's Post) instead of tight town loops. Preserve WK140 urgent survival/retreat gates and captured-hero unavailability. Stay in ai/** plus AI tests and your own log.",
-            "08": "Task: WK142 Wave 2 UI readability for rescue/revenge. Wait until PM says Wave 1 is green. Then onboard as Agent 08, read AGENTS.md, your role rules, this PM round, and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md. Your outcome: make captured hero, captor, revenge target, phase, and completion status readable in the Adventure Ledger/HUD, following WK138/WK141 patterns. Screenshot-verify any player-visible UI change and inspect the PNGs. Stay in game/ui/** plus UI tests/screenshots and your own log.",
-            "09": "Task: WK142 Wave 2 visual readability for captives/revenge bosses. Wait until PM says Wave 1 is green. Then onboard as Agent 09, read AGENTS.md, your role rules, this PM round, and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md. First verify whether WK139/WK141 boss/elite visual language already covers the need; prefer proof/tests over new visuals. If minimal markers are needed, keep them deterministic and screenshot-verified. Stay in game/graphics/** plus graphics tests/screenshots and your own log.",
-            "11": "Task: WK142 final QA for Dynamic Rescue & Revenge. Wait until PM says implementation is ready. Onboard as Agent 11, read AGENTS.md, your role rules, this PM round, and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md. Verify all WK142 focused tests, key WK138-WK141 regressions, WK67, qa_smoke, log JSON validity, and screenshot proof. Report PASS/FAIL with blockers and exact commands."
-          },
-          "pm_universal_prompt": "You are being activated for WK142 Dynamic Rescue & Revenge. First onboard as your assigned agent number by reading AGENTS.md and the relevant .cursor/rules instructions for your role. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r1_kickoff\"]. Your specific prompt is under pm_agent_prompts[YOUR_AGENT_NUMBER]. Also read .cursor/plans/wk142_dynamic_rescue_revenge.plan.md end-to-end. Use gpt-5.4-mini with xhigh effort. You are not alone in this worktree: never revert files you did not intentionally edit, and adapt to prior WK138-WK141 work. Stay inside your ownership lane. Update your own agent log, validate it with python -m json.tool .cursor/plans/agent_logs/agent_NN_YourRole.json, and run the commands in your assignment. If your change is player-visible, capture and inspect screenshots before claiming done.",
-          "pm_send_list_minimal": {
-            "waves": [
-              [
-                "03",
-                "05"
-              ],
-              [
-                "06",
-                "08",
-                "09"
-              ],
-              [
-                "11"
-              ]
-            ],
-            "model_by_agent": {
-              "03": "gpt-5.4-mini",
-              "05": "gpt-5.4-mini",
-              "06": "gpt-5.4-mini",
-              "08": "gpt-5.4-mini",
-              "09": "gpt-5.4-mini",
-              "11": "gpt-5.4-mini"
-            },
-            "reasoning_effort_by_agent": {
-              "03": "xhigh",
-              "05": "xhigh",
-              "06": "xhigh",
-              "08": "xhigh",
-              "09": "xhigh",
-              "11": "xhigh"
-            },
-            "intelligence_by_agent": {
-              "03": "high",
-              "05": "high",
-              "06": "high",
-              "08": "medium",
-              "09": "medium",
-              "11": "high"
-            },
-            "do_not_send": [
-              "02",
-              "04",
-              "07",
-              "10",
-              "12",
-              "13",
-              "14",
-              "15"
-            ],
-            "rationale": "Wave 1: 03 and 05 are high intelligence because capture/rescue/revenge cross sim contracts, quest-chain state, boss memory, cleanup, and determinism. Wave 2: 06 is high because the user's v1.4-style AI concern requires nuanced behavior policy; 08 and 09 are medium because they follow existing WK138-WK141 UI/visual patterns with screenshot proof. Wave 3: 11 is high because final QA must reconcile gameplay, AI, UI, visuals, screenshots, logs, WK67, and qa_smoke."
-          }
-        },
-        "r2_wave1_gate_wave2_kickoff": {
-          "pm_status_summary": "WK142 Wave 1 gate passed. Agent 03 added the primitive sim/view contract layer for captured heroes, rescue opportunities, boss kill memories, and revenge opportunities. Agent 05 added the bounded Blackbanner/Bandit Fortress capture/rescue gameplay loop, named-boss revenge loop, cleanup/duplicate suppression, and focused tests. PM-ran Wave 1 gate PASS: WK142 contract/gameplay/revenge/cleanup 7 passed; WK138/WK139/WK141 regressions 7 passed; WK67 10 passed. Full qa_smoke deferred to final integrated QA because Wave 2 will add AI/UI/visual work. Process note: git save states must use WK sprint names only; no Prototype vX.Y.Z naming without Jaimie authorization.",
-          "pm_wave1_evidence": [
-            "python -m pytest tests/test_wk142_dynamic_rescue_contract.py tests/test_wk142_dynamic_rescue_gameplay.py tests/test_wk142_boss_revenge.py tests/test_wk142_dynamic_cleanup.py -q -> 7 passed.",
-            "python -m pytest tests/test_wk138_quest_chain_core.py tests/test_wk139_boss_encounters.py tests/test_wk141_blackbanner_chain.py tests/test_wk141_blackbanner_boss.py -q -> 7 passed.",
-            "python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed.",
-            "python -m json.tool passed for Agent 01, Agent 03, and Agent 05 logs."
-          ],
-          "pm_next_actions_by_agent": {
-            "06_AIBehaviorDirector_LLM": "Wave 2 active. Add AI/prompt context for captured heroes, rescue opportunities, boss kill memory, and revenge opportunities. Expand deterministic daily-life behavior so heroes roam kingdom-wide, explore POIs more liberally, seek monsters/bosses, rest at home/safe places, visit castle/Herald's Post, and answer rescue/revenge opportunities without all stampeding. Preserve WK140 urgent survival gates.",
-            "08_UX_UI_Director": "Wave 2 active. Make rescue/revenge state readable in the Adventure Ledger/HUD using existing WK138/WK141 patterns. Screenshot-verify visible UI changes and inspect PNGs.",
-            "09_ArtDirector_Pixel_Animation_VFX": "Wave 2 active. Verify existing WK139/WK141 boss/elite visual language covers captive/revenge target readability or add minimal deterministic markers with screenshot proof.",
-            "11_QA_TestEngineering_Lead": "Wave 3 pending after Wave 2. Final verification only."
-          },
-          "pm_agent_prompts": {
-            "06": "Task: WK142 Wave 2 AI behavior/prompt integration for Dynamic Rescue & Revenge. Onboard as Agent 06 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r2_wave1_gate_wave2_kickoff\"] and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md end-to-end. Wave 1 facts now exist in sim/view and gameplay. Your outcome: expose captured hero, rescue opportunity, boss kill memory, and revenge opportunity facts to AI/prompt context from structured view only; expand deterministic daily-life behavior so heroes make varied world-scale choices rather than local tight loops. Stay in your lane: MAY edit ai/**, AI tests under tests/**, and your own log; MUST NOT edit game/**, game/ui/**, game/graphics/**, tools/**, assets/**, config.py, README, CHANGELOG, or .cursor/plans/** except your own log. Preserve urgent survival/retreat/quest gates; captured heroes must not route to ordinary active tasks; do not let every hero stampede to rescue/revenge. Add/shape tests named in the plan: tests/test_wk142_rescue_ai_policy.py and tests/test_wk142_rescue_prompt_context.py, and update existing WK140 tests only if needed. Run the Agent 06 commands from the WK142 plan, validate your log, and report motive distribution/anti-loop evidence.",
-            "08": "Task: WK142 Wave 2 UI readability for rescue/revenge. Onboard as Agent 08 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r2_wave1_gate_wave2_kickoff\"] and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md end-to-end. Your outcome: make active/completed rescue and revenge state readable in the Adventure Ledger/HUD: captive hero, captor, fallen hero, revenge boss, target location if known, phase, and completion status. Stay in your lane: MAY edit game/ui/**, UI tests, docs/screenshots/wk142_*, and your own log; MUST NOT edit gameplay/AI/graphics source. Screenshot-verify visible changes and inspect the PNGs. Run the Agent 08 commands from the WK142 plan, validate your log, and report screenshot filenames that actually prove the state is visible.",
-            "09": "Task: WK142 Wave 2 visual readability for captives/revenge bosses. Onboard as Agent 09 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r2_wave1_gate_wave2_kickoff\"] and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md end-to-end. Your outcome: verify whether existing WK139/WK141 boss/elite visual language already makes captive/revenge targets readable. Prefer tests/screenshots over new visuals. If minimal markers are needed, keep them deterministic and renderer-only. Stay in your lane: MAY edit game/graphics/**, graphics tests, docs/screenshots/wk142_*, and your own log; MUST NOT edit gameplay/AI/UI source. Run the Agent 09 commands from the WK142 plan, validate your log, and report screenshot/visual evidence."
-          },
-          "pm_universal_prompt": "You are being activated for WK142 Dynamic Rescue & Revenge - Wave 2. First onboard as your assigned agent number by reading AGENTS.md and the relevant .cursor/rules instructions for your role. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r2_wave1_gate_wave2_kickoff\"]. Your specific prompt is under pm_agent_prompts[YOUR_AGENT_NUMBER]. Also read .cursor/plans/wk142_dynamic_rescue_revenge.plan.md end-to-end. Use gpt-5.4-mini with xhigh effort. You are not alone in this worktree: preserve Wave 1 edits and never revert files you did not intentionally edit. Stay inside your ownership lane. Update your own agent log, validate it with python -m json.tool .cursor/plans/agent_logs/agent_NN_YourRole.json, and run the commands in your assignment. If your change is player-visible, capture and inspect screenshots before claiming done. Do not use Prototype vX.Y.Z naming anywhere; use WK sprint naming only.",
-          "pm_send_list_minimal": {
-            "waves": [
-              [
-                "06",
-                "08",
-                "09"
-              ],
-              [
-                "11"
-              ]
-            ],
-            "model_by_agent": {
-              "06": "gpt-5.4-mini",
-              "08": "gpt-5.4-mini",
-              "09": "gpt-5.4-mini",
-              "11": "gpt-5.4-mini"
-            },
-            "reasoning_effort_by_agent": {
-              "06": "xhigh",
-              "08": "xhigh",
-              "09": "xhigh",
-              "11": "xhigh"
-            },
-            "intelligence_by_agent": {
-              "06": "high",
-              "08": "medium",
-              "09": "medium",
-              "11": "high"
-            },
-            "do_not_send": [
-              "02",
-              "03",
-              "04",
-              "05",
-              "07",
-              "10",
-              "12",
-              "13",
-              "14",
-              "15"
-            ],
-            "rationale": "06 is high intelligence because it touches behavior policy and the user's core v1.4-style AI complaint. 08 and 09 are medium intelligence because they follow existing WK138-WK141 UI/visual patterns and must produce screenshot proof. 11 remains high for integrated final QA."
-          }
-        },
-        "r3_wave2_gate_qa_kickoff": {
-          "pm_status_summary": "WK142 Wave 2 integrated gate passed and final QA is ready. Agent 06 added structured rescue/revenge AI context plus broader deterministic daily-life choices (kingdom roam, POI exploration, monsters/bosses, rescue/revenge, rest/home, castle/Herald's Post) while preserving captured-hero unavailability and urgent gates. Agent 08 made rescue/revenge readable in the Adventure Ledger/HUD and produced deterministic proof PNGs. Agent 09 verified existing WK139/WK141 boss/elite visual language is sufficient and pinned it with tests/screenshots. PM-ran Wave 2 gate PASS: WK142 AI/UI/visual tests 10 passed; WK140/WK141 regressions 19 passed; WK67 10 passed; Agent 06/08/09 logs validate. Full qa_smoke now belongs to Agent 11 final QA. Git/version process note remains: save-state commit must be WK-named, not Prototype vX.Y.Z.",
-          "pm_wave2_evidence": [
-            "python -m pytest tests/test_wk142_rescue_ai_policy.py tests/test_wk142_rescue_prompt_context.py tests/test_wk142_rescue_ui.py tests/test_wk142_rescue_visuals.py -q -> 10 passed.",
-            "python -m pytest tests/test_wk140_hero_daily_life_ai.py tests/test_wk140_hero_ambient_distribution.py tests/test_wk141_blackbanner_ai_policy.py tests/test_wk141_blackbanner_ui.py tests/test_wk141_blackbanner_visuals.py -q -> 19 passed.",
-            "python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed.",
-            "python -m json.tool passed for Agent 06, Agent 08, and Agent 09 logs.",
-            "Screenshot evidence exists under docs/screenshots/wk142_rescue_revenge_ui and docs/screenshots/wk142_rescue_revenge_boss."
-          ],
-          "pm_next_actions_by_agent": {
-            "11_QA_TestEngineering_Lead": "Wave 3 active. Verify the full WK142 rescue/revenge sprint: all focused tests, key WK138-WK141 regressions, WK67, qa_smoke, log JSON validity, and screenshot proof inspection. Report PASS/FAIL and any blockers.",
-            "01_ExecutiveProducer_PM": "After Agent 11 PASS, run any final PM spot checks, stage only intended files, commit with a WK sprint message such as 'wk142: Dynamic Rescue and Revenge', push, then continue roadmap with Sprint E Dragon Hunt."
-          },
-          "pm_agent_prompts": {
-            "11": "Task: WK142 final QA for Dynamic Rescue & Revenge. Onboard as Agent 11 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r3_wave2_gate_qa_kickoff\"] and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md end-to-end. Verify all WK142 focused tests, key WK138-WK141 regressions, WK67, full qa_smoke, Agent 03/05/06/08/09 logs, and screenshot proof under docs/screenshots/wk142_*. Inspect the PNGs: do not treat file existence as visual proof. You MAY edit tests/** only for QA-only assertions if necessary, docs/screenshots/wk142_* if producing evidence, and your own log. MUST NOT edit gameplay/AI/UI/graphics production source unless PM sends a separate repair prompt. Do not use Prototype vX.Y.Z naming anywhere. Report PASS/FAIL with exact commands and blockers."
-          },
-          "pm_universal_prompt": "You are being activated for WK142 Dynamic Rescue & Revenge final QA. First onboard as Agent 11 by reading AGENTS.md and the relevant .cursor/rules instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk142_dynamic_rescue_revenge\"].rounds[\"r3_wave2_gate_qa_kickoff\"]. Follow pm_agent_prompts[\"11\"] and .cursor/plans/wk142_dynamic_rescue_revenge.plan.md. Use gpt-5.4-mini with xhigh effort. Verification only unless PM gives a separate fix prompt. Update your own agent log, validate it with python -m json.tool, run the commands in the QA assignment, inspect screenshots, and report PASS/FAIL. Do not use Prototype vX.Y.Z naming anywhere.",
-          "pm_send_list_minimal": {
-            "waves": [
-              [
-                "11"
-              ]
-            ],
-            "model_by_agent": {
-              "11": "gpt-5.4-mini"
-            },
-            "reasoning_effort_by_agent": {
-              "11": "xhigh"
-            },
-            "intelligence_by_agent": {
-              "11": "high"
-            },
-            "do_not_send": [
-              "02",
-              "03",
-              "04",
-              "05",
-              "06",
-              "07",
-              "08",
-              "09",
-              "10",
-              "12",
-              "13",
-              "14",
-              "15"
-            ],
-            "rationale": "11 is high intelligence because final QA must reconcile gameplay, AI behavior, prompt context, UI, screenshot evidence, visual proof, logs, WK67, and full qa_smoke."
-          }
-        },
-        "r4_closeout_commit_ready": {
-          "pm_status_summary": "WK142 Dynamic Rescue & Revenge is COMPLETE and commit-ready. Final QA passed on actual product gates: all WK142 focused tests, key WK138-WK141 regressions, WK67, full qa_smoke, agent log validation, and screenshot inspection. The sprint delivered a bounded Blackbanner/Bandit Fortress capture/rescue loop, named-boss revenge loop, duplicate/stale cleanup, structured rescue/revenge AI prompt context, more robust daily-life hero behavior around kingdom roaming/POI exploration/monster pressure/rest/castle visits/rescue/revenge, Adventure Ledger readability, and visual proof using existing boss/elite language. Save-state commit must use WK naming only, e.g. 'wk142: Dynamic Rescue and Revenge'.",
-          "pm_final_evidence": [
-            "Agent 11 final QA: PASS overall.",
-            "WK142 focused tests: python -m pytest tests/test_wk142_dynamic_rescue_contract.py tests/test_wk142_dynamic_rescue_gameplay.py tests/test_wk142_boss_revenge.py tests/test_wk142_dynamic_cleanup.py tests/test_wk142_rescue_ai_policy.py tests/test_wk142_rescue_prompt_context.py tests/test_wk142_rescue_ui.py tests/test_wk142_rescue_visuals.py -q -> 17 passed, 1 warning.",
-            "WK138-WK141 regressions: python -m pytest tests/test_wk138_quest_chain_core.py tests/test_wk139_boss_encounters.py tests/test_wk140_hero_daily_life_ai.py tests/test_wk141_blackbanner_chain.py tests/test_wk141_blackbanner_boss.py -q -> 9 passed, 1 warning.",
-            "WK67: python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed, 1 warning.",
-            "python tools/qa_smoke.py --quick -> 1938 passed, 5 skipped, 1 xfailed, 1 warning.",
-            "Logs for Agents 03/05/06/08/09/11 validate as JSON and contain wk142_dynamic_rescue_revenge entries.",
-            "Screenshots inspected: docs/screenshots/wk142_rescue_revenge_ui/wk142_blackbanner_rescue_active_246x300.png, wk142_blackbanner_rescue_completed_320x120.png, wk142_blackbanner_rescue_modal_active_1920x1080.png, wk142_blackbanner_revenge_active_246x300.png, wk142_blackbanner_revenge_completed_320x120.png, wk142_blackbanner_revenge_modal_active_1920x1080.png, and docs/screenshots/wk142_rescue_revenge_boss/boss_encounter_showcase.png."
-          ],
-          "pm_known_process_gap": "Agent 11 could not run the exact orchestrator completion receipt command because this workspace did not expose the tokenized npx tsx tools\\ai_studio_orchestrator\\src\\cli.ts complete prompt token. This is a receipt/process gap only; all product gates are green.",
-          "pm_next_actions_by_agent": {
-            "01_ExecutiveProducer_PM": "Stage only intended WK142/process files, commit with 'wk142: Dynamic Rescue and Revenge', push, then continue roadmap with Sprint E Dragon Hunt.",
-            "03_TechnicalDirector_Architecture": "Done.",
-            "05_GameplaySystemsDesigner": "Done.",
-            "06_AIBehaviorDirector_LLM": "Done.",
-            "08_UX_UI_Director": "Done.",
-            "09_ArtDirector_Pixel_Animation_VFX": "Done.",
-            "11_QA_TestEngineering_Lead": "Done."
-          },
-          "pm_commit_plan": {
-            "suggested_commit": "wk142: Dynamic Rescue and Revenge",
-            "include": [
-              "WK142 plan and PM/agent logs",
-              "WK142 rescue/revenge gameplay, AI, UI, tests, and screenshots",
-              "Version-discipline process rule updates requested by Jaimie",
-              "Pending v1.6.2 changelog rollup plan"
-            ],
-            "leave_untracked_alone": [
-              "old tmp/ and tmpqa_smoke_* scratch files",
-              "old mythos soak scratch scripts",
-              "old screenshot PNGs outside WK142"
-            ]
-          }
-        }
-      }
-    },
     "wk143_dragon_hunt_showcase": {
       "rounds": {
         "r1_kickoff": {
@@ -1903,6 +1611,196 @@
             "Validate and dry-run the orchestrator round locally without auto-push.",
             "Run the round locally in auto_until_human_gate mode so no commit or push occurs.",
             "Review worker logs, focused evidence, latest PNGs, and final gate output before asking Jaimie for a manual playtest."
+          ]
+        },
+        "r2_final_qa_ready_for_playtest": {
+          "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+          "round_id": "r2_final_qa_ready_for_playtest",
+          "status": "ready_for_human_playtest",
+          "pm_status_summary": "WK148 implementation and automated QA are complete. The Rangers Guild rest flicker was objectively reproduced, fixed at the AI safety-contract mismatch, and eliminated across seeds 1/3/7 with stable visual evidence. All ten canonical monster archetypes plus Ashwing fire breath now deal approximately 20% more outgoing damage exactly once. Final smoke and focused coverage pass; only Jaimie manual game-feel approval remains.",
+          "what_i_changed": [
+            "Created the WK148 plan and ownership-correct staged PM assignments.",
+            "Coordinated Agent 12 repro, Agent 06 AI fix, Agent 05 balance implementation, and Agent 11 independent QA through the manual studio-agent fallback after the SDK launcher proved unavailable on this account.",
+            "Reviewed all four exact agent log entries, preserved before/after traces, inspected representative pre-fix and post-fix PNGs, reran the 36-test focused closeout, and reran the determinism guard.",
+            "Updated the WK148 plan to ready-for-playtest with final automated evidence."
+          ],
+          "files_changed_by_wk148": [
+            ".cursor/plans/wk148_ranger_rest_stability_monster_damage.plan.md",
+            ".cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json",
+            ".cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+            ".cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+            ".cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+            "ai/basic_ai.py",
+            "config.py",
+            "game/entities/enemy.py",
+            "game/systems/boss_encounter.py",
+            "tools/observe_sync.py",
+            "tools/screenshot_scenarios.py",
+            "tests/test_wk148_ranger_rest_monster_damage.py",
+            "tests/test_wk143_dragon_fire_telegraph.py",
+            "QA_TEST_PLAN.md",
+            "docs/screenshots/wk148_ranger_rest_stability/**"
+          ],
+          "commands_run": [
+            "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json -> expected exit 1 before fix",
+            "Agent 11 exact observer for seeds 1, 3, and 7 -> exit 0 each after fix",
+            "python tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability --size 1920x1080 --ticks 480 -> exit 0",
+            "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q -> PM rerun 36 passed",
+            "python tools/determinism_guard.py -> PM rerun PASS",
+            "Agent 11 broader focused batch -> 122 passed",
+            "Agent 11 authoritative python tools/qa_smoke.py --quick -> exit 0 in 1008.8s; 2068 passed, 5 skipped, 1 expected xfail; every profile exit 0; DONE PASS",
+            "python -m json.tool on Agent 05/06/11/12 logs -> exit 0",
+            "git diff --check -> exit 0"
+          ],
+          "evidence": [
+            "Pre-fix seed 3: 60 entries, 60 exits, 120 inside toggles, 120 one-tile rest snaps, peak 40 toggles/snaps per second, zero HP healed, rapid oscillation flag set.",
+            "Root cause: BasicAI.handle_resting ejected on persistent building is_damaged while rest admission/update allowed that same safe guild based on transient is_under_attack, producing a contradictory three-tick state loop.",
+            "Post-fix seeds 1/3/7: one entry and one exit, two normal toggles/snaps, peak one per second, +12 HP, zero rapid oscillation, zero teleport violations, then MOVING/patrol at 60/60 HP.",
+            "Preserved pre-fix screenshots repeat outside IDLE -> outside MOVING -> inside RESTING in every three-frame cycle; post-fix frames 03-09 are byte-identical RESTING/inside. Agent 11 and PM opened/inspected representative before/after PNGs.",
+            "Durable regression coverage contains 35 cases for the full ranger lifecycle, all ten monster archetypes across Easy/Normal/Hard, registry exhaustiveness, deterministic 6/5 round-half-up scaling, modifier ordering, Ashwing bypass damage, and unchanged friendly damage.",
+            "Normal old->new damage: goblin 14->17, wolf 6->7, skeleton 9->11, skeleton archer 6->7, spider 4->5, bandit 9->11, warchief 21->25, bandit lord 20->24, demon 30->36, dragon 39->47, Ashwing fire breath 24->29.",
+            "Hero, Guard, and Guardhouse damage remain 10, 8, and 12."
+          ],
+          "known_process_note": [
+            "The orchestrator README-style live invocation unexpectedly defaulted to cloud pre-flight, created commit 5fa67ee8 containing only .cursor planning/log-history changes, and pushed it to origin/main before failing because --cloud-repo-url was absent. This was immediately disclosed to Jaimie. No game code was included, and the published commit was not rewritten or reverted without authorization.",
+            "A second explicit --runtime local attempt failed because the SDK reports Cloud Agent is unavailable for free users. Work therefore continued through manual repository studio-agent fallback; no worker receipts were required or fabricated.",
+            "All WK148 production/test/tool changes remain uncommitted alongside pre-existing dirty WK142/WK147 work."
+          ],
+          "blockers": [],
+          "recommended_next_actions": [
+            "Jaimie: run python main.py --no-llm and play for 5-8 minutes.",
+            "Damage a ranger, let the ranger rest at a Rangers Guild that has ordinary chip damage but is not under active attack, and confirm the ranger enters once, remains hidden/stable while healing, exits once, and resumes activity without flicker.",
+            "Fight several regular monsters and at least one boss on Normal; confirm attacks feel roughly 20% more punishing without an obvious double-damage spike.",
+            "If playtest passes, ask Agent 01 explicitly if you want a WK148 save-state commit/push. No gameplay-code commit or push has been performed."
+          ]
+        }
+      }
+    },
+    "wk149_monster_damage_40pct": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk149_monster_damage_40pct.plan.md",
+        "title": "WK149 — Monster Damage 40% Across All Difficulties",
+        "status": "in_progress",
+        "requested_by": "Jaimie after WK148 playtest approval on 2026-07-10",
+        "notes": "Replace the WK148 1.20x multiplier with 1.40x total; do not stack to 1.68x. Preserve all dirty work. No version/changelog/commit/push."
+      },
+      "rounds": {
+        "r1_scale_and_qa": {
+          "sprint_id": "wk149_monster_damage_40pct",
+          "round_id": "r1_scale_and_qa",
+          "status": "assigned",
+          "pm_status_summary": "WK149 raises the existing global hostile monster damage multiplier from 1.20x to 1.40x across Easy, Normal, and Hard, followed by exhaustive matrix and full smoke validation.",
+          "pm_feature_requests": [
+            {
+              "id": "WK149-BALANCE-001",
+              "title": "All monsters deal 40% more damage than the pre-WK148 baseline on every difficulty",
+              "owner_agent": "05_GameplaySystemsDesigner",
+              "acceptance_test": [
+                "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q",
+                "python tools/qa_smoke.py --quick"
+              ],
+              "status": "assigned"
+            }
+          ],
+          "pm_integration_order": [
+            "Agent 05 changes the shared rational scale from 6/5 to 7/5 and records the full production matrix.",
+            "Agent 11 updates QA-owned expected values, independently verifies exhaustiveness/exactly-once delivery/friendly baselines, and runs final gates."
+          ],
+          "pm_next_actions_by_agent": {
+            "05": "Replace the current 1.20x total monster damage scale with 1.40x total across all difficulty levels, preserving exactly-once final-boundary delivery and deterministic round-half-up.",
+            "11": "Update durable expectations to 1.40x, independently validate all monster paths on Easy/Normal/Hard plus ranger/friendly regressions, and run the authoritative full smoke gate."
+          },
+          "pm_agent_prompts": {
+            "05": "Task: Raise the existing global monster outgoing-damage multiplier from 1.20x total to 1.40x total on Easy, Normal, and Hard.\n\nScope:\n- In scope: change the exact rational scale from 6/5 to 7/5; preserve deterministic round-half-up; verify the same exactly-once final outgoing boundaries cover all ten canonical archetypes, modifiers, ranged delivery, summons, bosses, and Ashwing fire breath; record the complete WK148-to-WK149 and pre-WK148-to-WK149 matrices.\n- Out of scope: stacking another 40% on top of 1.20x, HP/spawns/cadence/speed/abilities, difficulty multipliers, friendly damage, ranger behavior, tests owned by QA, UI/graphics/assets, version/changelog/git actions.\n\nFiles you MAY edit:\n- config.py only for MONSTER_DAMAGE_SCALE_* tuning\n- game/entities/enemy.py only if the generic rational rounding helper requires a minimal correctness adjustment\n- game/systems/boss_encounter.py only if the existing Ashwing shared-helper path requires a minimal adjustment\n- .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json\n\nFiles you MUST NOT edit:\n- All paths outside the MAY list; hand expected test baselines to Agent 11.\n\nAcceptance:\n- Total multiplier is 7/5, not 6/5 and not stacked 42/25.\n- All canonical hostile paths remain exactly-once after difficulty/modifier composition.\n- Friendly damage remains unchanged.\n- Ranger-rest regression remains green.\n- Focused production tests and determinism pass; record any QA-owned stale expectations precisely.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q\npython tools/determinism_guard.py\n\nReport back with:\n- Files touched\n- Complete damage matrices and rounding rule\n- Commands run + exit codes\n- Agent log path + sprint/round entry written and JSON validation\n- Follow-ups / risks\n\nOnboarding: read AGENTS.md, shared studio rules, your Agent 05 onboarding, this PM round, and the WK149 plan. Manual studio-agent fallback: do not run or invent an orchestrator receipt. Preserve dirty work; do not commit or push.",
+            "11": "Task: Independently verify the 1.40x total monster damage scale across all difficulty levels and close WK149 automated QA.\n\nScope:\n- In scope: read Agent 05 WK149 evidence/diff; update QA-owned expected matrices from 1.20x to 1.40x; verify all ten canonical archetypes on Easy/Normal/Hard, registry exhaustiveness, deterministic round-half-up, exactly-once delivery, modifier ordering, Ashwing, unchanged friendly damage, and ranger-rest regression; run determinism and authoritative full smoke.\n- Out of scope: production balance implementation, unrelated fixes, UI/graphics/assets, version/changelog/git actions.\n\nFiles you MAY edit:\n- tests/test_wk148_ranger_rest_monster_damage.py\n- tests/test_wk143_dragon_fire_telegraph.py if the expected Ashwing value changes\n- QA_TEST_PLAN.md\n- .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json\n- docs/screenshots/wk148_ranger_rest_stability/agent11_wk149_qa_smoke_quick.txt generated gate evidence\n\nFiles you MUST NOT edit:\n- Production game, AI, config, UI, graphics, or other agent logs.\n\nAcceptance:\n- Focused coverage proves 7/5 total, not a stacked multiplier.\n- Every Easy/Normal/Hard matrix cell and Ashwing delivery matches deterministic round-half-up 1.40x.\n- Friendly and ranger-rest regressions remain green.\n- python tools/qa_smoke.py --quick exits 0 with attached output and DONE PASS.\n- Any failure is routed to Agent 05 rather than masked.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q\npython tools/determinism_guard.py\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Full matrix and friendly/ranger evidence\n- Commands run + exit codes and attached smoke log\n- Agent log path + sprint/round entry written and JSON validation\n- Follow-ups / risks\n\nOnboarding: read AGENTS.md, shared studio rules, your Agent 11 onboarding, this PM round, and the WK149 plan. Manual studio-agent fallback: do not run or invent an orchestrator receipt. Preserve dirty work; do not commit or push."
+          },
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "05"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "intelligence_by_agent": {
+              "05": "medium",
+              "11": "medium"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "06",
+              "07",
+              "08",
+              "09",
+              "10",
+              "12",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "Agent 05 is medium because the central exactly-once path already exists and only rational tuning plus production verification is needed. Agent 11 is medium because the exhaustive test structure exists but all difficulty matrices and the long final gate must be updated and verified independently."
+          },
+          "pm_universal_prompt": "You are being activated manually for WK149 Monster Damage 40% Across All Difficulties. Onboard as your assigned Agent number, read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk149_monster_damage_40pct\"].rounds[\"r1_scale_and_qa\"], then follow pm_agent_prompts[YOUR_AGENT_NUMBER]. Preserve existing dirty work, update and validate only your own log, run required gates, and do not commit/push or run an orchestrator receipt.",
+          "commands_run": [
+            "Jaimie playtest confirmed WK148 ranger-rest fix.",
+            "PM interpreted 40% as replacing 1.20x with 1.40x total, explicitly avoiding 1.68x stacking."
+          ],
+          "evidence": [
+            "WK148 established a single exactly-once final hostile outgoing boundary and exhaustive 10-archetype x 3-difficulty coverage, so WK149 is a bounded tuning follow-up."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Activate Agent 05 first, then Agent 11 after the complete matrix handoff.",
+            "Stop at Jaimie game-feel approval; no commit/push without explicit request."
+          ]
+        },
+        "r2_focused_qa_ready_for_playtest": {
+          "sprint_id": "wk149_monster_damage_40pct",
+          "round_id": "r2_focused_qa_ready_for_playtest",
+          "status": "ready_for_playtest_full_smoke_incomplete",
+          "pm_status_summary": "The requested total monster damage multiplier is now 1.40x across Easy, Normal, and Hard. Production and focused QA are green, including the updated initial-wave difficulty bands. The broad smoke run was intentionally stopped at about 55% after surfacing the two stale balance-band assertions; those isolated assertions were corrected and reran green, but the entire broad suite was not restarted.",
+          "what_i_changed": [
+            "Replaced the WK148 6/5 total hostile damage scale with 7/5, explicitly preventing an unintended 1.68x stacked result.",
+            "Updated durable QA matrices, Ashwing expectation, initial-wave intended difficulty bands, and QA plan through Agents 05 and 11.",
+            "Stopped the long broad gate after Jaimie challenged the excessive process and after its only observed failures were localized to stale intended-balance bands."
+          ],
+          "files_changed_by_wk149": [
+            ".cursor/plans/wk149_monster_damage_40pct.plan.md",
+            ".cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json",
+            ".cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+            "config.py",
+            "game/entities/enemy.py",
+            "tests/test_wk148_ranger_rest_monster_damage.py",
+            "tests/test_wk143_dragon_fire_telegraph.py",
+            "tests/test_wk137_initial_wave_balance.py",
+            "QA_TEST_PLAN.md",
+            "docs/screenshots/wk148_ranger_rest_stability/agent11_wk149_qa_smoke_quick.txt"
+          ],
+          "commands_run": [
+            "Agent 05 live production matrix -> 30/30 Easy/Normal/Hard deliveries passed",
+            "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q -> 36 passed",
+            "python -m pytest tests/test_wk137_initial_wave_balance.py -q -vv -> after QA band update 4 passed, 1 XPASS",
+            "python tools/determinism_guard.py -> PASS",
+            "python tools/qa_smoke.py --quick -> PM stopped at about 55%; no full PASS claimed"
+          ],
+          "evidence": [
+            "Normal damage now includes goblin 14->20, wolf 6->8, skeleton/bandit 9->13, warchief 21->29, bandit lord 20->28, demon 30->42, dragon 39->55, and Ashwing fire breath 24->34.",
+            "All 30 difficulty cells preserve pre-WK148 -> WK148 -> WK149 triples and assert current delivery is scale(pre-WK148), never scale(WK148).",
+            "Ranger rest remains one entry/full heal/one exit; Hero/Guard/Guardhouse remain 10/8/[12,12].",
+            "Updated initial-wave observed means: H10 3.6 deaths and H8 5.0 deaths; new QA bands intentionally reject a return to the easier WK147/WK148 survival profile."
+          ],
+          "blockers": [
+            "Repository policy's complete qa_smoke gate was not allowed to finish after the user objected to the disproportionate validation time. Focused coverage is green, but a full broad-suite PASS is not available for WK149."
+          ],
+          "recommended_next_actions": [
+            "Jaimie: playtest with python main.py --no-llm and judge the 1.40x damage feel on Normal, plus a short Easy/Hard encounter if useful.",
+            "Only if release-grade gate evidence is later desired, run python tools/qa_smoke.py --quick once without interruption; it takes roughly 17 minutes in this workspace.",
+            "No commit/push has been performed for WK149."
           ]
         }
       }

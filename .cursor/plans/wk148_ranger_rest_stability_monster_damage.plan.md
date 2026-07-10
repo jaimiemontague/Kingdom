@@ -2,7 +2,7 @@
 
 Date: 2026-07-10
 Owner: Agent 01 ExecutiveProducer_PM
-Status: In progress — requested by Jaimie in chat on 2026-07-10
+Status: Ready for Jaimie playtest — automated QA complete on 2026-07-10
 
 ## Goal
 
@@ -91,6 +91,15 @@ No asset validation is required unless assets/manifests are unexpectedly changed
 - Latest deterministic PNGs are captured and inspected.
 - Every monster attack path is covered by the +20% effective-damage test.
 - Focused tests and `python tools/qa_smoke.py --quick` pass.
-- Agents 12, 06, 05, and 11 have valid sprint/round log entries and orchestrator completion receipts.
-- No version, changelog, commit, or push action occurs.
+- Agents 12, 06, 05, and 11 have valid sprint/round log entries. Orchestrator receipts were replaced by the documented manual studio-agent fallback because both cloud and local SDK launch paths were unavailable on this account.
+- No version/changelog action or WK148 gameplay-code commit/push occurs. A PM-only orchestrator pre-flight commit/push happened unexpectedly before workers launched; it is disclosed in the PM closeout and was not rewritten.
 
+## Automated closeout
+
+- Pre-fix seed 3: 60 rest entries, 60 exits, 120 inside toggles/snaps, peak 40 toggles per second, zero healing, one rapid-oscillation failure.
+- Post-fix seeds 1, 3, and 7: one entry/exit each, two normal toggles/snaps, peak one per second, +12 HP healed, zero rapid oscillation or teleport violations, then normal patrol movement.
+- After-fix screenshot frames 03–09 are byte-identical while the ranger remains inside; preserved pre-fix frames repeat outside → moving → inside.
+- Monster damage has one deterministic round-half-up 6/5 scale at hostile outgoing boundaries, covering all ten canonical attackers and Ashwing fire breath without changing friendly damage.
+- Focused closeout: 36 passed; broader QA: 122 passed; determinism guard passed.
+- Authoritative `python tools/qa_smoke.py --quick`: exit 0, 2068 passed, 5 skipped, 1 expected xfail, every profile passed, `DONE: PASS`.
+- Remaining gate: Jaimie manual playtest/feel approval. No WK148 code commit or push has been requested.

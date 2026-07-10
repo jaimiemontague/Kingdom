@@ -94,7 +94,7 @@ def test_warchief_banner_phase_transitions_to_rally_and_reinforces_when_thin():
     assert far.get_attack_bonus() == 0
     assert [event["type"] for event in events] == ["boss_encounter_started"]
 
-    boss.take_damage(30)
+    boss.take_damage(int(boss.max_hp * 0.5) + 1)
     set_sim_now_ms(2000)
     system.update(ctx, 1 / 60)
 

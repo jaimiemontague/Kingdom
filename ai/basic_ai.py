@@ -268,7 +268,9 @@ class BasicAI:
     def handle_resting(self, hero, dt: float, view):
         """Handle hero resting at home or inn."""
         rest_building = hero.inside_building or hero.home_building
-        if rest_building and getattr(rest_building, "is_damaged", False):
+        # A building may retain permanent chip damage long after combat ends.
+        # Match the hero rest contract: only a fresh attack makes resting unsafe.
+        if rest_building and getattr(rest_building, "is_under_attack", False):
             hero.pop_out_of_building()
             return
 

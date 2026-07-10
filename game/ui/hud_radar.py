@@ -157,7 +157,13 @@ def render_radar_minimap(
     for b in buildings:
         if getattr(b, "is_poi", False) and getattr(b, "is_discovered", False):
             discovered += 1
-    force_key = (inner.width, inner.height, pin.hero_id, discovered, id(world))
+    try:
+        from game.ui.quest_tracker_overlay import quest_marker_signature
+
+        quest_markers = quest_marker_signature(game_state)
+    except Exception:
+        quest_markers = ()
+    force_key = (inner.width, inner.height, pin.hero_id, discovered, id(world), quest_markers)
 
     hz = _radar_refresh_hz()
     now = int(sim_now_ms())
@@ -337,5 +343,22 @@ def _compose_radar_overlay(
         px, py = pinned_pos
         pygame.draw.circle(target, (255, 255, 255), (px, py), 4, 1)
         pygame.draw.circle(target, (220, 180, 50), (px, py), 3)
+
+    try:
+        from game.ui.quest_tracker_overlay import active_quest_tracker_items
+
+        quest_items = active_quest_tracker_items(game_state)
+    except Exception:
+        quest_items = ()
+    for idx, item in enumerate(quest_items[:5]):
+        pos = item.target_position
+        if pos is None:
+            continue
+        rx, ry = to_radar(float(pos[0]), float(pos[1]))
+        color = (255, 220, 80) if idx == 0 else (210, 190, 120)
+        pygame.draw.circle(target, (20, 18, 8), (rx, ry), 7)
+        pygame.draw.circle(target, color, (rx, ry), 6, 2)
+        pygame.draw.line(target, color, (rx - 4, ry), (rx + 4, ry), 1)
+        pygame.draw.line(target, color, (rx, ry - 4), (rx, ry + 4), 1)
 
     pygame.draw.rect(target, (60, 65, 80), local, 1)

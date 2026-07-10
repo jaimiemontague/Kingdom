@@ -23,9 +23,25 @@ from config import (
     SKELETON_ARCHER_ATTACK_RANGE_TILES, SKELETON_ARCHER_MIN_RANGE_TILES,
     SKELETON_ARCHER_ATTACK_COOLDOWN_MS,
     ENEMY_BUILDING_PRIORITY_RANGE_TILES,
+    MONSTER_DAMAGE_SCALE_NUMERATOR, MONSTER_DAMAGE_SCALE_DENOMINATOR,
     COLOR_RED
 )
 from game.sim.timebase import now_ms
+
+
+def scale_monster_damage(amount: int) -> int:
+    """Scale one final outgoing monster hit by the configured rational.
+
+    Integer half-up rounding is expressed with integer arithmetic, so the result
+    is deterministic and the scale can be applied after difficulty, aura, and
+    elite modifiers without touching their composition.
+    """
+    damage = int(amount)
+    if damage <= 0:
+        return 0
+    numerator = damage * int(MONSTER_DAMAGE_SCALE_NUMERATOR)
+    denominator = int(MONSTER_DAMAGE_SCALE_DENOMINATOR)
+    return max(1, (numerator + denominator // 2) // denominator)
 
 
 @dataclass(frozen=True)
@@ -352,6 +368,11 @@ class Enemy:
         """Current attack power including any aura / elite bonuses."""
         return int(self.attack_power) + self.get_attack_bonus()
 
+    @property
+    def outgoing_attack_damage(self) -> int:
+        """Final raw hit damage after modifiers and the global monster scale."""
+        return scale_monster_damage(self.effective_attack_power)
+
     def distance_to(self, x: float, y: float) -> float:
         """Calculate distance to a point."""
         return math.sqrt((self.x - x) ** 2 + (self.y - y) ** 2)
@@ -558,7 +579,9 @@ class Enemy:
 
         if self.target and hasattr(self.target, 'take_damage'):
             self._queue_render_animation("attack")
-            self.target.take_damage(self.effective_attack_power)
+            # Scale only at the final hostile hit boundary.  Ranged attacks use
+            # this same instant-hit path; their projectile event is visual only.
+            self.target.take_damage(self.outgoing_attack_damage)
             attack_now_ms = int(now_ms())
 
             if killed := not getattr(self.target, "is_alive", True):

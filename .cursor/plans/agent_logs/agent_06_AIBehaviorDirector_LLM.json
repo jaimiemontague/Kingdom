@@ -9,98 +9,6 @@
     "Structure nests rounds inside sprints to keep history organized."
   ],
   "sprints": {
-    "wk138_adventure_ledger_foundation": {
-      "sprint_meta": {
-        "created_utc": "2026-06-14T00:00:00Z",
-        "plan_ref": ".cursor/plans/wk138_adventure_ledger_foundation.plan.md",
-        "role": "Agent 06 AIBehaviorDirector_LLM",
-        "sprint_id": "wk138_adventure_ledger_foundation",
-        "title": "WK138 Adventure Ledger Foundation - bounded quest-chain AI/prompt support"
-      },
-      "rounds": {
-        "r1_kickoff": {
-          "round_id": "r1_kickoff",
-          "sprint_id": "wk138_adventure_ledger_foundation",
-          "status": "done",
-          "round_meta": {
-            "role": "Agent 06 AIBehaviorDirector_LLM",
-            "reports_to": "Agent 01 (PM)",
-            "launched_by": "PM hub WK138 kickoff",
-            "completed_utc": "2026-06-14T00:00:00Z",
-            "phase": "Single lane: ai/** + tests only. No game/systems/ui/graphics/config edits."
-          },
-          "what_i_changed": {
-            "ai/quest_chain_context.py": [
-              "NEW structured quest-chain snapshot/prompt helpers: summarize_quest_chain(s), select_focus_quest_chain, quest_chain_status_allowed_actions, quest_chain_action_meanings, quest_chain_prompt_block.",
-              "Only primitive snapshot data is emitted: chain id/name/type/status, assigned hero, current phase id/title/objective, known target, reward/stakes, and phase history.",
-              "Re-summarizing an already summarized chain now preserves phase_history even when the input only exposes phase_history (not history)."
-            ],
-            "ai/context_builder.py": [
-              "Hero contexts now carry summarized quest_chains when present so the prompt layer can see bounded chain facts."
-            ],
-            "ai/profile_context_adapter.py": [
-              "Autonomous context now carries quest_chains through the compacted situation; QUEST_CHAIN moments get a top-level quest_chain prompt block from the selected focus chain."
-            ],
-            "ai/decision_moments.py": [
-              "Added DecisionMomentType.QUEST_CHAIN and the QUEST_CHAIN moment selector, with forced-retreat gating before flavor when HP/supplies/danger are bad.",
-              "No eligible quest chains returns early before any AI RNG draw."
-            ],
-            "ai/prompt_templates.py": [
-              "Added bounded quest-chain autonomous verbs/fallbacks: accept_chain, decline_chain, continue_phase, retreat_to_heal."
-            ],
-            "ai/providers/mock/autonomous.py": [
-              "Mock provider now answers quest-chain moments deterministically, choosing accept/continue/decline/retreat from bounded state instead of inventing new quest facts."
-            ],
-            "ai/behaviors/llm_bridge.py": [
-              "apply_llm_decision now routes quest-chain verbs, drives pursuit/retreat behavior, and applies the decline cooldown without widening the AI's authoritative state surface."
-            ],
-            "ai/behaviors/view_compat.py": [
-              "Legacy view compatibility now exposes quest_chains so existing prompt-building paths can see the structured snapshot."
-            ],
-            "tests/test_wk138_quest_chain_ai_policy.py": [
-              "NEW policy coverage for no-chain early return, active-chain continue_phase, forced retreat, accept_chain, and decline_chain using mock providers only."
-            ],
-            "tests/test_wk138_quest_prompt_context.py": [
-              "NEW prompt-context coverage proving active-chain prompts include current phase/history/reward/stakes and no-chain prompts omit quest-chain facts."
-            ]
-          },
-          "commands_run": [
-            {
-              "command": "python -m pytest tests/test_wk138_quest_chain_ai_policy.py tests/test_wk138_quest_prompt_context.py -q",
-              "exit_code": 0,
-              "result": "7 passed, 1 warning in 2.36s"
-            },
-            {
-              "command": "python -m pytest tests/test_wk67_ai_boundary.py -q",
-              "exit_code": 0,
-              "result": "10 passed, 1 warning in 18.02s"
-            },
-            {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "result": "Smoke log ended [qa_smoke] DONE: PASS; end-to-end log shows 1884 passed, 5 skipped, 1 xfailed, 1 warning in 851.94s (0:14:11)"
-            },
-            {
-              "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0,
-              "result": "Valid JSON"
-            }
-          ],
-          "evidence": {
-            "prompt_context": "Active-chain prompt snapshots include chain id/name/current phase/objective/known target/reward/stakes/phase history; no-chain snapshots omit quest_chain facts entirely.",
-            "policy": "Mock autonomous decisions stay bounded to accept_chain/decline_chain/continue_phase/retreat_to_heal and forced-retreat wins over flavor.",
-            "qa": "WK138 unit tests passed; WK67 digest stayed byte-identical; qa_smoke passed."
-          },
-          "blockers": [
-            "The orchestrator completion token for this WK138 round was not exposed in local files or environment, so I could not run the exact npx tsx tools\\ai_studio_orchestrator\\src\\cli.ts complete ... receipt command."
-          ],
-          "recommended_next_actions": [
-            "Once the WK138 receipt token is available, run the exact orchestrator complete command and append the receipt artifact to this log.",
-            "PM can proceed with downstream QA/UI integration now that the AI lane and required gates are green."
-          ]
-        }
-      }
-    },
     "wk140_hero_daily_life_ai": {
       "sprint_meta": {
         "created_utc": "2026-06-15T00:00:00Z",
@@ -724,6 +632,120 @@
           "follow_ups": [
             "Agent 11/PM should rerun or triage python tools/qa_smoke.py --quick after the known out-of-scope smoke failures are addressed.",
             "If player tuning wants stronger/weaker Go-To pull, adjust GOTO_FLAG_* constants through Agent 05 rather than changing Agent 06 scoring shape."
+          ]
+        }
+      }
+    },
+    "wk148_ranger_rest_stability_monster_damage": {
+      "sprint_meta": {
+        "role": "Agent 06 AIBehaviorDirector_LLM",
+        "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+        "title": "WK148 Ranger Rest Stability + Monster Damage",
+        "plan_ref": ".cursor/plans/wk148_ranger_rest_stability_monster_damage.plan.md"
+      },
+      "rounds": {
+        "r1_repro_fix_balance_qa": {
+          "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+          "round_id": "r1_repro_fix_balance_qa",
+          "status": "complete",
+          "what_i_changed": {
+            "summary": "Eliminated the rapid ranger rest inside/outside oscillation by aligning BasicAI's resting safety gate with the established transient under-attack contract.",
+            "files_touched": [
+              "ai/basic_ai.py",
+              ".cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json"
+            ],
+            "details": [
+              "BasicAI.handle_resting now ejects a resting hero only when rest_building.is_under_attack is true, instead of ejecting for persistent rest_building.is_damaged chip damage.",
+              "Preserved the existing fresh-attack ejection, distance guard, healing, normal rest completion, building exit, and post-rest behavior paths.",
+              "No wall-clock time, randomness, tuning, monster damage, hero gameplay, tooling, tests, screenshots, assets, version, changelog, git commit, or push changes were made."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out $env:TEMP\\wk148_ranger_rest_trace_seed3_after_fix.json",
+              "exit_code": 0,
+              "result": "PASS: one entry, one exit, two normal inside toggles, two normal entry/exit snaps, zero teleport violations, +12 HP healed, and zero rapid-oscillation events."
+            },
+            {
+              "command": "python tools/observe_sync.py --seconds 8 --seed 1 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
+              "exit_code": 0,
+              "result": "PASS: stable one-entry/one-exit lifecycle; +12 HP; zero rapid oscillation and teleport violations."
+            },
+            {
+              "command": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
+              "exit_code": 0,
+              "result": "PASS: repeated primary seed produced the same counters as the traced run."
+            },
+            {
+              "command": "python tools/observe_sync.py --seconds 8 --seed 7 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
+              "exit_code": 0,
+              "result": "PASS: stable one-entry/one-exit lifecycle; +12 HP; zero rapid oscillation and teleport violations."
+            },
+            {
+              "command": "python -m py_compile ai/basic_ai.py",
+              "exit_code": 0,
+              "result": "PASS"
+            },
+            {
+              "command": "python -m pytest tests/test_hero.py tests/test_wk127_midgame_idle.py -q",
+              "exit_code": 0,
+              "result": "16 passed, 1 warning in 37.73s; includes chipped-guild admission and fresh-under-attack refusal coverage."
+            },
+            {
+              "command": "python tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS: no violations found."
+            },
+            {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "result": "PASS in 1042.8s: determinism guard, 2039-test collection, and every observe_sync profile exited 0; qa_smoke reported DONE: PASS."
+            },
+            {
+              "command": "git diff --check -- ai/basic_ai.py",
+              "exit_code": 0,
+              "result": "PASS"
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+              "exit_code": 0,
+              "result": "PASS: valid JSON after the exact WK148 sprint/round entry was written."
+            }
+          ],
+          "evidence": {
+            "root_cause": "Rest admission and HeroRestMixin.update_resting correctly use the transient is_under_attack signal, but BasicAI.handle_resting independently used persistent is_damaged. A permanently chipped but safe guild therefore caused RESTING at center -> pop_out IDLE one tile right -> MOVING home -> RESTING every three ticks.",
+            "pre_fix_source": "Agent 12 trace docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json (SHA-256 d328f4354ef66504ae70e022280489be6ad5b0c4c97ad638eb522233fb1f20a9).",
+            "pre_fix_counters": {
+              "exit_code": 1,
+              "rest_entries": 60,
+              "rest_exits": 60,
+              "rest_inside_toggles": 120,
+              "rest_position_snaps": 120,
+              "max_inside_toggles_1s": 40,
+              "max_position_snaps_1s": 40,
+              "rest_heal_delta": 0,
+              "rest_rapid_oscillation_events": 1
+            },
+            "post_fix_counters_seeds_1_3_7": {
+              "exit_code_each": 0,
+              "rest_entries_each": 1,
+              "rest_exits_each": 1,
+              "rest_inside_toggles_each": 2,
+              "rest_position_snaps_each": 2,
+              "rest_teleport_violations_each": 0,
+              "max_inside_toggles_1s_each": 1,
+              "max_position_snaps_1s_each": 1,
+              "rest_heal_delta_each": 12,
+              "rest_rapid_oscillation_events_each": 0,
+              "resume_behavior": "After reaching 60/60 HP, the ranger exits once and resumes MOVING toward a patrol target."
+            },
+            "determinism": "The repair is a pure read of the building's deterministic transient combat-safety property; no timebase or RNG behavior changed.",
+            "scope": "Only Agent 06-owned ai/basic_ai.py and this Agent 06 log were edited; all dirty WK142/WK147/WK148 work was preserved."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent 11 owns the independent final seed loop and post-fix screenshot overwrite/inspection; Agent 06 intentionally did not modify Agent 12's preserved pre-fix or rolling screenshot artifacts.",
+            "No Agent 05 hero-rest integration is required. Agent 05 can proceed independently with the assigned monster-damage pass."
           ]
         }
       }

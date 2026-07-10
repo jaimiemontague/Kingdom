@@ -18,13 +18,112 @@ from config import (
     BOUNTY_REWARD_LOW,
     BOUNTY_REWARD_MED,
     BOUNTY_REWARD_HIGH,
+    GOTO_FLAG_BUILDING_PROXIMITY_TILES,
+    GOTO_FLAG_COST,
 )
 from game.entities import Hero
 from game.events import GameEventType
 from game.types import BountyType, HeroClass
+from game.world import Visibility
 
 if TYPE_CHECKING:
     from game.engine import GameEngine
+
+
+GOTO_BOUNTY_TYPE = "goto"
+
+
+def _show_goto_flag_error(engine: "GameEngine", message: str) -> None:
+    """Route placement failures to the prominent HUD API when it exists."""
+    hud = getattr(engine, "hud", None)
+    shown = False
+    show_center_error = getattr(hud, "show_center_error", None)
+    if callable(show_center_error):
+        try:
+            show_center_error(message, duration_ms=2500)
+            shown = True
+        except TypeError:
+            try:
+                show_center_error(message)
+                shown = True
+            except Exception:
+                shown = False
+        except Exception:
+            shown = False
+    if not shown:
+        add_message = getattr(hud, "add_message", None)
+        if callable(add_message):
+            add_message(message, (255, 100, 100))
+    audio_system = getattr(engine, "audio_system", None)
+    if audio_system is not None:
+        audio_system.play_sfx("ui_error")
+
+
+def _is_visible_world_tile(engine: "GameEngine", world_x: float, world_y: float) -> bool:
+    grid_x, grid_y = engine.world.world_to_grid(world_x, world_y)
+    visibility = getattr(engine.world, "visibility", None)
+    if visibility is None:
+        return False
+    if grid_y < 0 or grid_x < 0:
+        return False
+    if grid_y >= len(visibility):
+        return False
+    row = visibility[grid_y]
+    if grid_x >= len(row):
+        return False
+    return row[grid_x] == Visibility.VISIBLE
+
+
+def _is_player_owned_non_lair_building(building: object) -> bool:
+    if getattr(building, "hp", 1) <= 0:
+        return False
+    if getattr(building, "is_neutral", False):
+        return False
+    if getattr(building, "is_poi", False):
+        return False
+    if getattr(building, "is_lair", False) or hasattr(building, "stash_gold"):
+        return False
+    raw_type = getattr(building, "building_type", "")
+    building_type = str(getattr(raw_type, "value", raw_type) or "").lower()
+    return not building_type.endswith("_lair")
+
+
+def _distance_sq_tiles_to_building(grid_x: int, grid_y: int, building: object) -> float:
+    bx = getattr(building, "grid_x", None)
+    by = getattr(building, "grid_y", None)
+    if bx is not None and by is not None:
+        try:
+            size = getattr(building, "size", (1, 1)) or (1, 1)
+            bw = max(1, int(size[0]))
+            bh = max(1, int(size[1]))
+            min_x = int(bx)
+            max_x = min_x + bw - 1
+            min_y = int(by)
+            max_y = min_y + bh - 1
+            dx = 0 if min_x <= grid_x <= max_x else min(abs(grid_x - min_x), abs(grid_x - max_x))
+            dy = 0 if min_y <= grid_y <= max_y else min(abs(grid_y - min_y), abs(grid_y - max_y))
+            return float(dx * dx + dy * dy)
+        except Exception:
+            pass
+
+    center_x = float(getattr(building, "center_x", getattr(building, "x", 0.0)))
+    center_y = float(getattr(building, "center_y", getattr(building, "y", 0.0)))
+    target_x = (float(grid_x) + 0.5) * TILE_SIZE
+    target_y = (float(grid_y) + 0.5) * TILE_SIZE
+    dx_tiles = (target_x - center_x) / float(TILE_SIZE)
+    dy_tiles = (target_y - center_y) / float(TILE_SIZE)
+    return (dx_tiles * dx_tiles) + (dy_tiles * dy_tiles)
+
+
+def _is_near_player_building(engine: "GameEngine", grid_x: int, grid_y: int) -> bool:
+    radius = int(GOTO_FLAG_BUILDING_PROXIMITY_TILES)
+    radius_sq = float(radius * radius)
+    for building in getattr(engine, "buildings", []) or []:
+        if not _is_player_owned_non_lair_building(building):
+            continue
+        if _distance_sq_tiles_to_building(grid_x, grid_y, building) <= radius_sq:
+            return True
+    return False
 
 
 def try_hire_hero(engine: "GameEngine"):
@@ -175,6 +274,55 @@ def place_bounty(engine: "GameEngine"):
         "x": float(world_x),
         "y": float(world_y),
     })
+
+
+def place_goto_flag(engine: "GameEngine", screen_pos: tuple[int, int] | None = None):
+    """Place a validated Go-To Flag bounty at the current mouse position."""
+    if screen_pos is None:
+        if getattr(engine, "input_manager", None):
+            mouse_pos = engine.input_manager.get_mouse_pos()
+        else:
+            mouse_pos = pygame.mouse.get_pos()
+    else:
+        mouse_pos = screen_pos
+
+    world_x, world_y = engine.pointer_world_xy((mouse_pos[0], mouse_pos[1]))
+    grid_x, grid_y = engine.world.world_to_grid(world_x, world_y)
+
+    if not _is_visible_world_tile(engine, world_x, world_y):
+        _show_goto_flag_error(engine, "Go-To Flag needs visible ground.")
+        return None
+
+    if not _is_near_player_building(engine, grid_x, grid_y):
+        _show_goto_flag_error(
+            engine,
+            f"Go-To Flag must be within {GOTO_FLAG_BUILDING_PROXIMITY_TILES} tiles of a player building.",
+        )
+        return None
+
+    if not engine.economy.add_bounty(int(GOTO_FLAG_COST)):
+        _show_goto_flag_error(engine, f"Not enough gold for Go-To Flag (${GOTO_FLAG_COST}).")
+        return None
+
+    bounty = engine.bounty_system.place_bounty(
+        world_x,
+        world_y,
+        reward=int(GOTO_FLAG_COST),
+        bounty_type=GOTO_BOUNTY_TYPE,
+    )
+
+    add_message = getattr(getattr(engine, "hud", None), "add_message", None)
+    if callable(add_message):
+        add_message(f"Go-To Flag placed (${GOTO_FLAG_COST}). Nearby heroes may respond.", (100, 255, 220))
+
+    engine.event_bus.emit({
+        "type": GameEventType.BOUNTY_PLACED.value,
+        "x": float(world_x),
+        "y": float(world_y),
+        "bounty_type": GOTO_BOUNTY_TYPE,
+        "reward": int(GOTO_FLAG_COST),
+    })
+    return bounty
 
 
 def apply_hud_pin_action(engine: "GameEngine", action: str) -> None:

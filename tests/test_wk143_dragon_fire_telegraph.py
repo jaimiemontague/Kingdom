@@ -90,14 +90,14 @@ def test_ashwing_fire_telegraph_emits_warning_before_cone_damage():
     assert hero_side.hp == hero_side.max_hp
 
     front_hp_before = hero_front.hp
-    expected_damage = max(1, 24 - hero_front.defense)
+    expected_damage = max(1, 34 - hero_front.defense)
     set_sim_now_ms(2_500)
     boss_system.update(ctx, 1 / 60)
 
     assert events[-1]["type"] == GameEventType.BOSS_ABILITY_RESOLVED.value
     resolve_event = events[-1]
     assert resolve_event["impact_event"] == "dragon_fire_impact"
-    assert resolve_event["damage"] == 24
+    assert resolve_event["damage"] == 34
     assert resolve_event["hit_count"] == 1
     assert resolve_event["hit_hero_ids"] == (hero_front.hero_id,)
     assert resolve_event["killed_hero_ids"] == ()

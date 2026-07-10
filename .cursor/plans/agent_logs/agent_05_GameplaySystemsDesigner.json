@@ -9,70 +9,6 @@
     "Structure nests rounds inside sprints to keep history organized."
   ],
   "sprints": {
-    "wk138_adventure_ledger_foundation": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/wk138_adventure_ledger_foundation.plan.md",
-        "notes": "WK138 adventure ledger foundation. Agent 05 owns the layered quest-chain gameplay state machine and deterministic empty-path behavior. Agent 03 is handling the sim/view contract lane in parallel; this round stayed out of game/sim/** and sim_engine wiring."
-      },
-      "rounds": {
-        "r1_kickoff": {
-          "sprint_id": "wk138_adventure_ledger_foundation",
-          "round_id": "r1_kickoff",
-          "status": "done",
-          "what_i_changed": [
-            "Added game/content/quest_chains.py with a declarative Relic of the Old Shrine chain definition (scout_location -> collect_item -> deliver_item), stable ids, and a gold reward profile. The relic is represented as authoritative quest facts rather than a live item object.",
-            "Added game/systems/quest_chain.py with QuestChainSystem and QuestChainInstance runtime state. State uses primitive facts/history only, resolves live targets from stable ids at tick time, archives completed/failed chains, and early-returns when no chains are live.",
-            "Exported QuestChainSystem from game/systems/__init__.py so the system package exposes the new gameplay lane cleanly.",
-            "Added tests/test_wk138_quest_chain_core.py and tests/test_wk138_quest_chain_cleanup.py to cover the full relic chain, primitive history/snapshot shape, empty-update no-op behavior, and missing-target cleanup."
-          ],
-          "files_changed": [
-            "game/content/quest_chains.py",
-            "game/systems/quest_chain.py",
-            "game/systems/__init__.py",
-            "tests/test_wk138_quest_chain_core.py",
-            "tests/test_wk138_quest_chain_cleanup.py"
-          ],
-          "commands_run": [
-            {
-              "cmd": "python -m pytest tests/test_wk138_quest_chain_core.py tests/test_wk138_quest_chain_cleanup.py -q",
-              "exit_code": 0,
-              "result": "3 passed"
-            },
-            {
-              "cmd": "python -m pytest tests/test_wk67_ai_boundary.py -q",
-              "exit_code": 0,
-              "result": "10 passed"
-            },
-            {
-              "cmd": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "result": "PASS; 1872 passed, 5 skipped, 1 xfailed; determinism_guard PASS"
-            }
-          ],
-          "evidence": {
-            "wk138_chain_tests": {
-              "command": "python -m pytest tests/test_wk138_quest_chain_core.py tests/test_wk138_quest_chain_cleanup.py -q",
-              "exit_code": 0,
-              "summary": "3 passed"
-            },
-            "wk67_ai_boundary": {
-              "command": "python -m pytest tests/test_wk67_ai_boundary.py -q",
-              "exit_code": 0,
-              "summary": "10 passed"
-            },
-            "qa_smoke_quick": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "summary": "PASS; 1872 passed, 5 skipped, 1 xfailed; runtime 898.76s"
-            }
-          },
-          "blockers": [],
-          "follow_ups": [
-            "Agent 03 can wire QuestChainSystem into the sim loop when the contract lane is ready; this round kept the write set isolated to content, systems, and tests."
-          ]
-        }
-      }
-    },
     "wk139_boss_encounter_core_elites": {
       "sprint_meta": {
         "title": "WK139 Boss Encounter Core + Elite Affixes",
@@ -685,6 +621,237 @@
           "follow_ups": [
             "PM/QA should harvest or stop the still-running qa_smoke process and record its final result.",
             "No live Normal tuning rollback is recommended from the repaired failures; they were expected-baseline and robust-soak issues caused by the approved harder Normal enemy stats."
+          ]
+        }
+      }
+    },
+    "wk148_ranger_rest_stability_monster_damage": {
+      "sprint_meta": {
+        "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+        "plan_ref": ".cursor/plans/wk148_ranger_rest_stability_monster_damage.plan.md",
+        "notes": "Agent 05 owner slice: preserve the completed ranger-rest fix and raise every hostile outgoing damage path by approximately 20 percent from the dirty WK147 workspace baseline."
+      },
+      "rounds": {
+        "r1_repro_fix_balance_qa": {
+          "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+          "round_id": "r1_repro_fix_balance_qa",
+          "status": "implementation_complete_qa_baseline_handed_off",
+          "what_i_changed": {
+            "summary": "Applied one deterministic 6/5 scale at each final hostile outgoing-damage boundary, covering all canonical monsters and the one boss-ability bypass without rebasing or double-scaling the WK147 stats.",
+            "files_touched": [
+              "config.py",
+              "game/entities/enemy.py",
+              "game/systems/boss_encounter.py",
+              ".cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json"
+            ],
+            "details": [
+              "Added exact rational tuning constants MONSTER_DAMAGE_SCALE_NUMERATOR=6 and MONSTER_DAMAGE_SCALE_DENOMINATOR=5; existing WK147 HP, attack, initial-wave, and Go-To values remain unchanged.",
+              "Added scale_monster_damage and Enemy.outgoing_attack_damage. Enemy.do_attack now scales the final attack_power-plus-bonuses total once, after existing difficulty scaling and after boss/elite/aura/frenzy additions.",
+              "Applied the same helper to BossEncounterSystem cooldown-ability resolution because Ashwing's fire breath is the sole hostile direct-damage path that bypasses Enemy.do_attack.",
+              "Did not edit AI, tests, tools, UI/graphics, content payloads, version/changelog text, commits, or pushes."
+            ]
+          },
+          "commands_run": [
+            {
+              "cmd": "python -m py_compile config.py game/entities/enemy.py game/systems/boss_encounter.py",
+              "exit_code": 0,
+              "result": "PASS"
+            },
+            {
+              "cmd": "PowerShell here-string production-path matrix piped to python - (all 10 archetypes, do_attack delivery, aura/frenzy, Easy/Normal/Hard composition, live Ashwing cone resolution, and friendly baselines)",
+              "exit_code": 0,
+              "result": "PASS: 10/10 archetypes delivered expected rounded damage; Goblin Easy/Normal/Hard produced 12/17/22; banner and frenzy totals produced 19/24; Ashwing event emitted 29; hero/guard/guardhouse remained 10/8/12."
+            },
+            {
+              "cmd": "python -m pytest tests/test_enemy.py tests/test_wk72_entity_dedup.py tests/test_wk73_enemy_stats.py tests/test_wk137_initial_wave.py tests/test_wk139_boss_encounters.py tests/test_wk139_elite_affixes.py -q",
+              "exit_code": 0,
+              "result": "70 passed, 1 warning in 7.52s"
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk143_dragon_fire_telegraph.py -q",
+              "exit_code": 1,
+              "result": "EXPECTED QA-OWNED BASELINE HANDOFF: production emitted the correct WK148 value 29 while the old test still asserts 24 and computes target HP from 24. PM routed the exact expected-value update to Agent 11; Agent 05 did not edit the QA-owned test."
+            },
+            {
+              "cmd": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out $env:TEMP\\wk148_ranger_rest_trace_seed3_agent05_after_damage.json",
+              "exit_code": 0,
+              "result": "PASS: one entry, one exit, +12 HP, two normal inside toggles/snaps, zero teleport violations, max one snap/toggle per second, and zero rapid-oscillation events."
+            },
+            {
+              "cmd": "python tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS: no violations found"
+            },
+            {
+              "cmd": "git diff --check -- config.py game/entities/enemy.py game/systems/boss_encounter.py",
+              "exit_code": 0,
+              "result": "PASS"
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+              "exit_code": 0,
+              "result": "PASS after this exact WK148 entry was written"
+            }
+          ],
+          "evidence": {
+            "rounding_rule": "For each positive final hostile hit n, output max(1, floor((6*n + 2)/5)); this is exact integer round-half-up of 1.20*n. Zero/non-damage remains zero. Difficulty and additive modifiers compose before this single scale.",
+            "normal_archetype_old_to_new": {
+              "goblin": "14 -> 17",
+              "wolf": "6 -> 7",
+              "skeleton": "9 -> 11",
+              "skeleton_archer": "6 -> 7",
+              "spider": "4 -> 5",
+              "bandit": "9 -> 11",
+              "goblin_warchief": "21 -> 25",
+              "bandit_lord": "20 -> 24",
+              "demon_overlord": "30 -> 36",
+              "dragon": "39 -> 47"
+            },
+            "difficulty_composition_old_to_new": {
+              "goblin": "Easy 10->12; Normal 14->17; Hard 18->22",
+              "wolf": "Easy 4->5; Normal 6->7; Hard 8->10",
+              "skeleton": "Easy 6->7; Normal 9->11; Hard 12->14",
+              "skeleton_archer": "Easy 4->5; Normal 6->7; Hard 8->10",
+              "spider": "Easy 3->4; Normal 4->5; Hard 5->6",
+              "bandit": "Easy 6->7; Normal 9->11; Hard 12->14",
+              "goblin_warchief": "Easy 15->18; Normal 21->25; Hard 27->32",
+              "bandit_lord": "Easy 14->17; Normal 20->24; Hard 26->31",
+              "demon_overlord": "Easy 21->25; Normal 30->36; Hard 39->47",
+              "dragon": "Easy 27->32; Normal 39->47; Hard 51->61"
+            },
+            "canonical_spawn_and_factory_inventory": [
+              "EnemySpawner early/mid/late weighted pools: Goblin, Wolf, Spider, Skeleton, SkeletonArcher, Bandit.",
+              "LairSystem plus five lair factories: GoblinCamp, WolfDen, SkeletonCrypt including ranged SkeletonArcher, SpiderNest, BanditCamp.",
+              "WaveEventSystem scheduled registry and scripted initial assault: all six regular archetypes, GoblinWarchief, BanditLord, and DemonOverlord.",
+              "SimEngine POI combat factory: Goblin, Skeleton, Bandit.",
+              "POI boss factory: BanditLord, DemonOverlord, Dragon.",
+              "QuestChainSystem direct factories: Bandit elite, BanditLord/Rusk Blackbanner, Dragon/Ashwing.",
+              "BossEncounterSystem Warchief rally summon: Goblin reinforcement; it uses the same Enemy.do_attack boundary.",
+              "Elite affix wrapper does not create a new damage path; it decorates any Enemy before the common outgoing boundary."
+            ],
+            "modifier_and_alternate_path_inventory": [
+              "Warchief War Banner and Rusk Toll Banner each add +2 attack to eligible allies before final scaling.",
+              "Elite self bonuses: banner_bearer +1, frenzied +1, skirmisher +1, gravebound +1, venomous +2, gold_taker +1, oathbound +1.",
+              "Elite aura bonuses: banner_bearer +2 and oathbound +1; frenzied adds a further +4 below its HP threshold. Every resulting sum is scaled once at delivery.",
+              "SkeletonArcher ranged projectile is presentation metadata emitted after the common instant-hit Enemy.do_attack call, so it is intentionally not scaled again.",
+              "Ashwing fire breath is the only direct hostile take_damage bypass found in canonical entity/system call sites: payload 24 -> emitted/delivered 29."
+            ],
+            "modifier_examples": "Goblin +2 banner old effective 16 -> new outgoing 19; Goblin +2 banner +4 frenzy old effective 20 -> new outgoing 24.",
+            "friendly_and_environmental_unchanged": "The scaler has exactly two production references: Enemy.do_attack and boss cooldown ability resolution. CombatSystem hero attacks remain unscaled; Guard.do_attack still sends attack_power directly; Guardhouse still sends arrow_damage directly. Dynamic baselines remained hero 10, guard 8, guardhouse arrow 12. Static take_damage inventory found no separate environmental outgoing damage source.",
+            "ranger_rest_stability": "Agent 06's owner fix required no Agent 05 hero changes. Agent 05 reran the primary seed after balance implementation: one stable entry/exit, +12 HP, resumed patrol movement, and no rapid oscillation or teleport violation.",
+            "scope_and_dirty_work": "All pre-existing dirty WK142/WK147/WK148 work was preserved. Base attack_power attributes remain the current WK147 values; scaling occurs only on outgoing hostile delivery."
+          },
+          "blockers": [
+            "The full post-WK148 smoke gate is intentionally deferred until Agent 11 updates the sole stale QA baseline in tests/test_wk143_dragon_fire_telegraph.py from 24 to 29 and its resulting HP expectation. Production behavior and focused verification are otherwise complete."
+          ],
+          "follow_ups": [
+            "Agent 11: update only the Ashwing expected damage/HP baseline to 29, add independent all-archetype/exactly-once/friendly-unchanged coverage, then run python tools/qa_smoke.py --quick.",
+            "No ranger-rest hero integration, content-payload edits, or additional monster factory edits are required."
+          ]
+        }
+      }
+    },
+    "wk149_monster_damage_40pct": {
+      "sprint_meta": {
+        "sprint_id": "wk149_monster_damage_40pct",
+        "plan_ref": ".cursor/plans/wk149_monster_damage_40pct.plan.md",
+        "notes": "Agent 05 manual fallback slice: replace the WK148 1.20x hostile outgoing scale with 1.40x total without stacking, changing difficulty composition, or touching friendly delivery."
+      },
+      "rounds": {
+        "r1_scale_and_qa": {
+          "sprint_id": "wk149_monster_damage_40pct",
+          "round_id": "r1_scale_and_qa",
+          "status": "complete",
+          "what_i_changed": {
+            "summary": "Changed the exact global hostile outgoing-damage scale from 6/5 to 7/5 total and made the generic production helper documentation independent of a stale sprint-specific ratio. The existing exactly-once Enemy.do_attack and Ashwing cooldown-ability boundaries are unchanged.",
+            "files_touched": [
+              "config.py",
+              "game/entities/enemy.py",
+              ".cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json"
+            ],
+            "scope_preserved": [
+              "Did not stack 40% on the WK148 result; base attack_power and Easy/Normal/Hard difficulty multipliers still compose before one final 7/5 scale.",
+              "Did not edit game/systems/boss_encounter.py because its existing WK148 Ashwing shared-helper boundary already remains correct at 7/5.",
+              "Did not edit tests, tools, AI/ranger behavior, HP, spawns, cadence, speed, abilities, UI/graphics/assets, version/changelog, commits, or pushes.",
+              "Preserved all dirty WK142/WK147/WK148 files and behavior."
+            ]
+          },
+          "commands_run": [
+            {
+              "cmd": "python -m py_compile config.py game/entities/enemy.py game/systems/boss_encounter.py",
+              "exit_code": 0,
+              "result": "PASS"
+            },
+            {
+              "cmd": "PowerShell here-string production matrix piped to python - (all 10 canonical archetypes x Easy/Normal/Hard through live Enemy.do_attack delivery, plus exact 7/5 assertions)",
+              "exit_code": 0,
+              "result": "PASS: 30/30 canonical live deliveries matched deterministic round-half-up 7/5; rounding 0..10 was [0, 1, 3, 4, 6, 7, 8, 10, 11, 13, 14]."
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q",
+              "exit_code": 1,
+              "result": "EXPECTED QA-OWNED BASELINE HANDOFF: 32 failed, 4 passed. All failures were stale WK148 6/5 expected values: 30 matrix cases, the ratio/rounding case, modifier outputs, and Ashwing 29->34. Production emitted every WK149 value expected by the handoff."
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py::test_ranger_completes_one_rest_cycle_inside_chipped_safe_guild tests/test_wk148_ranger_rest_monster_damage.py::test_canonical_damage_inventory_is_exhaustive tests/test_wk148_ranger_rest_monster_damage.py::test_friendly_attack_delivery_baselines_are_unchanged -q",
+              "exit_code": 0,
+              "result": "3 passed; ranger-rest fix, complete ten-archetype inventory, and hero/guard/guardhouse friendly baselines remain green."
+            },
+            {
+              "cmd": "python -m pytest tests/test_enemy.py tests/test_wk72_entity_dedup.py tests/test_wk73_enemy_stats.py tests/test_wk137_initial_wave.py tests/test_wk139_boss_encounters.py tests/test_wk139_elite_affixes.py -q",
+              "exit_code": 0,
+              "result": "70 passed, 1 warning."
+            },
+            {
+              "cmd": "python tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS: no violations found."
+            },
+            {
+              "cmd": "git diff --check -- config.py game/entities/enemy.py game/systems/boss_encounter.py",
+              "exit_code": 0,
+              "result": "PASS"
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+              "exit_code": 0,
+              "result": "PASS after this exact WK149 entry was written."
+            }
+          ],
+          "evidence": {
+            "rounding_rule": "For every positive final hostile hit n, output max(1, floor((7*n + 2)/5)); this is exact deterministic integer round-half-up of 1.40*n. Zero and negative non-damage remain zero. Difficulty and additive modifiers compose before this one scale.",
+            "complete_damage_matrix_pre_wk148_to_wk148_to_wk149": {
+              "goblin": "Easy 10->12->14; Normal 14->17->20; Hard 18->22->25",
+              "wolf": "Easy 4->5->6; Normal 6->7->8; Hard 8->10->11",
+              "skeleton": "Easy 6->7->8; Normal 9->11->13; Hard 12->14->17",
+              "skeleton_archer": "Easy 4->5->6; Normal 6->7->8; Hard 8->10->11",
+              "spider": "Easy 3->4->4; Normal 4->5->6; Hard 5->6->7",
+              "bandit": "Easy 6->7->8; Normal 9->11->13; Hard 12->14->17",
+              "goblin_warchief": "Easy 15->18->21; Normal 21->25->29; Hard 27->32->38",
+              "bandit_lord": "Easy 14->17->20; Normal 20->24->28; Hard 26->31->36",
+              "demon_overlord": "Easy 21->25->29; Normal 30->36->42; Hard 39->47->55",
+              "dragon": "Easy 27->32->38; Normal 39->47->55; Hard 51->61->71"
+            },
+            "complete_damage_matrix_wk148_to_wk149": {
+              "goblin": "Easy 12->14; Normal 17->20; Hard 22->25",
+              "wolf": "Easy 5->6; Normal 7->8; Hard 10->11",
+              "skeleton": "Easy 7->8; Normal 11->13; Hard 14->17",
+              "skeleton_archer": "Easy 5->6; Normal 7->8; Hard 10->11",
+              "spider": "Easy 4->4; Normal 5->6; Hard 6->7",
+              "bandit": "Easy 7->8; Normal 11->13; Hard 14->17",
+              "goblin_warchief": "Easy 18->21; Normal 25->29; Hard 32->38",
+              "bandit_lord": "Easy 17->20; Normal 24->28; Hard 31->36",
+              "demon_overlord": "Easy 25->29; Normal 36->42; Hard 47->55",
+              "dragon": "Easy 32->38; Normal 47->55; Hard 61->71"
+            },
+            "modifier_and_alternate_paths": "Easy Goblin effective 12 after banner_bearer+frenzied now outputs 17; effective 16 after frenzy or banner aura outputs/delivers 22. SkeletonArcher still uses the shared instant-hit Enemy.do_attack boundary and its projectile is visual only. Warchief rally summons use Goblin.do_attack. Ashwing's sole direct hostile bypass keeps the existing helper boundary: payload 24, WK148 29, WK149 emitted/delivered 34.",
+            "exactly_once_and_not_stacked": "Normal Goblin is pre-WK148 14 -> WK149 20. Applying 1.40 to WK148's 17 would incorrectly produce 24; live production delivered 20, proving the intended replacement rather than a stacked 42/25 total.",
+            "friendly_and_ranger_unchanged": "Focused owner-independent cases passed: hero 10, guard 8, guardhouse 12; ranger completed one stable rest cycle in a chipped safe guild; canonical inventory remains ten archetypes."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent 11: update only QA-owned expected values in tests/test_wk148_ranger_rest_monster_damage.py and tests/test_wk143_dragon_fire_telegraph.py to the exact matrix/rounding/modifier/Ashwing values above, then run python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q and python tools/qa_smoke.py --quick.",
+            "Jaimie should play Normal and at least one Easy or Hard encounter after QA passes to approve game feel; exact command from repo root: python main.py --no-llm"
           ]
         }
       }

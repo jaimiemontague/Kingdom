@@ -13339,6 +13339,79 @@
           }
         }
       }
+    },
+    "wk133_quests_vertical_slice": {
+      "sprint_meta": {
+        "created_utc": "2026-06-10T00:00:00Z"
+      },
+      "rounds": {
+        "r1_kickoff": {
+          "sprint_id": "wk133_quests_vertical_slice",
+          "round_id": "r1_kickoff (11_QA wave 3)",
+          "status": "done",
+          "round_meta": {
+            "role": "Agent 11 QA_TestEngineering_Lead",
+            "wave": "Wave 3 verification: WK126-T10 quest soak + wk114 registry re-pin + full gate stack + wk126 coverage review",
+            "model": "claude-fable-5[1m]",
+            "depends_on": "Waves 1-2 (05/07/03/06/08/09/15) quest system in uncommitted working tree",
+            "behavior_preserving": true,
+            "production_code_edited": false,
+            "files_created": [
+              "tests/test_wk126_quest_soak.py"
+            ],
+            "files_edited": [
+              "tests/test_wk114_zombie_building_purge.py (legitimate re-pin 19->20: HeraldPost)"
+            ],
+            "do_not_commit": "honored - no git commands run"
+          },
+          "prompt_summary": "T10: deterministic headless quest soak (DETERMINISTIC_SIM=1, dummy SDL, NO sanitized harness): (a) heroes organically accept quests, (b) declined giver not re-approached >=15 sim-min (mock <50g decline), (c) all four quest types complete + taxed payout, (d) no quest-marker overlay-entity leak, (e) WK67 digest backstop. Fix wk114 registry pin 19->20. Run full suite + qa_smoke --quick + wk67 digest, wait for each. Review the nine wk126 test files.",
+          "wk114_repin": {
+            "file": "tests/test_wk114_zombie_building_purge.py",
+            "change": "factory BUILDING_REGISTRY length pin 19 -> 20 (Agent 07 legitimately registered HeraldPost in WK126/WK133); added an explicit \"'herald_post' in registry\" assert + history comment (27 pre-purge -> 19 post-WK114 -> 20 post-WK126). No clean derivation exists (registry is a curated subset of BUILDING_DEFS: 20 of 45 - castle/house/farm/lairs/POIs are not factory keys), so the pin stays a literal with the zombie-absence asserts unchanged (the actual contract)."
+          },
+          "soak_design": {
+            "file": "tests/test_wk126_quest_soak.py (5 tests)",
+            "seed": 20260610,
+            "subprocess_isolation": "wk131 pattern: file doubles as __main__ runner; each scenario in a fresh python subprocess (module-singleton contamination lesson).",
+            "scenario_main": "GameEngine(headless=True) + BasicAI(llm_brain=None) (deterministic-accept decision of record), 10 heroes (6 warriors/2 rangers/2 clerics; clerics keep the party over the 0.65 approach health gate), enemies/lairs/POIs FULLY enabled, 2 constructed Herald's Posts by the castle, 4 quests armed across the 2 givers (raid_lair 140g / explore_far 140g / slay goblin x3 60g / find_poi 60g), <=15 sim-min with >=6 sim-min minimum soak; escrow debit asserted at arming; failed quests re-armed (PM decision: escrow consumed, giver re-armable).",
+            "scenario_decline": "Same engine + LLMBrain('mock'): three 40g raid offers on one giver (< the MockProvider 50g threshold -> every verdict DECLINES via the explore/retreat carrier); run monitors EVERY quest_offer commit every tick for 15.5 sim-min past the first decline.",
+            "per_type_completion": {
+              "raid_lair": "DRIVEN: organic first (lair hp capped 25 at arming); 60s after accept the raider is teleported adjacent, lair capped 2hp, defenders within 8 tiles capped 1hp, raider hp topped up, objective re-pinned after combat detours. Lair still dies to REAL combat -> LAIR_CLEARED -> on_lair_cleared payout.",
+              "slay_enemy_type": "DRIVEN: from accept+15s a 1-HP goblin spawns beside the ACCEPTING hero every 8s (cap 12); kills flow through real combat -> ENEMY_KILLED -> on_enemy_killed counter (progress 3/3).",
+              "find_poi": "ORGANIC in the shipped seed (accepting hero walked to the POI); position-drive fallback armed at accept+60s exercises the REAL proximity poll if a future seed needs it.",
+              "explore_far": "DRIVEN: position-drive to the frontier tile at accept+60s; REAL fog reveal (HERO_VISION_TILES=7 > 3-tile radius + diagonal) flips tiles SEEN and the detector poll completes."
+            },
+            "acceptance_is_never_forced": "every accept rode the seeded 15% approach roll + walk + arrival pipeline (commits telemetry proves the walks); drives only engineer COMPLETION conditions per the T10 brief.",
+            "measured_main": "4 quest_started (all organic), all 4 types completed, payouts exactly reward - int(reward*TAX_RATE) (45/45/105/105), 0 failures in the shipped tuning (earlier tunings: raiders died to lair defenders twice -> survival drive added), 6+ sim-min soak, 6 approach commits.",
+            "measured_decline": "9 declines, 35 quest_offer commits, 0 accidental accepts, first decline @2.27 sim-min, watched 17.77 sim-min, ZERO commits inside any (hero,giver) 15-min decline window.",
+            "leak_test": "(d) REAL offscreen Ursina: 8 giver billboards w/ '!' marker + Herald label via the real render collaborator, killed via the REAL UrsinaRenderer._destroy_removed_entities, 3 add/remove cycles -> scene.entities returns to baseline every cycle (WK123 C1 pattern; skips cleanly without a Panda3D pipe).",
+            "digest_backstop": "(e) pins the _AI_DECISION_DIGEST golden constant in tests/test_wk67_ai_boundary.py to b73961... so a silent re-baseline cannot pass the suite."
+          },
+          "gates": {
+            "full_suite": "PASS - 1209 passed, 9 skipped, 36 warnings in 1052.91s (0:17:33), exit 0 (python -m pytest tests/ -q)",
+            "qa_smoke_quick": "PASS - determinism_guard PASS; base PASS 32.1s; intent_bounty PASS 17.5s; hero_stuck_repro PASS 9.6s; no-enemies PASS 30.5s; mock-LLM PASS 33.6s; DONE: PASS, exit 0",
+            "wk67_digest": "PASS - 10 passed, 1 warning in 19.36s, exit 0 (byte-identical, golden b73961... untouched)",
+            "wk126_soak": "PASS - 5 passed in 157.38s (incl. REAL offscreen-Ursina leak test, not skipped)",
+            "wk114_repin": "PASS - 36 passed in 0.19s",
+            "ops_note": "full suite takes ~17.5 min: it EXCEEDS the 10-min background-task cap; three earlier 'crashes' were just the runner killing pytest mid-run (faulthandler dump artifact). Run it foreground/unbounded."
+          },
+          "coverage_review_wk126_tests": {
+            "verdict": "No weakened coverage found; the eight implementation test files are thorough (74 tests incl. RNG-position digest-safety, bin-110 order, value-copy snapshot boundary, escrow/affordability, decline re-consideration with advanced clock).",
+            "gaps_noted": [
+              "GAP (production, Agent 06/05 follow-up): a quest raider pulled into combat with lair defenders never gets re-pointed at the lair objective afterwards - the raid dangles until the hero dies or wanders off (observed twice in soak tuning; the soak documents and drives around it). No test pins 'raider resumes objective after a combat detour' because the behavior does not exist.",
+              "GAP (production, Agent 05 follow-up): destroying a Herald's Post culls its QuestGiver but an OPEN quest on that giver stays in QuestSystem.quests forever (is_target_alive only checks the quest TARGET, not the giver) - unreachable open offer + consumed escrow. No test covers post-destroyed-with-open-quest.",
+              "minor: test_wk126_ai_view_quests pins only the EMPTY build_ai_view tuples; populated-tuple content is covered indirectly (llm_decision/soak) but not by a direct build_ai_view test with a live quest.",
+              "minor: decline cooldown vs giver RE-ARM not explicitly tested (cooldown is per giver_id so a re-armed giver stays skipped - implicitly correct, untested).",
+              "note: marker leak through the INSTANCED renderer branch relies on the same _destroy_removed_entities path (covered); PM live-capture already verified '!' on/off visually."
+            ]
+          },
+          "production_bugs_filed_to_pm": [
+            "wk126 raid-quest re-engagement gap (Agent 06): accepted raid_lair objective is dropped after combat detours and never re-pinned.",
+            "wk126 orphaned open quest when its Herald's Post is destroyed before acceptance (Agent 05): escrow consumed, offer unreachable, quest never cleaned up.",
+            "harness hazard (pre-existing, not wk126): a hero whose home_building is the Castle crashes in transfer_taxes_to_home (Castle has no add_tax_gold) - real game never castle-homes heroes; documented in the soak."
+          ]
+        }
+      }
     }
   }
 }

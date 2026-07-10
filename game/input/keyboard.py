@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from config import DEFAULT_SPEED_TIER, ZOOM_STEP
+from config import DEFAULT_SPEED_TIER, GOTO_FLAG_HOTKEY, ZOOM_STEP
 from game.sim.timebase import get_time_multiplier, set_time_multiplier
 from game.ui.micro_view_manager import ViewMode
 from game.ui.speed_control import SPEED_TIERS
@@ -159,6 +159,10 @@ def handle_keydown(ih: "InputHandler", event):
         # Toggle right-side panel
         if hasattr(c.hud, "toggle_right_panel"):
             c.hud.toggle_right_panel()
+        return
+
+    if event.key == str(GOTO_FLAG_HOTKEY).lower():
+        c.place_goto_flag()
         return
 
     # WK70 W2: build hotkeys (1-8 + t + u) via the derived reverse-map (was an if/elif

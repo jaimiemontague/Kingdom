@@ -63,4 +63,11 @@ Keep a short list of “always re-check” items here. Suggested starters:
 ## Reporting
 Use `BUG_REPORT_TEMPLATE.md` for consistent, actionable bug reports.
 
+## WK148 Ranger Rest Stability / WK149 Monster Damage
 
+- Ranger lifecycle regression: `tests/test_wk148_ranger_rest_monster_damage.py` keeps a wounded ranger inside a permanently chipped but safe Rangers Guild through healing, then requires exactly one enter and one exit event. The pre-WK148 `is_damaged` AI ejection fails this test on its first resting update.
+- Temporal observer: run `python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_after_fix.json`. Repeat with seeds 1 and 7. Each seed must report one entry, one exit, positive healing, zero rapid-oscillation events, and zero teleport violations.
+- Hostile damage matrix: the focused test enumerates all ten canonical enemy archetypes at Easy, Normal, and Hard difficulty, preserves each pre-WK148 -> WK148 -> WK149 value, exercises the real attack-delivery boundary, and pins deterministic 7/5 total rounding exactly once after difficulty and additive modifiers. It explicitly rejects applying 7/5 to the already-scaled WK148 value (the unintended 1.68x stack).
+- Modifier ordering: Easy Goblin effective hits 12 and 16 must deliver 17 and 22 after elite/frenzy/aura composition, including live `do_attack` delivery from both the self-modified elite and aura ally.
+- Ashwing exception path: `tests/test_wk143_dragon_fire_telegraph.py` requires the fire-breath payload's scaled 34 damage at the boss ability resolution boundary, plus defense-derived hero HP loss.
+- Friendly scope guard: base hero, Guard, and both Guardhouse arrows must remain 10, 8, and 12 damage respectively.
