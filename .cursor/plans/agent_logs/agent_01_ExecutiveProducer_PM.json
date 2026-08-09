@@ -2001,6 +2001,133 @@
           ]
         }
       }
+    },
+    "wk151_royal_decrees_readiness_mvp": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk151_royal_decrees_readiness_mvp.plan.md",
+        "title": "WK151 - Royal Decrees Readiness MVP",
+        "status": "planned_paused_for_hardware_swap",
+        "requested_by": "Jaimie on 2026-08-09",
+        "notes": "Native Codex subagents only. No implementation until Jaimie completes the Windows/new-drive migration and explicitly resumes. No version bump. Jaimie authorized a WK151 planning-only commit on 2026-08-09; push is not yet authorized."
+      },
+      "rounds": {
+        "r0_plan_only_hardware_pause": {
+          "sprint_id": "wk151_royal_decrees_readiness_mvp",
+          "round_id": "r0_plan_only_hardware_pause",
+          "status": "planned_paused_for_hardware_swap",
+          "pm_status_summary": "WK150 was preserved and pushed first at b4e69e797eab4718a69d548f89730c89c5e4590e. Agent 01 then used three native Codex subagents for read-only architecture/AI, tools/QA, and product/UX planning and wrote the gated WK151 execution plan. No feature implementation was started.",
+          "pm_feature_requests": [
+            {
+              "id": "WK151-READY-001",
+              "title": "Hermetic simulation and fast presubmit foundation",
+              "owner_agents": ["11_QA_TestEngineering_Lead", "12_ToolsDevEx_Lead", "03_Architecture_Lead", "05_GameplaySystemsDesigner", "06_AI_Behavior_Lead"],
+              "status": "planned_not_dispatched"
+            },
+            {
+              "id": "WK151-PROBE-001",
+              "title": "Deterministic no-decree and paired A/B telemetry probe",
+              "owner_agents": ["12_ToolsDevEx_Lead", "11_QA_TestEngineering_Lead"],
+              "status": "planned_not_dispatched"
+            },
+            {
+              "id": "WK151-FEATURE-001",
+              "title": "Default-off Chart the Wilds Royal Decree vertical slice",
+              "owner_agents": ["03_Architecture_Lead", "05_GameplaySystemsDesigner", "06_AI_Behavior_Lead", "08_UX_UI_Lead"],
+              "status": "planned_not_dispatched"
+            }
+          ],
+          "pm_integration_order": [
+            "After the hardware swap, clone origin/main to a non-OneDrive development directory and verify b4e69e79 plus Python 3.13+ dependencies.",
+            "Fix the WK131 collection-order seed leak, add the 30-90 second presubmit, reset cross-game global state, and make snapshots read-only.",
+            "Record an authoritative small-seed no-decree baseline before selecting cost, duration, cooldown, or score tuning.",
+            "Lock the typed contract and obtain Jaimie's approval of a static 1024x576/1920x1080 mockup.",
+            "Implement the default-off Chart the Wilds vertical slice in ownership order.",
+            "Run paired A/B, determinism, render/headless parity, performance, screenshot, broad QA, and Jaimie playtest gates."
+          ],
+          "pm_send_list_minimal": {
+            "waves": [
+              ["01"],
+              ["11", "03"],
+              ["12", "11", "01"],
+              ["06", "05", "03", "11"],
+              ["12", "06", "10", "11"],
+              ["02", "03", "08"],
+              ["03", "05", "06", "08", "12", "11"],
+              ["11", "10", "08", "09", "01"]
+            ],
+            "intelligence_by_agent": {
+              "01": "high",
+              "02": "medium",
+              "03": "high",
+              "05": "high",
+              "06": "high",
+              "08": "high",
+              "09": "medium",
+              "10": "medium",
+              "11": "high",
+              "12": "high"
+            },
+            "do_not_send_without_blocker": ["04", "07", "13", "14", "15"],
+            "rationale": "Readiness crosses deterministic architecture, QA, tools, AI state, navigation state, and screenshot-verified UI. Work is sequenced through owner boundaries with human stops before runtime UI and before rollout."
+          },
+          "what_i_changed": [
+            "Committed and pushed the exact intended WK150 save state with no version bump before planning WK151.",
+            "Diagnosed the WK131 failure as collection-time SIM_SEED contamination and recorded small seed 1 as the safe passing contract; the large-seed native crash is a separate ticket.",
+            "Added new-game reset and snapshot-purity work to the readiness gate based on read-only architecture inspection.",
+            "Wrote a five-step plan with fresh-drive recovery, ownership, dependencies, commands, quantitative acceptance, screenshot loop, and human approval gates.",
+            "Did not edit production code, dispatch implementation, stage WK151 artifacts, or authorize a WK151 commit/push."
+          ],
+          "commands_run": [
+            "git status --short and git log -1 --oneline -> WK150 at b4e69e79 on main; disclosed local leftovers remain untracked",
+            "Three native Codex subagents performed read-only architecture/AI, tools/QA, and product/UX plan reviews",
+            "Read-only QA reproduction: python -m pytest tests -k test_soak_hero_sells_backpack_loot_at_shop -q -s -> collection-order failure before repair",
+            "Read-only QA control with authoritative SIM_SEED=1 -> 1 passed, 2083 deselected in 57.43 seconds"
+          ],
+          "evidence": [
+            "WK150 commit b4e69e797eab4718a69d548f89730c89c5e4590e is on origin/main.",
+            "The WK131 child inherits a collection-mutated seed, while SimEngine construction overwrites its misleading pre-engine seed call.",
+            "Process-global daily-life memory and navigation caches are not fully reset for a new engine, and snapshot construction currently mutates live bounty metrics.",
+            "The Castle panel, frozen AiGameView/snapshot contracts, existing daily-life scorer, and existing screenshot infrastructure provide bounded integration seams for the MVP."
+          ],
+          "blockers": [
+            "Execution is intentionally paused until the hardware swap, fresh clone/bootstrap, and Jaimie's explicit resume instruction.",
+            "The new WK151 plan/log artifacts are local and will not survive a new-drive wipe unless Jaimie separately authorizes committing and pushing those planning-only artifacts before shutdown."
+          ],
+          "recommended_next_actions": [
+            "Before shutdown, explicitly authorize a planning-only commit/push if this WK151 plan should be recoverable from Git on the new drive.",
+            "After the swap, clone https://github.com/jaimiemontague/Kingdom.git into C:\\Dev\\Kingdom, create a Python 3.13+ virtual environment, install requirements, and verify b4e69e79.",
+            "Tell Agent 01 to resume WK151; Agent 01 will onboard the fresh checkout and dispatch Wave 1 only.",
+            "Do not regenerate the ignored 919 MB WK150 raw capture corpus unless it is specifically needed."
+          ]
+        },
+        "r1_authorized_plan_save_state": {
+          "sprint_id": "wk151_royal_decrees_readiness_mvp",
+          "round_id": "r1_authorized_plan_save_state",
+          "status": "authorized_for_local_commit_pending_push",
+          "pm_status_summary": "Jaimie explicitly authorized committing the WK151 plan and its Agent 01 PM log entry. This authorization does not start implementation, authorize a version bump, or authorize pushing the planning commit.",
+          "what_i_changed": [
+            "Updated the WK151 sprint metadata to record the planning-only commit authorization.",
+            "Prepared exactly the WK151 plan and Agent 01 PM log for a local commit.",
+            "Kept every implementation wave paused for the hardware swap and explicit resume."
+          ],
+          "commands_run": [
+            "python -m json.tool .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> exit 0 before staging",
+            "git diff --check -> exit 0 before staging",
+            "git status --short -> only the two intended WK151 planning artifacts selected; unrelated local leftovers excluded"
+          ],
+          "evidence": [
+            "The plan contains the five gated execution steps, native Codex send order, fresh-drive recovery runbook, and explicit no-implementation/no-version-bump controls.",
+            "No production, test, tool, asset, release, or version file is part of the intended planning commit."
+          ],
+          "blockers": [
+            "The planning commit will remain local and unavailable to a fresh clone until Jaimie explicitly authorizes push."
+          ],
+          "recommended_next_actions": [
+            "After inspecting the local planning commit, authorize push before shutdown if it should be recoverable on the new drive.",
+            "After the hardware swap, clone the repository and explicitly tell Agent 01 to resume WK151."
+          ]
+        }
+      }
     }
   }
 }
