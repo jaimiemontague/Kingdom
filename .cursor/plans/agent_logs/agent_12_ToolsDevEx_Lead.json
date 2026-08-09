@@ -688,6 +688,185 @@
           ]
         }
       }
+    },
+    "wk150_unit_building_clipping_audit": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk150_unit_building_clipping_audit.plan.md",
+        "notes": "Agent 12 deterministic fixture and multi-angle capture tooling plus the explicitly authorized Wave 3 full 400-shot capture."
+      },
+      "rounds": {
+        "r1_research_fixture_and_capture_suite": {
+          "sprint_id": "wk150_unit_building_clipping_audit",
+          "round_id": "r1_research_fixture_and_capture_suite",
+          "status": "full_capture_complete_shared_gate_red_out_of_scope_flake",
+          "what_i_changed": [
+            "tools/clipping_audit_scenario.py: added the deterministic 60-building fixture (20 houses, 10 farms, 10 food stands, and one of every other active non-lair/non-POI building type), 30-hero roster (six per guild class), row packing, isolated activity controls, 20-pose catalog, fixture validation, and ground-anchor candidate metrics.",
+            "tools/capture_clipping_audit.py: added mutually exclusive dry-run/proof/full modes, one-process fixed-step capture, exactly one 0.05-second production sim tick per render iteration, 60-tick cadence, two no-sim camera settle frames, fixed 1536x864 output, deterministic seed-3 truth, 20 normal/low/top/dynamic angles, clean-world presentation controls, truthful prefab/mesh_3d/billboard render-mode metadata, candidate CSV/JSON, hashes, proof contact sheet, and strict final guards for the 24,000-tick/400-shot full contract.",
+            ".cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json: recorded this scoped receipt. No game, AI, asset, version, changelog, branch, commit, or push change was made by Agent 12."
+          ],
+          "how_to_test": [
+            "python tools/capture_clipping_audit.py --dry-run",
+            "python tools/capture_clipping_audit.py --proof --out docs/screenshots/wk150_unit_building_clipping_audit/proof --overwrite",
+            "python tools/qa_smoke.py --quick",
+            "python -u tools/capture_clipping_audit.py --full --out docs/screenshots/wk150_unit_building_clipping_audit --overwrite"
+          ],
+          "commands_run": [
+            {
+              "command": "python -m py_compile tools/clipping_audit_scenario.py tools/capture_clipping_audit.py",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            {
+              "command": "python tools/capture_clipping_audit.py --dry-run",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Reported actual_config_seed=3, 60 buildings, 30 heroes, minimum fixture gap 2 tiles, and 20 camera poses."
+            },
+            {
+              "command": "python - (focused 600-tick/30-second fixture evolution assertion)",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Fixture remained at 60 buildings and 30 heroes with zero enemies, peasants, and guards through sim_ms=30000."
+            },
+            {
+              "command": "python tools/capture_clipping_audit.py --proof --out docs/screenshots/wk150_unit_building_clipping_audit/proof --overwrite",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Authoritative regenerated proof after the seed-truth and metric-contract corrections."
+            },
+            {
+              "command": "python - (proof manifest, PNG hash, inventory, pose, candidate, and render-mode integrity audit)",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            {
+              "command": "python - (synthetic finalizer contract audit)",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Accepted seed 3 and a normalized billboard fallback; rejected 800x600 output and an injected unknown render mode."
+            },
+            {
+              "command": "python -m pytest tests/test_wk150_clipping_audit.py -q",
+              "exit_code": 0,
+              "status": "PASS_AGENT11",
+              "note": "Agent 11 reported 10/10 focused tests green against the frozen capture schema/finalizer."
+            },
+            {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 124,
+              "status": "LOCAL_WRAPPER_TIMEOUT_NOT_A_TEST_FAILURE",
+              "note": "Agent 12's early wrapper terminated its attachment after about 14 seconds; no test assertion result was obtained and no process remained. PM assigned one authoritative shared rerun to Agent 11."
+            },
+            {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 1,
+              "status": "FAIL_ONE_OUT_OF_SCOPE_WK131_TEST",
+              "note": "Authoritative shared Agent 11 run completed in 982.3 seconds. determinism_guard passed; pytest reported 1 failed, 2077 passed, 5 skipped, and 1 xpassed. The sole failure was tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop (no sale event)."
+            },
+            {
+              "command": "python -m pytest tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop -q",
+              "exit_code": 0,
+              "status": "PASS_ISOLATED_RERUN",
+              "note": "Agent 11 immediately reran the sole shared-smoke failure in isolation: 1 passed in 55.95 seconds. No clipping-audit regression was found, but no full smoke PASS is claimed."
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Validated after the final shared-gate result and exact isolated rerun were recorded."
+            },
+            {
+              "command": "git diff --check -- tools/clipping_audit_scenario.py tools/capture_clipping_audit.py .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            {
+              "command": "python -u tools/capture_clipping_audit.py --full --out docs/screenshots/wk150_unit_building_clipping_audit --overwrite",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Wave 3 authorized full real-Ursina run completed uninterrupted in 991.8 seconds. Startup reported repository asset_folder, fixture-ready buildings=60 heroes=30, target_ticks=24000, and target_shots=400; terminal completion reported exactly ticks=24000 shots=400."
+            },
+            {
+              "command": "python - (full manifest, fixture, 400-PNG SHA-256, minute/pose, candidate-list, render-mode, and candidate-CSV integrity audit)",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            {
+              "command": "python - (tools.capture_clipping_audit._build_contact_sheet for manifest minutes 1 through 20)",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Generated contact_sheet_minute_01.png through contact_sheet_minute_20.png, each from the exact 20 manifest outputs for that simulated minute."
+            },
+            {
+              "command": "python - (Pillow contact-sheet count, decode, dimension, and filename-sequence audit)",
+              "exit_code": 0,
+              "status": "PASS",
+              "note": "Verified 20 readable contact sheets, all 1920x968, numbered 01 through 20."
+            }
+          ],
+          "evidence": {
+            "proof_manifest": "docs/screenshots/wk150_unit_building_clipping_audit/proof/manifest.json",
+            "proof_candidates": "docs/screenshots/wk150_unit_building_clipping_audit/proof/candidates.csv",
+            "proof_contact_sheet": "docs/screenshots/wk150_unit_building_clipping_audit/proof/proof_contact_sheet.png",
+            "proof_summary": {
+              "status": "complete",
+              "declared_seed": 3,
+              "actual_config_seed": 3,
+              "completed_ticks": 1200,
+              "simulated_seconds": 60.0,
+              "png_count": 20,
+              "unique_pose_count": 20,
+              "resolution": "1536x864",
+              "candidate_records": 936,
+              "render_mode_counts": {
+                "prefab": 740,
+                "billboard": 196,
+                "mesh_3d": 0,
+                "unknown_or_unresolved": 0
+              },
+              "visual_inspection": "PASS: the contact sheet is nonblank and shows the base from all 20 planned normal, low, top, and candidate-focused angles; dynamic crops keep the candidate/building surface readable, including large structures."
+            },
+            "full_manifest": "docs/screenshots/wk150_unit_building_clipping_audit/manifest.json",
+            "full_candidates": "docs/screenshots/wk150_unit_building_clipping_audit/candidates.csv",
+            "full_raw_directory": "docs/screenshots/wk150_unit_building_clipping_audit/raw",
+            "full_contact_sheets": "docs/screenshots/wk150_unit_building_clipping_audit/contact_sheet_minute_01.png through contact_sheet_minute_20.png",
+            "full_capture_summary": {
+              "status": "complete",
+              "repository_asset_root": "C:/Users/Jaimie Montague/OneDrive/Documents/Kingdom",
+              "declared_seed": 3,
+              "actual_config_seed": 3,
+              "completed_ticks": 24000,
+              "simulated_seconds": 1200.0,
+              "png_count": 400,
+              "minute_count": 20,
+              "shots_per_minute": 20,
+              "unique_poses_per_minute": 20,
+              "resolution": "1536x864",
+              "fixture_initial": "60 buildings / 30 heroes",
+              "fixture_final": "60 buildings / 30 heroes",
+              "candidate_records_manifest_and_csv": 19467,
+              "render_mode_counts": {
+                "prefab": 14207,
+                "billboard": 5260,
+                "mesh_3d": 0,
+                "unknown_or_unresolved": 0
+              },
+              "png_hashes_verified": 400,
+              "contact_sheets_verified": 20,
+              "contact_sheet_resolution": "1920x968"
+            },
+            "full_run_contract": "Full mode succeeds only at sim_tick == target_ticks == 24000 with exactly 400 outputs, 20 unique poses in each of minutes 1-20, fixed 1536x864 PNGs, candidate lists of objects, valid SHA-256 hashes, and zero unknown/unresolved building render modes.",
+            "candidate_metric_contract": "Candidates measure each non-intentionally-inside hero ground-contact anchor against the building occupied-tile rectangle. Screenshot clipping is later classified visually using a connected 4x4-pixel overlap or at least 2% penetration into the eroded building-silhouette core; geometric candidates are prioritization evidence, not automatic visual verdicts."
+          },
+          "blockers": [
+            "Repository-wide qa_smoke remains red because the single WK131 item-sale soak failed once in the shared run despite passing its immediate isolated rerun; Agent 12 did not edit the owning gameplay/test area and does not claim a full smoke PASS."
+          ],
+          "follow_ups": [
+            "Agent 11/PM: track the intermittent WK131 item-sale soak separately if another repository-wide green smoke is required.",
+            "PM/visual owner: use the 20 full-run minute contact sheets and candidate metadata for the separately authorized clipping-identification/curation phase; Agent 12 did not curate findings in this round."
+          ]
+        }
+      }
     }
   },
   "wk18-llm-merger-and-mechanics": {

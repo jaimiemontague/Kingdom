@@ -71,3 +71,12 @@ Use `BUG_REPORT_TEMPLATE.md` for consistent, actionable bug reports.
 - Modifier ordering: Easy Goblin effective hits 12 and 16 must deliver 17 and 22 after elite/frenzy/aura composition, including live `do_attack` delivery from both the self-modified elite and aura ally.
 - Ashwing exception path: `tests/test_wk143_dragon_fire_telegraph.py` requires the fire-breath payload's scaled 34 damage at the boss ability resolution boundary, plus defense-derived hero HP loss.
 - Friendly scope guard: base hero, Guard, and both Guardhouse arrows must remain 10, 8, and 12 damage respectively.
+
+## WK150 Unit/Building Clipping Evidence Audit
+
+- Focused contract suite: `python -m pytest tests/test_wk150_clipping_audit.py -q` validates the dedicated tools-only fixture and capture metadata without launching the 20-minute Ursina evidence run.
+- Fixture registry: exactly 60 active non-lair/non-POI buildings from `BUILDING_DEFS` -- 20 houses, 10 farms, 10 food stands, and one of each other active type including Herald's Post. Every footprint must be finalized, in bounds, non-overlapping, and separated by at least one empty tile.
+- Hero cohorts: exactly six warriors, rangers, rogues, wizards, and clerics. Initial spawn tiles must be distinct and outside every building footprint; home types and `heroes_hired` counters must match. Final validation deliberately permits later hero convergence while retaining all stable roster/building assertions.
+- Runtime/cadence: the locked full run is 24,000 fixed updates at `dt=0.05` (1,200 simulated seconds), captured every 60 updates for 400 shots. Each simulated minute contains all 20 unique camera poses once.
+- Capture integrity: every output must retain its indexed tick/ms cadence, SHA-256 match, structured candidate JSON, canonical non-unknown building render mode, and the fixed 1536x864 resolution. The synthetic regression exercises finalization at all 400 outputs without performing framebuffer capture.
+- Evidence run remains manual and separate from the automated gate: `python tools/capture_clipping_audit.py --full --overwrite`. Do not run it until the 20-image proof/contact sheet has passed visual inspection.

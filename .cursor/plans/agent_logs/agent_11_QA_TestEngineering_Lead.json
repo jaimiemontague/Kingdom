@@ -1209,6 +1209,82 @@
           ]
         }
       }
+    },
+    "wk150_unit_building_clipping_audit": {
+      "sprint_meta": {
+        "created_utc": "2026-07-11T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk150_unit_building_clipping_audit.plan.md",
+        "orchestrator_used": false
+      },
+      "rounds": {
+        "r2_regression_contract": {
+          "sprint_id": "wk150_unit_building_clipping_audit",
+          "round_id": "r2_regression_contract",
+          "status": "focused_pass_full_gate_flake",
+          "round_meta": {
+            "role": "Agent 11 QA_TestEngineering_Lead",
+            "wave": "Wave 2 regression and contract verification",
+            "production_code_edited": false,
+            "agent12_tool_files_edited_by_agent11": false,
+            "long_20_minute_capture_launched": false,
+            "orchestrator_receipt_run": false
+          },
+          "what_i_changed": [
+            "Added focused WK150 regression coverage for the exact 60-building registry/counts, exact six-per-class hero cohorts, finalized non-overlapping layout, distinct outside-footprint starts, correct home counters, and final validation that permits later hero convergence.",
+            "Pinned the 24,000 tick / 1,200 second / 400 shot full-run contract, 60-tick cadence, all 20 poses per simulated minute, fixed 1536x864 resolution, SHA-256 integrity, candidate CSV/JSON schema, canonical render modes, and strict full-run terminal totals using synthetic artifacts rather than the long capture.",
+            "Pinned truthful seed application in a fresh subprocess with a hostile inherited SIM_SEED=99, requiring actual config seed 3 before GameEngine construction.",
+            "Pinned ground-anchor telemetry semantics separately from intentional inside-building presentation, including explicit point-vs-occupied-tile-rectangle metric metadata.",
+            "Documented the focused suite and evidence-run contract in QA_TEST_PLAN.md."
+          ],
+          "files_touched": [
+            "tests/test_wk150_clipping_audit.py",
+            "QA_TEST_PLAN.md",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json"
+          ],
+          "commands_run": [
+            {
+              "cmd": "python -m pytest tests/test_wk150_clipping_audit.py -q",
+              "exit_code": 0,
+              "result": "10 passed, 1 warning in 10.22s."
+            },
+            {
+              "cmd": "python tools/capture_clipping_audit.py --dry-run",
+              "exit_code": 0,
+              "result": "PASS: seed=3, actual_config_seed=3, buildings=60, heroes=30, minimum gap=2, pose_count=20."
+            },
+            {
+              "cmd": "python tools/qa_smoke.py --quick",
+              "exit_code": 1,
+              "result": "determinism_guard PASS; pytest 1 failed, 2077 passed, 5 skipped, 1 xpassed in 979.09s. Sole failure was the unrelated WK131 item-selling soak; no full-gate PASS claimed."
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop -q",
+              "exit_code": 0,
+              "result": "1 passed, 1 warning in 55.95s; the broad-gate failure is suite-order/flaky and did not reproduce in isolation."
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+              "exit_code": 0,
+              "result": "Valid JSON after the WK150 entry was written."
+            }
+          ],
+          "evidence": {
+            "focused_contract": "10/10 focused tests pass without opening Ursina or running the 20-minute capture.",
+            "fixture": "Exactly 60 buildings: house 20, farm 10, food_stand 10, and one of every other active non-lair/non-POI BUILDING_DEFS type; exactly six warriors, rangers, rogues, wizards, and clerics.",
+            "capture_contract": "Synthetic full manifest exercises exactly 400 indexed outputs through tick 24,000 at 3,000ms cadence, 20 unique poses in each of minutes 1-20, fixed 1536x864 metadata, candidate CSV/JSON, and byte hashes.",
+            "seed_truth": "Fresh-process test overrides inherited SIM_SEED=99 and observes config.SIM_SEED=3 after the tool dry-run initializes the engine.",
+            "proof_integrity": "Agent 12 regenerated the seed-3 proof: 20 shots/1,200 ticks, 20 unique poses, 1536x864, 936 candidate objects, valid hashes, only prefab/billboard modes, and visually inspected contact sheet.",
+            "broad_gate": "NOT PASS: the complete gate reached 100% but the WK131 selling soak emitted no hero_sold_items event; the exact isolated test then passed."
+          },
+          "blockers": [
+            "Authoritative qa_smoke PASS is unavailable because one unrelated WK131 item-selling soak failed in the full suite, although its immediate isolated rerun passed."
+          ],
+          "follow_ups": [
+            "Agent 05/06/11 should separately characterize the suite-order-sensitive WK131 item-selling soak; do not conflate it with the green WK150 clipping-audit contract.",
+            "Do not launch the full evidence run until PM accepts the regenerated 20-shot proof/contact sheet: python tools/capture_clipping_audit.py --full --overwrite"
+          ]
+        }
+      }
     }
   }
 }

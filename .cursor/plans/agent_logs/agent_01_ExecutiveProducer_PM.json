@@ -1804,6 +1804,203 @@
           ]
         }
       }
+    },
+    "wk150_unit_building_clipping_audit": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk150_unit_building_clipping_audit.plan.md",
+        "title": "WK150 - Unit/Building Clipping Evidence Audit",
+        "status": "ready_for_human_review",
+        "requested_by": "Jaimie on 2026-07-11",
+        "notes": "Evidence-first sprint. Use native Codex subagents, not the AI Studio orchestrator. No production clipping/pathfinding/renderer changes, version bump, commit, or push."
+      },
+      "rounds": {
+        "r1_research_fixture_and_capture_suite": {
+          "sprint_id": "wk150_unit_building_clipping_audit",
+          "round_id": "r1_research_fixture_and_capture_suite",
+          "status": "complete",
+          "pm_status_summary": "Agent 01 completed studio onboarding, industry research, a read-only tools/QA audit, and the full fixture/capture/clipping-definition plan before authorizing tools-only implementation.",
+          "pm_feature_requests": [
+            {
+              "id": "WK150-TOOLS-001",
+              "title": "Persistent multi-angle Ursina clipping audit capture",
+              "owner_agent": "12_ToolsDevEx_Lead",
+              "acceptance_test": [
+                "Focused dry-run and short proof capture produce a valid manifest and expected camera coverage.",
+                "Full run produces exactly 400 PNGs: 20 per simulated minute for 20 minutes."
+              ],
+              "status": "assigned"
+            },
+            {
+              "id": "WK150-QA-001",
+              "title": "Dense deterministic building and hero fixture assertions",
+              "owner_agent": "11_QA_TestEngineering_Lead",
+              "acceptance_test": [
+                "Exactly 60 specified buildings are in bounds, constructed, separated, and non-overlapping.",
+                "Exactly six required heroes per four guild types plus six clerics spawn outside footprints.",
+                "Capture contract validates 24,000 ticks, 1,200 simulated seconds, 400 PNGs, and all 20 poses per minute."
+              ],
+              "status": "assigned_after_agent_12"
+            }
+          ],
+          "pm_integration_order": [
+            "Agent 12 implements the two new tools-only scenario/capture files from the locked plan.",
+            "Agent 11 adds focused fixture and capture-contract regression coverage after Agent 12.",
+            "Agents 03 and 09 review determinism/engine isolation and visual camera/rubric coverage.",
+            "Agent 12 runs a short proof capture; reviewers inspect it before the long run.",
+            "Agent 12 runs the 20-minute/400-shot audit; Agent 01 and visual subagents inspect non-overlapping batches and curate findings."
+          ],
+          "pm_next_actions_by_agent": {
+            "03": "Review only: confirm tools-only capture does not modify production sim/engine contracts or determinism boundaries.",
+            "09": "Review only: confirm the 20-pose camera catalog and clipping rubric expose visual intersections without introducing blind spots.",
+            "11": "After Agent 12, add focused automated assertions for the exact fixture, fixed runtime, cadence, pose coverage, manifest integrity, and 400-shot completion.",
+            "12": "Implement the new tools-only deterministic fixture and persistent multi-angle Ursina capture suite, then run focused proof and required gates."
+          },
+          "pm_agent_prompts": {
+            "12": "Task: Build a tools-only persistent Ursina audit that runs the locked WK150 fixture for 1,200 simulated seconds and captures exactly 400 multi-angle PNGs.\n\nScope:\n- In scope: implement tools/clipping_audit_scenario.py and tools/capture_clipping_audit.py; exact 60-building/30-hero fixture; 24,000 fixed 0.05 updates; the plan's revised 20-pose catalog (8 overview, 8 low district-sector close, top-down, 3 candidate closeups) repeated each minute; world-clean captures; manifest, candidate CSV, integrity validation, 20-image contact-sheet proof mode, and full-run command.\n- Out of scope: any game/**, ai/**, assets/**, config.py, collision/pathfinding/depth/occlusion behavior, existing screenshot scenarios, version/git actions.\n\nFiles you MAY edit:\n- tools/clipping_audit_scenario.py\n- tools/capture_clipping_audit.py\n- .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json\n\nFiles you MUST NOT edit:\n- All other paths.\n\nAcceptance:\n- Follow the WK150 plan fixture, camera-scale/world-clean, metadata, and capture contracts exactly.\n- Use one persistent Ursina process and absolute camera.position/look_at; disable smoothing/input; settle two render frames without sim advancement before readback.\n- Proof mode demonstrates all 20 effective poses and one near-clearance pair from normal and low views.\n- Run focused tests/dry run, python tools/qa_smoke.py --quick, validate your own log JSON, and report exact commands/exit codes.\n\nDo not use the AI Studio orchestrator or invent a receipt. Preserve unrelated dirty/untracked files.",
+            "11": "Task: Add focused QA for the Agent 12 WK150 clipping-audit fixture and capture contract.\n\nScope:\n- In scope: exact building/class counts, footprint separation/in-bounds checks, stable roster, fixed runtime/cadence, 20-pose-per-minute coverage, manifest/PNG/hash integrity, dry-run/proof validation.\n- Out of scope: production clipping fixes, renderer changes, asset changes, broad unrelated QA refactors, version/git actions.\n\nFiles you MAY edit:\n- tests/test_wk150_clipping_audit.py\n- QA_TEST_PLAN.md\n- .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json\n- tools/qa_smoke.py only if a minimal focused profile is genuinely required\n\nFiles you MUST NOT edit:\n- Production game/AI/graphics/config and all other agent logs.\n\nAcceptance:\n- Focused tests prove every WK150 fixture/capture invariant.\n- Run the focused suite, python tools/qa_smoke.py --quick, validate your own log JSON, and report exact commands/exit codes.\n\nDo not use the AI Studio orchestrator or invent a receipt. Preserve unrelated dirty/untracked files."
+          },
+          "pm_send_list_minimal": {
+            "waves": [
+              ["12"],
+              ["11", "03", "09"],
+              ["12"],
+              ["01", "09", "11", "12"]
+            ],
+            "intelligence_by_agent": {
+              "12": "high",
+              "11": "medium",
+              "03": "medium",
+              "09": "medium",
+              "01": "high"
+            },
+            "do_not_send": ["02", "04", "05", "06", "07", "08", "10", "13", "14", "15"],
+            "rationale": "Agent 12 is high because this is a novel persistent live-render capture harness. Agent 11 is medium because it implements a locked invariant set. Agents 03 and 09 are medium review-only because determinism isolation and visual blind-spot judgments require care. Agent 01 is high for 400-image synthesis and root-cause classification."
+          },
+          "commands_run": [
+            "Read all .cursor/rules files plus AI Studio architecture/automation documents.",
+            "python tools/determinism_guard.py -> exit 0 PASS",
+            "python tools/validate_assets.py --report -> exit 0, errors=0, pre-existing warns=46",
+            "git status --short -> pre-existing untracked tmp/ and three old orchestrator run ledgers only"
+          ],
+          "evidence": [
+            "Industry research and source links are summarized in the WK150 plan.",
+            "Read-only Agent 12 audit identified mythos_fps_soak.py as the reusable persistent process/readback pattern and confirmed existing capture tools cannot satisfy progressive multi-angle Ursina evidence.",
+            "Read-only Agent 11 audit established the live 23-type non-lair/non-POI building registry, exact 60-building fixture, four required guild types, and supplemental cleric coverage."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Implement and inspect a short proof capture before committing 20 minutes to the full evidence run.",
+            "After the full run, inspect all 400 images and write .cursor/plans/wk150_unit_building_clipping_findings.md.",
+            "Do not start a production clipping fix until Jaimie reviews the curated evidence."
+          ]
+        },
+        "r2_capture_review_and_findings": {
+          "sprint_id": "wk150_unit_building_clipping_audit",
+          "round_id": "r2_capture_review_and_findings",
+          "status": "ready_for_human_review_full_smoke_flake",
+          "pm_status_summary": "The deterministic dense-base audit completed 24,000 fixed ticks and 400 validated multi-angle screenshots. All screenshots were reviewed. Thirteen visually confirmed clipping screenshots were copied and documented; no production clipping fix was attempted.",
+          "pm_bug_tickets": [
+            {
+              "id": "WK150-QA-001",
+              "title": "WK131 item-sale soak fails only in full suite order",
+              "severity": "minor",
+              "owner_agent": "11_QA_TestEngineering_Lead",
+              "reporter": "wk150_full_gate",
+              "repro_steps": [
+                "Run python tools/qa_smoke.py --quick on the frozen WK150 tree.",
+                "Observe tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop fails because no hero_sold_items event occurs.",
+                "Run that exact test in isolation and observe it passes."
+              ],
+              "expected": "The deterministic item-sale soak passes regardless of suite order.",
+              "actual": "Two full-suite runs failed at the same assert sold check, while the immediate isolated rerun passed.",
+              "acceptance_test": [
+                "python -m pytest tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop -q",
+                "python tools/qa_smoke.py --quick"
+              ],
+              "status": "filed_out_of_scope"
+            }
+          ],
+          "what_i_changed": [
+            "Agents 12 and 11 added a tools-only persistent Ursina capture fixture and ten focused regression tests.",
+            "Ran the exact 60-building/30-hero fixture for 1,200 simulated seconds with 20 poses per minute.",
+            "Generated 400 raw PNGs, a validated manifest, candidate CSV, and 20 per-minute contact sheets.",
+            "Reviewed all 400 frames in non-overlapping batches and opened 108 suspicious raw PNGs at native resolution.",
+            "Copied 13 confirmed frames to screenshots/clipping with chronological descriptive names and wrote the detailed findings report."
+          ],
+          "files_changed_by_wk150": [
+            ".cursor/plans/wk150_unit_building_clipping_audit.plan.md",
+            ".cursor/plans/wk150_unit_building_clipping_findings.md",
+            ".cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+            ".cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+            "tools/clipping_audit_scenario.py",
+            "tools/capture_clipping_audit.py",
+            "tests/test_wk150_clipping_audit.py",
+            "QA_TEST_PLAN.md",
+            "docs/screenshots/wk150_unit_building_clipping_audit/",
+            "screenshots/clipping/"
+          ],
+          "commands_run": [
+            "python tools/capture_clipping_audit.py --dry-run -> PASS, applied seed 3/3, B60/H30, 20 poses",
+            "python -m pytest tests/test_wk150_clipping_audit.py -q -> 10 passed",
+            "python -u tools/capture_clipping_audit.py --full --out docs/screenshots/wk150_unit_building_clipping_audit --overwrite -> PASS, 24,000 ticks and 400 screenshots",
+            "python tools/qa_smoke.py --quick -> exit 1 after 2077 passed, 5 skipped, 1 xpassed; sole failure tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop",
+            "python -m pytest tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop -q -> 1 passed",
+            "frozen-tree python tools/qa_smoke.py --quick retry -> exit 1 after 2077 passed, 5 skipped, 1 xpassed; same sole WK131 item-selling soak failure",
+            "python tools/validate_assets.py --report -> exit 0, errors=0, pre-existing warns=46",
+            "python -m json.tool on Agent 01/11/12 logs -> exit 0",
+            "git diff --check -> exit 0"
+          ],
+          "evidence": [
+            "Full manifest: actual config seed 3, 24,000 ticks, 1,200 simulated seconds, 400/400 PNGs, 20 poses per minute, stable 60-building/30-hero fixture, all SHA-256 hashes verified.",
+            "Manifest and CSV contain 19,467 matching candidate records. Ground-anchor telemetry is explicitly not represented as a full unit-footprint collision test.",
+            "Thirteen confirmed P-class screenshots: one S2 ranger/farm crop penetration and twelve S1 Warrior/Cleric Fervus-temple roof/facade penetrations.",
+            "All 13 curated copies are byte-identical to raw sources by SHA-256.",
+            "Ambiguous/billboard/fully hidden candidates are documented separately and were not promoted from telemetry alone."
+          ],
+          "blockers": [
+            "The broad quick-smoke suite did not yield a clean PASS after two frozen-tree attempts because one unrelated WK131 item-selling soak failed in suite order both times; its immediate isolated rerun passed. No WK150 focused test failed."
+          ],
+          "recommended_next_actions": [
+            "Jaimie: review .cursor/plans/wk150_unit_building_clipping_findings.md and the 13 files under screenshots/clipping/.",
+            "If the evidence is accepted, authorize a separate fix sprint led by Agent 05 for footprint/pathing behavior and Agent 09 for Fervus billboard/depth presentation, with Agent 03 contract review.",
+            "Add a later hostile/lair/POI/worker/guard clipping audit; WK150 intentionally isolated heroes and civic buildings.",
+            "No version bump, commit, push, or production clipping change has been performed."
+          ]
+        },
+        "r3_authorized_save_state": {
+          "sprint_id": "wk150_unit_building_clipping_audit",
+          "round_id": "r3_authorized_save_state",
+          "status": "authorized_for_save_state",
+          "pm_status_summary": "Jaimie explicitly authorized preserving, committing, and pushing the WK150 work before the Windows 12/new-drive migration. No version bump was authorized.",
+          "what_i_changed": [
+            "Re-ran the focused WK150 clipping-audit contract suite and validated the Agent 01, 11, and 12 JSON logs.",
+            "Included the later 400-image re-audit notes alongside the locked plan, conservative findings report, tools, tests, logs, QA plan, and 13 curated screenshots.",
+            "Kept generated raw/proof/contact-sheet evidence under docs/screenshots out of Git per .gitignore; the 445-file bundle is approximately 919 MB and can be regenerated with the committed capture tool."
+          ],
+          "commands_run": [
+            "python -m pytest tests/test_wk150_clipping_audit.py -q -> 10 passed",
+            "python -m json.tool on Agent 01/11/12 logs -> exit 0",
+            "git diff --check -> exit 0",
+            "python tools/qa_smoke.py --quick -> exit 1 after 2077 passed, 5 skipped, 1 xpassed; sole known order-dependent WK131 item-selling soak failure",
+            "python -m pytest tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop -q -> 1 passed",
+            "python tools/validate_assets.py --report -> exit 0, errors=0, pre-existing warns=46"
+          ],
+          "evidence": [
+            "Focused WK150 coverage is green and every modified agent log is valid JSON.",
+            "The 13 curated screenshots total approximately 26.3 MB and their hashes match the findings report.",
+            "The ignored raw evidence contains 400 screenshots plus proof/contact-sheet/manifest/CSV artifacts and totals approximately 918.9 MB; it is intentionally not suitable for the normal Git repository."
+          ],
+          "blockers": [
+            "The broad quick gate remains non-green only because the previously filed order-dependent WK131 soak fails in suite order and passes immediately in isolation. This is the first planned fix in WK151."
+          ],
+          "recommended_next_actions": [
+            "Commit and push the exact WK150 save-state set with a WK sprint message and no version metadata changes.",
+            "After the hardware migration, clone the repository and regenerate the ignored 919 MB raw evidence only if the complete audit corpus is still needed.",
+            "Plan WK151 Royal Decrees readiness and MVP, but do not begin implementation until Jaimie returns after the hardware swap."
+          ]
+        }
+      }
     }
   }
 }
