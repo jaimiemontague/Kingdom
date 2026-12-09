@@ -1,0 +1,201 @@
+{
+  "prefab_id": "ranger_guild_v2",
+  "building_type": "ranger_guild",
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "ground_anchor_y": 0.0,
+  "rotation_steps": 90,
+  "attribution": [
+    "kenney_nature-kit",
+    "kenney_retro-fantasy-kit",
+    "kenney_survival-kit",
+    "kingdomsim_generated_building_textures"
+  ],
+  "pieces": [
+    {
+      "model": "Models/GLTF format/tent_detailedOpen.glb",
+      "pos": [
+        0.5,
+        0.0,
+        1.5
+      ],
+      "rot": [
+        0.0,
+        180.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLTF format/tent_detailedOpen.glb",
+      "pos": [
+        1.5,
+        0.0,
+        1.5
+      ],
+      "rot": [
+        0.0,
+        270.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLB format/structure-floor.glb",
+      "pos": [
+        1.5,
+        0.0,
+        0.5
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.2433743083946525,
+        1.2433743083946525,
+        1.2433743083946525
+      ],
+      "texture_override": "textures/buildings/food_stand/food_stand_wood_stall.png"
+    },
+    {
+      "model": "Models/GLB format/structure-floor.glb",
+      "pos": [
+        1.5,
+        0.75,
+        0.5
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.2433743083946522,
+        1.2433743083946522,
+        1.2433743083946522
+      ],
+      "texture_override": "textures/buildings/food_stand/food_stand_wood_stall.png"
+    },
+    {
+      "model": "Models/GLB format/tent-canvas.glb",
+      "pos": [
+        1.5,
+        1.5,
+        0.5
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.1208903218740558,
+        1.1208903218740558,
+        1.1208903218740558
+      ]
+    },
+    {
+      "model": "Models/GLTF format/tree_pineRoundF.glb",
+      "pos": [
+        0.75,
+        0.0,
+        0.25
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLB format/campfire-pit.glb",
+      "pos": [
+        0.25,
+        0.0,
+        0.5
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLTF format/tree_pineRoundE.glb",
+      "pos": [
+        1.85,
+        0.0,
+        1.85
+      ],
+      "rot": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.1,
+        1.1,
+        1.1
+      ]
+    },
+    {
+      "model": "Models/GLTF format/log_stack.glb",
+      "pos": [
+        0.3,
+        0.0,
+        0.9
+      ],
+      "rot": [
+        0,
+        80,
+        0
+      ],
+      "scale": [
+        1.3,
+        1.3,
+        1.3
+      ]
+    },
+    {
+      "model": "Models/GLB format/fence-wood.glb",
+      "pos": [
+        1.1,
+        0.0,
+        0.15
+      ],
+      "rot": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.4,
+        1.2,
+        1.2
+      ]
+    }
+  ],
+  "notes": "WK34: scouting outpost \u2014 tents + Survival structure-floor (wood plank skin) + tent canvas + props. || WK158 W6 (Agent 15) v2 camp identity: second pine back-right, stacked log pile, low wooden camp rail across the front. All pieces from packs already attributed on v1. NOT live until Agent 09 flips at W6 integration. Visual review pending W6 captures."
+}

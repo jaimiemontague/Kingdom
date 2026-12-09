@@ -1,0 +1,52 @@
+{
+  "prefab_id": "peasant_house_small_b_v1",
+  "building_type": "house",
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "ground_anchor_y": 0.0,
+  "rotation_steps": 90,
+  "attribution": [
+    "kenney_retro-fantasy-kit"
+  ],
+  "notes": "WK158 W6 (Agent 15): deterministic house variant B — painted plaster walls + tall single-pitch (shed) roof; reads clearly different from peasant_house_small_v1 (bare stone + pyramid roof) at strategy zoom. Same 1x1 footprint, same two-piece budget, all Retro Fantasy (no overrides needed). NOT live: house still maps to peasant_house_small_v1; Agent 09 wires the deterministic variant pick (hash of grid pos over [v1, b, c]) at W6 integration. Visual review pending W6 captures.",
+  "pieces": [
+    {
+      "model": "Models/GLB format/wall-paint-door.glb",
+      "pos": [
+        -0.5,
+        0.0,
+        0.5
+      ],
+      "rot": [
+        0.0,
+        180.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLB format/roof-high-side.glb",
+      "pos": [
+        -0.5,
+        1.0,
+        0.5
+      ],
+      "rot": [
+        0.0,
+        180.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        0.85,
+        1.0
+      ]
+    }
+  ]
+}

@@ -138,7 +138,21 @@
         "trading_post_v1",
         "trading_post_v1_build_20_v1",
         "trading_post_v1_build_50_v1",
-        "lair_v1"
+        "lair_v1",
+        "lair_goblin_camp_v1",
+        "lair_wolf_den_v1",
+        "lair_skeleton_crypt_v1",
+        "lair_spider_nest_v1",
+        "lair_bandit_camp_v1",
+        "warrior_guild_v2",
+        "rogue_guild_v2",
+        "ranger_guild_v2",
+        "wizard_guild_v2",
+        "herald_post_v1",
+        "herald_post_build_20_v1",
+        "herald_post_build_50_v1",
+        "peasant_house_small_b_v1",
+        "peasant_house_small_c_v1"
       ]
     }
   },

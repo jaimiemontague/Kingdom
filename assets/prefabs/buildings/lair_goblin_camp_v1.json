@@ -1,0 +1,147 @@
+{
+  "prefab_id": "lair_goblin_camp_v1",
+  "building_type": "goblin_camp",
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "ground_anchor_y": 0.0,
+  "rotation_steps": 90,
+  "attribution": [
+    "kenney_survival-kit",
+    "kenney_retro-fantasy-kit"
+  ],
+  "notes": "WK158 W6 (Agent 15): distinct goblin warcamp lair — crude hide tents (Survival tent + half-canvas, thatch overrides per prefab_texture_override_standard), fire pit, spiked fortified fences out front (timber override), tilted totem post and loot box. Threat read: low, spiky, ramshackle camp with open fire. Detailed props (campfire, totem, box) keep source materials per the override standard's detailed-piece exception. Visual review: pending W6 integration captures (Agent 09). NOT wired to the renderer this round — lair_v1 remains the live mapping until Agent 09 flips lair_type->prefab at W6 integration.",
+  "pieces": [
+    {
+      "model": "Models/GLB format/tent.glb",
+      "pos": [
+        0.65,
+        0.0,
+        1.3
+      ],
+      "rot": [
+        0.0,
+        160.0,
+        0.0
+      ],
+      "scale": [
+        2.2,
+        2.2,
+        2.2
+      ],
+      "texture_override": "models/Models/Textures/roof_thatch_center.png"
+    },
+    {
+      "model": "Models/GLB format/tent-canvas-half.glb",
+      "pos": [
+        1.45,
+        0.0,
+        1.4
+      ],
+      "rot": [
+        0.0,
+        200.0,
+        0.0
+      ],
+      "scale": [
+        2.0,
+        2.0,
+        2.0
+      ],
+      "texture_override": "models/Models/Textures/roof_thatch_bottom.png"
+    },
+    {
+      "model": "Models/GLB format/campfire-pit.glb",
+      "pos": [
+        1.0,
+        0.0,
+        0.85
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.6,
+        1.6,
+        1.6
+      ]
+    },
+    {
+      "model": "Models/GLB format/fence-fortified.glb",
+      "pos": [
+        0.45,
+        0.0,
+        0.3
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.6,
+        1.6,
+        1.6
+      ],
+      "texture_override": "models/Models/Textures/wall_timber.png"
+    },
+    {
+      "model": "Models/GLB format/fence-fortified.glb",
+      "pos": [
+        1.55,
+        0.0,
+        0.3
+      ],
+      "rot": [
+        0.0,
+        15.0,
+        0.0
+      ],
+      "scale": [
+        1.6,
+        1.6,
+        1.6
+      ],
+      "texture_override": "models/Models/Textures/wall_timber.png"
+    },
+    {
+      "model": "Models/GLB format/signpost-single.glb",
+      "pos": [
+        1.15,
+        0.0,
+        0.35
+      ],
+      "rot": [
+        0.0,
+        -20.0,
+        0.0
+      ],
+      "scale": [
+        1.6,
+        1.6,
+        1.6
+      ]
+    },
+    {
+      "model": "Models/GLB format/box.glb",
+      "pos": [
+        1.65,
+        0.0,
+        0.95
+      ],
+      "rot": [
+        0.0,
+        30.0,
+        0.0
+      ],
+      "scale": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    }
+  ]
+}

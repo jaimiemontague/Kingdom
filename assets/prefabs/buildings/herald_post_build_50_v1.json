@@ -1,0 +1,72 @@
+{
+  "prefab_id": "herald_post_build_50_v1",
+  "building_type": "herald_post",
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "ground_anchor_y": 0.0,
+  "rotation_steps": 90,
+  "attribution": [
+    "kenney_fantasy-town-kit_2.0",
+    "kenney_survival-kit",
+    "kenney_retro-fantasy-kit"
+  ],
+  "notes": "WK158 W6 (Agent 15): herald_post ~50% construction stage (ladder was missing — validator baseline finding missing_stage_ladder). The green awning booth is up at its final position plus the barrel + crate dressing; signposts, lantern and banner are not yet posted (3 of 7 final pieces, same max height as final — the stall). Stall keeps source material exactly as in herald_post_v1. Picked up by the existing file-existence stage resolver; visible only during construction — flagged for Agent 09's W6 capture pass.",
+  "pieces": [
+    {
+      "model": "Models/GLB format/stall-green-fantasy-town.glb",
+      "pos": [
+        1.0,
+        0.0,
+        1.5
+      ],
+      "rot": [
+        0.0,
+        180.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLB format/barrel.glb",
+      "pos": [
+        0.25,
+        0.0,
+        1.1
+      ],
+      "rot": [
+        0.0,
+        25.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLB format/detail-crate.glb",
+      "pos": [
+        0.3,
+        0.0,
+        1.45
+      ],
+      "rot": [
+        0.0,
+        -15.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}

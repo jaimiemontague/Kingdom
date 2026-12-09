@@ -1,0 +1,124 @@
+{
+  "prefab_id": "lair_wolf_den_v1",
+  "building_type": "wolf_den",
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "ground_anchor_y": 0.0,
+  "rotation_steps": 90,
+  "attribution": [
+    "kenney_nature-kit"
+  ],
+  "notes": "WK158 W6 (Agent 15): distinct wolf den lair — rocky cave mouth (Nature cliff_blockCave_rock, opening faces the front; Agent 09 may rotate at integration if the cave opening reads wrong in captures), flanking boulders, deadfall log, old stump and a bare dark tree. Threat read: natural rocky den, no human structure. All Nature Kit pieces (no texture override mandate). Visual review: pending W6 integration captures (Agent 09). NOT wired to the renderer this round.",
+  "pieces": [
+    {
+      "model": "Models/GLTF format/cliff_blockCave_rock.glb",
+      "pos": [
+        1.0,
+        0.0,
+        1.35
+      ],
+      "rot": [
+        0.0,
+        180.0,
+        0.0
+      ],
+      "scale": [
+        1.5,
+        1.15,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLTF format/rock_tallB.glb",
+      "pos": [
+        0.35,
+        0.0,
+        1.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLTF format/rock_largeA.glb",
+      "pos": [
+        1.6,
+        0.0,
+        0.95
+      ],
+      "rot": [
+        0.0,
+        45.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "model": "Models/GLTF format/log.glb",
+      "pos": [
+        0.75,
+        0.0,
+        0.45
+      ],
+      "rot": [
+        0.0,
+        25.0,
+        0.0
+      ],
+      "scale": [
+        1.4,
+        1.4,
+        1.4
+      ]
+    },
+    {
+      "model": "Models/GLTF format/stump_old.glb",
+      "pos": [
+        1.35,
+        0.0,
+        0.4
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.3,
+        1.3,
+        1.3
+      ]
+    },
+    {
+      "model": "Models/GLTF format/tree_thin_dark.glb",
+      "pos": [
+        0.3,
+        0.0,
+        0.35
+      ],
+      "rot": [
+        0.0,
+        210.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}

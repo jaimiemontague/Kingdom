@@ -668,6 +668,70 @@
           ]
         }
       }
+    },
+    "wk158_living_kingdom": {
+      "sprint_meta": {
+        "created_utc": "2026-12-09T00:00:00Z"
+      },
+      "rounds": {
+        "r1_15_prefab_authoring": {
+          "sprint_id": "wk158_living_kingdom",
+          "round_id": "r1_15_prefab_authoring",
+          "status": "done",
+          "receipt": "local fallback / no SDK receipt",
+          "what_i_changed": [
+            "NEW tools/validate_prefab_bounds.py (QA-track item 9, warn-first): reads glTF/GLB accessor min/max (+ glTF node transforms, stdlib parse) under authored piece transforms incl. the runtime pack extent multiplier (authoritative import from game.graphics.kenney_material), replicates the runtime XZ centroid + fit-scale math from ursina_prefabs/_load_prefab_instance + ursina_entity_render_collab.sync_prefab_building_entity, reports per-axis/per-side overhang vs declared footprint_tiles per prefab and per construction stage; classifies doors/ramps/flags/roofs/props/foundations instead of resizing; audits missing build_20/50 stage ladders + thin stages; default exit 0, --strict exits 1; --json machine report. FLAGGED FOR AGENT 12 REVIEW (tools/ is 12's domain; this is the planned 15/12 shared item; the small building_type->file map + stage-candidate logic are reviewed copies of ursina_prefabs.py, kept in sync by review because importing that module pulls ursina).",
+            "NEW tests/test_wk158_prefab_bounds.py: 7 self-tests (GLB AABB extraction, lair_v1 clean analysis, warn-first exit over the full real tree, synthetic-overhang warn + --strict fail, engine-exact 90-degree rotation axis swap, piece classification, missing-model error without crash). 7 passed.",
+            "NEW 5 distinct lair prefabs keyed by monster type (threat-readable silhouettes; all pass bounds validator with 0 errors/0 warnings): lair_goblin_camp_v1 (7 pcs: hide tents w/ thatch overrides, fire pit, spiked fences w/ timber overrides, totem, loot), lair_wolf_den_v1 (6 pcs: Nature cave mouth + boulders + deadfall, no overrides needed), lair_skeleton_crypt_v1 (7 pcs: crypt-large + roof w/ proven wall_stone_depth/roof_clay_grey_top overrides, door slab, gravestones, iron fence, candles), lair_spider_nest_v1 (7 pcs: rock spire w/ wall_rock override, dark trees, hanging-moss webbing, mushroom egg sacs), lair_bandit_camp_v1 (12 pcs: fortified walls + watchtower stack, chief tent w/ thatch override, spiked fences, red war banner).",
+            "NEW 4 guild identity variants (v1 pieces verbatim + appended props; v1 files untouched): warrior_guild_v2 (+battlement parapets over entrance, red banner), rogue_guild_v2 (+tilted signpost, rope crate, open barrel, green banner), ranger_guild_v2 (+second pine, log pile, camp rail), wizard_guild_v2 (+obelisk, ritual candles).",
+            "NEW herald_post_build_20_v1 + herald_post_build_50_v1 (the only missing stage ladder per the validator baseline audit; subset-of-final convention; stage heights <= final).",
+            "NEW deterministic house variants peasant_house_small_b_v1 (plaster + tall shed roof) and peasant_house_small_c_v1 (fortified brick + mid-pitch roof); same 1x1 footprint, 2-piece budget.",
+            "MODIFIED tools/assets_manifest.json: +15 ids in prefabs.buildings.optional (13 new prefabs + registering previously-unlisted herald_post_v1).",
+            "MODIFIED assets/ATTRIBUTION.md: added the missing 'Kenney Survival Kit (3D models, CC0)' pack section (pieces were already shipping via ranger_guild_v1/herald_post_v1 attribution ids with no rollup entry)."
+          ],
+          "commands_run": [
+            ".venv\\Scripts\\python.exe tools/validate_prefab_bounds.py --report --json .cursor/plans/evidence/wk158_15/prefab_bounds_baseline.json (exit 0; 71 prefabs, 0 errors / 8 warnings baseline)",
+            ".venv\\Scripts\\python.exe -m pytest tests/test_wk158_prefab_bounds.py -q (exit 0; 7 passed)",
+            ".venv\\Scripts\\python.exe tools/validate_prefab_bounds.py --report --json .cursor/plans/evidence/wk158_15/prefab_bounds_after.json (exit 0; 84 prefabs, 0 errors / 6 warnings, all 6 pre-existing; 13 new prefabs contribute zero warnings; herald_post missing_stage_ladder warnings cleared)",
+            ".venv\\Scripts\\python.exe tools/validate_assets.py --report (exit 0; SUMMARY errors=0 warns=46 — identical to the wk152 baseline summary; no warning references any new prefab)",
+            ".venv\\Scripts\\python.exe -m pytest tests/test_wk132_pois.py -q (exit 0; 18 passed — POI prefab contract unaffected)",
+            "python -m json.tool .cursor/plans/agent_logs/agent_15_ModelAssembler_KitbashLead.json (validated after this entry)"
+          ],
+          "evidence": {
+            "validator_baseline": ".cursor/plans/evidence/wk158_15/prefab_bounds_baseline.{txt,json} — worst overhang in shipped tree: poi_windmill_ruin_v1 (structural 1.19 tiles over + windmill 1.39 units below ground); other baseline findings: farm_v1/inn_v1 footprint vs config mismatch (legacy, not the resolved mapping files), food_stand_build_20/guardhouse_build_50 thicker-than-final stages, herald_post missing both stage ladders (now authored)",
+            "validator_after": ".cursor/plans/evidence/wk158_15/prefab_bounds_after.{txt,json}",
+            "validate_assets": ".cursor/plans/evidence/wk158_15/validate_assets_after.log (errors=0 warns=46, baseline-identical)",
+            "model_viewer_screenshot_review": "all 9 mandatory contact sheets reviewed before piece selection (Retro Fantasy, Graveyard, Survival, Fantasy Town, Nature 1-4, Blocky Characters)",
+            "visual_review": "pending_w6_integration — no GPU capture run this round (one-GPU-job concurrency rule + the mapping flip is 09's; new prefabs are NOT live, so there is nothing on screen to capture yet)",
+            "byte_identical_check": "no renderer/mapping change; lair_* names cannot be resolved by the lair short-circuit (still lair_v1.json), *_v2 guild files cannot be hit by the _v1 convention fallback, house variants not referenced by the explicit house mapping. ONLY exception: herald_post_build_20/50_v1 are picked up by the existing file-existence stage resolver and become visible during herald_post construction (planned deliverable; flagged for 09's capture pass). Startup prefab model prewarm (_collect_prefab_building_model_strings globs *.json) grows by ~25 unique GLBs — no visual change, slight startup prewarm growth flagged to 09/10."
+          },
+          "proposed_mappings_for_09": {
+            "goblin_camp": "lair_goblin_camp_v1.json",
+            "wolf_den": "lair_wolf_den_v1.json",
+            "skeleton_crypt": "lair_skeleton_crypt_v1.json",
+            "spider_nest": "lair_spider_nest_v1.json",
+            "bandit_camp": "lair_bandit_camp_v1.json",
+            "lair_fallback": "lair_v1.json (unknown/future lair types)",
+            "warrior_guild": "warrior_guild_v2.json",
+            "rogue_guild": "rogue_guild_v2.json",
+            "ranger_guild": "ranger_guild_v2.json",
+            "wizard_guild": "wizard_guild_v2.json",
+            "house": "deterministic pick over [peasant_house_small_v1.json, peasant_house_small_b_v1.json, peasant_house_small_c_v1.json] hashed from building grid pos (graphics-local, render-only)",
+            "flip_point": "game/graphics/ursina_prefabs.py::_resolve_prefab_path lair branch -> lair_{bts}_v1.json if file exists else lair_v1.json; guild/house via _PREFAB_BUILDING_TYPE_TO_FILE entries"
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent 12: review tools/validate_prefab_bounds.py ownership + the reviewed-copy mapping/stage-candidate mirrors of ursina_prefabs.py; consider wiring into QA scenarios (warn-first now, --strict later once poi_windmill_ruin is fixed).",
+            "Agent 09 (W6 integration): flip lair/guild/house mappings per proposed_mappings_for_09; capture per-biome + construction-stage screenshots incl. herald_post build_20/50 and the five lairs; wolf_den cave-mouth rotation and spider_nest moss-webbing placement explicitly flagged for the capture loop; iterate with me on any defect.",
+            "Agent 09/15: poi_windmill_ruin_v1 is the WK150-class worst offender (1.19-tile structural overhang, 1.39 below ground) — ticket-worthy fix, out of this round's scope (no silent resize per plan).",
+            "Agent 05 (consult): legacy farm_v1/inn_v1 declare 2x2 vs config 3x2 — superseded by farm_v2/inn_v2 in the live mapping; decide whether to retire the v1 files.",
+            "Jaimie/09: final human visual review of all 13 prefabs at W6 integration before any mapping lands (visual_review currently pending)."
+          ],
+          "recommended_next_actions": [
+            "PM: schedule 09's W6 integration round with the one-liner mapping flip + batch capture scenarios; the before-record (prefab_bounds_baseline) is in evidence for the W6 before/after comparison."
+          ]
+        }
+      }
     }
   }
 }

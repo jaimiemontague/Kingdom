@@ -127,6 +127,21 @@ Use this exact bullet structure (one bullet per pack):
 
 ---
 
+### Pack: Kenney Survival Kit (3D models, CC0)
+- **Author / publisher**: Kenney (`https://kenney.nl/`)
+- **License**: CC0 1.0 Universal (see `assets/models/Models/Kenny raw downloads (for exact paths)/kenney_survival-kit/License.txt`)
+- **Source**: `https://kenney.nl/assets/survival-kit`
+- **Retrieved**: 2026-04-18
+- **Modifications**: Survival-only basenames live unsuffixed in the merged `Models/GLB format/` tree; the Retro–Survival filename collisions (`fence.glb` → Retro copy, `floor.glb` / `structure.glb` → Survival copies) are resolved per `.cursor/plans/kenney_assets_models_mapping.plan.md` §3.3 and `game/graphics/kenney_material.py` (`_MERGED_COLLISION_PACK`). Runtime applies a 1.14 pack extent multiplier vs Retro calibration.
+- **Used for**: Camp / wilderness prop dressing in building prefabs — tents and canvas lean-tos, campfires, fortified spike fences, tools, crates/boxes/barrels, signposts, resource piles. WK158: goblin/bandit lair camps, rogue guild den markers, herald post stage ladder; earlier: ranger guild outpost (WK34), herald post (WK133). Big-surface pieces carry `texture_override` retro skins per `.cursor/plans/prefab_texture_override_standard.md`; small detailed props keep source materials.
+- **File locations**:
+  - `assets/models/Models/GLB format/*.glb` (merged tree — Survival-only basenames, e.g. `tent.glb`, `campfire-pit.glb`, `fence-fortified.glb`, `box.glb`, `signpost-single.glb`, `barrel.glb`)
+  - `assets/models/Models/Kenny raw downloads (for exact paths)/kenney_survival-kit/Models/*` (raw source of truth)
+  - `assets/models/environment/log_survival.obj`, `log_small.obj` (promoted OBJ copies, listed under the Nature Kit entry above)
+  - Referenced by `assets/prefabs/buildings/*.json` via `pieces[].model` (prefab attribution: `kenney_survival-kit`)
+
+---
+
 ### Pack: kingdomsim_cc0_placeholders
 - **Author / publisher**: Kingdom Sim (Jaimie Montague + AI-assisted tooling)
 - **License**: CC0-1.0
