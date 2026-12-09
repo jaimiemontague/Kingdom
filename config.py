@@ -320,9 +320,26 @@ GOTO_FLAG_HOTKEY = "n"
 # Lair settings (release tuning)
 # (~2/3 reduction from 6 -> 2)
 LAIR_INITIAL_COUNT = 5   # WK60: raised from 4 for more early pressure
-LAIR_OPENING_DORMANT_SECONDS = 75.0
-LAIR_OPENING_RAMP_END_SECONDS = 360.0
-LAIR_OPENING_INITIAL_RATE = 0.5
+# WK167 NORMAL opening-curve retune (evidence: wk164 Playtest Lab +
+# .cursor/plans/evidence/wk167_opening/). The W0-B envelope (75/360/0.5, no
+# stagger, no cap) synchronized all five lairs at t=75 s and dumped 36-42
+# enemies in the first active minute (73-110/min by minutes 2-6) onto a
+# garrison the 0:30 warband had just mauled: 5/10 NORMAL Lab seeds lost the
+# castle before sim-minute 5. Difficulty still composes multiplicatively in
+# game/systems/lairs.py, so HARD remains ~1.43x faster at every instant.
+LAIR_OPENING_DORMANT_SECONDS = 120.0   # wk167: was 75.0 (W0-B)
+LAIR_OPENING_RAMP_END_SECONDS = 900.0  # wk167: was 360.0 (W0-B)
+LAIR_OPENING_INITIAL_RATE = 0.35       # wk167: was 0.5 (W0-B)
+# WK167 NEW levers (0 = disabled).
+# Per-lair onset stagger: lair i starts its dormancy+ramp envelope i*stagger
+# seconds later (slot stamped at placement), so the five lairs no longer
+# synchronize their onset: 2:00 / 2:35 / 3:10 / 3:45 / 4:20.
+LAIR_OPENING_STAGGER_SECONDS = 35.0
+# Cap on simultaneous ALIVE lair-sourced attackers while the opening ramp runs
+# (scaled by difficulty enemies_per_wave multiplier in LairSystem._opening_cap:
+# NORMAL 20 / HARD 30 / EASY 12). Negative-feedback: lairs hold only while the
+# standing lair swarm is uncleared, and release without burst debt.
+LAIR_OPENING_ALIVE_CAP = 20
 LAIR_MIN_DISTANCE_FROM_CASTLE_TILES = 15  # WK60: reduced from 18 (lairs feel closer, more threatening)
 LAIR_STASH_GROWTH_PER_SPAWN = 8
 ROGUE_LAIR_GOLD_THRESHOLD = 100

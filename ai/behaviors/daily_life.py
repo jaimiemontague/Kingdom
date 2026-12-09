@@ -34,6 +34,22 @@ _CRITICAL_HEALTH_BYPASS_PCT = 0.25
 _CLUSTER_TILE_SPAN = 4
 _RECENT_TARGET_COOLDOWN_MS = 45_000
 
+# WK167 ambient arrive->re-issue flicker fix.
+# movement.handle_moving's generic arrival branch clears an arrived hero to
+# IDLE (target_position=None) WITHOUT consuming the ambient trip; daily_life
+# previously re-issued the identical destination on the very next idle tick,
+# producing up to 60 IDLE<->MOVING toggles per second for seconds at a time
+# (proven in .cursor/plans/evidence/wk155_m3_investigation/ — flip logs show
+# the same tile-center destination re-published every ~33 ms). The consume
+# logic below detects that arrival on the daily_life side, marks the trip
+# visited (cooldowns refreshed from arrival time) and holds the hero in a
+# short linger instead of re-issuing. The radius mirrors movement's
+# <=1.5-tile arrival test against the destination actually published to the
+# hero (route_to_building publishes an adjacent tile, not the candidate
+# center, so the issued destination is recorded at publish time).
+_AMBIENT_ARRIVAL_RADIUS_TILES = 1.5
+_AMBIENT_ARRIVE_LINGER_MS = 10_000
+
 _CLASS_BIAS: dict[str, dict[str, float]] = {
     "warrior": {
         "monster_patrol": 8.0,
@@ -279,6 +295,10 @@ def get_ambient_memory(hero: Any) -> dict[str, Any]:
             "motive_cooldowns": {},
             "motive_counts": {},
             "last_cluster_key": "",
+            # WK167: ambient trip publication / arrival-consume bookkeeping.
+            "trip_issued": False,
+            "issued_target_position": None,
+            "linger_until_ms": 0,
         }
         _AMBIENT_MEMORY[key] = mem
     return mem
@@ -302,6 +322,9 @@ def get_ambient_snapshot(hero: Any) -> dict[str, Any]:
         "motive_cooldowns": dict(mem.get("motive_cooldowns", {}) or {}),
         "motive_counts": dict(mem.get("motive_counts", {}) or {}),
         "last_cluster_key": str(mem.get("last_cluster_key", "") or ""),
+        "trip_issued": bool(mem.get("trip_issued", False)),
+        "issued_target_position": mem.get("issued_target_position"),
+        "linger_until_ms": int(mem.get("linger_until_ms", 0) or 0),
     }
 
 
@@ -819,6 +842,126 @@ def _continue_ambient_behavior(
     return True
 
 
+def _mark_trip_issued(hero: Any, mem: dict[str, Any]) -> None:
+    """WK167: record the destination actually published to the hero.
+
+    ``route_to_building`` publishes an adjacent-tile center rather than the
+    candidate's building-center ``target_xy``, so arrival must be checked
+    against what the hero was really sent to (mirrors movement's generic
+    <=1.5-tile arrival branch).
+    """
+    tp = getattr(hero, "target_position", None)
+    if isinstance(tp, (tuple, list)) and len(tp) == 2:
+        mem["trip_issued"] = True
+        mem["issued_target_position"] = (float(tp[0]), float(tp[1]))
+    else:
+        mem["trip_issued"] = False
+        mem["issued_target_position"] = None
+
+
+def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, now_ms: int) -> bool:
+    """WK167 flicker fix: consume a published ambient trip that has arrived.
+
+    movement.handle_moving's generic arrival branch clears the hero to IDLE
+    (``target_position=None``) without consuming the ambient trip; without
+    this consume step daily_life re-issued the identical destination on the
+    next idle tick (IDLE<->MOVING up to 60x/s — see
+    .cursor/plans/evidence/wk155_m3_investigation/). On arrival we mark the
+    trip visited: refresh the target/motive cooldowns from arrival time,
+    clear the active trip and start a short linger at the destination.
+    Draw-neutral: no RNG is consumed here, and nothing below runs before the
+    6s digest activation gate in ``try_daily_life``.
+    """
+    if not bool(mem.get("trip_issued", False)):
+        return False
+    motive = str(mem.get("active_motive", "") or "")
+    target_xy = mem.get("active_target_xy")
+    if not motive or not isinstance(target_xy, (tuple, list)) or len(target_xy) != 2:
+        return False
+    if getattr(hero, "state", None) != HeroState.IDLE:
+        return False
+    # Movement still owns an en-route hero; only an arrival (or a cleared
+    # destination at the goal) is consumed here.
+    if getattr(hero, "target_position", None):
+        return False
+    dest = mem.get("issued_target_position")
+    if not (isinstance(dest, (tuple, list)) and len(dest) == 2):
+        dest = target_xy
+    if _distance_tiles(hero, float(dest[0]), float(dest[1])) > _AMBIENT_ARRIVAL_RADIUS_TILES:
+        return False
+
+    target_key = str(mem.get("active_target_key", "") or "")
+    cooldown_ms = int(_MOTIVE_TARGET_COOLDOWN_MS.get(motive, _RECENT_TARGET_COOLDOWN_MS))
+    cooldowns = dict(mem.get("target_cooldowns", {}) or {})
+    if target_key:
+        cooldowns[target_key] = int(now_ms + cooldown_ms)
+    motive_cooldowns = dict(mem.get("motive_cooldowns", {}) or {})
+    motive_cooldowns[motive] = int(now_ms + cooldown_ms)
+    mem.update(
+        {
+            "active_motive": "",
+            "active_target_key": "",
+            "active_target_xy": None,
+            "active_target_ref": None,
+            "active_primitive": "",
+            "commit_until_ms": 0,
+            "active_significance": 0.0,
+            "trip_issued": False,
+            "issued_target_position": None,
+            "linger_until_ms": int(now_ms + _AMBIENT_ARRIVE_LINGER_MS),
+            "target_cooldowns": cooldowns,
+            "motive_cooldowns": motive_cooldowns,
+        }
+    )
+    _append_behavior_trace(
+        mem,
+        now_ms=now_ms,
+        from_motive=motive,
+        to_motive=motive,
+        reason="arrived_consume",
+        significance_delta=0.0,
+        from_target_key=target_key,
+        to_target_key=target_key,
+    )
+    # Drop the residual pure-destination task dict so the lingering hero reads
+    # as cleanly idle. Task dicts with dedicated arrival/interaction handlers
+    # (visit_poi, going_home, rest_inn, get_drink, ...) are left untouched.
+    tgt = getattr(hero, "target", None)
+    if isinstance(tgt, dict) and str(tgt.get("type", "") or "") in {"patrol", "explore_frontier"}:
+        hero.target = None
+    _set_ambient_intent(ai, hero, "idle")
+    _record_ambient_decision(
+        ai,
+        hero,
+        action=motive,
+        reason=f"daily life: arrived at {motive} destination; lingering",
+        intent=getattr(hero, "intent", "idle") or "idle",
+        inputs_summary={
+            "motive": motive,
+            "target_key": target_key,
+            "target_xy": tuple(round(float(v), 3) for v in target_xy),
+            "linger_until_ms": int(mem.get("linger_until_ms", 0) or 0),
+        },
+        now_ms=now_ms,
+    )
+    return True
+
+
+def _ambient_linger_active(hero: Any, mem: dict[str, Any], *, now_ms: int) -> bool:
+    """WK167: hold an arrived hero at its destination for the linger window."""
+    if str(mem.get("active_motive", "") or ""):
+        return False
+    if now_ms >= int(mem.get("linger_until_ms", 0) or 0):
+        return False
+    if getattr(hero, "state", None) != HeroState.IDLE:
+        return False
+    hp_pct = float(getattr(hero, "health_percent", 1.0) or 1.0)
+    if hp_pct <= _CRITICAL_HEALTH_BYPASS_PCT:
+        # Critically hurt heroes break the linger so safe_rest can be chosen.
+        return False
+    return True
+
+
 def try_daily_life(ai: Any, hero: Any, view: Any) -> bool:
     """Choose or continue a deterministic ambient daily-life activity."""
     view = as_ai_view(view)
@@ -840,6 +983,15 @@ def try_daily_life(ai: Any, hero: Any, view: Any) -> bool:
                 return False
 
     mem = get_ambient_memory(hero)
+
+    # WK167 flicker fix: consume a published ambient trip that reached (or was
+    # cleared at) its destination instead of re-issuing the identical
+    # destination, then linger briefly at the visited spot.
+    if _consume_arrived_ambient_trip(ai, hero, mem, now_ms=now_ms):
+        return True
+    if _ambient_linger_active(hero, mem, now_ms=now_ms):
+        return True
+
     candidates = build_daily_life_candidates(ai, hero, view, now_ms=now_ms)
     if not candidates:
         return False
@@ -1053,6 +1205,9 @@ def _apply_ambient_candidate(
     significance_delta: float,
 ) -> None:
     _apply_ambient_target(ai, hero, view, candidate)
+    # WK167: remember the destination actually published to the hero so the
+    # arrival-consume check matches movement's arrival test exactly.
+    _mark_trip_issued(hero, get_ambient_memory(hero))
     _finalize_ambient_selection(
         hero,
         candidate,
@@ -1133,6 +1288,9 @@ def _reapply_ambient_target(ai: Any, hero: Any, view: Any, mem: dict[str, Any], 
         _set_ambient_intent(ai, hero, "engaging_enemy")
     else:
         hero.state = HeroState.MOVING
+    # WK167: re-publication is also an issue event (route_to_building can pick
+    # a fresh adjacent tile); track the destination the hero was just given.
+    _mark_trip_issued(hero, mem)
     ai._debug_log(f"{hero.name} -> continuing ambient {motive}")
     return True
 

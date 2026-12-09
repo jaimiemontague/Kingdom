@@ -15,6 +15,8 @@ from config import (
     LAIR_OPENING_DORMANT_SECONDS,
     LAIR_OPENING_RAMP_END_SECONDS,
     LAIR_OPENING_INITIAL_RATE,
+    LAIR_OPENING_STAGGER_SECONDS,
+    LAIR_OPENING_ALIVE_CAP,
 )
 from game.entities.lair import GoblinCamp, WolfDen, SkeletonCrypt, SpiderNest, BanditCamp, MonsterLair
 from game.sim.determinism import get_rng
@@ -52,6 +54,10 @@ class LairSystem(GameSystem):
         # Engines pass their session origin explicitly because their public clock
         # is published only after all systems have been constructed.
         self._opening_start_ms = int(sim_now_ms() if opening_start_ms is None else opening_start_ms)
+        # WK167: enemies spawned by lairs while the opening alive-cap window is
+        # active; pruned by liveness each tick so the cap measures simultaneous
+        # lair-sourced attackers. Cleared when the window closes.
+        self._opening_spawned_alive: list = []
 
     def _distance_tiles(self, ax: int, ay: int, bx: int, by: int) -> float:
         dx = ax - bx
@@ -113,6 +119,10 @@ class LairSystem(GameSystem):
                 continue
 
             lair = lair_cls(gx, gy)
+            # WK167: stable per-lair stagger slot (placement order). Stored on
+            # the lair because cleared lairs are removed from self.lairs, which
+            # would otherwise shift enumerate() offsets mid-session.
+            lair.opening_stagger_index = len(created)
             self.lairs.append(lair)
             buildings.append(lair)
             invalidate_blocked_cache()
@@ -129,34 +139,86 @@ class LairSystem(GameSystem):
         if spawned:
             ctx.enemies.extend(spawned)
 
+    def _opening_rate(self, elapsed_sec: float, lair_index: int) -> float:
+        """Session-relative opening envelope for one lair (0.0 = still dormant).
+
+        WK167: per-lair staggered onset. Lair ``i`` runs the same dormancy+ramp
+        envelope shifted ``i * LAIR_OPENING_STAGGER_SECONDS`` later, so the five
+        lairs no longer synchronize their full-rate onset into one minute-2 dump
+        (wk164 Lab: 34-36 enemies alive at minute 2, castle dead before minute 5
+        on 5/10 NORMAL seeds). Stagger 0 restores the shared W0-B envelope.
+        """
+        local = elapsed_sec - lair_index * max(0.0, float(LAIR_OPENING_STAGGER_SECONDS))
+        if local < LAIR_OPENING_DORMANT_SECONDS:
+            return 0.0
+        ramp_span = max(1.0, LAIR_OPENING_RAMP_END_SECONDS - LAIR_OPENING_DORMANT_SECONDS)
+        ramp_progress = min(1.0, (local - LAIR_OPENING_DORMANT_SECONDS) / ramp_span)
+        return LAIR_OPENING_INITIAL_RATE + (1.0 - LAIR_OPENING_INITIAL_RATE) * ramp_progress
+
+    def _opening_cap(self) -> int:
+        """WK167: cap on simultaneous lair-sourced attackers during the opening.
+
+        Scaled by the difficulty enemies_per_wave multiplier so HARD keeps a
+        meaningfully higher ceiling (NORMAL cap N -> HARD ~1.5N, EASY ~0.6N).
+        0 disables the cap.
+        """
+        cap = int(LAIR_OPENING_ALIVE_CAP)
+        if cap <= 0:
+            return 0
+        if self.difficulty is not None:
+            cap = max(1, int(round(cap * self.difficulty.get_multiplier("enemies_per_wave"))))
+        return cap
+
     def spawn_enemies(self, dt: float, buildings: list) -> list:
         """
         Update lairs; return a list of newly spawned enemies.
 
         Lairs are stored both in `self.lairs` and in the shared `buildings` list.
         WK60: applies difficulty multipliers to lair spawn intervals and enemy stats.
+        WK167: per-lair staggered opening envelope + opening alive-cap (see
+        _opening_rate/_opening_cap); retuned from wk164 Playtest Lab evidence.
         """
         elapsed_sec = max(0.0, (int(sim_now_ms()) - self._opening_start_ms) / 1000.0)
         if elapsed_sec < LAIR_OPENING_DORMANT_SECONDS:
             # Do not accumulate a timer debt that bursts on the activation tick.
             return []
-        ramp_span = max(1.0, LAIR_OPENING_RAMP_END_SECONDS - LAIR_OPENING_DORMANT_SECONDS)
-        ramp_progress = min(1.0, (elapsed_sec - LAIR_OPENING_DORMANT_SECONDS) / ramp_span)
-        rate = LAIR_OPENING_INITIAL_RATE + (1.0 - LAIR_OPENING_INITIAL_RATE) * ramp_progress
         # Difficulty still composes with the session-relative opening envelope.
-        effective_dt = dt * rate
+        interval_div = 1.0
         if self.difficulty is not None:
             interval_mult = self.difficulty.get_multiplier("spawn_interval")
             if interval_mult > 0:
                 # Higher interval_mult = slower spawns → divide dt by it so the timer ticks slower
-                effective_dt /= interval_mult
+                interval_div = interval_mult
+
+        # WK167 opening alive-cap window: while the (unstaggered) ramp is still
+        # running, lairs collectively hold once their alive spawn count reaches
+        # the cap. Held lairs do not advance timers, so no burst debt releases
+        # when the cap frees up. Overshoot is bounded to one lair's pack: the
+        # count is re-checked before each lair update.
+        cap = self._opening_cap()
+        cap_window = cap > 0 and elapsed_sec < LAIR_OPENING_RAMP_END_SECONDS
+        if cap_window:
+            self._opening_spawned_alive = [
+                e for e in self._opening_spawned_alive if getattr(e, "is_alive", False)
+            ]
+        elif self._opening_spawned_alive:
+            self._opening_spawned_alive = []
 
         spawned = []
-        for lair in list(self.lairs):
+        for index, lair in enumerate(list(self.lairs)):
             if lair.hp <= 0:
                 continue
-            new_enemies = lair.update(effective_dt, self.world, buildings)
+            stagger_slot = int(getattr(lair, "opening_stagger_index", index))
+            rate = self._opening_rate(elapsed_sec, stagger_slot)
+            if rate <= 0.0:
+                # This lair is still dormant (staggered onset): no timer debt.
+                continue
+            if cap_window and len(self._opening_spawned_alive) + len(spawned) >= cap:
+                break
+            new_enemies = lair.update(dt * rate / interval_div, self.world, buildings)
             spawned.extend(new_enemies)
+        if cap_window and spawned:
+            self._opening_spawned_alive.extend(spawned)
 
         # WK60: apply difficulty HP/damage multipliers to newly spawned lair enemies
         # WK72: scaling consolidated into DifficultySystem.apply_to_enemy

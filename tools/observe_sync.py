@@ -34,11 +34,18 @@ def _configure_seed_environment(argv: list[str]) -> int:
     return args.seed
 
 
-if __name__ == "__main__":
-    try:
-        _configure_seed_environment(sys.argv[1:])
-    except ValueError as exc:
-        raise SystemExit(f"[observe] seed configuration error: {exc}") from exc
+# WK167 (M3 protocol fix): the seed bootstrap MUST run unconditionally at
+# module top. It previously sat behind ``if __name__ == "__main__":``, so
+# module-mode runs (``import tools.observe_sync`` + ``main()`` / runpy) never
+# exported SIM_SEED before the ``config`` import below and never called
+# ``set_sim_seed`` before the ``ai``/``game`` imports — the AI RNG streams
+# froze at base seed 1 while world streams used SIM_SEED (a chimera run; see
+# .cursor/plans/evidence/wk155_m3_investigation/). Env names and ordering are
+# unchanged for script runs, which stay byte-identical.
+try:
+    _configure_seed_environment(sys.argv[1:])
+except ValueError as exc:
+    raise SystemExit(f"[observe] seed configuration error: {exc}") from exc
 
 # Headless pygame setup (safe for CI / no-window environments)
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -52,9 +59,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from config import TILE_SIZE, MAP_WIDTH, MAP_HEIGHT, SIM_SEED  # noqa: E402
 from game.sim.determinism import set_sim_seed  # noqa: E402
-if __name__ == "__main__":
-    # Seed before World/AI modules create their independent RNG streams.
-    set_sim_seed(SIM_SEED)
+# Seed before World/AI modules create their independent RNG streams.
+# WK167: unconditional (was ``if __name__ == "__main__":``) so module-mode
+# runs seed the AI stream identically to script runs — see module-top note.
+set_sim_seed(SIM_SEED)
 from game.sim.timebase import set_sim_now_ms, set_time_multiplier, get_time_multiplier, now_ms  # noqa: E402
 from game.world import World, TileType  # noqa: E402
 from game.entities import Castle, WarriorGuild, RangerGuild, RogueGuild, WizardGuild, Marketplace, Hero, Goblin, Peasant  # noqa: E402
@@ -66,6 +74,27 @@ from game.ui.micro_view_manager import MicroViewManager  # noqa: E402 (wk13 inte
 from ai.basic_ai import BasicAI  # noqa: E402
 from ai.context_builder import ContextBuilder  # noqa: E402 (wk14 conversation scenario)
 from ai.llm_brain import LLMBrain  # noqa: E402
+
+
+# WK167 M3 re-baseline (Director-authorized protocol correction; NOT tuning-to-after).
+# The original M3 lock row was derived on an invalid "chimera" protocol (module-mode
+# runs with the AI stream frozen at base seed 1 — see the module-top seed-bootstrap
+# note and .cursor/plans/evidence/wk155_m3_investigation/), and the old
+# >=5/s state-toggle bound was additionally miscalibrated: pre-fix seed 5 hit 6/s
+# from ordinary idle-explore wander hops with NO flicker present. After the WK167
+# ambient arrive->re-issue flicker fix (ai/behaviors/daily_life.py consume+linger),
+# the properly-seeded script-mode matrix over seeds {1,2,3,4,5,7} measured:
+#   max_state_toggles_1s  in {4,6,6,6,7,8}   (pre-fix: {12,60,60,6,60} + repro 60)
+#   rest_state_toggles    in {37,41,41,49,50,53}  (pre-fix: 41..235)
+# (evidence: .cursor/plans/evidence/wk167_flicker/after_fix1/). Corrected bounds =
+# measured post-fix max + margin; both still catch every pre-fix flickering seed
+# (weakest observed flicker burst was 12/s, totals 227-235). The residual 4-8/s
+# term is the no-LLM fallback IDLE_SEEKING_ACTIVITY -> exploration.explore wander
+# cadence (ai/decision_moments.py / ai/behaviors/llm_bridge.py), ticketed separately.
+RANGER_REST_RAPID_INSIDE_TOGGLES_1S = 3   # unchanged
+RANGER_REST_RAPID_POSITION_SNAPS_1S = 3   # unchanged
+RANGER_REST_RAPID_STATE_TOGGLES_1S = 11   # was 5; fail at >= 11 (post-fix max 8)
+RANGER_REST_MAX_TOTAL_STATE_TOGGLES = 80  # new; fail at > 80 (post-fix max 53)
 
 
 def _run_direct_prompt_integration_pytest(root: Path) -> int:
@@ -997,9 +1026,9 @@ def main() -> int:
         final_hp = int(getattr(ranger_rest_hero, "hp", 0))
         scenario_counters["rest_heal_delta"] = final_hp - int(ranger_rest_initial_hp)
         rapid = (
-            int(scenario_counters["max_inside_toggles_1s"]) >= 3
-            or int(scenario_counters["max_position_snaps_1s"]) >= 3
-            or int(scenario_counters["max_state_toggles_1s"]) >= 5
+            int(scenario_counters["max_inside_toggles_1s"]) >= RANGER_REST_RAPID_INSIDE_TOGGLES_1S
+            or int(scenario_counters["max_position_snaps_1s"]) >= RANGER_REST_RAPID_POSITION_SNAPS_1S
+            or int(scenario_counters["max_state_toggles_1s"]) >= RANGER_REST_RAPID_STATE_TOGGLES_1S
         )
         scenario_counters["rest_rapid_oscillation_events"] = int(rapid)
         if str(args.trace_out).strip():
@@ -1013,9 +1042,10 @@ def main() -> int:
                 "seed": int(args.seed),
                 "sample_hz": 60,
                 "thresholds": {
-                    "rapid_inside_toggles_per_1s": 3,
-                    "rapid_state_toggles_per_1s": 5,
-                    "rapid_position_snaps_per_1s": 3,
+                    "rapid_inside_toggles_per_1s": RANGER_REST_RAPID_INSIDE_TOGGLES_1S,
+                    "rapid_state_toggles_per_1s": RANGER_REST_RAPID_STATE_TOGGLES_1S,
+                    "rapid_position_snaps_per_1s": RANGER_REST_RAPID_POSITION_SNAPS_1S,
+                    "max_total_state_toggles": RANGER_REST_MAX_TOTAL_STATE_TOGGLES,
                     "position_snap_tiles": 0.75,
                     "teleport_tiles_per_tick": 1.25,
                 },
@@ -1066,6 +1096,15 @@ def main() -> int:
                     f" (max_inside_toggles_1s={int(scenario_counters.get('max_inside_toggles_1s', 0))},"
                     f" max_state_toggles_1s={int(scenario_counters.get('max_state_toggles_1s', 0))},"
                     f" max_position_snaps_1s={int(scenario_counters.get('max_position_snaps_1s', 0))})"
+                )
+                failed = True
+            if int(scenario_counters.get("rest_state_toggles", 0)) > RANGER_REST_MAX_TOTAL_STATE_TOGGLES:
+                # WK167: whole-run churn bound (catches the pre-fix ambient
+                # arrive->re-issue flicker totals of 227-235 vs <=53 post-fix).
+                print(
+                    "[qa] FAIL: ranger_guild_rest_stability total state toggles exceeded bound"
+                    f" (rest_state_toggles={int(scenario_counters.get('rest_state_toggles', 0))}"
+                    f" > {RANGER_REST_MAX_TOTAL_STATE_TOGGLES})"
                 )
                 failed = True
             if int(scenario_counters.get("rest_teleport_violations", 0)) > 0:
