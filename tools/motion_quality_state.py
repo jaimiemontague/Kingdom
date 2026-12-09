@@ -191,6 +191,21 @@ class IndependentM2Trace:
                 referenced=self.by_object.get(value)
                 state[name]=({'address_relation':referenced['key']} if referenced is not None
                              else self.fault(key+'.'+name,'unresolved source-defined target address'))
+            elif type_name(obj)=='game.sim.separation.SeparationPhaseState' and name=='records' and isinstance(value,dict):
+                # WK155 R3 stage (b): the phase-2 registry keys are id(entity)
+                # addresses (private lookups per the 03 contract statement).
+                # Publish the stable registered identity instead, preserving
+                # exact insertion order; a key that no longer matches its
+                # retained entity is a coverage fault, never silently dropped.
+                rows=[]
+                for address,record in value.items():
+                    entity=getattr(record,'entity',None)
+                    if entity is None or id(entity)!=address:
+                        rows.append(self.fault(key+'.'+name,'phase2 record address does not match retained entity'))
+                        continue
+                    rows.append([{'address_relation':self.register(entity)},
+                                 self.encode(record,key+'.'+name+'.record')])
+                state[name]={'address_keyed_records':rows}
             elif type_name(obj)=='game.world.World' and name in ('tiles','visibility','heightmap'):
                 state[name]=self.grid_digest(value,key+'.'+name)
             else:

@@ -149,12 +149,21 @@ class TaxCollector:
                     if not hasattr(self, "path"):
                         self.path = []
                         self._path_goal = None
-                    goal_key = (int(tx), int(ty))
-                    if (not self.path) or (getattr(self, "_path_goal", None) != goal_key):
-                        _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty, strict_building_corners=True)
+                    # WK155 R3: tile-keyed stable goal + explicit nonhero opt-in +
+                    # measured replan throttle (150 ms usable / 800 ms failed),
+                    # mirroring the existing shared-helper cadence. Deferred (None)
+                    # still keeps the old path; [] stays an attempted failure.
+                    from game.sim.timebase import now_ms
+                    now_ms_val = int(now_ms())
+                    goal_key = world.world_to_grid(tx, ty)
+                    if ((not self.path) or (getattr(self, "_path_goal", None) != goal_key)) \
+                            and now_ms_val >= int(getattr(self, "_next_replan_ms", 0) or 0):
+                        _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty,
+                                                             strict_building_corners=True, nonhero_profile=True)
                         if _new_path is not None:
                             self.path = _new_path
                             self._path_goal = goal_key
+                            self._next_replan_ms = now_ms_val + (800 if not _new_path else 150)
                         # else: deferred -- keep existing path, retry next frame
                     if self.path:
                         follow_path(self, dt, world=world, buildings=buildings, validate_step=True)
@@ -205,12 +214,19 @@ class TaxCollector:
                 if not hasattr(self, "path"):
                     self.path = []
                     self._path_goal = None
-                goal_key = (int(tx), int(ty))
-                if (not self.path) or (getattr(self, "_path_goal", None) != goal_key):
-                    _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty, strict_building_corners=True)
+                # WK155 R3: tile-keyed stable goal + explicit nonhero opt-in +
+                # measured replan throttle (see MOVING_TO_GUILD note above).
+                from game.sim.timebase import now_ms
+                now_ms_val = int(now_ms())
+                goal_key = world.world_to_grid(tx, ty)
+                if ((not self.path) or (getattr(self, "_path_goal", None) != goal_key)) \
+                        and now_ms_val >= int(getattr(self, "_next_replan_ms", 0) or 0):
+                    _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty,
+                                                         strict_building_corners=True, nonhero_profile=True)
                     if _new_path is not None:
                         self.path = _new_path
                         self._path_goal = goal_key
+                        self._next_replan_ms = now_ms_val + (800 if not _new_path else 150)
                     # else: deferred -- keep existing path, retry next frame
                 if self.path:
                     follow_path(self, dt, world=world, buildings=buildings, validate_step=True)

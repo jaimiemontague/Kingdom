@@ -6,6 +6,29 @@ import pytest
 from tools.probe_motion_quality import FlatGrid, MotionObserver
 
 
+@pytest.fixture(autouse=True)
+def _isolate_pathfinding_module_caches():
+    """WK155 R3 fixed defect (order-dependent, reproduced on clean ae802278).
+
+    These scenes plan real routes on test-local FlatGrid worlds, which leaves
+    game.systems.pathfinding's MODULE-GLOBAL caches — notably
+    _PATH_CACHE_WORLD, the cache validity token — referencing test-local
+    objects after the test ends. A later in-process independent M2 attach
+    (test_wk155_motion_observer.py::test_profiler_suspension_...) serializes
+    those authoritative globals and correctly faults on the unregistered test
+    type ('unregistered type tools.probe_motion_quality.FlatGrid'). Restore
+    the module's pristine import-time cache state after every test; the
+    monotonic _BUILDINGS_REVISION counter is deliberately left alone. Proper
+    isolation, never reordering or skipping.
+    """
+    yield
+    from game.systems import pathfinding
+    pathfinding._PATH_CACHE.clear()
+    pathfinding._PATH_CACHE_WORLD = None
+    pathfinding._BLOCKED_CACHE = set()
+    pathfinding._BLOCKED_CACHE_KEY = ()
+
+
 @pytest.fixture
 def scene():
     from game.entities.hero import Hero

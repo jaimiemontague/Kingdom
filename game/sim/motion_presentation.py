@@ -2,6 +2,14 @@
 
 No gameplay reader, entity mutation (except the explicit transfer marker), event,
 RNG, or clock source belongs here. A DTO read only validates retained history.
+
+WK155 R3 (Director decision 2): ``entity._motion_transfer_seq`` — the counter
+``mark_motion_transfer`` increments — is PROMOTED to an authoritative R3
+physics fact: enemy-present separation phase 2 (``game.sim.separation``) reads
+it sim-side to invalidate qualified own-motion intervals. Its R2
+presentation-only exclusion is superseded and must not be carried into a new
+determinism statement. The notification API and every call site keep their
+shape, and this module itself still never reads the marker for gameplay.
 """
 from __future__ import annotations
 
@@ -10,7 +18,11 @@ import math
 
 
 def mark_motion_transfer(entity) -> None:
-    """Notify a successful nonlocomotion boundary, independently of relocation."""
+    """Notify a successful nonlocomotion boundary, independently of relocation.
+
+    WK155 R3: the incremented ``_motion_transfer_seq`` is authoritative sim
+    state (read by separation phase 2), not merely presentation metadata.
+    """
     entity._motion_transfer_seq = int(getattr(entity, "_motion_transfer_seq", 0)) + 1
 
 

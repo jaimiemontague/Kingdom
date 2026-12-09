@@ -263,3 +263,84 @@ class EliteEncounterSnapshot:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+# ---------------------------------------------------------------------------
+# WK155 R3 (Agent 03) — committed-combat-target primitive (Director decision 1)
+# ---------------------------------------------------------------------------
+
+_COMBAT_COMMIT_STATES = frozenset({"FIGHTING", "ATTACKING"})
+
+
+@dataclass(slots=True, frozen=True)
+class CommittedCombatTarget:
+    """Per-unit authoritative committed-combat-target fact (id + xy)."""
+
+    target_id: str
+    x: float
+    y: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"target_id": str(self.target_id), "x": float(self.x), "y": float(self.y)}
+
+
+def _combat_target_id(target: object) -> Optional[str]:
+    value = getattr(target, "hero_id", None) or getattr(target, "entity_id", None)
+    return str(value) if value else None
+
+
+def committed_combat_target(entity) -> Optional[CommittedCombatTarget]:
+    """The authoritative committed-combat-target fact for one living unit.
+
+    Set ONLY on an actual combat commitment, from two authoritative sources:
+
+    (a) a locked attack windup (enemy-owned windup fields): the coordinates
+        locked at ``_start_attack_windup`` plus the retained windup target's
+        stable id. This is the only source that may name a building, because
+        a locked windup is an actual committed strike.
+    (b) a valid committed combat target: the unit is in a committed attack
+        state (Hero ``FIGHTING`` / Guard-Enemy ``ATTACKING``) and its
+        ``target`` is a live combat UNIT on the same layer (not captured,
+        not interior). A building-valued or positional ``target``/goal is
+        NEVER a combat target here — ``target_x`` building goals stay
+        movement metadata only.
+
+    Pure read of authoritative entity state: no DTO/presentation reads, no
+    cooldown or future-swing inference, no RNG/clock. Returns ``None`` when
+    no commitment exists; renderers then fall back to bounded landed-only
+    facing evidence (enemy windup starts and landed W1 target positions).
+    """
+    if not bool(getattr(entity, "is_alive", True)):
+        return None
+    # (a) locked authoritative attack windup.
+    if int(getattr(entity, "attack_windup_seq", 0) or 0):
+        locked_x = getattr(entity, "attack_windup_target_x", None)
+        locked_y = getattr(entity, "attack_windup_target_y", None)
+        target_id = _combat_target_id(getattr(entity, "_windup_target", None))
+        if locked_x is not None and locked_y is not None and target_id is not None:
+            return CommittedCombatTarget(target_id, float(locked_x), float(locked_y))
+    # (b) valid committed combat target (committed attack state + live unit).
+    state = getattr(entity, "state", None)
+    if str(getattr(state, "name", state)) not in _COMBAT_COMMIT_STATES:
+        return None
+    target = getattr(entity, "target", None)
+    if target is None or isinstance(target, (tuple, list)):
+        return None
+    if hasattr(target, "building_type") or bool(getattr(target, "is_poi", False)):
+        return None  # building/POI coordinates are never a committed combat target
+    if not bool(getattr(target, "is_alive", False)):
+        return None
+    if (bool(getattr(target, "is_captured", False))
+            or bool(getattr(target, "is_inside_building", False))
+            or bool(getattr(target, "is_inside_castle", False))):
+        return None
+    if int(getattr(entity, "layer", 0)) != int(getattr(target, "layer", 0)):
+        return None
+    target_id = _combat_target_id(target)
+    if target_id is None:
+        return None
+    target_x = getattr(target, "x", None)
+    target_y = getattr(target, "y", None)
+    if target_x is None or target_y is None:
+        return None
+    return CommittedCombatTarget(target_id, float(target_x), float(target_y))

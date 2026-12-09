@@ -17,6 +17,32 @@ from tools.probe_motion_quality import (
 )
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _pristine_pathfinding_module_caches():
+    """WK155 r3_final integrated-gate fix (third recurrence of the wk163 Task-B
+    leak class): suite modules that plan real routes on test-local worlds
+    (test_wk154_bounded_route_progress, test_wk154_exterior_motion, and
+    historically test_wk155_motion_retention) leave game.systems.pathfinding's
+    MODULE-GLOBAL caches (notably _PATH_CACHE_WORLD) referencing test objects;
+    the independent M2 attach below then rightly faults on the unregistered
+    foreign world type. Restore the pristine import-time cache state once
+    before this module and again after it — isolation at the consumer covers
+    every past and future leaker; no reorder, no skip, no production change.
+    The monotonic _BUILDINGS_REVISION counter is deliberately left alone.
+    """
+    from game.systems import pathfinding
+
+    def reset():
+        pathfinding._PATH_CACHE.clear()
+        pathfinding._PATH_CACHE_WORLD = None
+        pathfinding._BLOCKED_CACHE = set()
+        pathfinding._BLOCKED_CACHE_KEY = ()
+
+    reset()
+    yield
+    reset()
+
+
 @pytest.mark.parametrize('start,end,expected',[
     ((16,16),(80,16),{(0,0),(1,0),(2,0)}),
     ((16,16),(48,48),{(0,0),(1,0),(0,1),(1,1)}),

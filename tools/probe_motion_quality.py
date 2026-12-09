@@ -561,7 +561,13 @@ def build_route_case(kind, layout):
             actor.x, actor.y = point(start_tile)
             actor._needs_departure_repair = False
             actor.state, actor.carried_gold = CollectorState.RETURNING, 25
-            read_goal = lambda: getattr(actor,'_path_goal',None)
+            def read_collector_goal():
+                # WK155 R3 (05): collector _path_goal is now the tile-keyed
+                # stable goal (gx, gy), not pixels. Normalize to the tile's
+                # world center so the independent oracle keeps exact tiles.
+                goal_tile = getattr(actor,'_path_goal',None)
+                return None if goal_tile is None else point(tuple(goal_tile))
+            read_goal = read_collector_goal
             advance = lambda: actor.update(DT, buildings, economy, world=world)
             arrived = lambda: economy.total_tax_collected == 25 and actor.carried_gold == 0
     return world, buildings, actor, read_goal, advance, arrived
@@ -975,9 +981,14 @@ def load_reviewed_neutrality_sink(root,manifest,arm):
 
 def _retain_separation_entry(observer, record, local):
     # Measurement-only primitives from the existing call tap; entry precedes recovery.
+    from game.sim.separation import phase2_diagnostics
     record.update(phase_id=len(observer.separation_phases)+1,
                   transfer_cursor_entry=len(observer.transfers),
-                  tick_before=int(getattr(observer.sim,'_separation_tick',0)),dt=local['dt'])
+                  tick_before=int(getattr(observer.sim,'_separation_tick',0)),dt=local['dt'],
+                  # WK155 R3 (Director decision 3): enemy-present calls run in
+                  # _apply_enemy_present_phase2, whose locals this tap cannot
+                  # see; phase2_diagnostics(sim) is the declared read surface.
+                  phase2_before=phase2_diagnostics(observer.sim))
     record['entry_flags']={key:{'alive':bool(getattr(e,'is_alive',True)),
         'inside':bool(getattr(e,'is_inside_building',False) or getattr(e,'is_inside_castle',False)),
         'captured':bool(getattr(e,'is_captured',False)),'layer':int(getattr(e,'layer',0))}
@@ -986,6 +997,21 @@ def _retain_separation_entry(observer, record, local):
 
 def _retain_separation_return(observer, record, local, pushes):
     # A returned _legal_push vector is not a commit until this actual return boundary.
+    # WK155 R3 (Director decision 3): an enemy-present call delegates to
+    # _apply_enemy_present_phase2, whose locals this legacy-frame tap cannot
+    # see — those windows must not be labeled 'fewer_than_two_alive' or
+    # 'cadence_skipped' from the empty legacy locals. Opportunity/cap/
+    # component state for phase-2 windows comes from the declared read
+    # surface, phase2_diagnostics(sim), as exact per-window counter deltas;
+    # legacy-frame-only facts are None (not observable), never False. Push
+    # receipts, entry/return positions, recovery deltas and transfer cursors
+    # stay real for both window kinds. Legacy no-enemy windows keep their
+    # exact prior rows apart from the added phase2_* keys. No new cohort.
+    from game.sim.separation import phase2_diagnostics
+    phase2_after = phase2_diagnostics(observer.sim)
+    phase2_before = record.get('phase2_before') or {}
+    phase2_delta = {key: phase2_after[key]-phase2_before.get(key,0) for key in phase2_after}
+    phase2_window = bool(phase2_delta.get('calls'))
     alive=local.get('alive',())
     grid_indices={index for indices in local.get('grid',{}).values() for index in indices}
     alive_index={observer.identity(e):index for index,e in enumerate(alive)}
@@ -999,7 +1025,7 @@ def _retain_separation_return(observer, record, local, pushes):
                 endpoint_commit_verified=bool(len(matches)==1 and all(
                     abs(push['call_start_xy'][i]+push['accepted'][i]-(entity.x,entity.y)[i])<=1e-6 for i in (0,1))))
         index=alive_index.get(incarnation)
-        member=index in grid_indices if index is not None else False
+        member=(None if phase2_window else (index in grid_indices if index is not None else False))
         phase_actors.append({'incarnation':incarnation,'entry_xy':start,'entry_flags':record['entry_flags'][incarnation],
             'alive_index':index,'grid_member':member,'ordinary_application':member,
             'post_recovery_pre_push_xy':list(local['initial_positions'][index]) if index is not None and 'initial_positions' in local else None,
@@ -1010,10 +1036,18 @@ def _retain_separation_return(observer, record, local, pushes):
     observer.separation_phases.append({'phase_id':record['phase_id'],'time_ms':int(observer.sim._sim_now_ms),
         'transfer_cursor_entry':record['transfer_cursor_entry'],'transfer_cursor_return':len(observer.transfers),
         'dt_seconds':record['dt'],'tick_before':record['tick_before'],'tick_after':int(getattr(observer.sim,'_separation_tick',0)),
-        'ordinary_parity':record['tick_before']%2==0,'ordinary_loop_entered':'grid' in local,
-        'disposition':'cadence_skipped' if record['tick_before']%2 else 'fewer_than_two_alive' if 'grid' not in local else 'ordinary_pass',
-        'alive_count':len(alive),'grid_actor_count':len(grid_indices),'alive_roster_incarnations':[observer.identity(e) for e in alive],
-        'grid':[{'cell':list(cell),'alive_indices':list(indices)} for cell,indices in local.get('grid',{}).items()],
+        'ordinary_parity':record['tick_before']%2==0,
+        'ordinary_loop_entered':None if phase2_window else 'grid' in local,
+        'disposition':'phase2_pass' if phase2_window else
+                      'cadence_skipped' if record['tick_before']%2 else 'fewer_than_two_alive' if 'grid' not in local else 'ordinary_pass',
+        'phase2_window':phase2_window,
+        'phase2_scheduled_half':record['tick_before']%2 if phase2_window else None,
+        'phase2_counters_delta':phase2_delta if phase2_window else None,
+        'phase2_counters_total':phase2_after if phase2_window else None,
+        'alive_count':None if phase2_window else len(alive),
+        'grid_actor_count':None if phase2_window else len(grid_indices),
+        'alive_roster_incarnations':None if phase2_window else [observer.identity(e) for e in alive],
+        'grid':None if phase2_window else [{'cell':list(cell),'alive_indices':list(indices)} for cell,indices in local.get('grid',{}).items()],
         'radius_px':local.get('min_dist_px'),'max_step_px':local.get('max_step'),
         'actors':phase_actors,'push_indices':list(range(record['push_start'],len(observer.pushes)))})
 

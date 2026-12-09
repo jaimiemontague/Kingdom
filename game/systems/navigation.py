@@ -158,6 +158,47 @@ def best_adjacent_tile(world, buildings: list, building, from_x: float, from_y: 
     return filtered[0]
 
 
+# WK155 R3: bounded lookahead for the opted-in nonhero string-pull. Each anchor
+# certifies at most this many candidate waypoints ahead, keeping the validator
+# cost linear; a conservative subset of the full pull, never a permissive one.
+_STRING_PULL_LOOKAHEAD = 16
+
+
+def string_pull_worldpoints(world, buildings, start_xy, points):
+    """Supercover string-pull for opted-in NONHERO waypoint lists only.
+
+    Starting at the actor's actual (possibly off-center) XY, keep the farthest
+    waypoint within a bounded lookahead whose whole segment passes
+    ``is_legal_motion_segment`` — which walks every traversed tile and both
+    orthogonal building-corner cells, so no diagonal shortcut can cross a
+    footprint. Where no longer segment is certified the original waypoints are
+    retained unchanged (fail-closed; the validator never authorizes a shortcut
+    the planner did not already prove legal). The final waypoint is always
+    preserved, so partial-prefix endpoints and goal identity survive.
+    """
+    if world is None or len(points) < 2:
+        return points
+    pulled = []
+    anchor = start_xy
+    index, count = 0, len(points)
+    while index < count:
+        chosen = None
+        for probe in range(min(count - 1, index + _STRING_PULL_LOOKAHEAD), index, -1):
+            if is_legal_motion_segment(world, buildings, anchor, points[probe]):
+                chosen = probe
+                break
+        if chosen is None:
+            # No longer segment certified: retain the original next waypoint.
+            pulled.append(points[index])
+            anchor = points[index]
+            index += 1
+        else:
+            pulled.append(points[chosen])
+            anchor = points[chosen]
+            index = chosen + 1
+    return pulled
+
+
 def compute_path_worldpoints(
     world,
     buildings: list,
@@ -168,6 +209,7 @@ def compute_path_worldpoints(
     *,
     strict_building_corners: bool = False,
     allow_partial: bool = False,
+    nonhero_profile: bool = False,
 ) -> list[tuple[float, float]] | None:
     """Compute an A* path (world-space waypoints) avoiding solid buildings.
 
@@ -178,6 +220,11 @@ def compute_path_worldpoints(
               None as failure and do NOT assign it to ``entity.path``.
         allow_partial: opt into a strict legal prefix on the expansion limit;
               its endpoint may precede the goal. Default callers keep full paths.
+        nonhero_profile: WK155 R3 explicit nonhero opt-in (enemies/guards/
+              collectors): octile heuristic with an isolated solver cache key,
+              plus supercover string-pulling of the returned waypoints. The
+              smoothed list is built fresh per call and never cached/shared.
+              Hero/legacy callers that do not pass it are byte-identical.
     """
     budget = get_pathfinding_budget()
 
@@ -197,6 +244,9 @@ def compute_path_worldpoints(
                              budget.MAX_EXPANSIONS_PER_FRAME - budget._frame_expansions)
     else:
         max_expansions = 8000
+
+    if nonhero_profile:
+        limits["octile"] = True
 
     # Wall-clock timing for metrics only (does NOT gate budget)
     t0 = time.perf_counter()
@@ -218,7 +268,10 @@ def compute_path_worldpoints(
         perf_stats.pathfinding.failures += 1
         return []
 
-    return grid_to_world_path(grid_path)
+    points = grid_to_world_path(grid_path)
+    if nonhero_profile:
+        points = string_pull_worldpoints(world, buildings, (start_x, start_y), points)
+    return points
 
 
 def trim_passed_start_waypoint(path: list, x: float, y: float) -> None:
@@ -337,6 +390,7 @@ def advance_along_path_to(
     *,
     validate_step: bool = False,
     allow_partial: bool = False,
+    nonhero_profile: bool = False,
 ) -> None:
     """Replan-and-follow a path toward (goal_x, goal_y), with a direct-steer fallback.
 
@@ -376,14 +430,43 @@ def advance_along_path_to(
         (not has_path) or (getattr(entity, "_path_goal", None) != goal_key and now_ms_val >= path_commit)
     ) and now_ms_val >= int(getattr(entity, "_next_replan_ms", 0) or 0)
     if want_replan:
+        # WK155 R3: the nonhero opt-in is passed only when set, so legacy/hero
+        # call shapes (and their pinned kwargs) stay byte-identical.
+        profile_options = {"nonhero_profile": True} if nonhero_profile else {}
+        budget = get_pathfinding_budget()
+        plans_before = budget._frame_plans
+        expansions_before = budget._frame_expansions
         if validate_step:
             progress_options = {"allow_partial": True} if allow_partial else {}
             _new_path = compute_path_worldpoints(
                 world, buildings, entity.x, entity.y, goal_x, goal_y,
-                strict_building_corners=True, **progress_options,
+                strict_building_corners=True, **progress_options, **profile_options,
             )
         else:
-            _new_path = compute_path_worldpoints(world, buildings, entity.x, entity.y, goal_x, goal_y)
+            _new_path = compute_path_worldpoints(world, buildings, entity.x, entity.y, goal_x, goal_y,
+                                                 **profile_options)
+        if nonhero_profile:
+            # WK155 R3 passive ranged/nonhero plan attribution (W3-RANGED-APPROACH):
+            # generic query inputs/outcome retained on the entity for offline
+            # readback by the 12-owned observers. Never read by simulation
+            # decisions; derived only from deterministic sim state.
+            _plan_target = getattr(entity, "target", None)
+            entity._nonhero_plan_attribution = {
+                "now_ms": int(now_ms_val),
+                "requested_goal_tile": list(world.world_to_grid(goal_x, goal_y)),
+                "effective_endpoint_tile": (list(world.world_to_grid(*_new_path[-1]))
+                                            if _new_path else None),
+                "reason": ("deferred" if _new_path is None else
+                           "failed" if not _new_path else "planned"),
+                "frame_plans_spent": budget._frame_plans - plans_before,
+                "frame_expansions_spent": budget._frame_expansions - expansions_before,
+                "target_identity": (getattr(_plan_target, "hero_id", None)
+                                    or getattr(_plan_target, "entity_id", None)),
+                "state": str(getattr(getattr(entity, "state", None), "name", "")),
+                "commit_until_ms": int(getattr(entity, "_path_commit_until_ms", 0) or 0),
+                "next_replan_ms": int(getattr(entity, "_next_replan_ms", 0) or 0),
+                "allow_partial": bool(allow_partial),
+            }
         if _new_path is not None:
             entity._path_failed = not _new_path
             if allow_partial or hasattr(entity, "_path_partial"):
@@ -396,6 +479,8 @@ def advance_along_path_to(
                     # completed approach, not a capped progress prefix.
                     and is_legal_tile(world, blocked_tiles_for(buildings), requested_goal)
                 )
+                if nonhero_profile and entity._path_partial:
+                    entity._nonhero_plan_attribution["reason"] = "capped_partial"
             # An off-center actor may not safely skip its starting tile center.
             # Check the whole shortcut, not just this frame's tiny first step.
             if (not validate_step or len(_new_path) < 2 or

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from game.sim.contracts import committed_combat_target
 from game.sim.motion_presentation import MotionProjection
 
 
@@ -105,6 +106,15 @@ class UnitDTO:
     own_motion_samples: tuple[tuple[int, float, float], ...] = ()
     motion_epoch: int = 0
     previous_ground_sample: tuple[int, float, float] | None = None
+    # --- WK155 R3 (ADDITIVE, Agent 03 — Director decision 1): flattened
+    # committed-combat-target fact from game.sim.contracts.committed_combat_target.
+    # Present ONLY on actual combat commitment (locked windup / valid committed
+    # combat target); a building-goal ``target_x`` is NEVER projected here. All
+    # three are None together when no commitment exists — renderers then use
+    # bounded landed-only facing evidence, never ``target_x`` inference.
+    committed_target_id: str | None = None
+    committed_target_x: float | None = None
+    committed_target_y: float | None = None
 
 
 @dataclass(frozen=True)
@@ -205,6 +215,9 @@ def unit_dto_from(entity: object, kind: str, *, motion: MotionProjection | None 
     # Normalize the projection only, never the underlying combat fields.
     cooldown_scale = 1000.0 if kind == "guard" else 1.0
     motion = motion if motion is not None else MotionProjection()
+    # WK155 R3 (Agent 03): authoritative committed-combat-target fact (pure
+    # read of sim state; None when the unit holds no actual combat commitment).
+    _committed = committed_combat_target(entity)
     return UnitDTO(
         entity_id=_stable_entity_id(entity),
         kind=kind,
@@ -235,6 +248,9 @@ def unit_dto_from(entity: object, kind: str, *, motion: MotionProjection | None 
         own_motion_samples=motion.own_motion_samples,
         motion_epoch=motion.motion_epoch,
         previous_ground_sample=motion.previous_ground_sample,
+        committed_target_id=(_committed.target_id if _committed is not None else None),
+        committed_target_x=(_committed.x if _committed is not None else None),
+        committed_target_y=(_committed.y if _committed is not None else None),
         # WK68 R1 (ADDITIVE): same getattr-with-default the renderers use today.
         layer=int(getattr(entity, "layer", 0)),
         is_inside_castle=bool(getattr(entity, "is_inside_castle", False)),

@@ -164,7 +164,12 @@ def base_clip_from_dto(dto) -> str:
         if state_name == "DEAD":
             return "dead"
         if state_name == "ATTACKING":
-            return "attack"
+            # WK155 R3 (Agent 09): a guard engaged between strikes holds the
+            # ready/idle stance. The ATTACKING state used to loop the whole
+            # merged 21-frame attack sheet (including the ineligible bow
+            # frames); actual landed strikes now play via the shared resolver
+            # (sword segments 0/1 only, impact-first).
+            return "idle"
         if state_name == "MOVING":
             return "walk"
         return "idle"
@@ -191,7 +196,19 @@ def base_clip_from_dto(dto) -> str:
 
 
 def facing_from_dto(r, dto) -> int:
-    """Update renderer-owned facing from the frozen DTO, never the sim entity."""
+    """Update renderer-owned facing from the frozen DTO, never the sim entity.
+
+    WK155 R3 (Agent 09): when the renderer carries the shared render-only
+    motion resolver (production path — created in ``UrsinaRenderer.update``),
+    facing follows the R3 contract: committed combat target / pending windup
+    first, bounded landed-only evidence where no committed coordinate exists,
+    then three-distinct-sample movement facing with 0.5 px deadband and
+    150 sim-ms dwell. Fixtures without a resolver keep the legacy deadband
+    behavior (``facing_state_from_dto``).
+    """
+    resolver = getattr(r, "_motion_resolver", None)
+    if resolver is not None:
+        return resolver.facing(dto)
     eid = dto.entity_id
     previous = r._unit_facing_state.get(eid)
     state = facing_state_from_dto(dto, previous)
@@ -236,12 +253,31 @@ def compute_anim_frame(r, obj_id, entity, unit_type: str, class_key: str, base_c
         getattr(r, "_frame_tick_id", 0), paused=bool(getattr(r, "_frame_paused", False))
     )
     last_seq = st.get("last_seq", -1) if st is not None else -1
-    from game.graphics.projectile_presentation import windup_frame
-    pending = windup_frame(entity, r._get_cached_clips(unit_type, class_key), getattr(r, "_render_time_ms", 0.0))
+    # WK155 R3 (Agent 09): the shared render-only resolver owns strike poses
+    # (windup anticipation + landed impact/suffix/bounded-hold from the locked
+    # single-hit segment pool) and consumes the triggers it supersedes. It
+    # falls back to the legacy half-clip windup pose for kinds without an
+    # eligible segment. Fixtures without a resolver keep the old behavior.
+    resolver = getattr(r, "_motion_resolver", None)
+    if resolver is not None:
+        pending = resolver.strike_clip_frame(entity, r._get_cached_clips(unit_type, class_key))
+    else:
+        from game.graphics.projectile_presentation import windup_frame
+        pending = windup_frame(entity, r._get_cached_clips(unit_type, class_key), getattr(r, "_render_time_ms", 0.0))
     if pending is not None:
         state = r._unit_anim_state.setdefault(obj_id, {})
         state.update(clip=base, base=base, oneshot=False, t0=now, last_seq=trigger_seq)
         return pending
+
+    if resolver is not None and trigger and trigger_seq != last_seq:
+        filtered = resolver.filter_trigger(entity, str(trigger))
+        if filtered is None:
+            # Consumed by the resolver (attack-owned kind, or a hurt flinch
+            # during an active strike): record the seq so the stale trigger
+            # is never replayed later.
+            trigger = None
+            if st is not None:
+                st["last_seq"] = trigger_seq
 
     if trigger and trigger_seq != last_seq:
         tname = str(trigger)
@@ -287,6 +323,15 @@ def compute_anim_frame(r, obj_id, entity, unit_type: str, class_key: str, base_c
     clip = clips.get(clip_name)
     if clip is None:
         return base, 0
+    # WK155 R3 (Agent 09): locomotion clips advance by actual displayed travel
+    # (live) or completed own-gated sim-ms (deterministic captures) via the
+    # shared resolver — phase is retained across ordinary clip switches and
+    # the Collector's walk/return pair. Non-locomotion clips keep the
+    # time-based player; kinds without a declared stride keep it too.
+    if resolver is not None and clip_name in ("walk", "return"):
+        gait_idx = resolver.gait_frame(entity, clip)
+        if gait_idx is not None:
+            return clip_name, gait_idx
     elapsed = now - st["t0"]
     idx, _fin = _frame_index_for_clip(clip, elapsed)
     return clip_name, idx

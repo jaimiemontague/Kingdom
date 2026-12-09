@@ -213,7 +213,11 @@ def _guard_base_clip_dto(dto: "UnitDTO") -> str:
     if sn == "DEAD":
         return "dead"
     if sn == "ATTACKING":
-        return "attack"
+        # WK155 R3 (Agent 09): ready/idle stance between strikes — the old
+        # mapping looped the whole merged attack sheet (incl. ineligible bow
+        # frames). Landed strikes play via the shared resolver (sword
+        # segments 0/1 only, impact-first).
+        return "idle"
     if sn == "MOVING":
         return "walk"
     return "idle"
@@ -279,6 +283,7 @@ class InstancedUnitRenderer:
         "_interp_pos_by_id",
         "_inside_ids",
         "_facing_by_id",
+        "_motion_resolver",
         "_frame_tick_id",
         "_frame_paused",
         "_combat_feedback",
@@ -331,6 +336,12 @@ class InstancedUnitRenderer:
         # (``entity._ks_facing``/``_ks_last_x``); the renderer no longer writes to
         # sim entities and no longer reads a live entity at all.
         self._facing_by_id: dict[str, tuple[int, float]] = {}
+        # WK155 R3 (Agent 09): shared render-only gait/facing/strike resolver —
+        # the SAME implementation the legacy per-Entity path uses
+        # (game/graphics/unit_motion_resolver.py). Consumes the W3-R2 DTO
+        # motion projections + W1 landed events; never reads live entities.
+        from game.graphics.unit_motion_resolver import UnitMotionResolver
+        self._motion_resolver = UnitMotionResolver()
         # WK67 Wave 5: the current frame's sim tick id (set in ``update``); the anim
         # clock derives from it under DETERMINISTIC_SIM so captures are byte-reproducible.
         self._frame_tick_id: int = 0
@@ -488,7 +499,15 @@ class InstancedUnitRenderer:
         return np, geom
 
     def _facing_for_dto(self, dto: "UnitDTO") -> int:
-        """Use the same target-first facing and deadband as legacy billboards."""
+        """WK155 R3: shared-resolver facing (committed target / landed-only
+        evidence / three-sample movement with deadband + dwell).
+
+        Fixtures built via ``object.__new__`` without the resolver slot keep
+        the legacy target-first deadband behavior.
+        """
+        resolver = getattr(self, "_motion_resolver", None)
+        if resolver is not None:
+            return resolver.facing(dto)
         state = facing_state_from_dto(dto, self._facing_by_id.get(dto.entity_id))
         self._facing_by_id[dto.entity_id] = state
         return state[0]
@@ -506,7 +525,17 @@ class InstancedUnitRenderer:
         ``dto.anim_trigger_seq``; ``base_clip_fn(dto)``), keyed on the stable string
         ``dto.entity_id`` — never ``id(obj)`` and never a live entity.
         """
-        pending = windup_frame(dto, clips, self._render_time_ms)
+        # WK155 R3 (Agent 09): the shared render-only resolver owns strike
+        # poses (windup anticipation + landed impact/suffix/bounded-hold from
+        # the locked single-hit segment pool). Kinds without an eligible
+        # segment keep the bounded legacy half-clip windup fallback inside the
+        # resolver. ``object.__new__`` fixtures without the slot keep the old
+        # direct ``windup_frame`` behavior.
+        resolver = getattr(self, "_motion_resolver", None)
+        if resolver is not None:
+            pending = resolver.strike_clip_frame(dto, clips)
+        else:
+            pending = windup_frame(dto, clips, self._render_time_ms)
         if pending is not None:
             # Consume the start trigger while posing the windup; do not replay a
             # second complete swing when the DTO clears at actual impact.
@@ -527,6 +556,15 @@ class InstancedUnitRenderer:
         now = anim_clock_seconds(self._frame_tick_id, paused=self._frame_paused)
         st = self._unit_anim_state.get(obj_id)
         last_seq = st.get("last_seq", -1) if st is not None else -1
+        if resolver is not None and trigger and trigger_seq != last_seq:
+            filtered = resolver.filter_trigger(dto, str(trigger))
+            if filtered is None:
+                # Consumed by the resolver (attack-owned kind, or a hurt
+                # flinch during an active strike): record the seq so the
+                # stale trigger is never replayed later.
+                trigger = None
+                if st is not None:
+                    st["last_seq"] = trigger_seq
         if trigger and trigger_seq != last_seq:
             tname = str(trigger)
             if tname in clips:
@@ -571,6 +609,15 @@ class InstancedUnitRenderer:
 
         clip_name = st["clip"]
         clip_obj = clips[clip_name]
+        # WK155 R3 (Agent 09): locomotion clips advance by actual displayed
+        # travel (live) or completed own-gated sim-ms (deterministic captures)
+        # via the shared resolver; phase is retained across ordinary clip
+        # switches and the Collector walk/return pair. Kinds without a
+        # declared stride keep the time-based player.
+        if resolver is not None and clip_name in ("walk", "return"):
+            gait_idx = resolver.gait_frame(dto, clip_obj)
+            if gait_idx is not None:
+                return clip_name, gait_idx
         elapsed = now - st["t0"]
         idx, _ = _frame_index_for_clip(clip_obj, elapsed)
         return clip_name, idx
@@ -630,6 +677,8 @@ class InstancedUnitRenderer:
         render_time_ms=0.0,
         projectile_extra_seconds=0.0,
         inside_presentation=None,
+        presentation_events=(),
+        presentation_session_id=None,
     ) -> set:
         """Pack snapshot units into outside + inside buffers; return active sim object ids for cleanup.
 
@@ -657,6 +706,19 @@ class InstancedUnitRenderer:
         self._frame_paused = bool(paused)
         self._combat_feedback = feedback
         self._render_time_ms = float(render_time_ms)
+        # WK155 R3 (Agent 09): per-frame intake for the shared render-only
+        # motion resolver (tick/blend/presentation clock + W1 landed events).
+        resolver = getattr(self, "_motion_resolver", None)
+        if resolver is not None:
+            resolver.begin_frame(
+                tick_id=self._frame_tick_id,
+                blend=float(sim_blend),
+                render_time_ms=self._render_time_ms,
+                sim_time_ms=int(getattr(snapshot, "sim_time_ms", 0) or 0),
+                paused=self._frame_paused,
+                session_id=presentation_session_id,
+                events=presentation_events,
+            )
         self._ensure_initialized()
         assert self._instance_buffer is not None
         assert self._instance_buffer_inside is not None
@@ -1099,6 +1161,10 @@ class InstancedUnitRenderer:
         self._interp_pos_by_id.clear()
         self._inside_ids.clear()
         self._facing_by_id.clear()
+        resolver = getattr(self, "_motion_resolver", None)
+        if resolver is not None:
+            resolver._records.clear()
+            resolver._landed.clear()
         self._hp_bar_policy.prune(set())
         self.label_sources = []
         if self._geom_node_outside is not None:

@@ -56,6 +56,7 @@ class Guard:
         self._path_goal = None
         self._path_commit_until_ms = 0
         self._path_commit_duration_ms = 500
+        self._next_replan_ms = 0  # WK155 R3: measured replan throttle (150/800 ms)
 
         # Visual
         self.size = 14
@@ -159,8 +160,17 @@ class Guard:
                 return
             dist_home = self.distance_to(self.home_x, self.home_y)
             if dist_home > TILE_SIZE * 2:
+                # WK155 R3 (W3-GUARD-HOME): actually execute the home travel.
+                # The reproduced defect set MOVING + target_position and
+                # returned before any movement. Arrival stays this 2-tile
+                # distance band on a later update — path exhaustion is never
+                # treated as having arrived.
                 self.state = GuardState.MOVING
                 self.target_position = (self.home_x, self.home_y)
+                if world is not None:
+                    self._advance_guard_route(world, buildings or [], dt, self.target_position, "home")
+                else:
+                    self.move_towards(self.target_position[0], self.target_position[1], dt)
             else:
                 self.state = GuardState.IDLE
                 self.target_position = None
@@ -181,26 +191,55 @@ class Guard:
             self.state = GuardState.MOVING
             self.target_position = (self.target.x, self.target.y)
             if world is not None:
-                from game.systems.navigation import compute_path_worldpoints, follow_path
-                if not hasattr(self, "path"):
-                    self.path = []
-                now_ms_val = int(now_ms())
-                goal_key = (int(self.target_position[0]), int(self.target_position[1]))
-                path_commit = int(getattr(self, "_path_commit_until_ms", 0) or 0)
-                has_path = bool(getattr(self, "path", None))
-                # Commitment: stick to current path to avoid jitter when chasing moving enemy.
-                want_replan = (not has_path) or (
-                    getattr(self, "_path_goal", None) != goal_key and now_ms_val >= path_commit
-                )
-                if want_replan:
-                    _new_path = compute_path_worldpoints(world, buildings or [], self.x, self.y, self.target_position[0], self.target_position[1], strict_building_corners=True)
-                    if _new_path is not None:
-                        self.path = _new_path
-                        self._path_goal = goal_key
-                        self._path_commit_until_ms = now_ms_val + getattr(self, "_path_commit_duration_ms", 500)
-                    # else: deferred -- keep existing path, retry next frame
-                follow_path(self, dt, world=world, buildings=buildings or [], validate_step=True)
+                self._advance_guard_route(world, buildings or [], dt, self.target_position, "chase")
             else:
                 self.move_towards(self.target_position[0], self.target_position[1], dt)
+
+    def _advance_guard_route(self, world, buildings, dt: float, dest, purpose: str) -> None:
+        """Guard-local strict route block shared by chase and home travel.
+
+        WK155 R3: extracted from the existing strict chase path/follow code and
+        reused by the home branch (W3-GUARD-HOME). Deliberately NOT the enemy
+        ``advance_along_path_to`` helper — that would add a different
+        direct-steer fallback. Changes limited to the declared ones: tile-keyed
+        stable goals tagged with their destination purpose, the explicit
+        nonhero octile/string-pull opt-in, and a measured replan policy
+        (150 ms after a usable route / 800 ms after an attempted failure,
+        mirroring the existing shared-helper cadence). A deferred plan (None)
+        keeps the existing path; an attempted failure ([]) stays a failure and
+        waits for the throttled retry. A purpose or goal change invalidates the
+        stale route instead of walking it toward the wrong destination.
+        """
+        from game.systems.navigation import compute_path_worldpoints, follow_path
+        if not hasattr(self, "path"):
+            self.path = []
+        now_ms_val = int(now_ms())
+        goal_key = (purpose, *world.world_to_grid(dest[0], dest[1]))
+        previous_goal = getattr(self, "_path_goal", None)
+        if (previous_goal is not None and getattr(self, "path", None)
+                and (not isinstance(previous_goal, tuple) or len(previous_goal) < 1
+                     or previous_goal[0] != purpose)):
+            # Destination purpose changed (e.g. chase -> home): never keep
+            # walking an enemy route toward home or vice versa.
+            self.path = []
+            self._path_goal = None
+        path_commit = int(getattr(self, "_path_commit_until_ms", 0) or 0)
+        has_path = bool(getattr(self, "path", None))
+        # Commitment: stick to current path to avoid jitter when chasing moving enemy.
+        want_replan = ((not has_path) or (
+            getattr(self, "_path_goal", None) != goal_key and now_ms_val >= path_commit
+        )) and now_ms_val >= int(getattr(self, "_next_replan_ms", 0) or 0)
+        if want_replan:
+            _new_path = compute_path_worldpoints(
+                world, buildings, self.x, self.y, dest[0], dest[1],
+                strict_building_corners=True, nonhero_profile=True,
+            )
+            if _new_path is not None:
+                self.path = _new_path
+                self._path_goal = goal_key
+                self._path_commit_until_ms = now_ms_val + getattr(self, "_path_commit_duration_ms", 500)
+                self._next_replan_ms = now_ms_val + (800 if not _new_path else 150)
+            # else: deferred -- keep existing path, retry next frame
+        follow_path(self, dt, world=world, buildings=buildings, validate_step=True)
 
 

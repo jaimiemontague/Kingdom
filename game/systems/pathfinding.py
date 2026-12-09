@@ -55,6 +55,19 @@ def heuristic(a: tuple, b: tuple) -> float:
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
+def octile_heuristic(a: tuple, b: tuple) -> float:
+    """Octile distance under the EXACT existing edge costs (1 cardinal, 1.414 diagonal).
+
+    WK155 R3: admissible/consistent for the eight-way solver because it equals
+    (max-min)*1 + min*1.414 = max + 0.414*min — it uses 1.414 exactly, not
+    sqrt(2). Only explicitly opted-in nonhero queries use it; the legacy
+    Manhattan default (and every hero caller) is unchanged.
+    """
+    dx = abs(a[0] - b[0])
+    dy = abs(a[1] - b[1])
+    return max(dx, dy) + 0.414 * min(dx, dy)
+
+
 def get_neighbors(pos: tuple, world) -> list:
     """Get walkable neighboring tiles."""
     x, y = pos
@@ -87,6 +100,7 @@ def _find_path_legacy(
     max_expansions: int = 8000,
     strict_building_corners: bool = False,
     allow_partial: bool = False,
+    octile: bool = False,
 ) -> tuple[list, int]:
     """
     Find a path from start to goal using A*.
@@ -153,7 +167,13 @@ def _find_path_legacy(
     ):
         return [], 0
 
-    cache_key = ("strict_corners", start, goal) if strict_building_corners else (start, goal)
+    # WK155 R3: the nonhero octile mode keys its cache entries separately so an
+    # opted-in nonhero request can never seed (or be served) a legacy/hero route.
+    if octile:
+        cache_key = ("octile_strict", start, goal) if strict_building_corners else ("octile", start, goal)
+    else:
+        cache_key = ("strict_corners", start, goal) if strict_building_corners else (start, goal)
+    h = octile_heuristic if octile else heuristic
     cached = _PATH_CACHE.get(cache_key)
     if cached is not None:
         # Validate cached path still valid (each cell walkable or goal; non-goal not blocked)
@@ -188,9 +208,9 @@ def _find_path_legacy(
     heapq.heappush(open_set, (0, start))
     came_from = {}
     g_score = {start: 0}
-    f_score = {start: heuristic(start, goal)}
+    f_score = {start: h(start, goal)}
     open_set_hash = {start}
-    best_prefix = (heuristic(start, goal), 0, start) if partial_on_limit else None
+    best_prefix = (h(start, goal), 0, start) if partial_on_limit else None
 
     expansions = 0
     while open_set:
@@ -227,7 +247,7 @@ def _find_path_legacy(
             return path, expansions
 
         if best_prefix is not None:
-            candidate = (heuristic(current, goal), g_score[current], current)
+            candidate = (h(current, goal), g_score[current], current)
             if candidate < best_prefix:
                 best_prefix = candidate
 
@@ -250,7 +270,7 @@ def _find_path_legacy(
             if neighbor not in g_score or tentative_g < g_score[neighbor]:
                 came_from[neighbor] = current
                 g_score[neighbor] = tentative_g
-                f_score[neighbor] = tentative_g + heuristic(neighbor, goal)
+                f_score[neighbor] = tentative_g + h(neighbor, goal)
 
                 if neighbor not in open_set_hash:
                     heapq.heappush(open_set, (f_score[neighbor], neighbor))
@@ -495,10 +515,16 @@ def find_path_to_any(world, start, goals, buildings=None, *, max_expansions=1024
 
 
 def find_path(world, start, goal, buildings=None, *, max_expansions=8000, strict_building_corners=False,
-              allow_partial=False):
-    """Keep every successful legacy route; recover only an invalid failed endpoint."""
+              allow_partial=False, octile=False):
+    """Keep every successful legacy route; recover only an invalid failed endpoint.
+
+    ``octile``: WK155 R3 explicit nonhero opt-in — admissible octile heuristic
+    (exact 1.414 diagonal cost) with an isolated cache key. Legacy default and
+    the cardinal ``find_path_to_any`` recovery are unchanged.
+    """
     path, spent = _find_path_legacy(world, start, goal, buildings, max_expansions=max_expansions,
-                                   strict_building_corners=strict_building_corners, allow_partial=allow_partial)
+                                   strict_building_corners=strict_building_corners, allow_partial=allow_partial,
+                                   octile=octile)
     if path:
         return path, spent
     blocked = blocked_tiles_for(buildings)

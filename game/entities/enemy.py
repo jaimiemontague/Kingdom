@@ -662,9 +662,10 @@ class Enemy:
 
                 # Path around buildings/blocked tiles.
                 # WK72 W2: shared replan-and-follow helper (byte-identical to former inline block).
+                # WK155 R3: explicit nonhero opt-in (octile + supercover string-pull).
                 from game.systems.navigation import advance_along_path_to
                 advance_along_path_to(self, world, buildings, target_x, target_y, dt, now_ms_val,
-                                      validate_step=True)
+                                      validate_step=True, nonhero_profile=True)
             else:
                 self.move_towards(target_x, target_y, dt)
 
@@ -675,7 +676,7 @@ class Enemy:
         budget = get_pathfinding_budget()
         plans_before = budget._frame_plans
         advance_along_path_to(self, world, buildings, x, y, dt, now_ms_val,
-                              validate_step=True, allow_partial=True)
+                              validate_step=True, allow_partial=True, nonhero_profile=True)
         # Empty deferred/failed/rejected routes are not arrival. A consumed path
         # retains its goal; rejected candidates clear it before any coordinate write.
         if (not self.path and getattr(self, "_path_goal", None) is not None
@@ -1034,9 +1035,10 @@ class SkeletonArcher(Enemy):
                 # Move towards target
                 if world is not None:
                     # WK72 W2: shared replan-and-follow helper (byte-identical to former inline block).
+                    # WK155 R3: explicit nonhero opt-in (octile + supercover string-pull).
                     from game.systems.navigation import advance_along_path_to
                     advance_along_path_to(self, world, buildings, target_x, target_y, dt, now_ms_val,
-                                          validate_step=True)
+                                          validate_step=True, nonhero_profile=True)
                 else:
                     self.move_towards(target_x, target_y, dt)
 

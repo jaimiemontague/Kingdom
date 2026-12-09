@@ -60,7 +60,10 @@ def caller(kind):
         run=lambda dt:actor.update(dt,dict(world=world,buildings=buildings,castle=castle))
     elif kind=='guard':
         actor=Guard(94,80);target=Goblin(270,80);actor.target=target
-        actor.path=Path([(112,80),(240,80)]);actor._path_goal=(270,80)
+        # WK155 R3: guard goals are purpose-tagged tile keys; seed the retained
+        # route in the current format so the rejection contract (not the
+        # pixel->tile key migration replan) is what this exercises.
+        actor.path=Path([(112,80),(240,80)]);actor._path_goal=('chase',*world.world_to_grid(270,80))
         run=lambda dt:actor.update(dt,[target],world,buildings)
         return actor,world,buildings,run,target,economy
     else:
@@ -74,7 +77,8 @@ def caller(kind):
         site=castle if kind=='collector_return' else guild
         tile=nav.best_adjacent_tile(world,buildings,site,actor.x,actor.y)
         goal=((tile[0]+.5)*32,(tile[1]+.5)*32)
-        actor._path_goal=tuple(map(int,goal));actor.path=Path([(112,80),goal])
+        # WK155 R3: collector goals are tile-keyed now.
+        actor._path_goal=world.world_to_grid(*goal);actor.path=Path([(112,80),goal])
         run=lambda dt:actor.update(dt,buildings,economy,world)
         return actor,world,buildings,run,site,economy
     point=nav.exterior_destination_for(actor,world,buildings,plot,(plot.center_x,plot.center_y))
@@ -187,12 +191,16 @@ def test_unobstructed_retained_steps_keep_original_arithmetic(kind):
 def test_deferred_goal_change_keeps_legal_old_route(kind):
     actor,world,buildings,run,_,_=caller(kind)
     buildings[:]=[b for b in buildings if b.building_type!='temple']
-    actor._path_goal=(-1,-1)
+    # WK155 R3: a changed goal in the CURRENT key format (guard keys carry
+    # their destination purpose) with an exhausted budget must defer and keep
+    # following the retained legal route.
+    stale=('chase',-1,-1) if kind=='guard' else (-1,-1)
+    actor._path_goal=stale
     old=actor.path
     nav.get_pathfinding_budget()._frame_plans=nav.PathfindingBudget.MAX_PLANS_PER_FRAME
     run(.01)
     assert actor.path is old and actor.x>94
-    assert actor._path_goal==(-1,-1)
+    assert actor._path_goal==stale
     assert nav.get_pathfinding_budget()._frame_plans==nav.PathfindingBudget.MAX_PLANS_PER_FRAME
 
 

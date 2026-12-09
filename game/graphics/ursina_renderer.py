@@ -595,6 +595,22 @@ class UrsinaRenderer:
         self._render_time_ms = float(getattr(frame, "render_time_ms", getattr(snapshot, "sim_time_ms", 0)))
         self._projectile_extra_seconds = max(0.0, self._render_time_ms - float(getattr(snapshot, "sim_time_ms", 0))) / 1000.0
 
+        # WK155 R3 (Agent 09): shared render-only gait/facing/strike resolver.
+        # One per renderer session; consumes the W3-R2 DTO motion projections
+        # plus the W1 landed presentation events. Never reads live entities.
+        if not hasattr(self, "_motion_resolver"):
+            from game.graphics.unit_motion_resolver import UnitMotionResolver
+            self._motion_resolver = UnitMotionResolver()
+        self._motion_resolver.begin_frame(
+            tick_id=self._frame_tick_id,
+            blend=self._frame_blend,
+            render_time_ms=self._render_time_ms,
+            sim_time_ms=int(getattr(snapshot, "sim_time_ms", 0)),
+            paused=self._frame_paused,
+            session_id=getattr(frame, "presentation_session_id", None),
+            events=getattr(frame, "presentation_events", ()),
+        )
+
         # WK59 perf: cache visible tile rect for frustum culling this frame
         self._frame_visible_rect = self._get_visible_tile_rect()
         if _stage_profile: _rec("02_get_visible_tile_rect", _t0); _t0 = time.perf_counter()
@@ -670,6 +686,10 @@ class UrsinaRenderer:
                 render_time_ms=self._render_time_ms,
                 projectile_extra_seconds=self._projectile_extra_seconds,
                 inside_presentation=self._inside_presentation,
+                # WK155 R3: landed evidence + session identity for the shared
+                # render-only motion resolver inside the instanced path.
+                presentation_events=getattr(frame, "presentation_events", ()),
+                presentation_session_id=getattr(frame, "presentation_session_id", None),
             )
             active_ids.update(unit_ids)
             # Mythos S4+S6 (`label-zoom-lod-pooled`): pooled name/gold Text labels

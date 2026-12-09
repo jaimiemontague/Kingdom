@@ -105,11 +105,24 @@ def test_captured_static_target_makes_legal_progress_and_reaches_attack_range(ca
         assert budget._frame_plans <= 1 and budget._frame_expansions <= budget.MAX_EXPANSIONS_PER_FRAME
         total_plans += budget._frame_plans
         if tick == 0:
-            assert budget._frame_expansions == case['effective_cap']
-            assert getattr(enemy, '_path_partial', False) and enemy.path
-            first_partial_end = world.world_to_grid(*enemy.path[-1])
-            assert first_partial_end != tuple(case['goal_tile'])
-            assert_legal_grid_path(world, buildings, [world.world_to_grid(*point) for point in enemy.path])
+            # WK155 R3: enemies now plan with the admissible octile opt-in and
+            # string-pulled waypoints. On captured geometry where the cap still
+            # binds, the exact capped-partial contract is unchanged; where the
+            # better-guided search completes the SAME legal detour within the
+            # cap, the route must be full, cheaper, and goal-exact. Pulled
+            # waypoints are supercover-certified segments, not grid-adjacent
+            # steps, so legality is asserted on the actual motion segments.
+            assert budget._frame_expansions <= case['effective_cap']
+            assert enemy.path
+            if getattr(enemy, '_path_partial', False):
+                assert budget._frame_expansions == case['effective_cap']
+                first_partial_end = world.world_to_grid(*enemy.path[-1])
+                assert first_partial_end != tuple(case['goal_tile'])
+            else:
+                assert world.world_to_grid(*enemy.path[-1]) == tuple(case['goal_tile'])
+            chain = [(enemy.x, enemy.y)] + [tuple(point) for point in enemy.path]
+            assert all(nav.is_legal_motion_segment(world, buildings, a, b)
+                       for a, b in zip(chain, chain[1:]))
         if was_partial and had_path and not enemy.path:
             consumed_partial = True
             assert enemy._obstacle_route is not None  # Prefix completion is not final arrival.
@@ -117,9 +130,14 @@ def test_captured_static_target_makes_legal_progress_and_reaches_attack_range(ca
             assert math.dist(original_start, after) > 64
         if enemy.state is EnemyState.ATTACKING:
             break
-    assert consumed_partial and first_partial_end is not None
+    if first_partial_end is not None:
+        # The cap bound on this capture: the prefix must be consumed as
+        # progress (never arrival) before later plans finish the approach.
+        assert consumed_partial and total_plans >= 2
+    else:
+        assert total_plans >= 1  # full octile route within the cap
     assert enemy.state is EnemyState.ATTACKING and enemy.distance_to(*original_target) <= enemy.attack_range
-    assert enemy._obstacle_route is None and total_plans >= 2
+    assert enemy._obstacle_route is None
 
 
 def target(x=1000, y=16):
@@ -309,16 +327,22 @@ def test_actual_partial_attack_arrival_releases_old_route_before_retarget(monkey
         building.is_targetable = False
     now = case['time_ms']
 
-    def step(roster):
+    def step(roster, pre_spend=0):
         nonlocal now
         monkeypatch.setattr(timebase, '_SIM_NOW_MS', now)
         nav.get_pathfinding_budget().begin_frame()
+        if pre_spend:
+            # WK155 R3: the octile opt-in completes this capture's detour within
+            # its cap, so tighten the SHARED remaining frame budget to force a
+            # genuine capped partial — the release contract under test is about
+            # partial-arrival cleanup, not this capture's search cost.
+            nav.get_pathfinding_budget()._frame_expansions = pre_spend
         before = enemy.x, enemy.y
         enemy.update(1 / 60, roster, [], buildings, world=world)
         assert nav.is_legal_motion_segment(world, buildings, before, (enemy.x, enemy.y))
         now += 17
 
-    step([original])
+    step([original], pre_spend=7500)
     assert enemy._path_partial and enemy.path and enemy._obstacle_route is not None
     old_goal = enemy._path_goal
     deadlines = enemy._path_commit_until_ms, enemy._next_replan_ms
