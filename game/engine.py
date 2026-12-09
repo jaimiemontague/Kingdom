@@ -161,7 +161,8 @@ class GameEngine:
             # Bootstrap window before EngineCameraDisplay exists (facades created after full UI init).
             self.display_manager.apply_settings(self.display_mode, self.window_size)
             self.screenshot_hide_ui = False
-            self.show_perf = True
+            # WK158 capture hygiene: perf panel is opt-in (F-key toggle / KINGDOM_SHOW_PERF=1), not a shipping default.
+            self.show_perf = os.environ.get("KINGDOM_SHOW_PERF", "0") == "1"
             # Render surfaces
             self._view_surface = None
             self._view_surface_size = (0, 0)
@@ -180,7 +181,8 @@ class GameEngine:
             self._borderless_drag_window_offset = None
             self.display_manager = None
             self.screenshot_hide_ui = False
-            self.show_perf = True
+            # WK158 capture hygiene: perf panel is opt-in (F-key toggle / KINGDOM_SHOW_PERF=1), not a shipping default.
+            self.show_perf = os.environ.get("KINGDOM_SHOW_PERF", "0") == "1"
             self.window_width = 1920
             self.window_height = 1080
             self._view_surface = None
