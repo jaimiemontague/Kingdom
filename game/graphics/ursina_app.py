@@ -289,8 +289,17 @@ class UrsinaApp:
             self._worker_scale_shot_reattach = 420
         self._install_ursina_input_hook()
         # Left click deferred to start of update() so MOUSEMOTION is processed first (placement preview).
+        # WK156: clicks queue with their input-callback timestamps (double-click
+        # follow needs real input time); the legacy bool stays for old callers.
         self._pending_lmb = False
+        self._pending_lmb_clicks: list[tuple[float, tuple[int, int]]] = []
         self._last_engine_screen_pos: tuple[int, int] = (0, 0)
+        # WK156: displayed-pose picking — give ursina_pick read access to the
+        # live engine/renderer (never edits them; the renderer stays the owner
+        # of its bounded label_sources feed).
+        from game.graphics.ursina_pick import install_pick_environment
+
+        install_pick_environment(lambda: (self.engine, self.renderer))
         # Stationary-pointer/camera cache for _engine_screen_pos_for_pointer (per-frame perf).
         # Key captures raw pointer + camera/zoom + 3D camera transform + paused/menu flags;
         # when unchanged the floor raycast / HUD layout / game-state build are skipped.

@@ -137,28 +137,43 @@ def test_moving_patrol_activity_is_distinct_from_idle_intent(size, with_profile,
 
 
 @pytest.mark.parametrize("size", [(1920, 1080), (1024, 576)])
-def test_active_ledger_has_room_for_objective_hero_and_reward(size, monkeypatch):
-    phase = SimpleNamespace(title="Intercept the Blackbanner war party", status="active", target_name="Northern road")
+def test_active_ledger_has_room_for_objective_hero_and_reward(size):
+    """WK166 contract update: the Create Quest modal keeps CREATION only; the
+    objective/hero/reward readout the old embedded ledger carried now lives in
+    the Quest Journal (J), which this asserts instead (wk166 handoff, Agent 08).
+    The modal keeps a compact summary + an "Open Journal (J)" link."""
+    from game.ui.quest_journal_panel import QuestJournalPanel
+
+    phase = SimpleNamespace(title="Intercept the Blackbanner war party", status="active",
+                            target_name="Northern road", history=())
     chain = SimpleNamespace(chain_id=1, chain_type="blackbanners_toll", name="Blackbanner's Toll",
-                            status="active", assigned_hero_id="gareth", phases=(phase,), reward_gold=260)
+                            status="active", assigned_hero_id="gareth", phases=(phase,),
+                            reward_gold=260, current_phase_title="Intercept the Blackbanner war party",
+                            target_name="Northern road", target_position=None)
     sim = SimpleNamespace(heroes=[SimpleNamespace(hero_id="gareth", name="Gareth")],
                           quest_chain_system=SimpleNamespace(get_active_chain_snapshots=lambda: (chain,)),
                           quest_system=SimpleNamespace(get_active_quests=lambda: ()))
+
+    # The modal: creation only + Journal link + compact counts.
     panel = QuestCreatePanel(*size)
     panel.open(SimpleNamespace(entity_id="post"), {"sim": sim})
-    captured = []
-    original = TextLabel.render.__func__
-    def spy(cls, surface, font, text, pos, color, **kwargs):
-        captured.append((str(text), font, pos))
-        return original(cls, surface, font, text, pos, color, **kwargs)
-    monkeypatch.setattr(TextLabel, "render", classmethod(spy))
     surface = pygame.Surface(size)
     panel.render(surface, economy=SimpleNamespace(player_gold=500))
-    assert panel.board_rect.height >= 400
-    for prefix in ("Current objective:", "Hero: Gareth", "Reward: $260"):
-        match = next(row for row in captured if row[0].startswith(prefix))
-        assert match[1].get_height() > panel.theme.font_body.get_height()
-        assert panel.board_rect.contains(pygame.Rect(match[2], match[1].size(match[0])))
+    assert panel.journal_rect is not None
+    assert panel.modal.get_panel_rect().contains(panel.journal_rect)
+    active_n, offered_n = panel._journal_counts()
+    assert (active_n, offered_n) == (1, 0)
+
+    # The Journal carries the full objective/hero/reward readout with room.
+    journal = QuestJournalPanel(*size)
+    journal.open()
+    lines = journal.render(surface, {"sim": sim, "heroes": sim.heroes, "sim_now_ms": 1000})
+    joined = "\n".join(lines)
+    assert "Hero: Gareth" in joined
+    assert "Reward: $260" in joined
+    assert "Objective: Intercept the Blackbanner war party" in joined
+    # Entry titles render larger than the old cramped board font.
+    assert journal._font_name.get_height() > panel.theme.font_body.get_height()
     save(surface, f"active_ledger_{size[0]}.png")
 
 

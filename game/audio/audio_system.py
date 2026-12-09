@@ -17,7 +17,16 @@ import random
 from typing import Dict, List, Optional
 import pygame
 
-from game.audio.contract import AUDIO_EVENT_MAP, GENERIC_BOSS_EVENT_MAP, SOUND_COOLDOWNS_MS
+from game.audio.contract import (
+    ALWAYS_AUDIBLE_EVENTS,
+    AUDIO_EVENT_MAP,
+    EVENT_COOLDOWNS_MS,
+    EVENT_GAINS,
+    EVENT_REASON_STINGERS,
+    EVENT_STINGER_LAYERS,
+    GENERIC_BOSS_EVENT_MAP,
+    SOUND_COOLDOWNS_MS,
+)
 
 
 class AudioSystem:
@@ -135,6 +144,10 @@ class AudioSystem:
         if event_type.startswith("ui_"):
             return True
 
+        # WK166: kingdom-level quest feedback is UI-tier, never fog-gated.
+        if event_type in ALWAYS_AUDIBLE_EVENTS:
+            return True
+
         if self._world is None:
             return True
 
@@ -210,6 +223,15 @@ class AudioSystem:
         if event_type == "hero_attack" and event.get("crit", False):
             sound_key = "critical_hit"  # Replace the ordinary hit; never double it.
 
+        # WK166 quest payoffs: a hero-capture failure replaces the generic
+        # failure beep with a dark sting on the reserved stinger channels.
+        gain = EVENT_GAINS.get(event_type, 1.0)
+        reason_sting = EVENT_REASON_STINGERS.get(
+            (event_type, str(event.get("reason", "") or ""))
+        )
+        if reason_sting is not None:
+            sound_key, gain = reason_sting
+
         # Preserve explored-ground audibility; the old 2D viewport gate is gone.
         if not self._is_audible_world_event(event):
             return
@@ -226,17 +248,38 @@ class AudioSystem:
             if event.get("target_kind") != "hero":
                 return
 
-        # Check cooldown
-        cooldown_ms = SOUND_COOLDOWNS_MS.get(sound_key, 0)
-        last_play = self._cooldowns.get(sound_key, float("-inf"))
+        # Check cooldown. WK166: quest events own per-event buckets (contract
+        # EVENT_COOLDOWNS_MS) so cues shared with generic UI sounds are never
+        # cross-suppressed; a reason sting uses its stinger sound-key bucket
+        # instead, leaving the quest event's own bucket untouched.
+        if reason_sting is None and event_type in EVENT_COOLDOWNS_MS:
+            cooldown_key = event_type
+            cooldown_ms = EVENT_COOLDOWNS_MS[event_type]
+        else:
+            cooldown_key = sound_key
+            cooldown_ms = SOUND_COOLDOWNS_MS.get(sound_key, 0)
+        last_play = self._cooldowns.get(cooldown_key, float("-inf"))
         if (now_ms - last_play) < cooldown_ms:
             return  # Still on cooldown
 
         # Universal death owns its one vocal. Typed vocals replace the generic
         # death cue when available; enemy_killed is a reward event and is silent.
         if event_type != "enemy_died" or not self._play_enemy_vocal(event, "death"):
-            self.play_sfx(sound_key, volume=1.0)
-        self._cooldowns[sound_key] = now_ms
+            self.play_sfx(sound_key, volume=gain)
+        self._cooldowns[cooldown_key] = now_ms
+
+        # WK166: REAL chain completions (payload carries chain_id) layer a
+        # victory sting over the primary cue; stinger playback ducks ambient
+        # -6 dB for the sting's duration (game/audio/stingers.py). The layer
+        # honors the sting's own sound-key cooldown so a boss_defeated event
+        # in the same beat resolves to one victory sting.
+        layer = EVENT_STINGER_LAYERS.get(event_type)
+        if layer is not None and event.get("chain_id") is not None:
+            layer_key, layer_gain = layer
+            layer_last = self._cooldowns.get(layer_key, float("-inf"))
+            if (now_ms - layer_last) >= SOUND_COOLDOWNS_MS.get(layer_key, 0):
+                self.play_sfx(layer_key, volume=layer_gain)
+                self._cooldowns[layer_key] = now_ms
 
     def _play_enemy_vocal(self, event: dict, action: str) -> bool:
         if self._enemy_sounds is None:

@@ -1,4 +1,14 @@
-"""Bounded, presentation-only lifecycle notifications for every hero and quest."""
+"""Bounded, presentation-only lifecycle notifications for every hero and quest.
+
+WK166 (audit #9 / UX gap 8): quest/chain banners now queue in a DEDICATED lane
+that renders independently of the wave toast (see hud_toasts.render_wave_toast),
+failures/STALLED banners never age out unseen (they persist in the queue until
+they have been displayed for their full duration), and the failure/stall copy is
+reason-specific (incl. the wk165 reasons hero_captured / target_missing /
+captured_target_missing / expired / abandoned). ``quest_chain_stalled`` is
+subscribed by event-name string so the lane lights up when wk165's
+QUEST_CHAIN_STALLED event lands — absent today, harmless.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +22,9 @@ EVENTS = (
     "quest_completed", "quest_failed", "quest_declined", "quest_hero_returned",
     "quest_chain_offered", "quest_chain_accepted", "quest_chain_phase_started",
     "quest_chain_phase_completed", "quest_chain_completed", "quest_chain_failed",
+    # wk165 lands this event name in parallel; subscribing by string is inert
+    # until the sim starts emitting it.
+    "quest_chain_stalled", "quest_stalled",
     "boss_defeated",
 )
 QUEST_NAMES = {
@@ -20,10 +33,25 @@ QUEST_NAMES = {
 }
 FAILURE_REASONS = {
     "hero_died": "hero fell", "hero_lost": "hero lost", "hero_missing": "hero missing",
+    "hero_captured": "the hero was captured",
     "giver_destroyed": "Herald's Post destroyed", "target_gone": "target no longer available",
     "target_cleared": "target already cleared", "target_cleared_by_others": "target cleared by others",
-    "timeout": "time ran out", "expired": "time ran out", "target_lost": "target lost",
+    "timeout": "time ran out", "expired": "the offer expired", "target_lost": "target lost",
+    "target_missing": "the target is missing",
+    "captured_target_missing": "the captive could not be found",
+    "abandoned": "abandoned by royal decree",
 }
+STALL_REASONS = {
+    "no_hero": "no hero has taken it up", "no_hero_assigned": "no hero has taken it up",
+    "hero_distracted": "the hero is off-task", "hero_captured": "the hero was captured",
+    "target_unreachable": "the target cannot be reached",
+    "target_missing": "the target is missing", "no_progress": "no progress is being made",
+    "quest_timeout": "no progress for too long",
+}
+# Chains spawned from combat (rescue/revenge) do not come from the Herald's Post;
+# their offered copy names where they actually originate (audit P1 #10).
+_COMBAT_SPAWNED_CHAIN_TYPES = ("blackbanner_rescue", "blackbanner_revenge")
+FAILURE_BANNER_MS = 8000
 
 
 def bind_event_bus(hud, bus) -> None:
@@ -93,7 +121,15 @@ def on_event(hud, event: dict) -> None:
     if kind.endswith("failed"):
         reason = str(event.get("reason") or "unknown")
         reason = FAILURE_REASONS.get(reason, reason.replace("_", " "))
-        queue_banner(hud, f"{title} failed - {hero}: {reason}.", (255, 130, 130), 3)
+        # Priority 3: failures never age out unseen (see current_banner).
+        queue_banner(hud, f"{title} failed - {hero}: {reason}.", (255, 130, 130), 3,
+                     duration_ms=FAILURE_BANNER_MS)
+        _push_finished_card(hud, event, title, hero, outcome="failed")
+    elif kind.endswith("stalled"):
+        reason = str(event.get("reason") or event.get("stall_reason") or "no progress")
+        reason = STALL_REASONS.get(reason, FAILURE_REASONS.get(reason, reason.replace("_", " ")))
+        queue_banner(hud, f"{title} stalled - {reason}.", (255, 176, 86), 3,
+                     duration_ms=FAILURE_BANNER_MS)
     elif kind.endswith("completed"):
         if "phase" in kind:
             phase = str(event.get("phase_title") or event.get("current_phase_title") or "Objective")
@@ -102,8 +138,9 @@ def on_event(hud, event: dict) -> None:
             reward = int(event.get("reward_gold", event.get("reward", 0)) or 0)
             suffix = f" (+{reward}g)" if reward else ""
             queue_banner(hud, f"{hero} completed {title}!{suffix}", (255, 220, 100), 2)
+            _push_finished_card(hud, event, title, hero, outcome="completed")
     elif kind.endswith("offered"):
-        queue_banner(hud, f"{title} offered at the Herald's Post", (190, 210, 255), 0)
+        queue_banner(hud, _offered_text(event, title), (190, 210, 255), 0)
     elif kind.endswith("accepted") or kind == "quest_started":
         queue_banner(hud, f"{hero} began {title}", (190, 220, 255), 1)
     elif kind.endswith("phase_started"):
@@ -115,18 +152,58 @@ def on_event(hud, event: dict) -> None:
         queue_banner(hud, f"{hero} returned from a quest", (190, 220, 190), 1)
 
 
-def queue_banner(hud, text: str, color: tuple, priority: int) -> None:
+def _offered_text(event: dict, title: str) -> str:
+    """Offered copy that names where combat-spawned chains actually originate."""
+    chain_type = str(event.get("chain_type", "") or "")
+    origin = str(event.get("origin_name") or event.get("origin_target_name") or "").strip()
+    if chain_type in _COMBAT_SPAWNED_CHAIN_TYPES or origin:
+        place = origin or str(event.get("target_name") or "").strip() or "the battlefield"
+        if chain_type == "blackbanner_rescue":
+            captive = str(event.get("captured_hero_name") or "").strip()
+            who = f"{captive} is held" if captive else "A hero is held"
+            return f"{title} - {who} at {place}"
+        if chain_type == "blackbanner_revenge":
+            fallen = str(event.get("fallen_hero_name") or "").strip()
+            whom = f"Avenge {fallen}" if fallen else "Vengeance sought"
+            return f"{title} - {whom} at {place}"
+        return f"{title} offered - from {place}"
+    return f"{title} offered at the Herald's Post"
+
+
+def _push_finished_card(hud, event: dict, title: str, hero: str, *, outcome: str) -> None:
+    """Pin a finished quest card on the tracker (~20 s, outcome-colored)."""
+    tracker = getattr(hud, "_quest_tracker", None)
+    push = getattr(tracker, "push_finished", None)
+    if not callable(push):
+        return
+    reason = str(event.get("reason") or "")
+    reason = FAILURE_REASONS.get(reason, reason.replace("_", " ")) if reason else ""
+    push(
+        name=title,
+        outcome=outcome,
+        reward_gold=int(event.get("reward_gold", event.get("reward", 0)) or 0),
+        hero_name=hero if hero != "Unassigned" else "",
+        reason=reason,
+    )
+
+
+def queue_banner(hud, text: str, color: tuple, priority: int, *, duration_ms: int = 5500) -> None:
     queue = hud._lifecycle_queue
     if any(item["text"] == text for item in queue):
         return
     entry = {"text": text, "color": color, "priority": priority,
-             "queued_ms": pygame.time.get_ticks(), "duration_ms": 5500}
+             "queued_ms": pygame.time.get_ticks(), "duration_ms": int(duration_ms)}
     current = getattr(hud, "_lifecycle_current", None)
     if current and priority > current["priority"]:
         hud._lifecycle_current = None
     queue.append(entry)
     queue.sort(key=lambda item: -item["priority"])
-    del queue[4:]
+    # WK166: critical (priority >= 3) failure/stall banners are never dropped by
+    # the cap; they sort first, so trimming to max(4, len(critical)) keeps every
+    # critical entry while bounding ordinary notices (wk152 contract: <= 4 when
+    # criticals fit inside the cap).
+    critical = sum(1 for item in queue if item["priority"] >= 3)
+    del queue[max(4, critical):]
 
 
 def current_banner(hud):

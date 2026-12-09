@@ -3545,6 +3545,275 @@ def scenario_ranger_guild_rest_stability(engine, *, seed: int) -> list[Shot]:
     return shots
 
 
+def scenario_wk166_quest_journal(engine, *, seed: int) -> list[Shot]:
+    """WK166 (Agent 08): Quest Journal (J) + dedicated quest-notification lane.
+
+    Stages every journal/notification state: Active tab (live chain with hero,
+    per-phase elapsed, stalled chain with reason + escrow), Offered tab,
+    Chronicle tab (completed / failed-with-reason / abandoned), empty journal,
+    the confirm-click Abandon state, the quest banner lane below a live wave
+    toast with the tracker's hero/reward lines, the pinned finished tracker
+    card, and the creation-only Create Quest modal with the Journal link.
+    Chain state uses read-model stand-ins (same pattern as dragon_hunt_showcase)
+    so the shots are deterministic; simple quests go through the real
+    ``sim.create_quest`` action.
+    """
+    _clear_dynamic_entities(engine)
+    _clear_non_castle_buildings(engine)
+    _reveal_all(engine.world)
+
+    castle = next((b for b in engine.buildings if getattr(b, "building_type", "") == "castle"), None)
+    if castle is None:
+        castle = _place_building(engine, "castle", MAP_WIDTH // 2 - 1, MAP_HEIGHT // 2 - 1)
+    cgx = int(getattr(castle, "grid_x", MAP_WIDTH // 2))
+    cgy = int(getattr(castle, "grid_y", MAP_HEIGHT // 2))
+
+    post = _place_building(engine, "herald_post", cgx + 5, cgy + 1)
+    hx, hy = _tile_center_px(cgx + 3, cgy + 2)
+    hero = _place_hero(engine, "warrior", hx, hy)
+    hero.name = "Aldous"
+    hero_id = str(getattr(hero, "hero_id", "") or "")
+    try:
+        engine.ai_controller = None
+        engine.sim.spawner.set_enabled(False)
+    except Exception:
+        pass
+
+    NOW_MS = 200_000
+
+    def _chain_rows() -> tuple:
+        active = QuestChainSnapshot(
+            chain_id=9001,
+            chain_type="relic_of_the_old_shrine",
+            name="Relic of the Old Shrine",
+            status="active",
+            assigned_hero_id=hero_id,
+            current_phase_id="collect",
+            current_phase_title="Recover the Relic",
+            current_objective_type="collect_item",
+            target_id="ruins",
+            target_name="Ancient Ruins",
+            target_position=(float(post.center_x) + 480.0, float(post.center_y) - 320.0),
+            phases=(
+                QuestChainPhaseSnapshot(
+                    phase_id="scout", title="Scout the Ancient Ruins",
+                    objective_type="scout_location", status="completed",
+                    assigned_hero_id=hero_id, target_name="Ancient Ruins",
+                    history=(
+                        QuestChainHistorySummary(event="phase_started", phase_id="scout", at_ms=20_000),
+                        QuestChainHistorySummary(event="phase_completed", phase_id="scout", at_ms=95_000),
+                    ),
+                ),
+                QuestChainPhaseSnapshot(
+                    phase_id="collect", title="Recover the Relic",
+                    objective_type="collect_item", status="active",
+                    assigned_hero_id=hero_id, target_name="Ancient Ruins",
+                    history=(
+                        QuestChainHistorySummary(event="phase_started", phase_id="collect", at_ms=95_000),
+                    ),
+                ),
+                QuestChainPhaseSnapshot(
+                    phase_id="deliver", title="Deliver the Relic",
+                    objective_type="deliver_item", status="upcoming",
+                    assigned_hero_id=hero_id, target_name="The Castle",
+                ),
+            ),
+        )
+        # wk165 stand-in fields (stall_reason / escrow_state / started_ms) via
+        # namespace snapshots — the journal reads them by name.
+        stalled = SimpleNamespace(
+            chain_id=9002, chain_type="ashwings_hoard", name="Ashwing's Hoard",
+            status="active", stall_reason="target_unreachable", escrow_state="escrowed",
+            assigned_hero_id=hero_id, current_phase_id="prepare",
+            current_phase_title="Prepare the Hunt", current_objective_type="prepare_hunt",
+            target_name="Dragon Cave",
+            target_position=(float(post.center_x) - 560.0, float(post.center_y) + 420.0),
+            phases=(
+                SimpleNamespace(phase_id="scout_cave", title="Scout the Dragon Cave",
+                                status="completed", started_ms=10_000, completed_ms=60_000,
+                                target_name="Dragon Cave", history=()),
+                SimpleNamespace(phase_id="prepare", title="Prepare the Hunt", status="active",
+                                started_ms=60_000, target_name="Dragon Cave", history=()),
+                SimpleNamespace(phase_id="slay", title="Slay Ashwing the Red", status="upcoming",
+                                target_name="Ashwing the Red", history=()),
+            ),
+        )
+        offered = SimpleNamespace(
+            chain_id=9003, chain_type="blackbanner_rescue", name="Break the Blackbanner Cells",
+            status="offered", assigned_hero_id=None, current_phase_id="reach",
+            current_phase_title="Reach the Bandit Fortress", current_objective_type="rescue_hero",
+            target_name="Bandit Fortress",
+            target_position=(float(post.center_x) + 220.0, float(post.center_y) + 640.0),
+            phases=(
+                SimpleNamespace(phase_id="reach", title="Reach the Bandit Fortress",
+                                status="offered", target_name="Bandit Fortress", history=()),
+                SimpleNamespace(phase_id="free", title="Free the Captive",
+                                status="upcoming", target_name="Astra", history=()),
+            ),
+        )
+        return active, stalled, offered
+
+    def _install_chain_mock(eng: Any, *, chains: tuple = (), chronicle: bool = False) -> None:
+        completed = [SimpleNamespace(
+            chain_id=9101, name="Relic of the Old Shrine", status="completed",
+            reward_gold=180, assigned_hero_id=hero_id, completed_at_ms=120_000,
+            history=[{"event": "chain_completed", "status": "completed", "at_ms": 120_000}],
+            facts={"escrow_state": "paid"},
+        )] if chronicle else []
+        failed = [
+            SimpleNamespace(
+                chain_id=9102, name="Blackbanner's Toll", status="failed",
+                reward_gold=520, assigned_hero_id=hero_id, failed_at_ms=150_000,
+                history=[{"event": "chain_failed", "status": "failed", "at_ms": 150_000,
+                          "reason": "hero_captured"}],
+                facts={"escrow_state": "refunded"},
+            ),
+            SimpleNamespace(
+                chain_id=9103, name="Ashwing's Hoard", status="failed",
+                reward_gold=520, assigned_hero_id=None, failed_at_ms=90_000,
+                history=[{"event": "chain_failed", "status": "failed", "at_ms": 90_000,
+                          "reason": "abandoned"}],
+                facts={},
+            ),
+        ] if chronicle else []
+        eng.sim.quest_chain_system = SimpleNamespace(
+            update=lambda *a, **k: None,
+            chains=list(chains),
+            get_active_chain_snapshots=lambda: tuple(chains),
+            get_active_chain_views=lambda: tuple(chains),
+            get_active_chains=lambda: tuple(chains),
+            get_chain=lambda chain_id, include_archived=True: None,
+            get_definition=lambda chain_type: SimpleNamespace(
+                reward_profile=SimpleNamespace(gold=520 if chain_type != "relic_of_the_old_shrine" else 180),
+                difficulty_tier=5 if chain_type != "relic_of_the_old_shrine" else 2,
+            ),
+            completed_chains=completed,
+            failed_chains=failed,
+        )
+
+    def _base(eng: Any, *, chains: tuple = (), chronicle: bool = False, quests: bool = False) -> None:
+        eng.screenshot_hide_ui = False
+        eng.selected_hero = None
+        eng.selected_peasant = None
+        eng.selected_building = None
+        eng.selected_enemy = None
+        if hasattr(eng, "debug_panel"):
+            eng.debug_panel.visible = False
+        eng.show_perf = False
+        if hasattr(eng, "building_panel"):
+            eng.building_panel.deselect()
+        set_sim_now_ms(NOW_MS)
+        eng.economy.player_gold = 500
+        _install_chain_mock(eng, chains=chains, chronicle=chronicle)
+        qs = eng.sim.quest_system
+        try:
+            qs.quests.clear()
+        except Exception:
+            pass
+        if quests:
+            open_quest = eng.sim.create_quest(
+                getattr(post, "entity_id", None), "slay_enemy_type", "goblin", 60, count=5
+            )
+            accepted = eng.sim.create_quest(
+                getattr(post, "entity_id", None), "find_poi", post, 90
+            )
+            if accepted is not None:
+                accepted.accept(hero)
+            _ = open_quest
+        journal = eng.hud.quest_journal
+        journal.close()
+        eng.hud._quest_tracker._finished = []
+        eng.hud._wave_toast_text = None
+        if getattr(eng.hud, "_lifecycle_queue", None):
+            eng.hud._lifecycle_queue.clear()
+        eng.hud._lifecycle_current = None
+
+    def _show_journal(eng: Any, section: str, *, chains=(), chronicle=False, quests=False,
+                      pending_abandon: str = "") -> None:
+        _base(eng, chains=chains, chronicle=chronicle, quests=quests)
+        journal = eng.hud.quest_journal
+        journal.open(section=section)
+        if pending_abandon:
+            journal._pending_abandon_key = pending_abandon
+            journal.feedback = "Click Confirm to abandon - the escrow follows the refund rules."
+
+    def _show_lane(eng: Any) -> None:
+        from game.ui import hud_notifications as _hn
+
+        _base(eng, chains=_chain_rows(), quests=False)
+        eng.hud.on_wave_incoming({"name": "Goblin Warband", "seconds": 30,
+                                  "deadline_ms": NOW_MS + 30_000})
+        # Skip the 400 ms fade-in so the same-frame capture shows full alpha.
+        eng.hud._wave_toast_start_ms -= 600
+        _hn.on_event(eng.hud, {
+            "type": "quest_chain_stalled", "chain_id": 9002, "name": "Ashwing's Hoard",
+            "hero": "Aldous", "hero_id": hero_id, "reason": "target_unreachable",
+        })
+        notice = _hn.current_banner(eng.hud)
+        if notice is not None:
+            notice["started_ms"] -= 600
+
+    def _show_finished_pin(eng: Any) -> None:
+        _base(eng, chains=_chain_rows()[:1], quests=False)
+        eng.hud._quest_tracker.push_finished(
+            "Relic of the Old Shrine", "completed", reward_gold=180, hero_name="Aldous")
+        eng.hud._quest_tracker.push_finished(
+            "Blackbanner's Toll", "failed", hero_name="Cora", reason="hero fell")
+
+    def _show_create_modal(eng: Any) -> None:
+        _base(eng, chains=_chain_rows(), quests=True)
+        eng.selected_building = post
+        eng.building_panel.select_building(post, eng.heroes)
+        eng.building_panel.quest_create_panel.open(post, eng.get_game_state())
+
+    px = float(getattr(post, "center_x", 0.0))
+    py = float(getattr(post, "center_y", 0.0))
+    meta = {"scenario": "wk166_quest_journal", "seed": int(seed)}
+    return [
+        Shot(filename="wk166_journal_active.png",
+             label="WK166: Journal Active tab (live chain, stalled chain, accepted quest)",
+             center_x=px, center_y=py, zoom=1.4, ticks=0,
+             apply=lambda eng: _show_journal(eng, "active", chains=_chain_rows(), quests=True),
+             meta={**meta, "shot": "journal_active"}),
+        Shot(filename="wk166_journal_offered.png",
+             label="WK166: Journal Offered tab (offered chain + open quest)",
+             center_x=px, center_y=py, zoom=1.4, ticks=0,
+             apply=lambda eng: _show_journal(eng, "offered", chains=_chain_rows(), quests=True),
+             meta={**meta, "shot": "journal_offered"}),
+        Shot(filename="wk166_journal_chronicle.png",
+             label="WK166: Journal Chronicle tab (completed / failed / abandoned)",
+             center_x=px, center_y=py, zoom=1.4, ticks=0,
+             apply=lambda eng: _show_journal(eng, "chronicle", chains=(), chronicle=True),
+             meta={**meta, "shot": "journal_chronicle"}),
+        Shot(filename="wk166_journal_empty.png",
+             label="WK166: Journal empty state",
+             center_x=px, center_y=py, zoom=1.4, ticks=0,
+             apply=lambda eng: _show_journal(eng, "active"),
+             meta={**meta, "shot": "journal_empty"}),
+        Shot(filename="wk166_journal_abandon_confirm.png",
+             label="WK166: Journal confirm-click Abandon armed",
+             center_x=px, center_y=py, zoom=1.4, ticks=0,
+             apply=lambda eng: _show_journal(eng, "active", chains=_chain_rows(),
+                                             pending_abandon="chain:9001"),
+             meta={**meta, "shot": "journal_abandon_confirm"}),
+        Shot(filename="wk166_notification_lane.png",
+             label="WK166: quest stall banner in dedicated lane under live wave toast + tracker hero/reward",
+             center_x=px, center_y=py, zoom=1.4, ticks=0,
+             apply=_show_lane,
+             meta={**meta, "shot": "notification_lane"}),
+        Shot(filename="wk166_tracker_finished_pin.png",
+             label="WK166: finished quest cards pinned on the tracker with outcome colors",
+             center_x=px, center_y=py, zoom=1.4, ticks=0,
+             apply=_show_finished_pin,
+             meta={**meta, "shot": "tracker_finished_pin"}),
+        Shot(filename="wk166_create_modal_journal_link.png",
+             label="WK166: Create Quest modal — creation only + Open Journal link + chain descriptions",
+             center_x=px, center_y=py, zoom=1.4, ticks=0,
+             apply=_show_create_modal,
+             meta={**meta, "shot": "create_modal_journal_link"}),
+    ]
+
+
 SCENARIO_REGISTRY: dict[str, Callable[..., list[Shot]]] = {
     'building_catalog': scenario_building_catalog,
     'enemy_catalog': scenario_enemy_catalog,
@@ -3580,6 +3849,7 @@ SCENARIO_REGISTRY: dict[str, Callable[..., list[Shot]]] = {
     'quest_chain_live_ashwing': scenario_quest_chain_live_ashwing,
     'wk133_quest_ui': scenario_wk133_quest_ui,
     'wk135_inventory_ui': scenario_wk135_inventory_ui,
+    'wk166_quest_journal': scenario_wk166_quest_journal,
 }
 
 

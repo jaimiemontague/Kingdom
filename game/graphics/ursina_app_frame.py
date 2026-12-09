@@ -1,14 +1,24 @@
 """WK118: the per-frame update() loop extracted from ursina_app.py's run() (owner-arg
 pure-move). UrsinaApp.run() keeps a thin update() shim that calls run_frame(self, time.dt).
-Byte-faithful move — no behavior change."""
+Byte-faithful move — no behavior change.
+
+WK156 / W4 (Agent 09): the camera is now advanced in ONE pre-render phase
+(``ursina_app_camera.update_camera_rig``) between the sim tick and
+``renderer.update``, so frustum culling/LOD always consume THIS frame's lens
+and pose (the old pan/terrain-clamp block ran post-render, one frame late, and
+the EditorCamera's autonomous update ran after the whole frame). Deferred LMB
+clicks now keep their real input-callback timestamps (a queue instead of the
+old collapsing bool) for double-click follow recognition. Clicks are still
+processed BEFORE the camera advances, so pick geometry resolves against the
+last completed displayed lens/pose — the image the player actually clicked.
+"""
 from __future__ import annotations
 
 import os
 import time as pytime
 from typing import TYPE_CHECKING
 
-import config
-from ursina import Vec3, camera, held_keys, mouse
+from ursina import mouse
 
 from game.graphics.ursina_input_debug import is_ursina_debug_input_enabled, print_wk20_input_line
 from game.input_manager import InputEvent
@@ -72,8 +82,6 @@ def _ensure_igloop_bracket(owner) -> None:
 
 
 def run_frame(owner: "UrsinaApp", dt) -> None:
-    pan_speed = 55.0
-
     # WK122 perf: one-time gc.freeze() after the static scene is built. The terrain mesh
     # + ~2083 tree objects + initial buildings build lazily on the first renderer.update,
     # so wait ~90 frames (a few seconds) before freezing — comfortably after the one-time
@@ -110,21 +118,26 @@ def run_frame(owner: "UrsinaApp", dt) -> None:
 
     eng = owner.engine
 
-    def _chat_captures_keyboard() -> bool:
-        """True while hero chat or command mode is open — block 3D pan/zoom so keys type into input."""
-        if getattr(eng, '_command_mode', False):
-            return True
-        cp = getattr(getattr(eng, "hud", None), "_chat_panel", None)
-        return cp is not None and getattr(cp, "is_active", lambda: False)()
-
     # WK22 R3: dynamic HUD resolution — match pygame surface to Ursina window (no fixed 1080p GPU stretch).
     owner._sync_headless_ui_canvas_to_window()
 
     # 1) Motion every frame (HUD hover, building preview validity).
     owner._queue_pointer_motion_event()
-    # 2) Same-frame click after motion (placement reads preview_valid).
-    if owner._pending_lmb:
+    # 2) Same-frame click(s) after motion (placement reads preview_valid).
+    # WK156: the old ``_pending_lmb`` bool collapsed multiple clicks in one
+    # frame and lost their timing; the queue keeps each click's input-callback
+    # timestamp + pointer so double-click follow recognizes REAL input time.
+    # Clicks are processed BEFORE the camera phase advances the lens/pose, so
+    # picking resolves against the last completed displayed frame.
+    _clicks = getattr(owner, "_pending_lmb_clicks", None)
+    _pending_clicks: list = []
+    if _clicks:
+        _pending_clicks = _clicks[:4]  # bounded per frame
+        _clicks.clear()
+    elif getattr(owner, "_pending_lmb", False):  # legacy bool compatibility
         owner._pending_lmb = False
+        _pending_clicks = [(pytime.perf_counter(), owner._virtual_screen_pos())]
+    for _t_click, _vpos_click in _pending_clicks:
         vpos = owner._virtual_screen_pos()
         hud = getattr(eng, "hud", None)
         if hud is not None and hasattr(hud, "handle_sidebar_split_pointer_down"):
@@ -134,6 +147,12 @@ def run_frame(owner: "UrsinaApp", dt) -> None:
                 pass
         pos = owner._pointer_event_pos()
         if not owner._sidebar_split_drag_active():
+            try:
+                from game.graphics.ursina_pick import note_pending_click
+
+                note_pending_click(_t_click, _vpos_click)
+            except Exception:
+                pass
             owner.input_manager.queue_event(
                 InputEvent(type="MOUSEDOWN", button=1, pos=pos, key=None)
             )
@@ -206,31 +225,25 @@ def run_frame(owner: "UrsinaApp", dt) -> None:
             owner._maybe_auto_screenshot_then_quit()
             return
 
-    if _timing:  # open cam sub-block 2 (zoom keys + FOV sync + dolly align)
+    if _timing:  # open cam sub-block 2 (WK156: the whole pre-render camera phase)
         _cam_t0 = pytime.perf_counter()
 
-    # WK22 R3: Wheel / +/- already adjust engine.zoom in InputHandler — drive 3D FOV from that.
-    # Held Q/E apply the same multiplicative zoom (cursor-anchored via zoom_by) so coords stay consistent.
-    hk = held_keys
-    zstep = float(config.ZOOM_STEP)
-    # ~3 "UI zoom steps" per second while held (matches old ~35°/s FOV tweak feel).
-    rate = 3.0 * dt
-    _allow_zoom = (
-        not eng.paused
-        and not getattr(eng.pause_menu, "visible", False)
-        and not _chat_captures_keyboard()
-    )
-    if _allow_zoom:
-        if hk.get("e", 0):
-            eng.zoom_by(zstep**rate)
-        if hk.get("q", 0):
-            eng.zoom_by(zstep ** (-rate))
+    # WK156: ONE camera phase per render frame — managed EditorCamera update
+    # (RMB orbit / MMB pan), Q/E + wheel zoom easing with cursor anchoring,
+    # yaw-relative WASD/edge pan with damping + map bounds, focus glide,
+    # double-click follow, layer transitions, terrain clamp, zone fog and the
+    # renderer layer publication — BEFORE build_snapshot/renderer.update so
+    # frustum culling and LOD consume this frame's camera. Runs even when the
+    # sim is paused (camera is presentation; sim/animation clocks stay frozen)
+    # and even on zero-sim-tick frames.
+    try:
+        from game.graphics import ursina_app_camera as _cam_mod
 
-    owner._sync_ursina_camera_fov_from_zoom()
-    # Keep EditorCamera dolly target aligned — zoom is FOV-driven from engine.zoom, not trackball dolly.
-    ecam = getattr(owner, "_editor_camera", None)
-    if ecam is not None:
-        ecam.target_z = camera.z
+        _cam_mod.update_camera_rig(owner, dt)
+    except Exception as _cam_exc:
+        if not getattr(owner, "_cam_rig_error_logged", False):
+            owner._cam_rig_error_logged = True
+            print(f"[wk156-camera] update_camera_rig error: {_cam_exc!r}", flush=True)
 
     if _timing:  # close cam sub-block 2
         _d_cam += (pytime.perf_counter() - _cam_t0) * 1000.0
@@ -275,116 +288,14 @@ def run_frame(owner: "UrsinaApp", dt) -> None:
     # Fullscreen ↔ windowed toggles with a static HUD skip texture upload; still resync filter.
     owner._sync_hud_texture_filter_mode(owner._hud_composite_texture)
 
-    if _timing:  # open cam sub-block 3 (pan + layer lerp + terrain clamp + follow + zone fog)
-        _cam_t0 = pytime.perf_counter()
-
-    # Pan parallel to X/Z floor (world units / sec). Skip while typing in hero chat.
-    if not _chat_captures_keyboard():
-        ecam = getattr(owner, "_editor_camera", None)
-        try:
-            orbiting = bool(getattr(mouse, "right", False)) and not getattr(owner, '_camera_orbit_locked', False)
-        except Exception:
-            orbiting = False
-        if ecam is not None and not orbiting:
-            if hk["a"]:
-                ecam.x -= pan_speed * dt
-            if hk["d"]:
-                ecam.x += pan_speed * dt
-            if hk["w"]:
-                ecam.z += pan_speed * dt
-            if hk["s"]:
-                ecam.z -= pan_speed * dt
-        elif ecam is None:
-            if hk["a"]:
-                camera.x -= pan_speed * dt
-            if hk["d"]:
-                camera.x += pan_speed * dt
-            # WK23 R1: W = pan north (up-screen / +world Z); S = south — matches player expectation.
-            if hk["w"]:
-                camera.z += pan_speed * dt
-            if hk["s"]:
-                camera.z -= pan_speed * dt
-
-    # WK57 Wave 3: Camera layer transition lerp — smooth descent/ascent
-    # between surface and underground. Runs before terrain clamp so we can
-    # override the clamp during underground transitions.
-    if owner._camera_transitioning and owner._camera_transition_target_y is not None:
-        dy = owner._camera_transition_target_y - camera.y
-        if abs(dy) < 0.5:
-            camera.y = owner._camera_transition_target_y
-            owner._camera_transitioning = False
-            owner._camera_transition_target_y = None
-        else:
-            step = owner._camera_transition_speed * dt
-            camera.y += step if dy > 0 else -step
-
-    # WK53 R3: Camera terrain clamp — prevent camera from clipping below the
-    # terrain surface when orbiting/panning. Sample terrain height at the
-    # camera's world XZ position and enforce a minimum Y offset above ground.
-    # WK57 Wave 3: Skip terrain clamp when camera is underground or transitioning.
-    if not owner._camera_transitioning and owner._camera_active_layer == 0:
-        try:
-            from game.graphics.terrain_height import get_terrain_height, is_initialized as _terrain_ok
-            if _terrain_ok():
-                cam_wx = float(camera.world_position.x)
-                cam_wz = float(camera.world_position.z)
-                ground_y = get_terrain_height(cam_wx, cam_wz)
-                min_cam_y = ground_y + 1.0  # offset above ground for comfortable feel
-                if float(camera.world_position.y) < min_cam_y:
-                    camera.world_position = Vec3(cam_wx, min_cam_y, cam_wz)
-        except Exception:
-            pass
-
-    # WK57 Wave 4: Auto-follow pinned hero underground/surface transitions.
-    # If the pinned hero's layer changes, automatically move the camera to match.
-    if not owner._camera_transitioning:
-        try:
-            _hud = getattr(eng, 'hud', None)
-            _ps = getattr(_hud, '_pin_slot', None) if _hud else None
-            _ph_id = getattr(_ps, 'hero_id', None) if _ps else None
-            if _ph_id is not None:
-                _ph = eng._find_hero_by_id(_ph_id)
-                _ph_layer = getattr(_ph, 'layer', 0) if _ph is not None else 0
-                _prev_layer = owner._hero_follow_last_layer
-                if _prev_layer is not None and _ph_layer != _prev_layer:
-                    if _ph_layer == -1 and owner._camera_active_layer == 0:
-                        # Hero entered underground — follow
-                        from config import UNDERGROUND_DEPTH
-                        owner.begin_camera_underground_transition(-(UNDERGROUND_DEPTH - 3.0))
-                        print("Camera: Auto-follow underground", flush=True)
-                        if _hud:
-                            _hud.add_message("Camera: Following hero underground", (100, 200, 255))
-                    elif _ph_layer == 0 and owner._camera_active_layer == -1:
-                        # Hero returned to surface — follow
-                        owner.begin_camera_surface_transition()
-                        print("Camera: Auto-follow surface", flush=True)
-                        if _hud:
-                            _hud.add_message("Camera: Following hero to surface", (100, 200, 255))
-                owner._hero_follow_last_layer = _ph_layer
-            else:
-                owner._hero_follow_last_layer = None
-        except Exception:
-            pass
-
-    # WK57 Wave 3: Pass camera active layer to renderer for entity visibility
-    _renderer = getattr(owner, 'renderer', None)
-    if _renderer is not None:
-        _renderer._camera_active_layer = owner._camera_active_layer
-
-    # WK57/58: Zone-specific fog color based on camera position
-    try:
-        owner.update_zone_fog_color(
-            float(camera.world_position.x),
-            float(camera.world_position.z),
-        )
-    except Exception:
-        pass
+    # WK156: pan / layer lerp / terrain clamp / pinned auto-follow / zone fog
+    # moved INTO the pre-render camera phase above so the renderer never culls
+    # against a stale pose. Nothing camera-flavored may run past this point.
 
     if _timing:
-        # Close cam sub-block 3 and record the per-frame ``cam`` stage sample for the
-        # FPS probe (synthetic started_at because the stage is the SUM of three
+        # Record the per-frame ``cam`` stage sample for the FPS probe
+        # (synthetic started_at because the stage is the SUM of the two
         # non-contiguous sub-blocks; the recorder computes now - started_at).
-        _d_cam += (pytime.perf_counter() - _cam_t0) * 1000.0
         owner._record_fps_probe_stage_ms("cam", pytime.perf_counter() - _d_cam / 1000.0)
 
     # WK122 (diagnostic, env-gated, dead-by-default): per-frame timing summary.

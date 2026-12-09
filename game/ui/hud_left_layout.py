@@ -385,6 +385,10 @@ def virtual_pointer_in_hud_chrome(
     qcp = getattr(bp, "quest_create_panel", None) if bp is not None else None
     if qcp is not None and getattr(qcp, "visible", False):
         return True
+    # WK166: the Quest Journal modal captures the pointer while open.
+    qj = getattr(hud, "quest_journal", None)
+    if qj is not None and getattr(qj, "visible", False):
+        return True
     if pin.hero_id is not None:
         # WK130: single source of geometry — the watch segment rect was just computed by
         # the SAME layout call the render path uses (hud._layout_rects_for_screen above

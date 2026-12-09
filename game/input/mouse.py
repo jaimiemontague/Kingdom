@@ -132,6 +132,9 @@ def handle_mousedown(ih: "InputHandler", event):
                     return
                 if action == "quest_tracker_click":
                     return
+                # WK166: Quest Journal modal consumed the click.
+                if action == "quest_journal_click":
+                    return
                 if isinstance(action, dict) and action.get("type") == "open_inventory":
                     hero = action.get("hero")
                     inv = getattr(c.hud, "inventory_panel", None)
@@ -323,9 +326,27 @@ def handle_mousedown(ih: "InputHandler", event):
             return
         else:
             # WK61-R4-BUG-002: Ursina screen-space pick before floor-ray distance checks.
-            if getattr(c, "_ursina_viewer", False) and c.try_ursina_select_unit_at_screen(event.pos):
-                c.building_panel.deselect()
-                c.selected_building = None
+            # WK156: in the Ursina viewer the screen pick is AUTHORITATIVE for
+            # actors — the old world-distance fallbacks (try_select_hero/guard/
+            # peasant/enemy) could select fog-hidden or interior actors that the
+            # displayed-pose pick correctly rejected. Buildings keep their
+            # world-rect fallback, and a miss still clears the selection; the
+            # watch-card/world-coordinate actions (select_hero_at_world) are a
+            # separate HUD path and are unaffected.
+            if getattr(c, "_ursina_viewer", False):
+                if c.try_ursina_select_unit_at_screen(event.pos):
+                    c.building_panel.deselect()
+                    c.selected_building = None
+                elif c.try_select_building(event.pos):
+                    ih._clear_hero_selection()
+                    c.selected_peasant = None
+                else:
+                    # Clicked on empty space
+                    ih._clear_hero_selection()
+                    c.building_panel.deselect()
+                    c.selected_building = None
+                    c.selected_peasant = None
+                    c.selected_enemy = None
             elif c.try_select_hero(event.pos):
                 c.building_panel.deselect()
                 c.selected_building = None

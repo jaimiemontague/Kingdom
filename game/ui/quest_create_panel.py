@@ -17,10 +17,12 @@ Confirm calls THE engine action ``SimEngine.create_quest(giver_id, quest_type,
 target, reward, count=...)`` (escrow via economy.fund_quest; returns None when
 unaffordable). Cancel / X / click-outside / ESC (game/input/keyboard.py) closes.
 
-The modal also embeds the WK126 active-quest board
-(``QuestViewPanel.render_active_quests``) so the player can read open/accepted
-quest status from the same surface (the wk14 ViewMode.QUEST right-column path
-is dormant since the WK130 sidebar overhaul removed the right column).
+WK166: the modal keeps CREATION only. The embedded WK126 active-quest board /
+Adventure Ledger moved to the standalone Quest Journal (J,
+``game/ui/quest_journal_panel.py``); the modal shows a compact summary
+(active/offered counts) plus an "Open Journal (J)" link, and each Story Chain
+button gains a one-line description + reward + prerequisite + recommended
+strength (wk165 def fields, with built-in fallbacks).
 
 Determinism note: this panel is player-facing UI; the only sim mutation is the
 explicit player action ``sim.create_quest`` on Confirm (mirrors place_bounty).
@@ -69,6 +71,15 @@ STORY_CHAIN_CHOICES: tuple[tuple[str, str], ...] = (
     ("blackbanners_toll", "Blackbanner"),
     ("ashwings_hoard", "Ashwing"),
 )
+
+# WK166: one-line chain descriptions. The wk165 def fields (``description``,
+# ``prerequisite_text``, ``recommended_strength_text``) are read by name with
+# graceful absence; these are the fallbacks so the row reads today.
+_CHAIN_FALLBACK_DESCRIPTIONS = {
+    "relic_of_the_old_shrine": "Scout the ruins, recover the relic, bring it home",
+    "blackbanners_toll": "Scout the fortress, cut the toll line, defeat Rusk",
+    "ashwings_hoard": "Track the dragon, prepare the hunt, slay Ashwing",
+}
 
 _MAX_TARGET_ROWS = 6
 _MAX_SLAY_COUNT = 25
@@ -123,9 +134,13 @@ class QuestCreatePanel:
         self.story_chain_rects: dict[str, pygame.Rect] = {}
         self.confirm_rect: pygame.Rect | None = None
         self.cancel_rect: pygame.Rect | None = None
+        # WK166: the embedded ledger moved to the Quest Journal (J); the modal
+        # keeps creation only, plus this link + compact summary.
+        self.journal_rect: pygame.Rect | None = None
 
         self._mouse_pos: tuple[int, int] = (0, 0)
-        # Lazy active-quest board (QuestViewPanel) — shared readout renderer.
+        self._engine = None
+        # Legacy attr (embedded QuestViewPanel board, removed WK166).
         self._board = None
 
     # ------------------------------------------------------------------
@@ -137,6 +152,7 @@ class QuestCreatePanel:
         self._sim = game_state.get("sim") or getattr(game_state.get("engine"), "sim", None)
         self._world = game_state.get("world") or getattr(self._sim, "world", None)
         self._audio_system = getattr(game_state.get("engine"), "audio_system", None)
+        self._engine = game_state.get("engine")
         self.selected_type = None
         self.target_index = None
         self.slay_count = int(QUEST_SLAY_DEFAULT_COUNT)
@@ -149,6 +165,7 @@ class QuestCreatePanel:
         self.post = None
         self._sim = None
         self._world = None
+        self._engine = None
         self.feedback = ""
 
     def on_resize(self, screen_width: int, screen_height: int) -> None:
@@ -163,8 +180,10 @@ class QuestCreatePanel:
         if (w, h) != (self.screen_width, self.screen_height):
             self.on_resize(w, h)
         # Keep the modal inside short windows (never hardcode 1080p).
+        # WK166: the wide ledger column is gone (Journal owns the ledger), so
+        # the modal stays at creation-flow width.
         self.modal.panel_height = max(420, min(620, self.screen_height - 24))
-        self.modal.panel_width = max(420, min(940, self.screen_width - 40))
+        self.modal.panel_width = max(420, min(600, self.screen_width - 40))
 
     # ------------------------------------------------------------------
     # Target candidates
@@ -351,6 +370,10 @@ class QuestCreatePanel:
                     self.feedback = ""
                 return True
 
+        if self.journal_rect is not None and self.journal_rect.collidepoint(pos):
+            self._open_journal()
+            return True
+
         if self.cancel_rect is not None and self.cancel_rect.collidepoint(pos):
             self.close()
             return True
@@ -358,6 +381,15 @@ class QuestCreatePanel:
             self._confirm(economy)
             return True
         return True
+
+    def _open_journal(self) -> None:
+        """WK166: 'Open Journal (J)' — close the creation modal, open the Journal."""
+        journal = getattr(getattr(self._engine, "hud", None), "quest_journal", None)
+        if journal is None:
+            self.feedback = "Journal unavailable."
+            return
+        self.close()
+        journal.open()
 
     def update_hover(self, pos: tuple[int, int]) -> None:
         self._mouse_pos = (int(pos[0]), int(pos[1]))
@@ -408,6 +440,79 @@ class QuestCreatePanel:
             return label
         state = "Offered" if getattr(chain, "status", "") == "offered" else "Active"
         return f"{label} {state}"
+
+    def _chain_definition(self, chain_type: str):
+        system = getattr(self._sim, "quest_chain_system", None)
+        getter = getattr(system, "get_definition", None)
+        if not callable(getter):
+            return None
+        try:
+            return getter(chain_type)
+        except Exception:
+            return None
+
+    def _story_chain_summary(self, chain_type: str, label: str) -> str:
+        """WK166: one-line description + reward + prerequisite + recommended
+        strength for a chain button. wk165 def fields are read by name and the
+        segment is simply dropped while a field does not exist yet."""
+        definition = self._chain_definition(chain_type)
+        desc = str(getattr(definition, "description", "") or "")
+        if not desc:
+            desc = _CHAIN_FALLBACK_DESCRIPTIONS.get(chain_type, "")
+        try:
+            reward = int(getattr(getattr(definition, "reward_profile", None), "gold", 0) or 0)
+        except (TypeError, ValueError):
+            reward = 0
+        prereq = str(
+            getattr(definition, "prerequisite_text", "")
+            or getattr(definition, "prerequisite", "")
+            or ""
+        )
+        strength = str(
+            getattr(definition, "recommended_strength_text", "")
+            or getattr(definition, "recommended_strength", "")
+            or ""
+        )
+        if not strength:
+            try:
+                tier = int(getattr(definition, "difficulty_tier", 0) or 0)
+            except (TypeError, ValueError):
+                tier = 0
+            if tier:
+                strength = (
+                    "any healthy hero" if tier <= 2
+                    else ("a veteran hero" if tier <= 4 else "an elite hero")
+                )
+        bits = [f"{label}: {desc}" if desc else str(label)]
+        if reward:
+            bits.append(f"${reward}")
+        if prereq:
+            bits.append(f"Needs {prereq}")
+        if strength:
+            bits.append(f"Best for {strength}")
+        return " | ".join(bits)
+
+    def _journal_counts(self) -> tuple[int, int]:
+        """(active, offered) across chains + Herald's Post quests."""
+        from game.ui.quest_view_panel import QuestViewPanel
+
+        state = {"sim": self._sim}
+        chains = QuestViewPanel._active_chain_snapshots_from(state)
+        quests = QuestViewPanel._active_quests_from(state)
+        offered = sum(
+            1 for c in chains if str(getattr(c, "status", "") or "") == "offered"
+        ) + sum(1 for q in quests if getattr(q, "is_open", False))
+        total = len(chains) + len(quests)
+        return max(0, total - offered), offered
+
+    @staticmethod
+    def _ellipsis(text: str, max_px: int, font) -> str:
+        s = str(text or "")
+        if max_px <= 0 or font.size(s)[0] <= max_px:
+            return s
+        while s and font.size(s + "...")[0] > max_px:
+            s = s[:-1]
+        return s + "..."
 
     def _confirm_story_chain(self, chain_type: str) -> None:
         if self._live_story_chain(chain_type) is not None:
@@ -518,11 +623,8 @@ class QuestCreatePanel:
 
         x = panel_rect.x + pad
         available_w = panel_rect.width - pad * 2
-        ledger_w = min(390, available_w // 2) if available_w >= 780 else 0
-        column_gap = 20 if ledger_w else 0
-        inner_w = available_w - ledger_w - column_gap
+        inner_w = available_w
         y = header_rect.bottom + 10
-        ledger_top = y
 
         # ── 1. Quest type ────────────────────────────────────────────────
         y = self._render_section_label(surface, x, y, "1. Quest type")
@@ -611,7 +713,21 @@ class QuestCreatePanel:
                 selected=active,
             )
             self.story_chain_rects[key] = rect
-        y += 28 + 6
+        y += 28 + 4
+
+        # WK166: one-line description + reward + prerequisite + recommended
+        # strength per chain (wk165 def fields with built-in fallbacks).
+        for key, label in STORY_CHAIN_CHOICES:
+            summary = self._story_chain_summary(key, label)
+            if not summary:
+                continue
+            line = self.theme.font_small.render(
+                self._ellipsis(summary, inner_w - 4, self.theme.font_small),
+                True, (185, 195, 205),
+            )
+            surface.blit(line, (x + 2, y))
+            y += line.get_height() + 2
+        y += 4
 
         # Feedback line (insufficient gold etc).
         if self.feedback:
@@ -619,23 +735,31 @@ class QuestCreatePanel:
             surface.blit(fb, (x, y))
         y += 20 if self.feedback else 4
 
-        # ── Active-quest board (WK126 readout, shared with QuestViewPanel) ──
+        # ── Quest Journal link + compact summary (WK166) ────────────────
+        # The modal keeps creation only; the Adventure Ledger and quest history
+        # live in the Quest Journal (J).
         board_bottom = panel_rect.bottom - pad - 36 - 8
-        if ledger_w:
-            board_rect = pygame.Rect(x + inner_w + column_gap, ledger_top,
-                                     ledger_w, max(0, board_bottom - ledger_top))
-            pygame.draw.line(surface, self.theme.panel_border,
-                             (board_rect.x - column_gap // 2, ledger_top),
-                             (board_rect.x - column_gap // 2, board_bottom), 1)
-        else:
-            board_rect = pygame.Rect(x, y, inner_w, max(0, board_bottom - y))
+        board_rect = pygame.Rect(x, y, inner_w, max(0, board_bottom - y))
         self.board_rect = board_rect.copy()
-        if board_rect.height >= 40:
-            if self._board is None:
-                from game.ui.quest_view_panel import QuestViewPanel
-
-                self._board = QuestViewPanel(self.theme)
-            self._board.render_active_quests(surface, board_rect, {"sim": self._sim})
+        self.journal_rect = None
+        if board_rect.height >= 56:
+            summary_rect = pygame.Rect(x, y, inner_w, min(board_rect.height, 76))
+            pygame.draw.rect(surface, (35, 38, 45), summary_rect)
+            pygame.draw.rect(surface, (70, 70, 90), summary_rect, 1)
+            active_n, offered_n = self._journal_counts()
+            title = self.theme.font_body.render("Quest Journal", True, (230, 210, 145))
+            surface.blit(title, (summary_rect.x + 8, summary_rect.y + 7))
+            counts_text = f"{active_n} active - {offered_n} offered - history in the Chronicle"
+            counts = self.theme.font_small.render(
+                self._ellipsis(counts_text, summary_rect.width - 150, self.theme.font_small),
+                True, (190, 200, 210),
+            )
+            surface.blit(counts, (summary_rect.x + 8, summary_rect.y + 7 + title.get_height() + 5))
+            btn_w = 132
+            btn = pygame.Rect(summary_rect.right - 8 - btn_w,
+                              summary_rect.y + (summary_rect.height - 28) // 2, btn_w, 28)
+            self._render_pill(surface, btn, "Open Journal (J)", selected=False)
+            self.journal_rect = pygame.Rect(btn)
 
         # ── Bottom buttons: Cancel | Create Quest ────────────────────────
         btn_h = 32

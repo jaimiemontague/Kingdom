@@ -34,6 +34,11 @@ def _post_sim():
     sim.buildings.append(post)
     giver = QuestGiver(post)
     sim.quest_givers.append(giver)
+    # WK165 (quest audit P1-11): Ashwing's Hoard now refuses to launch without a real
+    # dragon-cave POI, so the fixture guarantees one regardless of seeded placement.
+    from game.entities.poi import POI_DEFINITIONS, PointOfInterest
+    if not any(getattr(p, "poi_type", "") == "poi_dragon_cave" for p in sim.pois):
+        sim.pois.append(PointOfInterest(20, 12, POI_DEFINITIONS["poi_dragon_cave"]))
     return sim, giver
 
 

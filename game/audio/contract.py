@@ -35,6 +35,13 @@ AUDIO_EVENT_MAP = {
     "quest_chain_completed": "lair_cleared",
     "quest_failed": "ui_error",
     "quest_chain_failed": "ui_error",
+    # WK166: quest-saga coverage. All cues reuse existing validated files.
+    "quest_chain_phase_completed": "ui_confirm",
+    "quest_chain_offered": "ui_confirm",  # soft gain + long cooldown (EVENT_* tables)
+    # Pending upstream: Agent 05 (wk165) introduces QUEST_CHAIN_STALLED. Keyed
+    # by event-name string so the mapping activates the moment the event lands;
+    # until then it is inert (no producer emits this name).
+    "quest_chain_stalled": "ui_error",
 
 # Dragon-specific cues; the dispatcher selects generic boss keys separately.
     "boss_encounter_started": "dragon_roar",
@@ -120,3 +127,59 @@ SOUND_COOLDOWNS_MS = {
     "critical_hit": 150, "boss_intro": 2000, "boss_phase": 1200,
     "boss_telegraph": 500, "boss_impact": 500,
 }
+
+# WK166 (Agent 14): Quest-saga routing. Quest events reuse generic UI/outcome
+# cues, so each quest event owns a PER-EVENT cooldown bucket (keyed by event
+# name, not sound key): a quest failure is never suppressed by a recent UI
+# error beep, and quest_failed / quest_chain_failed resolving in the same beat
+# both stay audible while repeats of the SAME event remain rate-limited.
+# Values are wall-clock milliseconds (audio is presentation-only; see the
+# WK129 note in audio_system.on_event).
+EVENT_COOLDOWNS_MS = {
+    "quest_completed": 500,
+    "quest_chain_completed": 1500,
+    "quest_failed": 700,
+    "quest_chain_failed": 1300,   # distinct from quest_failed by design
+    "quest_chain_phase_completed": 700,
+    "quest_chain_offered": 6000,  # soft chime; combat-spawned offers cluster
+    "quest_chain_stalled": 8000,  # watchdogs may re-emit; pending upstream wk165
+}
+
+# WK166: Per-event gain applied before SOUND_VOLUMES (offer chime stays soft).
+EVENT_GAINS = {
+    "quest_chain_offered": 0.55,
+}
+
+# WK166: Victory sting layered over the primary cue on REAL chain completions
+# (payload carries chain_id; bare synthetic events keep single-cue semantics).
+# The sting rides the reserved stinger channels (game/audio/stingers.py), so
+# ambient ducks -6 dB while it plays and releases on completion. It shares the
+# boss_defeated sound-key cooldown on purpose: an Ashwing kill plus its chain
+# completion in the same beat resolve to ONE victory sting.
+# Asset choice: boss_defeated.ogg (kingdom_wk153 CC0 pack) — no new assets.
+EVENT_STINGER_LAYERS = {
+    "quest_chain_completed": ("boss_defeated", 0.85),
+}
+
+# WK166: Reason-keyed replacement stings. A hero capture is a dramatic beat,
+# not an error beep: the generic failure cue is REPLACED by a dark sting.
+# Asset choice: boss_intro.ogg at -6 dB gain (kingdom_wk153 CC0 pack) — the
+# darkest existing cue; a bespoke capture cue may later follow the
+# assets/audio/third_party/kingdom_wk153/ provenance pattern. The sting uses
+# the stinger channels (ambient duck) and the boss_intro sound-key cooldown
+# bucket, so it never consumes the quest_chain_failed bucket above.
+EVENT_REASON_STINGERS = {
+    ("quest_chain_failed", "hero_captured"): ("boss_intro", 10 ** (-6 / 20)),
+}
+
+# WK166: Kingdom-level quest feedback is UI-tier — never fog-gated, even if a
+# producer later attaches world coordinates to quest payloads.
+ALWAYS_AUDIBLE_EVENTS = frozenset({
+    "quest_completed",
+    "quest_chain_completed",
+    "quest_failed",
+    "quest_chain_failed",
+    "quest_chain_phase_completed",
+    "quest_chain_offered",
+    "quest_chain_stalled",
+})

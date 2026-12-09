@@ -25,6 +25,10 @@ def is_mouse_over_menu(
 ) -> bool:
     """True if ``pos`` (``engine.screen`` / virtual framebuffer pixels) is over a menu that captures wheel."""
     x, y = int(pos[0]), int(pos[1])
+    # WK166: the Quest Journal modal captures the wheel anywhere while open.
+    qj = getattr(hud, "quest_journal", None)
+    if qj is not None and getattr(qj, "visible", False):
+        return True
     lr = hud._last_left_rect
     if (
         building_panel is not None
@@ -77,6 +81,10 @@ def handle_menu_scroll(
     if not hud.is_mouse_over_menu(pos, game_state, building_panel):
         return False
     x, y = int(pos[0]), int(pos[1])
+    # WK166: journal scroll takes the wheel while the modal is open.
+    qj = getattr(hud, "quest_journal", None)
+    if qj is not None and getattr(qj, "visible", False):
+        return bool(qj.apply_scroll(int(wheel_y)))
     lr = hud._last_left_rect
     if (
         building_panel is not None

@@ -1539,6 +1539,79 @@
           ]
         }
       }
+    },
+    "wk166_quest_saga_b": {
+      "sprint_meta": {
+        "created_utc": "2026-12-09T00:00:00Z"
+      },
+      "rounds": {
+        "r1_14_quest_audio": {
+          "sprint_id": "wk166_quest_saga_b",
+          "round_id": "r1_14_quest_audio",
+          "status": "complete",
+          "prompt_text": "Map quest lifecycle events into the audio contract: quest_completed->bounty_claimed; quest_chain_completed->lair_cleared plus a victory-sting layer via the W1 stinger channel with ambient duck; quest_failed->ui_error and quest_chain_failed->ui_error on distinct cooldowns; quest_chain_phase_completed->ui_confirm; quest_chain_offered->ui_confirm soft with long cooldown; hero-captured moment (quest_chain_failed reason=hero_captured) gets a dark sting reusing boss_intro at reduced gain; defensively map the pending wk165 QUEST_CHAIN_STALLED event by string. Per-event cooldowns via the existing contract mechanism; quest cues on UI/stinger channels, never the grunt channel; no new per-frame work; wall-clock only in presentation.",
+          "what_i_changed": [
+            "game/audio/contract.py: added AUDIO_EVENT_MAP rows quest_chain_phase_completed->ui_confirm, quest_chain_offered->ui_confirm, quest_chain_stalled->ui_error (string-keyed, inert until Agent 05's wk165 event lands); new WK166 tables EVENT_COOLDOWNS_MS (per-event buckets: quest_completed 500, quest_chain_completed 1500, quest_failed 700, quest_chain_failed 1300 distinct, quest_chain_phase_completed 700, quest_chain_offered 6000 long, quest_chain_stalled 8000 long), EVENT_GAINS (offer chime 0.55 soft), EVENT_STINGER_LAYERS (quest_chain_completed -> boss_defeated 0.85 victory layer), EVENT_REASON_STINGERS ((quest_chain_failed, hero_captured) -> boss_intro at 10**(-6/20) = -6 dB dark sting replacing the beep), ALWAYS_AUDIBLE_EVENTS (quest feedback never fog-gated).",
+            "game/audio/audio_system.py (minimal dispatcher diff, flagged to Agent 03 for review): _emit_single_event resolves per-event cooldown buckets from EVENT_COOLDOWNS_MS (non-quest events keep sound-key buckets), applies EVENT_GAINS, swaps in the reason-keyed dark sting (which uses the boss_intro sound-key bucket so the quest_chain_failed bucket stays untouched), and layers the victory sting on real chain completions only (payload carries chain_id, as QuestChainSystem._emit always provides) honoring the shared boss_defeated bucket for same-beat dedup with a real boss kill; _is_audible_world_event exempts ALWAYS_AUDIBLE_EVENTS.",
+            "game/audio/EVENT_CONTRACT.md: new 'WK166: Quest saga cues' section with the full event->cue->channel->cooldown->gain table, mixer-discipline rules, asset-choice documentation (boss_defeated victory layer; boss_intro -6 dB dark sting; both kingdom_wk153 CC0, no new assets), pending-upstream note for quest_chain_stalled, and the deliberately-silent quest events list.",
+            "tests/test_wk166_quest_audio.py (new, 11 tests): contract rows + files exist + distinct buckets; failure buckets never cross-suppress; soft long-cooldown offer; stalled mapping activates from a plain string event; victory layer plays on reserved stinger channel 2 with ambient ducked -6 dB; bare synthetic completion keeps WK152 single-cue semantics; same-beat dedup with boss_defeated both orders; capture replaces beep with dark sting without consuming the chain-failure bucket; dark sting gain/duck on the mixer path; quest feedback bypasses the fog gate while ordinary world events stay gated; EventBus round-trip with real QuestChainSystem payload shape.",
+            "NO assets, NO tools/assets_manifest.json, NO assets/ATTRIBUTION.md changes: every cue reuses an existing validated file. Stings ride the existing stingers.py reserved channels and update_presentation poll - zero new per-frame work. All cooldowns wall-clock (WK129 rule); no sim clock, sim RNG or sim state touched."
+          ],
+          "files_touched": [
+            "game/audio/contract.py",
+            "game/audio/audio_system.py",
+            "game/audio/EVENT_CONTRACT.md",
+            "tests/test_wk166_quest_audio.py",
+            ".cursor/plans/evidence/wk166_14/wk166_quest_audio_mapping.md",
+            ".cursor/plans/evidence/wk166_14/wk166_quest_audio_focused.log",
+            ".cursor/plans/agent_logs/agent_14_SoundDirector_Audio.json"
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk166_quest_audio.py -q",
+              "exit_code": 0,
+              "result": "11 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk152_audio.py tests/test_wk153_audio.py tests/test_wk143_dragon_audio.py -q",
+              "exit_code": 0,
+              "result": "39 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk79_audio_split.py -q",
+              "exit_code": 0,
+              "result": "19 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest (all tests/*audio*.py) -q",
+              "exit_code": 0,
+              "result": "73 passed"
+            },
+            {
+              "command": "tools/validate_assets.py",
+              "status": "not_run",
+              "reason": "No assets, manifest or ATTRIBUTION changes this round; validator checks manifest-declared files, all of which are untouched."
+            },
+            {
+              "command": "tools/qa_smoke.py --quick",
+              "status": "delegated_pending",
+              "owner": "PM serializes the integrated quick gate per round prompt."
+            }
+          ],
+          "evidence": [
+            ".cursor/plans/evidence/wk166_14/wk166_quest_audio_mapping.md",
+            ".cursor/plans/evidence/wk166_14/wk166_quest_audio_focused.log"
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "quest_chain_stalled mapping is pending-upstream: if Agent 05's wk165 watchdog ships a different event-name string, update AUDIO_EVENT_MAP, EVENT_COOLDOWNS_MS and ALWAYS_AUDIBLE_EVENTS to match (noted in EVENT_CONTRACT.md).",
+            "Agent 03 review requested on the minimal _emit_single_event / _is_audible_world_event dispatcher diff (audio_system.py is Agent 03's implementation file; round prompt granted game/audio/**).",
+            "Audibility live-check is deferred to the Sovereign per the W0 precedent; device/gain/duck assertions are mechanics evidence, not a subjective listening approval.",
+            "Optional Build-B polish: synthesize a bespoke CC0 capture cue following the assets/audio/third_party/kingdom_wk153/ provenance pattern (then ATTRIBUTION + manifest + validate_assets mandatory).",
+            "Local fallback / no SDK receipt: this round ran as a local agent; no orchestrator receipt command was provided or executed, none fabricated. DO NOT COMMIT honored - no git actions performed."
+          ]
+        }
+      }
     }
   }
 }

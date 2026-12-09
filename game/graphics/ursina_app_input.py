@@ -97,11 +97,23 @@ def _engine_screen_pos_for_pointer(owner: "UrsinaApp") -> tuple[tuple[int, int],
     # so skip get_game_state / virtual_pointer_in_hud_chrome / floor raycast entirely.
     try:
         from ursina import camera as _cam
+        from ursina import window as _win
         _cam_wp = tuple(round(v, 4) for v in _cam.world_position)
         _cam_wr = tuple(round(v, 4) for v in _cam.world_rotation)
+        # WK156: the displayed LENS and surface dimensions are part of the
+        # projection — a stationary pointer during zoom easing, a resize, or a
+        # virtual-canvas change must invalidate (the old key omitted them).
+        _cam_fov = round(float(getattr(_cam, "fov", 0.0) or 0.0), 4)
+        _win_size = (int(_win.size[0]), int(_win.size[1])) if _win else None
     except Exception:
         _cam_wp = None
         _cam_wr = None
+        _cam_fov = None
+        _win_size = None
+    try:
+        _virt_size = (int(eng.screen.get_width()), int(eng.screen.get_height()))
+    except Exception:
+        _virt_size = None
     key = (
         (px, py),
         float(eng.zoom if eng.zoom else 1.0),
@@ -109,8 +121,18 @@ def _engine_screen_pos_for_pointer(owner: "UrsinaApp") -> tuple[tuple[int, int],
         float(getattr(eng, "camera_y", 0.0)),
         _cam_wp,
         _cam_wr,
+        _cam_fov,
+        _win_size,
+        _virt_size,
+        int(getattr(owner, "_camera_active_layer", 0) or 0),
         bool(getattr(eng, "paused", False)),
         bool(getattr(getattr(eng, "pause_menu", None), "visible", False)),
+        # Major HUD chrome that flips the ui/world verdict under a stationary
+        # pointer (cheap flags — NOT the per-frame HUD fingerprint, which would
+        # defeat the cache and reintroduce the per-frame get_game_state cost).
+        bool(getattr(getattr(eng, "building_panel", None), "visible", False)),
+        bool(getattr(getattr(eng, "build_catalog_panel", None), "visible", False)),
+        bool(getattr(getattr(eng, "building_list_panel", None), "visible", False)),
     )
     if key == owner._pointer_cache_key and owner._pointer_cache_result is not None:
         eng._ursina_pointer_world_sim = owner._pointer_cache_world_sim
@@ -235,7 +257,16 @@ def _handle_ursina_input(owner: "UrsinaApp", key: str) -> None:
             except Exception:
                 pass
         # Process click on next update() after motion, so BuildingMenu.preview_valid is current.
-        owner._pending_lmb = True
+        # WK156: queue (real input timestamp, pointer) per click — the old bool
+        # collapsed same-frame clicks and lost the timing double-click needs.
+        import time as _pytime
+
+        clicks = getattr(owner, "_pending_lmb_clicks", None)
+        if clicks is None:
+            clicks = []
+            owner._pending_lmb_clicks = clicks
+        if len(clicks) < 8:
+            clicks.append((_pytime.perf_counter(), vpos))
         return
     if key == "left mouse up":
         pos = _virtual_screen_pos(owner) if _sidebar_split_drag_active(owner) else owner._last_engine_screen_pos

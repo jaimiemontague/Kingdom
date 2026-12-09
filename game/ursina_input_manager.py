@@ -99,6 +99,10 @@ class UrsinaInputManager(InputManager):
         self._virtual_w = max(1, int(size[0]))
         self._virtual_h = max(1, int(size[1]))
 
+    def virtual_screen_size(self) -> tuple[int, int]:
+        """Current virtual HUD canvas size (the space ``get_mouse_pos`` maps into)."""
+        return (self._virtual_w, self._virtual_h)
+
     def queue_event(self, event: InputEvent):
         """Called by Ursina's input() hook to push events to the engine."""
         self._event_queue.append(event)
@@ -149,9 +153,42 @@ class UrsinaInputManager(InputManager):
         return bool(held_keys.get(ursina_key, 0))
 
     def is_mouse_focused(self) -> bool:
-        # Ursina doesn't have a direct "focused" bool that mirrors Pygame easily,
-        # but if the window is active it works.
-        return True
+        """True only while the native window is actually in the foreground.
+
+        WK156: the old ``return True`` stub made alt-tab/unfocused edge
+        scrolling possible (the pointer coordinates are clamped to the window
+        edge, so a lost-focus pointer looks permanently parked on an edge).
+        Falls back to True when no native window exists (headless/tests).
+        """
+        try:
+            from ursina import application
+
+            base = getattr(application, "base", None)
+            win = getattr(base, "win", None) if base is not None else None
+            if win is None:
+                return True
+            props = win.get_properties()
+            return bool(props.get_foreground())
+        except Exception:
+            return True
+
+    def pointer_in_window(self) -> bool:
+        """True only while the OS pointer is inside the native window.
+
+        ``get_mouse_pos`` clamps to the window edges, so this is the only
+        reliable "pointer actually present" signal for edge scrolling.
+        Falls back to True when no mouse watcher exists (headless/tests).
+        """
+        try:
+            from ursina import application
+
+            base = getattr(application, "base", None)
+            mw = getattr(base, "mouseWatcherNode", None) if base is not None else None
+            if mw is None:
+                return True
+            return bool(mw.hasMouse())
+        except Exception:
+            return True
 
     def get_key_mods(self) -> dict:
         return {

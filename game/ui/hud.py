@@ -32,6 +32,7 @@ from game.ui.hud_layout import (
 from game.ui.interior_view_panel import InteriorViewPanel
 from game.ui.inventory_panel import InventoryPanel
 from game.ui.micro_view_manager import MicroViewManager, ViewMode
+from game.ui.quest_journal_panel import QuestJournalPanel
 from game.ui.quest_tracker_overlay import QuestTrackerOverlay
 from game.ui.quest_view_panel import QuestViewPanel
 from game.ui.speed_control import SpeedControlBar
@@ -336,6 +337,8 @@ class HUD:
         # WK135: hero inventory window + watch-card Bag-button hit rect.
         self.inventory_panel = InventoryPanel(self.screen_width, self.screen_height)
         self._inventory_open_rect: pygame.Rect | None = None
+        # WK166: standalone Quest Journal (J hotkey; Active/Offered/Chronicle).
+        self.quest_journal = QuestJournalPanel(self.screen_width, self.screen_height)
         self._hero_menu_chat_rect: pygame.Rect | None = None
         self._hero_menu_hero_rect: pygame.Rect | None = None
         self._info_card = InfoCard()
@@ -395,6 +398,10 @@ class HUD:
     def _render_wave_toast(self, surface: pygame.Surface) -> None:
         from game.ui import hud_toasts
         return hud_toasts.render_wave_toast(self, surface)
+
+    def _render_quest_banner_lane(self, surface: pygame.Surface) -> None:
+        from game.ui import hud_toasts
+        return hud_toasts.render_quest_lane(self, surface)
 
     # ------------------------------------------------------------------
     # WK60 Feature 9: DEV MODE HUD label
@@ -702,17 +709,22 @@ class HUD:
                 ("Build:", (200, 200, 200)),
                 ("1 Warrior  2 Market  3 Ranger  4 Rogue  5 Wizard", COLOR_WHITE),
                 ("6 Blacksmith  7 Inn  8 Trading Post  9 Herald", COLOR_WHITE),
-                ("T Temple  U Guardhouse", COLOR_WHITE),
+                ("T Temple  U Guardhouse (2D view only)", COLOR_WHITE),
                 ("Actions:", (200, 200, 200)),
                 (f"H Hire hero: ${HERO_HIRE_COST} (a guild needs room)", COLOR_WHITE),
                 (f"B Choose bounty (${BOUNTY_REWARD_LOW}), then click map", COLOR_WHITE),
                 ("Shift/Ctrl+B: larger; Esc cancels free", COLOR_WHITE),
                 ("P Use potion (selected hero)", COLOR_WHITE),
                 ("N Go-To flag  I Hero inventory", COLOR_WHITE),
+                ("J Quest Journal (active/offered/history)", COLOR_WHITE),
                 ("[ Slower  ] Faster  ` Pause / resume", COLOR_WHITE),
                 ("View:", (200, 200, 200)),
                 ("Space center castle  ESC pause/cancel", COLOR_WHITE),
-                ("WASD pan  Wheel or +/- zoom  F1 debug  F2 perf", COLOR_WHITE),
+                ("WASD or screen edge: pan  Home reset cam", COLOR_WHITE),
+                ("Wheel, +/-, hold Q/E: zoom (at cursor)", COLOR_WHITE),
+                ("RMB drag orbit (L locks)  MMB drag pan", COLOR_WHITE),
+                ("Double-click hero: follow (pan cancels)", COLOR_WHITE),
+                ("U underground cam (3D)  F1 debug  F2 perf", COLOR_WHITE),
             ]
             height = pad * 2 + len(lines) * 16 + 6
             panel = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -871,6 +883,7 @@ class HUD:
         self.screen_width = int(screen_width)
         self.screen_height = int(screen_height)
         self.inventory_panel.on_resize(self.screen_width, self.screen_height)
+        self.quest_journal.on_resize(self.screen_width, self.screen_height)
 
     def render_messages(self, surface: pygame.Surface, left_rect: pygame.Rect | None = None) -> None:
         from game.ui import hud_messages
@@ -1083,6 +1096,10 @@ class HUD:
 
         show_left = selected_hero is not None or selected_peasant is not None or selected_enemy is not None
         self._render_wave_toast(surface)
+        # WK166: dedicated quest-banner lane — quest failures/stalls no longer
+        # wait behind a live wave toast (hud_toasts.render_quest_lane no-ops
+        # when the shared slot is free).
+        self._render_quest_banner_lane(surface)
         self.render_messages(surface, main_col if show_left else None)
 
         # POI discovery + interaction toasts (WK58/WK59)
@@ -1171,6 +1188,12 @@ class HUD:
                     self._cmdmode_hint_surf = hint_surf
                 surface.blit(hint_surf, (30, y + 10))
 
+        # WK166: Quest Journal modal (J). Rendered beneath the inventory window
+        # so the Bag stays topmost if both are somehow open.
+        if self.quest_journal.visible:
+            self.quest_journal.update_hover(cursor_pos)
+            self.quest_journal.render(surface, game_state)
+
         # WK135: hero inventory window (topmost HUD element; modal over the world).
         if self.inventory_panel.visible:
             inv_hero = self.inventory_panel.hero
@@ -1212,7 +1235,9 @@ class HUD:
     def handle_click(self, mouse_pos: tuple[int, int], game_state: dict) -> str | None:
         from game.ui.ui_feedback import play_ui_sound, state_audio
         action = self._handle_click(mouse_pos, game_state)
-        if action is not None and action not in ("placement_hint_click", "sidebar_split_drag", "inventory_click"):
+        if action is not None and action not in (
+            "placement_hint_click", "sidebar_split_drag", "inventory_click", "quest_journal_click",
+        ):
             play_ui_sound(state_audio(game_state))
         return action
 
@@ -1235,6 +1260,14 @@ class HUD:
         if self.inventory_panel.visible:
             self.inventory_panel.handle_click((x, y))
             return "inventory_click"
+
+        # WK166: Quest Journal is modal — it consumes every click while open.
+        # A hero click returns the select action (mouse.py completes selection).
+        if self.quest_journal.visible:
+            journal_action = self.quest_journal.handle_click((x, y), game_state)
+            if isinstance(journal_action, dict):
+                return journal_action
+            return "quest_journal_click"
 
         if (game_state.get("placing_bounty") and self._placing_banner_rect is not None
                 and self._placing_banner_rect.collidepoint((x, y))):

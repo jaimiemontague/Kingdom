@@ -73,6 +73,12 @@ def handle_keydown(ih: "InputHandler", event):
             _inv.close()
             return
 
+        # WK166: the Quest Journal closes next.
+        _qj = getattr(getattr(c, "hud", None), "quest_journal", None)
+        if _qj is not None and getattr(_qj, "visible", False):
+            _qj.close()
+            return
+
         # WK126-T9: the quest-create modal (Herald's Post) closes first.
         _bp = getattr(c, "building_panel", None)
         _qcp = getattr(_bp, "quest_create_panel", None) if _bp is not None else None
@@ -207,6 +213,12 @@ def handle_keydown(ih: "InputHandler", event):
                 hero = getattr(c, "selected_hero", None)
                 if hero is not None and hasattr(hero, "backpack"):
                     inv.open(hero)
+
+    elif event.key == 'j':
+        # WK166: toggle the Quest Journal (registered in the F3 help overlay).
+        qj = getattr(c.hud, "quest_journal", None)
+        if qj is not None:
+            qj.toggle()
 
     elif event.key == 'space':
         # Center view on castle and reset to starting zoom

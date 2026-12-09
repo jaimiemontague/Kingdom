@@ -43,6 +43,19 @@ class QuestTrackerItem:
     target_name: str
     target_position: tuple[float, float] | None
     kind: str = "chain"
+    # WK166: assigned hero + reward lines; stall reason (wk165 field, read by
+    # name with graceful absence — empty until the sim provides it).
+    hero_name: str = ""
+    reward_gold: int = 0
+    stall_reason: str = ""
+
+
+# WK166: a finished quest/chain card stays pinned on the tracker ~20 s.
+_FINISHED_PIN_MS = 20000
+_OUTCOME_COLORS = {
+    "completed": (120, 215, 120),
+    "failed": (235, 120, 120),
+}
 
 
 def _truncate(font: pygame.font.Font, text: str, max_px: int) -> str:
@@ -127,17 +140,26 @@ def active_quest_tracker_items(game_state: dict[str, Any]) -> tuple[QuestTracker
         ).strip()
         chain_id = str(getattr(chain, "chain_id", "") or "")
         chain_type = str(getattr(chain, "chain_type", "") or "quest_chain")
+        stall_reason = str(getattr(chain, "stall_reason", "") or "")
+        status_key = str(getattr(chain, "status", "") or "")
+        if not stall_reason and status_key == "stalled":
+            stall_reason = "stalled"
         items.append(
             QuestTrackerItem(
                 key=f"chain:{chain_type}:{chain_id}",
                 name=str(getattr(chain, "name", "") or chain_type.replace("_", " ").title()),
-                status=_status_label(str(getattr(chain, "status", "") or "")),
+                status=_status_label(status_key),
                 step_index=step_index,
                 step_count=step_count,
                 step_title=step_title,
                 target_name=target_name,
                 target_position=_target_position_from_phase(current_phase, chain),
                 kind="chain",
+                hero_name=QuestViewPanel._hero_name_from_id(
+                    game_state, getattr(chain, "assigned_hero_id", None)
+                ),
+                reward_gold=int(QuestViewPanel._chain_reward_gold(game_state, chain) or 0),
+                stall_reason=stall_reason,
             )
         )
 
@@ -163,6 +185,10 @@ def active_quest_tracker_items(game_state: dict[str, Any]) -> tuple[QuestTracker
                 target_name=target_name,
                 target_position=_target_position_from_object(getattr(quest, "target", None)),
                 kind="quest",
+                hero_name="" if getattr(quest, "is_open", False)
+                else str(getattr(quest, "accepted_by_name", "") or ""),
+                reward_gold=int(getattr(quest, "reward", 0) or 0),
+                stall_reason=str(getattr(quest, "stall_reason", "") or ""),
             )
         )
 
@@ -190,6 +216,29 @@ class QuestTrackerOverlay:
         self.close_rect: pygame.Rect | None = None
         self.reopen_rect: pygame.Rect | None = None
         self._last_primary_key: str = ""
+        # WK166: finished quest cards pinned ~20 s with outcome color (pushed by
+        # hud_notifications on quest/chain completed/failed events).
+        self._finished: list[dict] = []
+
+    def push_finished(self, name: str, outcome: str, reward_gold: int = 0,
+                      hero_name: str = "", reason: str = "") -> None:
+        outcome_key = "completed" if str(outcome).lower() == "completed" else "failed"
+        entry = {
+            "name": str(name or "Quest"),
+            "outcome": outcome_key,
+            "reward_gold": int(reward_gold or 0),
+            "hero_name": str(hero_name or ""),
+            "reason": str(reason or ""),
+            "until_ms": pygame.time.get_ticks() + _FINISHED_PIN_MS,
+        }
+        self._finished = [f for f in self._finished if f["name"] != entry["name"]]
+        self._finished.append(entry)
+        del self._finished[:-3]  # at most 3 pinned finished cards
+
+    def _live_finished(self) -> list[dict]:
+        now = pygame.time.get_ticks()
+        self._finished = [f for f in self._finished if f["until_ms"] > now]
+        return self._finished
 
     def active_hit_rect(self) -> pygame.Rect | None:
         if self.mode == "hidden":
@@ -260,12 +309,13 @@ class QuestTrackerOverlay:
         self.reopen_rect = None
 
         items = active_quest_tracker_items(game_state)
-        if not items:
+        finished = self._live_finished()
+        if not items and not finished:
             self._last_primary_key = ""
             return
 
-        primary = items[0]
-        if primary.key != self._last_primary_key:
+        primary = items[0] if items else None
+        if primary is not None and primary.key != self._last_primary_key:
             self._last_primary_key = primary.key
             if self.mode == "hidden":
                 self.mode = "expanded"
@@ -275,16 +325,20 @@ class QuestTrackerOverlay:
         y = int(top_rect.bottom + 10 + self._boss_offset_y(game_state))
         max_w = min(430, max(180, surface.get_width() - margin * 2))
 
-        if self.mode == "hidden":
+        if self.mode == "hidden" and primary is not None:
             font = self.theme.font_small
             rect = self._draw_line(surface, font, "Quests", right_x, y, (170, 175, 190), max_w)
             self.reopen_rect = rect.inflate(14, 10)
+            # WK166: pinned finished cards stay visible even while hidden.
+            yy = rect.bottom + 4
+            for card in finished:
+                yy = self._draw_finished_card(surface, card, right_x, yy, max_w) + 2
             return
 
         lines: list[tuple[pygame.font.Font, str, tuple[int, int, int]]] = []
-        if self.mode == "compact":
+        if primary is not None and self.mode == "compact":
             lines.append((self.theme.font_body, f"Quest: {primary.name}", (235, 220, 150)))
-        else:
+        elif primary is not None:
             lines.append((self.theme.font_body, f"Quest: {primary.name}", (235, 220, 150)))
             lines.append(
                 (
@@ -293,9 +347,22 @@ class QuestTrackerOverlay:
                     (225, 230, 235),
                 )
             )
+            # WK166: assigned hero + reward are visible outside the modal.
+            lines.append(
+                (
+                    self.theme.font_small,
+                    f"Hero: {primary.hero_name}" if primary.hero_name else "Hero: Unassigned",
+                    (170, 205, 235) if primary.hero_name else (170, 175, 190),
+                )
+            )
+            if primary.reward_gold > 0:
+                lines.append((self.theme.font_small, f"Reward: ${primary.reward_gold}", (225, 200, 120)))
             if primary.target_name:
                 lines.append((self.theme.font_small, f"Target: {primary.target_name}", (195, 210, 210)))
             lines.append((self.theme.font_small, f"Status: {primary.status}", (190, 195, 210)))
+            if primary.stall_reason:
+                stall = primary.stall_reason.replace("_", " ")
+                lines.append((self.theme.font_small, f"STALLED: {stall}", (255, 176, 86)))
             if len(items) > 1:
                 lines.append((self.theme.font_small, f"+{len(items) - 1} more active", (170, 175, 190)))
 
@@ -306,30 +373,61 @@ class QuestTrackerOverlay:
             drawn.append(self._draw_line(surface, font, text, text_right_x, yy, color, max_w - 44))
             yy += int(font.get_height()) + 2
 
-        control_font = self.theme.font_small
-        toggle_text = "-" if self.mode == "expanded" else "+"
-        close_text = "X"
-        close_surf = TextLabel.get_surface(control_font, close_text, (220, 180, 180))
-        toggle_surf = TextLabel.get_surface(control_font, toggle_text, (210, 210, 225))
-        cy = y
-        close_x = right_x - close_surf.get_width()
-        toggle_x = close_x - 16 - toggle_surf.get_width()
-        for text, color, x in (
-            (toggle_text, (210, 210, 225), toggle_x),
-            (close_text, (220, 180, 180), close_x),
-        ):
-            shadow = TextLabel.get_surface(control_font, text, (10, 12, 18))
-            surf = TextLabel.get_surface(control_font, text, color)
-            surface.blit(shadow, (x + 1, cy + 1))
-            surface.blit(surf, (x, cy))
+        # WK166: finished cards pinned ~20 s with outcome color.
+        for card in finished:
+            rect = self._draw_finished_card(surface, card, text_right_x, yy + 2, max_w - 44)
+            drawn.append(rect)
+            yy = rect.bottom + 2
 
-        self.toggle_rect = pygame.Rect(toggle_x - 5, cy - 5, toggle_surf.get_width() + 10, toggle_surf.get_height() + 10)
-        self.close_rect = pygame.Rect(close_x - 5, cy - 5, close_surf.get_width() + 10, close_surf.get_height() + 10)
+        if primary is not None:
+            control_font = self.theme.font_small
+            toggle_text = "-" if self.mode == "expanded" else "+"
+            close_text = "X"
+            close_surf = TextLabel.get_surface(control_font, close_text, (220, 180, 180))
+            toggle_surf = TextLabel.get_surface(control_font, toggle_text, (210, 210, 225))
+            cy = y
+            close_x = right_x - close_surf.get_width()
+            toggle_x = close_x - 16 - toggle_surf.get_width()
+            for text, color, x in (
+                (toggle_text, (210, 210, 225), toggle_x),
+                (close_text, (220, 180, 180), close_x),
+            ):
+                shadow = TextLabel.get_surface(control_font, text, (10, 12, 18))
+                surf = TextLabel.get_surface(control_font, text, color)
+                surface.blit(shadow, (x + 1, cy + 1))
+                surface.blit(surf, (x, cy))
+
+            self.toggle_rect = pygame.Rect(toggle_x - 5, cy - 5, toggle_surf.get_width() + 10, toggle_surf.get_height() + 10)
+            self.close_rect = pygame.Rect(close_x - 5, cy - 5, close_surf.get_width() + 10, close_surf.get_height() + 10)
 
         if drawn:
             union = drawn[0].copy()
             for rect in drawn[1:]:
                 union.union_ip(rect)
-            union.union_ip(self.toggle_rect)
-            union.union_ip(self.close_rect)
+            if self.toggle_rect is not None:
+                union.union_ip(self.toggle_rect)
+            if self.close_rect is not None:
+                union.union_ip(self.close_rect)
             self.hit_rect = union.inflate(12, 8)
+
+    def _draw_finished_card(
+        self,
+        surface: pygame.Surface,
+        card: dict,
+        right_x: int,
+        y: int,
+        max_w: int,
+    ) -> pygame.Rect:
+        color = _OUTCOME_COLORS.get(card["outcome"], (200, 200, 210))
+        verb = "completed" if card["outcome"] == "completed" else "failed"
+        bits = [f"{card['name']} {verb}"]
+        if card["hero_name"]:
+            bits.append(card["hero_name"])
+        if card["outcome"] == "completed" and card["reward_gold"] > 0:
+            bits.append(f"+${card['reward_gold']}")
+        elif card["reason"]:
+            bits.append(card["reason"])
+        rect = self._draw_line(
+            surface, self.theme.font_small, " - ".join(bits), right_x, y, color, max_w
+        )
+        return rect

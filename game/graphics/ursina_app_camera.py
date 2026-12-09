@@ -1,6 +1,17 @@
 """WK113: camera-control cluster extracted from ursina_app.py (owner-arg pure-move,
 WK87-92/WK104-105 pattern). UrsinaApp keeps thin delegating wrappers; these functions
-take the app instance as ``owner``. Byte-faithful move — no behavior change."""
+take the app instance as ``owner``. Byte-faithful move — no behavior change.
+
+WK156 / W4 (Agent 09): adds the single pre-render camera phase
+(``update_camera_rig``) — one yaw-relative pan path for WASD + edge scrolling
+(FOV-scaled speed, ~120 ms velocity damping, 50 ms max input delta, map
+bounds), the requested-vs-displayed zoom split with cursor-anchored easing,
+the ~250 ms focus glide, and double-click hero follow. The EditorCamera's
+autonomous post-frame update (the second movement owner — RMB orbit / MMB pan
+/ dolly ran AFTER renderer culling) is disabled via ``ignore`` and driven
+exactly once per render frame here, pre-cull, so culling/LOD always see this
+frame's camera. Pure math/state lives in ``ursina_app_camera_math`` (headless).
+"""
 from __future__ import annotations
 
 import math
@@ -8,12 +19,17 @@ import os
 from typing import TYPE_CHECKING
 
 import config
-from ursina import EditorCamera, Vec2, Vec3, camera
+from ursina import EditorCamera, Vec2, Vec3, camera, held_keys, mouse
 
+from game.graphics import ursina_app_camera_math as cam_math
 from game.graphics.ursina_renderer import SCALE, sim_px_to_world_xz
 
 if TYPE_CHECKING:  # avoid a runtime import cycle; UrsinaApp imports THIS module (lazily)
     from game.graphics.ursina_app import UrsinaApp  # noqa: F401
+
+# WK156: cursor-anchored zoom — ignore absurd near-horizon floor-ray deltas
+# (bounded fallback per the W4 seam map; the pivot never teleports off-map).
+ZOOM_ANCHOR_MAX_SHIFT_WU: float = 50.0
 
 # WK57/58: Zone-specific fog color hints
 _ZONE_FOG_COLORS: dict[str, tuple[float, float, float]] = {
@@ -143,6 +159,7 @@ def _setup_ursina_camera_for_castle(owner: "UrsinaApp") -> None:
             'cam_world_position': Vec3(camera.world_position),
         }
         owner._camera_orbit_locked = False
+        _ensure_camera_feel_state(owner, reset=True)
         return
 
     target = Vec3(cx, 0.0, cz)
@@ -200,6 +217,12 @@ def _setup_ursina_camera_for_castle(owner: "UrsinaApp") -> None:
         pass
     ec.target_z = camera.z
     owner._editor_camera = ec
+    # WK156: ONE camera owner per frame. ``ignore=True`` removes EditorCamera
+    # from ursina's post-run_frame entity update AND input dispatch: its RMB
+    # orbit / MMB pan / z-lerp now run via the managed ``ec.update()`` call in
+    # ``update_camera_rig`` (pre-cull), and its undocumented shift+P / shift+F /
+    # alt+F shortcuts (competing orthographic-FOV/focus writes) are retired.
+    ec.ignore = True
     owner._default_cam_state = {
         'ec_position': Vec3(ec.position),
         'ec_rotation': Vec3(ec.rotation),
@@ -208,14 +231,35 @@ def _setup_ursina_camera_for_castle(owner: "UrsinaApp") -> None:
         'target_z': ec.target_z,
     }
     owner._camera_orbit_locked = False
+    _ensure_camera_feel_state(owner, reset=True)
 
 
 def _recenter_editor_camera_to_sim_xy(owner: "UrsinaApp", sim_x: float, sim_y: float) -> None:
-    """WK51: move EditorCamera pivot to follow recall / camera snap (sim pixel coords)."""
+    """WK51: move EditorCamera pivot to follow recall / camera snap (sim pixel coords).
+
+    WK156: ordinary focus (Space / pinned recall / castle focus) now requests a
+    ~250 ms bounded glide from the CURRENT displayed pivot instead of a snap;
+    repeated focus restarts from the current pose. Focus cancels any active
+    follow and stale pan velocity. ``KINGDOM_URSINA_FOCUS_SNAP=1`` restores the
+    instant snap (deterministic capture tooling).
+    """
     wx, wz = sim_px_to_world_xz(float(sim_x), float(sim_y))
     ec = getattr(owner, "_editor_camera", None)
-    if ec is not None:
-        ec.position = Vec3(wx, 0.0, wz)
+    if ec is None:
+        return
+    _ensure_camera_feel_state(owner)
+    owner._cam_follow.clear()
+    owner._cam_pan_vel = (0.0, 0.0)
+    min_x, max_x, min_z, max_z = owner._cam_world_bounds
+    tx = max(min_x, min(max_x, wx))
+    tz = max(min_z, min(max_z, wz))
+    if os.environ.get("KINGDOM_URSINA_FOCUS_SNAP", "").strip() == "1":
+        owner._cam_focus_glide = None
+        ec.position = Vec3(tx, 0.0, tz)
+        return
+    owner._cam_focus_glide = cam_math.FocusGlide(
+        start_x=float(ec.x), start_z=float(ec.z), target_x=tx, target_z=tz
+    )
 
 
 def _reset_camera_to_default(owner: "UrsinaApp") -> None:
@@ -249,6 +293,21 @@ def _reset_camera_to_default(owner: "UrsinaApp") -> None:
 
     owner.engine.zoom = float(getattr(owner.engine, 'default_zoom', 1.0))
     _sync_ursina_camera_fov_from_zoom(owner)
+
+    # WK156: Home is an explicit SNAP — clear pan velocity, focus glide,
+    # follow, double-click state, hover, and snap displayed zoom to the
+    # requested default so no stale ease/target returns next frame.
+    _ensure_camera_feel_state(owner)
+    owner._cam_pan_vel = (0.0, 0.0)
+    owner._cam_focus_glide = None
+    owner._cam_follow.clear()
+    owner._cam_dclick.reset()
+    owner._cam_displayed_zoom = float(owner.engine.zoom or 1.0)
+    try:
+        from game.graphics import ursina_app_hover
+        ursina_app_hover.clear_hover(owner)
+    except Exception:
+        pass
 
     hud = getattr(owner.engine, 'hud', None)
     if hud:
@@ -383,3 +442,386 @@ def begin_camera_surface_transition(owner: "UrsinaApp") -> None:
     owner._camera_transition_speed = UNDERGROUND_CAMERA_TRANSITION_SPEED
     owner._camera_transitioning = True
     owner._camera_active_layer = 0
+
+
+# ---------------------------------------------------------------------------
+# WK156 / W4: single pre-render camera phase
+# ---------------------------------------------------------------------------
+
+def _ensure_camera_feel_state(owner, reset: bool = False) -> None:
+    """Lazily create (or reset) the W4 camera-feel presentation state."""
+    if reset or not hasattr(owner, "_cam_follow"):
+        owner._cam_pan_vel = (0.0, 0.0)
+        owner._cam_focus_glide = None
+        owner._cam_follow = cam_math.FollowState()
+        owner._cam_dclick = cam_math.DoubleClickTracker()
+        owner._cam_displayed_zoom = float(getattr(owner.engine, "zoom", 1.0) or 1.0)
+        owner._cam_world_bounds = cam_math.map_world_bounds()
+        owner._cam_zoom_bounds = cam_math.effective_zoom_bounds(
+            float(getattr(owner, "_ursina_reference_fov", 42.0)),
+            float(getattr(owner.engine, "default_zoom", 1.0) or 1.0),
+            float(config.ZOOM_MIN),
+            float(config.ZOOM_MAX),
+        )
+
+
+def _chat_active(eng) -> bool:
+    if getattr(eng, "_command_mode", False):
+        return True
+    cp = getattr(getattr(eng, "hud", None), "_chat_panel", None)
+    return cp is not None and getattr(cp, "is_active", lambda: False)()
+
+
+def _modal_overlay_visible(eng) -> bool:
+    hud = getattr(eng, "hud", None)
+    if hud is None:
+        return False
+    mc = getattr(hud, "memorial_card", None)
+    bio = getattr(hud, "building_interior_overlay", None)
+    return bool(getattr(mc, "visible", False)) or bool(getattr(bio, "visible", False))
+
+
+def _presentation_session_id(eng):
+    bridge = getattr(eng, "_combat_presentation", None)
+    return getattr(bridge, "session_id", None) if bridge is not None else None
+
+
+def _follow_displayed_xz(owner, hero_id: str) -> tuple[float, float] | None:
+    """The followed hero's DISPLAYED ground XZ from the renderer's bounded feed."""
+    renderer = getattr(owner, "renderer", None)
+    iur = getattr(renderer, "_instanced_unit_renderer", None)
+    for kind, dto, pos in getattr(iur, "label_sources", ()) or ():
+        if kind == "hero" and str(getattr(dto, "entity_id", "")) == hero_id:
+            return float(pos[0]), float(pos[2])
+    return None
+
+
+def _resolve_follow_target(owner, eng, follow) -> tuple[float, float] | None:
+    """Live hero + session revalidation; None clears follow (death/removal/session)."""
+    if follow.session_id != _presentation_session_id(eng):
+        return None
+    finder = getattr(eng, "_find_hero_by_id", None)
+    hero = finder(follow.hero_id) if callable(finder) else None
+    if hero is None or not getattr(hero, "is_alive", False):
+        return None
+    if int(getattr(hero, "hp", 0) or 0) <= 0:
+        return None
+    shown = _follow_displayed_xz(owner, follow.hero_id)
+    if shown is not None:
+        return shown
+    # Legacy render path / hero inside a building: fall back to the sim pose
+    # converted to world — never interpolate the authoritative unit position.
+    return sim_px_to_world_xz(float(getattr(hero, "x", 0.0)), float(getattr(hero, "y", 0.0)))
+
+
+def update_camera_rig(owner: "UrsinaApp", dt) -> None:
+    """WK156: the ONE camera update per render frame, before renderer culling/LOD.
+
+    Order: managed EditorCamera update (RMB orbit / MMB pan, pre-cull) →
+    double-click follow recognition (real input timestamps from this tick's
+    picks) → shared yaw-relative pan (WASD + edge, damped, dt-clamped) → focus
+    glide / follow tracking → requested-zoom clamp + displayed-zoom easing with
+    cursor anchoring → map-bounds pivot clamp → underground transition lerp →
+    terrain clamp → pinned-hero layer auto-follow → target_z/layer/zone-fog
+    publication → hover. Runs every render frame even with zero sim ticks, and
+    while the sim is paused (camera is presentation; sim clocks stay frozen).
+    """
+    eng = owner.engine
+    _ensure_camera_feel_state(owner)
+    cdt = cam_math.clamp_dt(dt)
+
+    ec = getattr(owner, "_editor_camera", None)
+    pause_menu_visible = bool(getattr(getattr(eng, "pause_menu", None), "visible", False))
+    modal = _modal_overlay_visible(eng)
+    chat = _chat_active(eng)
+    im = owner.input_manager
+
+    # (a) Managed EditorCamera update: pre-render RMB orbit / MMB drag-pan /
+    # z-lerp. Its autonomous post-frame update is disabled (ignore=True) so
+    # this is the only lens/pose writer; menus/modal capture freeze it.
+    if ec is not None:
+        if not getattr(ec, "ignore", False):
+            ec.ignore = True  # survive on_enable re-runs — never two owners
+        if not (pause_menu_visible or modal):
+            try:
+                ec.update()
+            except Exception:
+                pass
+
+    # (b) Double-click follow recognition — drain this tick's hero screen-pick
+    # events (paired with their REAL input-callback timestamps + pointer).
+    follow = owner._cam_follow
+    try:
+        from game.graphics.ursina_pick import clear_pending_clicks, drain_hero_pick_events
+
+        for hero_id, t_click, vpos in drain_hero_pick_events():
+            if owner._cam_dclick.feed(hero_id, t_click, vpos):
+                follow.begin(hero_id, _presentation_session_id(eng))
+                owner._cam_focus_glide = None
+                owner._cam_pan_vel = (0.0, 0.0)
+                hud = getattr(eng, "hud", None)
+                if hud:
+                    hud.add_message("Camera: following hero (pan to cancel)", (100, 200, 255))
+        clear_pending_clicks()  # unconsumed metas never pair with a later click
+    except Exception:
+        pass
+
+    # (c) Zoom request: held Q/E (same multiplicative step + gating as pre-W4),
+    # then clamp the REQUEST to the effective 3D limits so no wheel steps
+    # accumulate dead behind the FOV 8..95 clamp.
+    hk = held_keys
+    allow_zoom = (
+        not getattr(eng, "paused", False)
+        and not pause_menu_visible
+        and not chat
+    )
+    if allow_zoom:
+        zstep = float(config.ZOOM_STEP)
+        rate = 3.0 * float(dt or 0.0)  # ~3 UI zoom steps/sec while held (pre-W4 feel)
+        if hk.get("e", 0):
+            eng.zoom_by(zstep**rate)
+        if hk.get("q", 0):
+            eng.zoom_by(zstep ** (-rate))
+    lo, hi = owner._cam_zoom_bounds
+    requested = cam_math.clamp_zoom_request(float(eng.zoom or 1.0), lo, hi)
+    if requested != float(eng.zoom or 1.0):
+        eng.zoom = requested  # engine.zoom stays the requested zoom (clamped)
+
+    # (d) Shared pan input: keyboard + edge scrolling, one yaw-relative path.
+    orbiting = False
+    try:
+        orbiting = bool(getattr(mouse, "right", False)) and not getattr(
+            owner, "_camera_orbit_locked", False
+        )
+    except Exception:
+        orbiting = False
+    keys_blocked = chat or pause_menu_visible or modal
+    kx = kz = 0.0
+    if not keys_blocked and not orbiting:
+        kx = (1.0 if hk["d"] else 0.0) - (1.0 if hk["a"] else 0.0)
+        kz = (1.0 if hk["w"] else 0.0) - (1.0 if hk["s"] else 0.0)
+    ex = ez = 0.0
+    cache = getattr(owner, "_pointer_cache_result", None)
+    pointer_kind = str(cache[1]) if cache else ""
+    try:
+        edge_allowed = cam_math.edge_scroll_allowed(
+            window_focused=im.is_mouse_focused(),
+            pointer_inside_window=im.pointer_in_window(),
+            pointer_kind=pointer_kind,
+            pause_menu_visible=pause_menu_visible,
+            modal_overlay_visible=modal,
+            chat_active=chat,
+            sidebar_drag_active=bool(owner._sidebar_split_drag_active()),
+        )
+    except Exception:
+        edge_allowed = False
+    if edge_allowed:
+        px, py = im.get_mouse_pos()
+        vw, vh = im.virtual_screen_size()
+        ex, ez = cam_math.edge_scroll_vector(px, py, vw, vh)
+    ix, iz = cam_math.combine_pan_input(kx, kz, ex, ez)
+
+    # Any intentional manual pan — keys, edge, MMB drag, or RMB+WASD/QE flight —
+    # cancels follow and an in-flight focus glide immediately (even held
+    # against a map bound: the INPUT is the intent, not the movement).
+    mmb = False
+    try:
+        mmb = bool(getattr(mouse, "middle", False))
+    except Exception:
+        mmb = False
+    rmb_flight = orbiting and bool(
+        hk["w"] or hk["a"] or hk["s"] or hk["d"] or hk.get("q", 0) or hk.get("e", 0)
+    )
+    if ix != 0.0 or iz != 0.0 or mmb or rmb_flight:
+        if follow.active:
+            follow.clear()
+            hud = getattr(eng, "hud", None)
+            if hud:
+                hud.add_message("Camera: follow canceled", (100, 200, 255))
+        owner._cam_focus_glide = None
+
+    # (e) Integrate the damped pan velocity on the floor pivot.
+    pivot = ec if ec is not None else camera
+    yaw = float(getattr(pivot, "rotation_y", 0.0) or 0.0)
+    ref_fov = float(getattr(owner, "_ursina_reference_fov", 42.0))
+    disp_fov = float(getattr(camera, "fov", ref_fov) or ref_fov)
+    desired = cam_math.desired_pan_velocity(ix, iz, yaw, disp_fov, ref_fov)
+    vel = cam_math.step_velocity(owner._cam_pan_vel, desired, cdt)
+    if desired == (0.0, 0.0) and math.hypot(vel[0], vel[1]) < 0.05:
+        vel = (0.0, 0.0)  # settle (<0.001 wu/frame): keeps the pointer cache warm
+    if vel != (0.0, 0.0):
+        pivot.x += vel[0] * cdt
+        pivot.z += vel[1] * cdt
+    owner._cam_pan_vel = vel
+
+    # (f) Focus glide (~250 ms smoothstep; ordinary Space/recall/castle focus).
+    glide = owner._cam_focus_glide
+    if glide is not None:
+        gx, gz, done = glide.step(cdt)
+        pivot.x = gx
+        pivot.z = gz
+        if done:
+            owner._cam_focus_glide = None
+
+    # (g) Follow tracking: displayed hero ground pose, camera-side easing only.
+    if follow.active:
+        target = _resolve_follow_target(owner, eng, follow)
+        if target is None:
+            follow.clear()  # death / removal / session change
+        else:
+            tx, tz, snapped = follow.update_target(target[0], target[1])
+            if snapped:
+                # W2 relocation / W3 motion-epoch jump: re-anchor immediately,
+                # never chase the stale coordinate.
+                pivot.x = tx
+                pivot.z = tz
+                owner._cam_pan_vel = (0.0, 0.0)
+            else:
+                k = cam_math.exp_blend(cdt, cam_math.FOLLOW_TRACK_TAU_SEC)
+                pivot.x += (tx - pivot.x) * k
+                pivot.z += (tz - pivot.z) * k
+
+    # (h) Displayed-zoom easing + FOV + cursor-anchored zoom.
+    displayed = float(getattr(owner, "_cam_displayed_zoom", requested) or requested)
+    new_disp = cam_math.step_displayed_zoom(displayed, requested, cdt)
+    if new_disp != displayed or abs(
+        cam_math.fov_for_zoom(new_disp, float(getattr(eng, "default_zoom", 1.0) or 1.0), ref_fov)
+        - disp_fov
+    ) > 1e-6:
+        new_fov = cam_math.fov_for_zoom(
+            new_disp, float(getattr(eng, "default_zoom", 1.0) or 1.0), ref_fov
+        )
+        anchor_ok = (
+            pointer_kind == "world"
+            and not pause_menu_visible
+            and not modal
+            and owner._cam_focus_glide is None
+            and not follow.active
+            and int(getattr(owner, "_camera_active_layer", 0)) == 0
+            and not bool(getattr(owner, "_camera_transitioning", False))
+        )
+        if anchor_ok:
+            try:
+                anchor_ok = bool(im.is_mouse_focused()) and bool(im.pointer_in_window())
+            except Exception:
+                anchor_ok = False
+        if anchor_ok:
+            # Bounded fallback (seam map 4): a no-hit/near-horizon ray, a
+            # missing lens, or an absurd delta leaves the zoom un-anchored but
+            # NEVER aborts the camera phase or teleports the pivot.
+            try:
+                from game.graphics.ursina_pick import pick_world_xz_on_floor_y0
+
+                pre = pick_world_xz_on_floor_y0()
+                camera.fov = new_fov
+                post = pick_world_xz_on_floor_y0()
+                if pre is not None and post is not None:
+                    ddx = pre[0] - post[0]
+                    ddz = pre[1] - post[1]
+                    if (
+                        math.isfinite(ddx)
+                        and math.isfinite(ddz)
+                        and math.hypot(ddx, ddz) <= ZOOM_ANCHOR_MAX_SHIFT_WU
+                    ):
+                        pivot.x += ddx
+                        pivot.z += ddz
+            except Exception:
+                camera.fov = new_fov
+        else:
+            camera.fov = new_fov
+    owner._cam_displayed_zoom = new_disp
+
+    # (i) Map-bounds pivot clamp + sticky-overshoot velocity clear.
+    cx, cz, cvx, cvz = cam_math.clamp_pivot_and_velocity(
+        float(pivot.x), float(pivot.z), owner._cam_pan_vel[0], owner._cam_pan_vel[1],
+        owner._cam_world_bounds,
+    )
+    if cx != float(pivot.x):
+        pivot.x = cx
+    if cz != float(pivot.z):
+        pivot.z = cz
+    owner._cam_pan_vel = (cvx, cvz)
+
+    # (j) WK57 Wave 3: camera layer transition lerp — smooth descent/ascent
+    # between surface and underground. Runs before terrain clamp so we can
+    # override the clamp during underground transitions. (Moved pre-render.)
+    if owner._camera_transitioning and owner._camera_transition_target_y is not None:
+        dy = owner._camera_transition_target_y - camera.y
+        if abs(dy) < 0.5:
+            camera.y = owner._camera_transition_target_y
+            owner._camera_transitioning = False
+            owner._camera_transition_target_y = None
+        else:
+            step = owner._camera_transition_speed * float(dt or 0.0)
+            camera.y += step if dy > 0 else -step
+
+    # (k) WK53 R3 camera terrain clamp (surface layer only — unchanged logic).
+    if not owner._camera_transitioning and owner._camera_active_layer == 0:
+        try:
+            from game.graphics.terrain_height import get_terrain_height, is_initialized as _terrain_ok
+            if _terrain_ok():
+                cam_wx = float(camera.world_position.x)
+                cam_wz = float(camera.world_position.z)
+                ground_y = get_terrain_height(cam_wx, cam_wz)
+                min_cam_y = ground_y + 1.0  # offset above ground for comfortable feel
+                if float(camera.world_position.y) < min_cam_y:
+                    camera.world_position = Vec3(cam_wx, min_cam_y, cam_wz)
+        except Exception:
+            pass
+
+    # (l) WK57 Wave 4: auto-follow the PINNED hero across layer changes
+    # (distinct from double-click follow; unchanged logic, moved pre-render).
+    if not owner._camera_transitioning:
+        try:
+            _hud = getattr(eng, 'hud', None)
+            _ps = getattr(_hud, '_pin_slot', None) if _hud else None
+            _ph_id = getattr(_ps, 'hero_id', None) if _ps else None
+            if _ph_id is not None:
+                _ph = eng._find_hero_by_id(_ph_id)
+                _ph_layer = getattr(_ph, 'layer', 0) if _ph is not None else 0
+                _prev_layer = owner._hero_follow_last_layer
+                if _prev_layer is not None and _ph_layer != _prev_layer:
+                    if _ph_layer == -1 and owner._camera_active_layer == 0:
+                        # Hero entered underground — follow
+                        from config import UNDERGROUND_DEPTH
+                        owner.begin_camera_underground_transition(-(UNDERGROUND_DEPTH - 3.0))
+                        print("Camera: Auto-follow underground", flush=True)
+                        if _hud:
+                            _hud.add_message("Camera: Following hero underground", (100, 200, 255))
+                    elif _ph_layer == 0 and owner._camera_active_layer == -1:
+                        # Hero returned to surface — follow
+                        owner.begin_camera_surface_transition()
+                        print("Camera: Auto-follow surface", flush=True)
+                        if _hud:
+                            _hud.add_message("Camera: Following hero to surface", (100, 200, 255))
+                owner._hero_follow_last_layer = _ph_layer
+            else:
+                owner._hero_follow_last_layer = None
+        except Exception:
+            pass
+
+    # (m) Keep the EditorCamera dolly target aligned AFTER every pose write —
+    # zoom is FOV-driven from engine.zoom, not trackball dolly, and capturing
+    # target_z post-clamp stops the old lerp-back fight with the terrain clamp.
+    if ec is not None:
+        ec.target_z = camera.z
+
+    # (n) Publish the camera layer for renderer visibility + zone fog color.
+    _renderer = getattr(owner, 'renderer', None)
+    if _renderer is not None:
+        _renderer._camera_active_layer = owner._camera_active_layer
+    try:
+        update_zone_fog_color(
+            owner,
+            float(camera.world_position.x),
+            float(camera.world_position.z),
+        )
+    except Exception:
+        pass
+
+    # (o) Pointer-change-gated hover (shares the pick geometry/eligibility).
+    try:
+        from game.graphics import ursina_app_hover
+        ursina_app_hover.update_hover(owner)
+    except Exception:
+        pass

@@ -52,8 +52,16 @@ def on_wave_cleared(hud: "HUD", event: dict) -> None:
 
 
 def render_wave_toast(hud: "HUD", surface: pygame.Surface) -> None:
-    """Render the wave event toast banner (centered, top-center area)."""
+    """Render the wave event toast banner (centered, top-center area).
+
+    WK166 lane note: when NO wave toast is live, the shared slot shows the next
+    quest/lifecycle banner exactly as before (wk152 contract). While a wave
+    toast IS live, quest banners no longer wait behind it — HUD.render calls
+    :func:`render_quest_lane` right after this, which draws the current quest
+    banner in its own dedicated slot directly below the wave toast.
+    """
     hud._toast_banner_height = 0
+    hud._wave_banner_live = False
     now = pygame.time.get_ticks()
     elapsed = now - hud._wave_toast_start_ms
     deadline = hud._wave_toast_countdown_end_ms
@@ -75,6 +83,8 @@ def render_wave_toast(hud: "HUD", surface: pygame.Surface) -> None:
         elapsed = now - notification["started_ms"]
         duration = notification["duration_ms"]
         deadline = 0
+    else:
+        hud._wave_banner_live = True
     alpha = 255
     fade_ms = 400
     if elapsed < fade_ms:
@@ -85,11 +95,41 @@ def render_wave_toast(hud: "HUD", surface: pygame.Surface) -> None:
     _draw_banner(hud, surface, display_text, color, alpha)
 
 
-def _draw_banner(hud, surface, text, color, alpha):
+def render_quest_lane(hud: "HUD", surface: pygame.Surface) -> None:
+    """WK166 (audit #9): dedicated quest-banner lane below a live wave toast.
+
+    Only draws while the shared slot is occupied by a wave toast; otherwise the
+    shared slot already shows the quest banner and this is a no-op. Uses its own
+    surface cache so it never thrashes the wave banner's cache.
+    """
+    if not getattr(hud, "_wave_banner_live", False):
+        return
+    notification = hud_notifications.current_banner(hud)
+    if notification is None:
+        return
+    now = pygame.time.get_ticks()
+    elapsed = now - notification["started_ms"]
+    duration = notification["duration_ms"]
+    fade_ms = 400
+    alpha = 255
+    if elapsed < fade_ms:
+        alpha = int(255 * elapsed / fade_ms)
+    elif elapsed > duration - fade_ms:
+        alpha = int(255 * (duration - elapsed) / fade_ms)
+    alpha = max(0, min(255, alpha))
+    _draw_banner(
+        hud, surface, notification["text"], notification["color"], alpha,
+        cache_attr="_quest_banner_cache", stack_below=True,
+    )
+
+
+def _draw_banner(hud, surface, text, color, alpha, *,
+                 cache_attr: str = "_toast_banner_cache", stack_below: bool = False):
     available_width = surface.get_width() - (320 if getattr(hud, "show_help", False) else 0)
     max_width = max(120, min(660, available_width - 40))
     key = (text, color, max_width)
-    if getattr(hud, "_toast_banner_cache_key", None) != key:
+    key_attr = cache_attr + "_key"
+    if getattr(hud, key_attr, None) != key:
         font = hud._wave_toast_font
         lines = [""]
         for word in text.split():
@@ -107,9 +147,9 @@ def _draw_banner(hud, surface, text, color, alpha):
         for i, line in enumerate(lines):
             label = font.render(line, True, color)
             banner.blit(label, ((width - label.get_width()) // 2, 8 + i * font.get_linesize()))
-        hud._toast_banner_cache_key = key
-        hud._toast_banner_cache = banner
-    banner = hud._toast_banner_cache
+        setattr(hud, key_attr, key)
+        setattr(hud, cache_attr, banner)
+    banner = getattr(hud, cache_attr)
     banner.set_alpha(alpha)
     top = hud.top_bar_height + 8
     tracker = getattr(hud, "_quest_tracker", None)
@@ -118,9 +158,19 @@ def _draw_banner(hud, surface, text, color, alpha):
     for occupied in (tracker_rect, boss_rect):
         if occupied is not None:
             top = max(top, occupied.bottom + 8)
-    hud._toast_banner_rect = banner.get_rect(topleft=((available_width - banner.get_width()) // 2, top))
-    surface.blit(banner, hud._toast_banner_rect)
-    hud._toast_banner_height = hud._toast_banner_rect.bottom - hud.top_bar_height
+    if stack_below:
+        prior = getattr(hud, "_toast_banner_rect", None)
+        if prior is not None:
+            top = max(top, prior.bottom + 6)
+    rect = banner.get_rect(topleft=((available_width - banner.get_width()) // 2, top))
+    if not stack_below:
+        hud._toast_banner_rect = rect
+    else:
+        hud._quest_banner_rect = rect
+    surface.blit(banner, rect)
+    hud._toast_banner_height = max(
+        int(getattr(hud, "_toast_banner_height", 0) or 0), rect.bottom - hud.top_bar_height
+    )
 
 
 def notify_poi_discovered(hud: "HUD", poi_name: str, interaction_type: str = "") -> None:

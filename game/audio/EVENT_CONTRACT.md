@@ -315,3 +315,74 @@ New cues are original procedural CC0 audio, with the complete retained recipe
 and provenance under `assets/audio/third_party/kingdom_wk153/`. Their mix levels
 and cooldowns are canonical in `contract.py`. Device playback/gain/cache checks
 verify mechanics; they are not a subjective listening approval.
+
+## WK166: Quest saga cues (Agent 14)
+
+Quest lifecycle events become audible payoffs. **No new assets** — every cue
+reuses an existing validated file; the manifest and ATTRIBUTION.md are
+unchanged. Canonical tables: `EVENT_COOLDOWNS_MS`, `EVENT_GAINS`,
+`EVENT_STINGER_LAYERS`, `EVENT_REASON_STINGERS`, `ALWAYS_AUDIBLE_EVENTS`
+in `game/audio/contract.py`.
+
+| Event | Cue (file) | Channel | Cooldown (bucket) | Gain |
+|---|---|---|---|---|
+| `quest_completed` | `bounty_claimed.ogg` | ordinary one-shot | 500 ms (`quest_completed`) | 1.0 |
+| `quest_chain_completed` | `lair_cleared.ogg` | ordinary one-shot | 1500 ms (`quest_chain_completed`) | 1.0 |
+| `quest_chain_completed` + `chain_id` | **victory layer** `boss_defeated.ogg` | stinger (2/3), ducks ambient | 2000 ms (`boss_defeated` sound key, shared) | 0.85 |
+| `quest_failed` | `ui_error.ogg` | ordinary one-shot | 700 ms (`quest_failed`) | 1.0 |
+| `quest_chain_failed` | `ui_error.ogg` | ordinary one-shot | 1300 ms (`quest_chain_failed`, distinct from `quest_failed`) | 1.0 |
+| `quest_chain_failed` with `reason="hero_captured"` | **dark sting** `boss_intro.ogg` (replaces the beep) | stinger (2/3), ducks ambient | 2000 ms (`boss_intro` sound key, shared) | 10^(−6/20) ≈ 0.501 (−6 dB) |
+| `quest_chain_phase_completed` | `ui_confirm.ogg` | ordinary one-shot | 700 ms (`quest_chain_phase_completed`) | 1.0 |
+| `quest_chain_offered` | `ui_confirm.ogg` (soft) | ordinary one-shot | 6000 ms (`quest_chain_offered`) | 0.55 |
+| `quest_chain_stalled` | `ui_error.ogg` | ordinary one-shot | 8000 ms (`quest_chain_stalled`) | 1.0 |
+
+Mixer discipline:
+
+- **Per-event cooldown buckets.** Quest events share generic cue files, so the
+  cooldown bucket is the *event name*, not the sound key. A real UI error beep
+  never swallows a quest failure; `quest_failed` and `quest_chain_failed`
+  landing in the same beat both play; repeats of the same quest event stay
+  rate-limited. Non-quest events keep sound-key buckets (unchanged).
+- **Quest cues never touch the grunt path.** They play on ordinary one-shot
+  channels or the reserved stinger channels (2/3); `EnemySoundManager` is
+  never invoked for quest events.
+- **Ambient duck.** Victory layer and dark sting route through
+  `stingers.play`, so the WK153 −6 dB ambient duck applies exactly once while
+  a sting is audible and releases on completion/pause/mute — no new per-frame
+  work (the existing `update_presentation()` poll covers them).
+- **Same-beat dedup.** The victory layer shares the `boss_defeated` sound-key
+  bucket: Ashwing's `boss_defeated` event plus `quest_chain_completed` in one
+  beat yields one sting (plus `lair_cleared`). Likewise the dark sting shares
+  `boss_intro`'s bucket and does **not** consume the `quest_chain_failed`
+  bucket, so an unrelated chain failure shortly after a capture still beeps.
+- **Victory layer requires a real chain payload** (`chain_id` present, as
+  `QuestChainSystem._emit` always provides). Bare synthetic
+  `{"type": "quest_chain_completed"}` events keep single-cue semantics
+  (WK152 regression contract).
+- **Never fog-gated.** Quest feedback is kingdom-level UI-tier; events listed
+  in `ALWAYS_AUDIBLE_EVENTS` bypass the explored-ground gate even if payloads
+  later gain world coordinates.
+- Wall-clock cooldowns (WK129 rule); audio stays non-authoritative and reads
+  nothing from the sim clock or sim RNG.
+
+Asset choices (documented per handoff):
+
+- Victory layer = `boss_defeated.ogg` (kingdom_wk153 CC0 procedural pack):
+  the existing long victory resolution; layering it over `lair_cleared` makes
+  chain completion read bigger than a single lair clear.
+- Dark capture sting = `boss_intro.ogg` at −6 dB (same pack): the darkest
+  existing cue; reduced gain reads as ominous rather than "boss incoming". A
+  bespoke capture cue may later be synthesized following the
+  `assets/audio/third_party/kingdom_wk153/` provenance pattern (ATTRIBUTION +
+  manifest + validate_assets mandatory if so).
+
+**Pending upstream (wk165, Agent 05):** `QUEST_CHAIN_STALLED` is being
+introduced in parallel. The `"quest_chain_stalled"` mapping is keyed by
+event-name string and is inert until that event lands; if Agent 05 ships a
+different event-name string, update `AUDIO_EVENT_MAP`, `EVENT_COOLDOWNS_MS`
+and `ALWAYS_AUDIBLE_EVENTS` to match.
+
+Unmapped on purpose (silent): `quest_started`, `quest_offered`,
+`quest_declined`, `quest_chain_accepted`, `quest_chain_phase_started`,
+`quest_hero_returned` — acceptance/phase-start beats are covered visually by
+the wk166 Journal/notification lane; adding cues there risks chime fatigue.
