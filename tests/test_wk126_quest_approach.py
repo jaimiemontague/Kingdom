@@ -12,6 +12,13 @@ candidates all return False BEFORE any RNG draw), the decline-cooldown skip,
 the failed-roll approach cooldown, and the successful commit shape
 (quest_offer target dict + MOVING + commit window + approach cooldown).
 
+WK165 (audit P1-4, "zombie giver"): the approach filter now requires each
+candidate giver to be backed by a REAL open simple quest in ``view.quests`` —
+a giver whose ``is_open`` comes only from an offered/active story chain is not
+a walk-up candidate at all (no reward-0 phantom offers, no decline-cooldown
+poisoning). Fixtures that model a real walk-up therefore pass a matching open
+``QuestAiInfo``; the chain-only skip has its own pin below.
+
 All sim-time is pinned via ``game.sim.timebase.set_sim_now_ms`` (restored after
 each test) — no wall-clock anywhere.
 """
@@ -34,7 +41,7 @@ from config import (
 )
 from game.entities.hero import HeroState
 from game.sim.timebase import set_sim_now_ms
-from game.systems.quest import QuestGiverAiInfo
+from game.systems.quest import QuestAiInfo, QuestGiverAiInfo
 
 from ai.basic_ai import BasicAI
 from ai.behaviors.quest_offer import maybe_approach_quest_giver
@@ -99,6 +106,25 @@ def _giver(gid="b00000007", x=200.0, y=100.0, is_open=True):
     return QuestGiverAiInfo(
         giver_id=gid, x=x, y=y, is_open=is_open,
         interact_radius=float(QUEST_GIVER_INTERACT_PX),
+    )
+
+
+def _open_quest(giver_id="b00000007", quest_id=1):
+    """A REAL open simple quest behind ``giver_id`` (wk165 P1-4: the approach
+    filter only considers givers with one — chain-only open givers are not
+    walk-up candidates)."""
+    return QuestAiInfo(
+        quest_id=quest_id,
+        giver_id=giver_id,
+        quest_type="slay_enemy_type",
+        target="goblin",
+        reward=50,
+        is_open=True,
+        accepted_by=None,
+        x=0.0,
+        y=0.0,
+        count=1,
+        progress=0,
     )
 
 
@@ -211,7 +237,11 @@ def test_declined_giver_is_skipped_without_rng():
     giver = _giver(gid="b00000007")
     hero._quest_decline_until_ms = {"b00000007": _NOW_MS + 900_000}
 
-    assert maybe_approach_quest_giver(ai, hero, _view([giver])) is False
+    # wk165 P1-4: back the giver with a real open quest so the DECLINE
+    # cooldown (not the chain-only filter) is what skips it here.
+    assert maybe_approach_quest_giver(
+        ai, hero, _view([giver], quests=[_open_quest()])
+    ) is False
     assert rng.draws == 0
     assert hero.target is None
 
@@ -221,8 +251,45 @@ def test_closed_giver_not_a_candidate():
     ai = _ai_with_rng(rng)
     hero = _FakeHero()
 
-    assert maybe_approach_quest_giver(ai, hero, _view([_giver(is_open=False)])) is False
+    # wk165 P1-4: open quest present, so the giver's is_open=False (not the
+    # chain-only filter) is what disqualifies it.
+    assert maybe_approach_quest_giver(
+        ai, hero, _view([_giver(is_open=False)], quests=[_open_quest()])
+    ) is False
     assert rng.draws == 0
+
+
+def test_chain_only_open_giver_is_skipped_without_rng_or_cooldown():
+    """wk165 P1-4 ("zombie giver"): a giver whose is_open comes ONLY from an
+    offered/active story chain — no open simple quest behind it in
+    ``view.quests`` — is not an approach candidate AT ALL: False, zero RNG
+    draws, no walk-up commit, and crucially NO cooldown of any kind armed
+    (phantom offers used to arm 15-min decline cooldowns that blocked later
+    REAL quests). Supersedes the pre-wk165 expectation that any open giver
+    attracts walk-ups."""
+    rng = _CountingRng(0.0)  # would pass the roll if it ever got there
+    ai = _ai_with_rng(rng)
+    hero = _FakeHero()
+    giver = _giver(gid="b_chain_only")  # is_open=True, but quests=() below
+
+    assert maybe_approach_quest_giver(ai, hero, _view([giver], quests=())) is False
+    assert rng.draws == 0
+    assert hero.target is None
+    assert hero.target_position is None
+    assert hero.state == HeroState.IDLE
+    assert hero._quest_approach_cooldown_until_ms == 0
+    assert hero._quest_offer_commit_until_ms == 0
+    assert hero._quest_decline_until_ms == {}
+
+    # A quest open at a DIFFERENT giver does not rescue it either.
+    rng2 = _CountingRng(0.0)
+    ai2 = _ai_with_rng(rng2)
+    hero2 = _FakeHero()
+    assert maybe_approach_quest_giver(
+        ai2, hero2, _view([giver], quests=[_open_quest("b_other")])
+    ) is False
+    assert rng2.draws == 0
+    assert hero2._quest_approach_cooldown_until_ms == 0
 
 
 def test_out_of_range_giver_not_a_candidate():
@@ -231,7 +298,11 @@ def test_out_of_range_giver_not_a_candidate():
     hero = _FakeHero(x=0.0, y=0.0)
     far = _giver(x=TILE_SIZE * 100.0, y=TILE_SIZE * 100.0)
 
-    assert maybe_approach_quest_giver(ai, hero, _view([far])) is False
+    # wk165 P1-4: open quest present, so RANGE (not the chain-only filter)
+    # is what disqualifies the giver.
+    assert maybe_approach_quest_giver(
+        ai, hero, _view([far], quests=[_open_quest()])
+    ) is False
     assert rng.draws == 0
 
 
@@ -245,7 +316,11 @@ def test_forced_roll_commits_to_quest_offer():
     hero = _FakeHero()
     giver = _giver(gid="b00000007", x=200.0, y=100.0)
 
-    result = maybe_approach_quest_giver(ai, hero, _view([giver]))
+    # wk165 P1-4: a real walk-up needs a real open simple quest behind the
+    # giver — approach filter skips chain-only open givers.
+    result = maybe_approach_quest_giver(
+        ai, hero, _view([giver], quests=[_open_quest("b00000007")])
+    )
 
     assert result is True
     assert rng.draws == 1, "exactly ONE RNG draw (the occasionally gate) is allowed"
@@ -261,7 +336,10 @@ def test_failed_roll_sets_cooldown_but_no_commit():
     ai = _ai_with_rng(rng)
     hero = _FakeHero()
 
-    result = maybe_approach_quest_giver(ai, hero, _view([_giver()]))
+    # wk165 P1-4: real open simple quest behind the giver (see above).
+    result = maybe_approach_quest_giver(
+        ai, hero, _view([_giver()], quests=[_open_quest()])
+    )
 
     assert result is False
     assert rng.draws == 1
@@ -279,8 +357,11 @@ def test_nearest_candidate_wins():
     hero = _FakeHero(x=0.0, y=0.0)
     near = _giver(gid="b_near", x=TILE_SIZE * 2.0, y=0.0)
     far = _giver(gid="b_far", x=TILE_SIZE * 10.0, y=0.0)
+    # wk165 P1-4: both givers carry real open quests so BOTH are candidates
+    # and the nearest-wins ordering is what decides.
+    quests = [_open_quest("b_near", quest_id=1), _open_quest("b_far", quest_id=2)]
 
-    assert maybe_approach_quest_giver(ai, hero, _view([far, near])) is True
+    assert maybe_approach_quest_giver(ai, hero, _view([far, near], quests=quests)) is True
     assert hero.target["giver_id"] == "b_near"
 
 
@@ -291,14 +372,19 @@ def test_patrol_wander_is_preemptible_but_frontier_commit_is_not():
     patroller = _FakeHero()
     patroller.state = HeroState.MOVING
     patroller.target = {"type": "patrol"}
-    assert maybe_approach_quest_giver(ai, patroller, _view([_giver()])) is True
+    # wk165 P1-4: real open simple quest behind the giver (see above).
+    assert maybe_approach_quest_giver(
+        ai, patroller, _view([_giver()], quests=[_open_quest()])
+    ) is True
 
     rng2 = _CountingRng(0.0)
     ai2 = _ai_with_rng(rng2)
     ranger = _FakeHero()
     ranger.state = HeroState.MOVING
     ranger.target = {"type": "explore_frontier"}
-    assert maybe_approach_quest_giver(ai2, ranger, _view([_giver()])) is False
+    assert maybe_approach_quest_giver(
+        ai2, ranger, _view([_giver()], quests=[_open_quest()])
+    ) is False
     assert rng2.draws == 0
 
 
