@@ -2347,6 +2347,115 @@
           ]
         }
       }
+    },
+    "wk164_playtest_lab": {
+      "rounds": {
+        "r1_session_runner_and_report": {
+          "sprint_id": "wk164_playtest_lab",
+          "round_id": "r1_session_runner_and_report",
+          "status": "done",
+          "receipt": "local fallback / no SDK receipt",
+          "date": "2026-12-09",
+          "what_i_changed": [
+            "NEW tools/playtest_session.py — headless scripted-sovereign session runner: subprocess-per-seed (SIM_SEED+DETERMINISTIC_SIM pinned in child env before config import; self re-exec if launched unpinned), GameEngine(headless=True) + BasicAI(llm_brain=None) + set_sim_seed re-pin (wk127/wk137 pattern), NORMAL difficulty forced+asserted, LLM_PROVIDER=mock + *_API_KEY stripped. One JSONL timeline: every bus event via a bulletproof scalar-only tap (tap_errors>0 => exit 3 fail-loud), per-sim-minute telemetry rows (gold/tx deltas+new-tx list, wave number, enemies alive + near-castle pressure, SEEN/VISIBLE tiles, POIs, per-lair hp, bounty responders via minute-cadence update_ui_metrics, quest/chain snapshots, per-hero rows with displacement + idle share + idle-near-anchor share + state toggles, affordable-verbs), command records with explicit precondition checks + loud failures. PLAYTEST_SUMMARY_JSON marker; non-zero exit on any exception; --fingerprint = WK67 per-hero tuple sha256 per tick; --matrix parent mode (sequential, --jobs opt, per-seed timeout, matrix_summary.json); --smoke canary (10-min seed-3 passive + report + detector readout).",
+            "NEW tools/playtest_report.py — stdlib-only timeline->judge-artifact compiler: per seed report.json + report.md ([mm:ss] chronological highlights, quest/chain funnel tables w/ median time-to-accept/complete + escrow vs payouts + failure reasons, 5-min economy buckets with faucet/sink decomposition + 'tax/other' residual, threat curve, hero arcs incl. deaths w/ killer_type, decision cadence w/ affordable-but-unused verbs, anomaly list citing raw JSONL line numbers, stable behavior_delta block) + --baseline diff mode (BEHAVIOR_DELTA_DIFF_JSON, roadmap QA item 7) + matrix_report.{json,md} roll-up. 10 detector classes: chain_phase_stall (>6min, P0-1 class), quest_offer_stall (>8min), quest_dangling (P1-9), hero_idle_stall (wk127 >50% idle-near-anchor), hero_no_displacement (2 consecutive min), bounty_zero_responders (>5min), economy_flatline (5+min), dead_air (5+min), zombie_decline_spam (P1-4), chain_convergence (P1-5).",
+            "NEW tools/playtest_scripts/{passive_baseline,defensive,expedition,quest_focused}.json — four sovereign archetypes. quest_focused v2 exercises herald_post construction, 4 one-shot quest types and all 3 story chains, with every quest/chain command fired 6-12 sim-s behind its post build (v1 matrix evidence: castle-adjacent posts die <60s; funnel never opened), periphery rebuild posts, sustained reinforcement hires.",
+            "NEW tests/test_wk164_playtest_lab.py — 9 focused tests: (a) 2-min subprocess smoke (parseable timeline, >=1 minute row + events), (b) synthetic seeded-stall fixture flags ALL 10 detector classes + clean-fixture no-false-positive test, (c) poisoned-payload tap test (live refs/circular/NaN/non-str keys; zero tap_errors; refs scrubbed to <ref:T>) + explicit bus-swallows-broken-subscriber demonstration, (d) scheduler fires at exact sim_ms exactly once in order + executor writes command rows, (e) --fingerprint identical across two subprocess runs, plus behavior_delta self-diff == zero.",
+            "Evidence index: .cursor/plans/evidence/wk164_playtest/README_wk164_evidence.md. ZERO production files touched; zero existing tools/tests edited."
+          ],
+          "how_to_test": [
+            ".venv\\Scripts\\python.exe -m pytest tests/test_wk164_playtest_lab.py -q",
+            ".venv\\Scripts\\python.exe tools\\playtest_session.py --seed 3 --minutes 35 --script quest_focused --out .cursor\\plans\\evidence\\wk164_playtest\\s3\\timeline.jsonl",
+            ".venv\\Scripts\\python.exe tools\\playtest_session.py --matrix \"3,11,23,37,41,53,67,71,83,97\" --minutes 35 --script quest_focused --out-root <dir>",
+            ".venv\\Scripts\\python.exe tools\\playtest_report.py --dir <matrix_dir>   # or --in timeline.jsonl [--baseline report.json]",
+            ".venv\\Scripts\\python.exe tools\\playtest_session.py --smoke"
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk164_playtest_lab.py -q",
+              "exit_code": 0,
+              "status": "PASS (9 passed, 6.69s)"
+            },
+            {
+              "command": "playtest_session.py --matrix 3,11,23,37,41,53,67,71,83,97 --minutes 35 --script quest_focused (baseline worktree ae802278)",
+              "exit_code": 0,
+              "status": "PASS unattended; total wall 842.2s"
+            },
+            {
+              "command": "playtest_session.py --matrix ... --script passive_baseline (baseline worktree)",
+              "exit_code": 0,
+              "status": "PASS; total wall 17.7s; zero commands, zero false stalls"
+            },
+            {
+              "command": "playtest_session.py --seed 3 --minutes 35 --script passive_baseline --fingerprint (x2, baseline worktree) + playtest_report.py --baseline diff",
+              "exit_code": 0,
+              "status": "fingerprints identical (759a5a6f...8e7e); BEHAVIOR_DELTA_DIFF all_zero=true; timelines byte-identical except wall_s"
+            },
+            {
+              "command": "playtest_session.py --smoke",
+              "exit_code": 0,
+              "status": "PASS, 2.6s wall (honest early end: passive castle falls 0:48-0:55)"
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0,
+              "status": "PASS (run after this entry was written)"
+            }
+          ],
+          "evidence": {
+            "acceptance_matrix": {
+              "path": ".cursor/plans/evidence/wk164_playtest/matrix_quest_focused_v2_baseline/",
+              "tree": "detached worktree @ ae802278 (handoff baseline) + the 4 new Lab files only; worktree removed after runs (recipe in evidence README)",
+              "wall_clock_per_seed_s": {
+                "3": 272.0,
+                "11": 92.6,
+                "23": 11.0,
+                "37": 157.9,
+                "41": 268.9,
+                "53": 13.5,
+                "67": 2.9,
+                "71": 2.9,
+                "83": 17.3,
+                "97": 3.2
+              },
+              "total_wall_s": 842.2,
+              "failures": [],
+              "funnel_totals": {
+                "quest_offered": 11,
+                "quest_accepted": 1,
+                "quest_completed": 1,
+                "quest_failed": 9,
+                "chain_offered": 3,
+                "chain_accepted": 3,
+                "chain_completed": 0,
+                "chain_failed": 2,
+                "chain_unresolved": 1
+              },
+              "anomalies": {
+                "chain_phase_stall": 2
+              },
+              "session_outcomes": "1/10 survives 35 min (seed 41); 9/10 honest castle-destroyed defeats, 5 before sim-min 5 despite 8 fast hires + rally bounty"
+            },
+            "passive_matrix": ".cursor/plans/evidence/wk164_playtest/matrix_passive_v2_baseline/ — 10/10 ok, zero commands, funnel-empty, zero false stalls (acceptance condition met)",
+            "determinism_proof": ".cursor/plans/evidence/wk164_playtest/determinism_v2_baseline/ — same-seed re-run: identical --fingerprint sha256, behavior_delta diff exactly zero on every field, timelines byte-identical except the wall_s stamp",
+            "v1_matrix_finding": ".cursor/plans/evidence/wk164_playtest/matrix_quest_focused_v1_funnel_blocked/ — 9 complete seeds, ZERO quest events: castle-adjacent herald posts destroyed <60s after construction on every seed; motivated the v2 script design",
+            "chain_stall_example": "seed 11 report.md: [10:12] chain_phase_stall — blackbanners_toll stuck in scout_fortress 7.0 sim-min, assigned hero alive (JSONL line 6577)",
+            "evidence_index": ".cursor/plans/evidence/wk164_playtest/README_wk164_evidence.md",
+            "git_status_discipline": "only new files + own log + scoped evidence; zero edits to game/**, ai/**, config.py, existing tools/**, existing tests"
+          },
+          "blockers": [
+            "None at close. During the round the working tree was in active flux from concurrent owners: game/sim/separation.py (transient NameError _apply_enemy_present_phase2) and game/systems/quest_chain.py (transient AttributeError _refresh_live_target_positions, plus a live crash in the NEW _begin_reoffer_after_hero_loss -> _emit path: AttributeError 'str' object has no attribute 'value' — a string event type passed where _emit expects GameEventType). Resolved for acceptance by running all *_v2_baseline artifacts from a detached worktree at ae802278."
+          ],
+          "follow_ups": [
+            "Owning agent (quest_chain.py, wk165 lane): fix the in-flight _begin_reoffer_after_hero_loss -> _emit crash (string event type, no .value) — reproduced live by the Lab on the flux tree at 13:2x on 2026-12-09.",
+            "PM decision: promote the long-horizon canary into qa_smoke as --playtest-smoke (currently `tools/playtest_session.py --smoke`, 2.6s wall today because passive kingdoms die at ~0:50; qa_smoke.py was not editable this round). OFF in --quick either way.",
+            "Director/W8/W10: integrated-opening lethality — passive castle falls ~0:48; 5/10 seeds die <5 min even with 8 fast hires + rally bounty; wk137 bands were measured with the wave isolated and understate integrated pressure.",
+            "wk165 scoping: building survivability is the quest-funnel gate — 'giver_destroyed' is the dominant quest failure reason (9/11 offers); castle-adjacent posts live <60s midgame.",
+            "Judge-metric gaps the Lab still lacks: per-hero combat contribution (damage dealt/taken), shop/economy per-hero detail beyond purchases, chain target distance-over-time (would sharpen P1-7 stale-position evidence), and a defeat post-mortem block (what broke the castle).",
+            "Matrix comparability note: timelines/matrices are tied to the tree they ran on; wk165 before/after matrices should re-run both sides from pinned trees (worktree recipe in the evidence README)."
+          ]
+        }
+      }
     }
   },
   "wk18-llm-merger-and-mechanics": {

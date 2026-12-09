@@ -1,0 +1,26 @@
+{
+  "name": "defensive",
+  "description": "WK164: turtle archetype. Front-loads a 6-hero garrison before the 0:30 initial wave (wk137 balance point), keeps bounties close to the castle, strikes the nearest lair only once established. Starting gold 2100 / hire 100: all timings affordable without income.",
+  "commands": [
+    {"at_sim_min": 0.05, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.15, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.25, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.35, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.45, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.55, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.65, "verb": "hire", "args": {}},
+    {"at_sim_min": 1.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 2.0, "verb": "bounty", "args": {"reward": 25, "bounty_type": "explore", "target": {"dx_tiles": 8, "dy_tiles": 0}}},
+    {"at_sim_min": 3.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 5.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 8.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 10.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 12.0, "verb": "bounty", "args": {"reward": 60, "bounty_type": "explore", "target": {"dx_tiles": -8, "dy_tiles": 4}}},
+    {"at_sim_min": 14.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 18.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 24.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 28.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 20.0, "verb": "bounty", "args": {"reward": 150, "bounty_type": "attack_lair", "target": "nearest_lair"}},
+    {"at_sim_min": 30.0, "verb": "bounty", "args": {"reward": 60, "bounty_type": "explore", "target": {"dx_tiles": 0, "dy_tiles": 10}}}
+  ]
+}

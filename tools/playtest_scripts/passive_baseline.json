@@ -1,0 +1,5 @@
+{
+  "name": "passive_baseline",
+  "description": "WK164: zero sovereign commands. The null-input control for behavior_delta (roadmap QA item 7) and the determinism proof; any funnel activity or stall beyond honest dead-air flags means harness contamination.",
+  "commands": []
+}

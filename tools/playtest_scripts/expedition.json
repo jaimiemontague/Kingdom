@@ -1,0 +1,25 @@
+{
+  "name": "expedition",
+  "description": "WK164: expansionist archetype. Six early hires, then escalating exploration bounties pushed outward plus two lair strikes — exercises fog/POI discovery and long hero journeys. All timings affordable against 2100 starting gold.",
+  "commands": [
+    {"at_sim_min": 0.05, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.15, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.25, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.35, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.45, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.55, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.65, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.75, "verb": "hire", "args": {}},
+    {"at_sim_min": 2.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 4.0, "verb": "bounty", "args": {"reward": 60, "bounty_type": "explore", "target": {"dx_tiles": 20, "dy_tiles": 0}}},
+    {"at_sim_min": 6.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 8.0, "verb": "bounty", "args": {"reward": 60, "bounty_type": "explore", "target": {"dx_tiles": -25, "dy_tiles": 10}}},
+    {"at_sim_min": 10.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 14.0, "verb": "bounty", "args": {"reward": 150, "bounty_type": "attack_lair", "target": "nearest_lair"}},
+    {"at_sim_min": 16.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 20.0, "verb": "bounty", "args": {"reward": 150, "bounty_type": "explore", "target": {"dx_tiles": 0, "dy_tiles": -30}}},
+    {"at_sim_min": 22.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 24.0, "verb": "hire", "args": {}},
+    {"at_sim_min": 28.0, "verb": "bounty", "args": {"reward": 150, "bounty_type": "attack_lair", "target": "nearest_lair"}}
+  ]
+}
