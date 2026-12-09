@@ -5056,12 +5056,23 @@
               "quiet stress raw p10>=40"
             ]
           }
+        },
+        "r3_observer_contract_stage_a": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r3_observer_contract_stage_a",
+          "status": "done",
+          "accepted_utc": "2026-12-09T19:28:03+00:00",
+          "owner": "11",
+          "pm_status_summary": "M2 observer contract stage (a): Guard _last_strike_time_ms/attack_seq serialized as authoritative W1 combat facts; SimEngine._motion_presentation and Hero/Peasant._motion_transfer_seq documented exclusions per accepted R2 semantics, each exclusion reason explicitly naming the Director-decision-2 stage (b) promotion so it cannot slip silently. Proofs: 62 motion observer/projection tests green (was 1 failed), WK67 digest 10 passed (41502108 untouched), full 1200-update M2 attach zero faults. tools/motion_quality_state.py untouched (12-consult). Stage (b) runs after the 03 owner freeze with the promoted authoritative classification + fresh source-pin decision.",
+          "evidence": [
+            "Agent 11 log round r3_observer_contract_stage_a (validated)"
+          ]
         }
       }
     },
     "wk163_resume_gate_readiness": {
       "title": "WK163: Resume & gate readiness on DESKTOP-JS0N089",
-      "status": "in_progress",
+      "status": "closed_success",
       "sprint_meta": {
         "created_utc": "2026-12-09T19:03:47+00:00",
         "plan_ref": [
@@ -5074,7 +5085,7 @@
         "r1_noise_importorskip_full_gate": {
           "sprint_id": "wk163_resume_gate_readiness",
           "round_id": "r1_noise_importorskip_full_gate",
-          "status": "dispatched",
+          "status": "done",
           "created_utc": "2026-12-09T19:03:47+00:00",
           "pm_status_summary": "App Control blocks the noise C-extension DLL on this machine; the unguarded import in tests/test_wk155_underground_noise.py aborts the whole suite at collection. Agent 11 adds pytest.importorskip. PM serializes the integrated qa_smoke --quick afterward. Durable fix remains WD-D3 pure-Python parity port (wk157).",
           "prompt_ref": ".cursor/plans/wk163_gate_readiness_handoff.md",
@@ -5083,7 +5094,16 @@
           },
           "pm_send_list_minimal": [
             "11"
-          ]
+          ],
+          "accepted_utc": "2026-12-09T19:28:03+00:00",
+          "pm_acceptance": {
+            "verdict": "ACCEPTED",
+            "evidence": [
+              "tests/test_wk155_underground_noise.py: conditional skipif guard (pytest-9-correct deviation from literal importorskip, documented in-file); solo run exit 0 with 8 SKIPPED; full-suite collect-only exit 0 with 3217 tests (was rc=2 collection abort)",
+              "Agent 11 log round validated (json.tool exit 0); local fallback / no SDK receipt"
+            ],
+            "notes": "Durable fix remains WD-D3 pure-Python noise parity port (wk157)."
+          }
         }
       }
     },

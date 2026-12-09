@@ -333,6 +333,7 @@
     "game.entities.guard.Guard": [
       "_anim_trigger_seq",
       "_home_navigation_blocked",
+      "_last_strike_time_ms",
       "_path_commit_duration_ms",
       "_path_commit_until_ms",
       "_path_goal",
@@ -342,6 +343,7 @@
       "attack_cooldown_max",
       "attack_power",
       "attack_range",
+      "attack_seq",
       "color",
       "entity_id",
       "home_building",
@@ -1371,6 +1373,15 @@
   },
   "missing_source_paths": [],
   "exclusions": {
+    "game.entities.hero.Hero": {
+      "_motion_transfer_seq": "The actual-transfer marker: set lazily and only by game.sim.motion_presentation.mark_motion_transfer on a successful nonlocomotion boundary (layer/capture/building-exit paths in hero.py and hero_rest.py); under the accepted R2 statement it is presentation-only bookkeeping read solely by the presentation token, with no gameplay reader. STAGE-B NOTE: this is the exact field Director decision 2 (wk155_r3_resume_20261209) promotes to an authoritative R3 physics fact after the 03 owner source freeze; at stage (b) this exclusion MUST be replaced by a serialized classification - do not carry it forward silently."
+    },
+    "game.entities.peasant.Peasant": {
+      "_motion_transfer_seq": "Same actual-transfer marker as game.entities.hero.Hero (castle enter/exit call sites in peasant.py); accepted R2 presentation-only semantics, pending the identical stage (b) promotion per Director decision 2."
+    },
+    "game.sim_engine.SimEngine": {
+      "_motion_presentation": "R2-accepted additive presentation-only motion bookkeeping (game.sim.motion_presentation.MotionPresentation): bounded displayed-motion history for renderer projection with no gameplay reader, no event, no RNG and no clock source; excluded from pre-physics authoritative state per the accepted R2 statement. STAGE-B NOTE: Director decision 2 (wk155_r3_resume_20261209) promotes the actual-transfer marker to an authoritative R3 physics fact after the 03 owner source freeze; that promotion is stage (b) and is deliberately NOT applied here - nothing is pre-promoted by this stage (a) classification."
+    },
     "game.systems.navigation.PathfindingBudget": {
       "_frame_ms_used": "Observational wall-time metric only; budget decisions use exact plan/expansion counts."
     }
@@ -1399,7 +1410,8 @@
     "underground": "Existing generated areas/chambers are retained exact; no new dungeon fixture was created",
     "r1c_lazy_cache": "Exact cached version and ordered existing immutable record references, including stale cached values; no recompute or prewarming",
     "r1c_bounded_dynamic_writes": "Explicit hero death/inside-attack/heal counters, hostile kill provenance and building defeat/exterior-slot state from existing M2-reachable source seams; no wildcard acceptance",
-    "r1d_common_death_marker": "Exact boolean one-shot event latch from actual hero/enemy rosters, retained for Hero and Enemy subclasses; no presentation-name exclusion"
+    "r1d_common_death_marker": "Exact boolean one-shot event latch from actual hero/enemy rosters, retained for Hero and Enemy subclasses; no presentation-name exclusion",
+    "r3_stage_a_wk155_resume": "Guard._last_strike_time_ms and Guard.attack_seq are authoritative W1 landed-strike combat facts (set exactly when Guard damage is applied in game/entities/guard.py) and are serialized; SimEngine._motion_presentation is excluded per its accepted R2 presentation-only statement (see exclusions entry), pending the stage (b) actual-transfer-marker promotion of Director decision 2 after the 03 source freeze"
   },
   "review_receipt": ".cursor/plans/evidence/wk155_qa/r1d/coverage_approval.json"
 }

@@ -3852,6 +3852,82 @@
             "Use existing source-qualified69focused controls for DTO/pause/finalflush/variable-dt/time0 cases absent from this fixed50ms trace.",
             "Final integrated quick remains required later. Local Codex fallback/no SDK receipt."
           ]
+        },
+        "r3_observer_contract_stage_a": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r3_observer_contract_stage_a",
+          "status": "done_local_fallback_no_sdk_receipt",
+          "what_i_changed": [
+            "Stage (a) classification-table-only update of tools/motion_quality_state_contract.json so the M2 independent state/event trace stops faulting on fields added by W1/W2/R2 (contract predated them; latent because the mandatory post-R2 fullquick never ran before the 2026-11-01 pause). tools/motion_quality_state.py untouched.",
+            "Guard._last_strike_time_ms and Guard.attack_seq classified as serialized authoritative W1 landed-strike combat facts (set exactly when Guard damage applies in game/entities/guard.py:175-176); added to the game.entities.guard.Guard classes list.",
+            "SimEngine._motion_presentation classified as a documented exclusion per its accepted R2 semantics: additive presentation-only motion bookkeeping with no gameplay reader/event/RNG/clock, excluded from pre-physics authoritative state. Exclusion reason carries the stage (b) note: Director decision 2 promotes the actual-transfer marker to an authoritative R3 physics fact after the 03 source freeze; nothing pre-promoted now.",
+            "Full-attach scan beyond the module tests found one more latent unclassified field: Hero._motion_transfer_seq faulted at completed update 53 of a real 1200-update M2 window (first actual transfer). Classified as a documented exclusion on game.entities.hero.Hero and game.entities.peasant.Peasant (the only mark_motion_transfer call sites) with its accepted R2 presentation-only semantics and an explicit STAGE-B NOTE that this exact field is the Director-decision-2 promotion target and the exclusion must be replaced, not carried forward silently, at stage (b).",
+            "Added reviewed_discovery_fields.r3_stage_a_wk155_resume documenting the stage (a) semantics. No blanket exclusions; authoritative combat facts were serialized, not excluded. R2 acceptance artifacts under .cursor/plans/evidence/ untouched; contract status/review_receipt/source_hashes untouched."
+          ],
+          "files_touched": [
+            "tools/motion_quality_state_contract.json",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json"
+          ],
+          "commands_run": [
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk155_motion_observer.py tests/test_wk155_motion_projection.py -q  # before fix: exit 1 (M2CoverageFault at initial, 1 failed / 61 passed); after fix: exit 0, 62 passed",
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q  # exit 0: 10 passed (digest 41502108... untouched)",
+            ".\\.venv\\Scripts\\python.exe <scratch m2_fault_scan.py> 1 / 5 / 1200  # real engine + probe_motion_quality.run_mixed with the live contract; exits 0",
+            "python -m json.tool .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json  # exit 0"
+          ],
+          "evidence": [
+            "Reproduced faults before fix at initial capture: game.sim_engine.SimEngine:sim#1 'unclassified fields _motion_presentation'; game.entities.guard.Guard:g00000001#1 and g00000002#1 'unclassified fields _last_strike_time_ms,attack_seq'.",
+            "After first fix, scan at 53 completed updates faulted game.entities.hero.Hero:wk155-cleric-2#1 'unclassified fields _motion_transfer_seq' (first real transfer), proving the lazily-set marker needed stage (a) classification too.",
+            "Full-attach proof after classification: real mixed-fixture M2 window via probe_motion_quality.run_mixed(seed 3, observed=False, independent trace attached before update1) completed all 1200 updates with 1200 snapshots and ZERO coverage faults (RUN_COMPLETED steps=1200, FAULTS=[], exit 0).",
+            "Acceptance: tests/test_wk155_motion_observer.py + tests/test_wk155_motion_projection.py fully green (62 passed, exit 0); tests/test_wk67_ai_boundary.py green (10 passed, exit 0).",
+            "git diff confirms only tools/motion_quality_state_contract.json (classification tables) changed in this round; motion_quality_state.py and test files untouched."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Stage (b) after the 03 owner freezes: replace the Hero/Peasant _motion_transfer_seq exclusions (and revisit the SimEngine._motion_presentation exclusion wording) with the authoritative-physics-fact classification per Director decision 2; the exclusion reasons name this explicitly so it cannot be carried forward silently.",
+            "Contract status remains REVIEWED_FOR_FIXED_M2 with the r1d review_receipt; this stage (a) extension is authorized by the wk155 R3 resume dispatch - PM may want a stage (a) addendum receipt recorded alongside the r1d approval at the combined freeze.",
+            "Contract source_hashes still pin the R2-review source listing; they are provenance of that review and were deliberately not regenerated. The combined after-source-freeze should decide whether a fresh pin set accompanies stage (b).",
+            "Orchestrator receipt: local fallback / no SDK receipt; log round written and json.tool-validated instead."
+          ]
+        }
+      }
+    },
+    "wk163_resume_gate_readiness": {
+      "sprint_meta": {
+        "sprint_id": "wk163_resume_gate_readiness",
+        "created_utc": "2026-12-09T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk163_gate_readiness_handoff.md"
+      },
+      "rounds": {
+        "r1_noise_importorskip_full_gate": {
+          "sprint_id": "wk163_resume_gate_readiness",
+          "round_id": "r1_noise_importorskip_full_gate",
+          "status": "done_local_fallback_no_sdk_receipt",
+          "what_i_changed": [
+            "Guarded tests/test_wk155_underground_noise.py against the Windows App Control block of the native noise _perlin DLL on this machine, which previously aborted full-suite collection (rc=2) before any test ran.",
+            "Pattern deviation from the handoff's literal module-level pytest.importorskip, flagged for PM review: the DLL block raises plain ImportError from inside the noise package (not ModuleNotFoundError), so pytest 9.1.1 importorskip needs exc_type=ImportError, and a module-level importorskip skip yields exit 5 (NO_TESTS_COLLECTED) on a solo run, violating the acceptance bullet 'exits 0 with skips'. Used the equivalent conditional guard instead: try-import with noise=None fallback plus pytestmark=pytest.mark.skipif(noise is None, reason=...), which keeps all 8 tests collected, reports each SKIPPED under -rs with the App Control reason, exits 0, and runs the module fully on machines where noise loads.",
+            "No production code, no other test, no dependency change; every test and assertion in the module is intact."
+          ],
+          "files_touched": [
+            "tests/test_wk155_underground_noise.py",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json"
+          ],
+          "commands_run": [
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk155_underground_noise.py -rs -q  # exit 0: 8 skipped, all shown under -rs with the App Control reason",
+            ".\\.venv\\Scripts\\python.exe -m pytest tests --collect-only -q  # exit 0: 3217 tests collected, no collection errors",
+            "python -m json.tool .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json  # exit 0"
+          ],
+          "evidence": [
+            "Before: import noise at tests/test_wk155_underground_noise.py:11 -> ImportError: DLL load failed while importing _perlin: An Application Control policy has blocked this file -> whole-suite collection ERROR rc=2.",
+            "After (this machine): 8 skipped in 0.25s, exit 0; -rs lines name the native noise unavailability and App Control DLL block.",
+            "After: full-suite collect-only exits 0 with 3217 tests collected.",
+            "Guard is conditional, not blanket: skipif(noise is None) only, with the guarded import directly above it; on machines where the DLL loads, noise is the real module and nothing is skipped.",
+            "Per the handoff, qa_smoke --quick deliberately NOT run by me; the PM serializes the integrated gate."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Durable fix remains the WD-D3 pure-Python noise parity port (wave wk157); this guard only makes the gate runnable on App-Control-restricted machines.",
+            "Orchestrator receipt: local fallback / no SDK receipt; log round written and json.tool-validated instead."
+          ]
         }
       }
     }

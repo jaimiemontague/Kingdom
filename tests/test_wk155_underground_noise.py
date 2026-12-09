@@ -8,8 +8,28 @@ import random
 import subprocess
 import sys
 
-import noise
 import pytest
+
+# `noise` is an optional native C extension. On Jaimie's current machine the
+# Windows Application Control policy blocks the compiled `_perlin` DLL, so a
+# bare `import noise` makes the WHOLE suite's collection error out (plain
+# ImportError raised from inside the package, not ModuleNotFoundError). Guard
+# it conditionally: every test still collects and reports SKIPPED (visible
+# under -rs) when the DLL is blocked, and runs in full on machines where
+# `noise` loads. (Module-level pytest.importorskip would skip identically but
+# exits 5/NO_TESTS_COLLECTED on a solo run under pytest 9, so the collected
+# skipif form is used.) Durable fix: WD-D3 pure-Python noise parity port
+# (wave wk157).
+try:
+    import noise
+except ImportError:  # e.g. "An Application Control policy has blocked this file"
+    noise = None
+
+pytestmark = pytest.mark.skipif(
+    noise is None,
+    reason="native 'noise' C extension unavailable "
+           "(e.g. Windows App Control blocks the _perlin DLL on this machine)",
+)
 
 from config import UNDERGROUND_CAVE_NOISE_FREQ, UNDERGROUND_DEPTH
 from game.entities.poi import PointOfInterest, POI_DEFINITIONS
