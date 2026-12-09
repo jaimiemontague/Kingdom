@@ -191,7 +191,7 @@ def ensure_ks_name_label(
 # HP bar (two-quad: background + coloured foreground)
 # -----------------------------------------------------------------------
 
-def sync_hp_bar(ent, hp: int, max_hp: int, spec: UnitVisualSpec) -> None:
+def sync_hp_bar(ent, hp: int, max_hp: int, spec: UnitVisualSpec, *, visible: bool = True) -> None:
     """Create or update the HP bar child quads on *ent* using *spec* dimensions.
 
     Skips units whose ``spec.hp_bar_w`` is zero (e.g. tax collectors with no HP
@@ -209,7 +209,7 @@ def sync_hp_bar(ent, hp: int, max_hp: int, spec: UnitVisualSpec) -> None:
     bh = spec.hp_bar_h
     by = spec.hp_bar_y
 
-    if max_hp > 0 and hp > 0:
+    if visible and max_hp > 0 and hp > 0:
         ratio = hp / max_hp
         bar_color = color.green if ratio > 0.5 else color.red
 
@@ -340,7 +340,7 @@ def sync_quest_giver_marker(ent, is_open: bool) -> None:
 
 _HERO_OVERLAY_ATTRS = ("_ks_name_label", "_ks_gold_label", "_ks_rest_label",
                        "_ks_hp_bg", "_ks_hp_fg")
-_SIMPLE_OVERLAY_ATTRS = ("_ks_name_label", "_ks_hp_bg", "_ks_hp_fg")
+_SIMPLE_OVERLAY_ATTRS = ("_ks_name_label", "_ks_hp_bg", "_ks_hp_fg", "_ks_tc_gold")
 
 
 def sync_hero_overlays_facing(ent, facing: float) -> None:

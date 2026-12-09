@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import GOTO_FLAG_COST, GOTO_FLAG_HOTKEY, HERO_HIRE_COST, COLOR_WHITE
+from config import GOTO_FLAG_COST, GOTO_FLAG_HOTKEY, HERO_HIRE_COST, BOUNTY_REWARD_LOW, COLOR_WHITE, COLOR_GOLD
 from game.ui.widgets import Button, Tooltip, load_image_cached
 
 
@@ -34,13 +34,13 @@ class CommandBar:
         self._tooltip = Tooltip((40, 40, 50), (80, 80, 100), alpha=240)
         self._buttons: list[Button] = []
         self._button_actions: list[str] = []
-        self._buttons_last_size: tuple[int, int] | None = None
+        self._buttons_last_size: tuple[int, int, int, int] | None = None
         self._icon_build = load_image_cached("assets/ui/kingdomsim_ui_cc0/icons/icon_build.png", (16, 16))
         self._icon_hire = load_image_cached("assets/ui/kingdomsim_ui_cc0/icons/icon_hire.png", (16, 16))
         self._icon_bounty = load_image_cached("assets/ui/kingdomsim_ui_cc0/icons/icon_bounty.png", (16, 16))
 
     def _ensure_buttons(self, cmd_rect: pygame.Rect) -> None:
-        size_key = (int(cmd_rect.width), int(cmd_rect.height))
+        size_key = tuple(cmd_rect)
         if self._buttons and self._buttons_last_size == size_key:
             return
         self._buttons_last_size = size_key
@@ -51,22 +51,22 @@ class CommandBar:
         specs = [
             {
                 "title": "Build",
-                "hotkey_chip": "1-8",
-                "tooltip": "Build\nHotkeys: 1-8, T,G,E,V,U,Y,O,F,I,R\nCost shown in top messages on fail.",
+                "hotkey_chip": "1-9",
+                "tooltip": "Build\nHotkeys: 1-9, T (Temple), U (Guardhouse)\n9: Herald's Post\nChoose a building, then click map.",
                 "action": "build_menu_toggle",
                 "icon": self._icon_build,
             },
             {
                 "title": "Hire",
                 "hotkey_chip": "H",
-                "tooltip": f"Hire Hero\nHotkey: H\nCost: ${int(HERO_HIRE_COST)} (select a built guild first)",
+                "tooltip": f"Hire Hero\nHotkey: H\nCost: ${int(HERO_HIRE_COST)}\nUses a constructed guild with room.",
                 "action": "hire_hero",
                 "icon": self._icon_hire,
             },
             {
                 "title": "Bounty",
                 "hotkey_chip": "B",
-                "tooltip": "Place Bounty\nHotkey: B\nPlace at mouse cursor\nShift/Ctrl: bigger (cost=reward)",
+                "tooltip": self._bounty_tooltip(BOUNTY_REWARD_LOW),
                 "action": "place_bounty",
                 "icon": self._icon_bounty,
             },
@@ -110,6 +110,8 @@ class CommandBar:
         cmd_rect: pygame.Rect,
         *,
         mouse_pos: tuple[int, int] | None = None,
+        placing_bounty: bool = False,
+        pending_bounty_reward: int | None = None,
     ) -> None:
         if cmd_rect.width <= 0 or cmd_rect.height <= 0:
             return
@@ -117,13 +119,18 @@ class CommandBar:
         mouse = mouse_pos if mouse_pos is not None else pygame.mouse.get_pos()
         hovered_button: Button | None = None
 
-        for button in self._buttons:
+        for index, button in enumerate(self._buttons):
+            bounty_button = self._button_actions[index] == "place_bounty"
+            active = placing_bounty and bounty_button
+            if bounty_button:
+                cost = pending_bounty_reward if active and pending_bounty_reward is not None else BOUNTY_REWARD_LOW
+                button.tooltip = self._bounty_tooltip(int(cost), active=active)
             is_hover = button.hit_test(mouse)
             button.render(
                 surface,
                 mouse_pos=mouse,
-                texture_normal=self._button_tex_normal,
-                texture_hover=self._button_tex_hover,
+                texture_normal=self._button_tex_pressed if active else self._button_tex_normal,
+                texture_hover=self._button_tex_pressed if active else self._button_tex_hover,
                 texture_pressed=self._button_tex_pressed,
                 slice_border=self._button_slice_border,
                 bg_normal=(45, 45, 60),
@@ -132,7 +139,7 @@ class CommandBar:
                 border_outer=self._frame_outer,
                 border_inner=self._frame_inner,
                 border_highlight=self._frame_highlight,
-                text_color=COLOR_WHITE if not is_hover else (240, 240, 255),
+                text_color=COLOR_GOLD if active else (COLOR_WHITE if not is_hover else (240, 240, 255)),
                 text_shadow_color=(20, 20, 30),
                 text_align="left",
                 content_left_pad=12,
@@ -144,6 +151,8 @@ class CommandBar:
                 hotkey_bg=(60, 60, 75) if is_hover else (45, 45, 60),
                 hotkey_border=self._frame_inner,
             )
+            if active:
+                pygame.draw.rect(surface, COLOR_GOLD, button.rect, 2)
             if is_hover:
                 hovered_button = button
 
@@ -152,6 +161,12 @@ class CommandBar:
             self._tooltip.render(surface, mouse[0] + 12, mouse[1] + 12)
         else:
             self._tooltip.set_text(self.theme.font_small, "", (230, 230, 230))
+
+    @staticmethod
+    def _bounty_tooltip(cost: int, *, active: bool = False) -> str:
+        heading = "Choose bounty location" if active else "Choose Bounty (B)"
+        return (f"{heading}\nClick map to place: ${cost}\n"
+                "Gold spent only on placement\nEsc cancels free\nShift/Ctrl+B: larger bounty")
 
     def handle_click(self, pos: tuple[int, int]) -> str | None:
         for idx, button in enumerate(self._buttons):

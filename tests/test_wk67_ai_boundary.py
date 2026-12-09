@@ -178,7 +178,11 @@ def _render_resource_hygiene():
 # three seeded heroes, with the shared AI RNG re-seeded — see the PM NOTE above).
 # This MUST stay byte-identical through Move 5 (AiGameView) and Move 6
 # (HeroCommand). If it changes, the boundary change altered AI behavior.
-_AI_DECISION_DIGEST = "b73961340cd681e5c5d04d2735fe7e302fc23167433d7f566905597d8d148ded"
+# WK154 W2: Jaimie authorized strict exterior routes and checked retained steps,
+# with a replay rebaseline after geometry/progress and fresh-process validation.
+# The seed, 300 updates, helpers and assertions are unchanged; old/new traces:
+# .cursor/plans/evidence/wk154_qa/canonical_r22_v2/review.md
+_AI_DECISION_DIGEST = "41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907"
 _AI_DIGEST_TICKS = 300
 _AI_DIGEST_SEED = 3
 

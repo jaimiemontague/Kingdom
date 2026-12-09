@@ -12,6 +12,8 @@ from config import (
 )
 from .base import Building
 from .types import BuildingType
+from game.sim.timebase import now_ms
+from game.entities.combat_feedback import combat_id
 
 
 class Guardhouse(Building):
@@ -40,6 +42,7 @@ class Guardhouse(Building):
         # engine (sim_engine._update_buildings) collects the plural list when
         # present so every arrow spawns a ProjectileVFX.
         self._last_ranged_events = []
+        self._arrow_attack_seq = 0
         self.target = None
 
     def update(self, dt: float, guards_list: list, enemies: list = None):
@@ -57,6 +60,9 @@ class Guardhouse(Building):
 
         # --- WK60 Feature 5: Arrow attacks ---
         if enemies is not None:
+            if (self.target is not None
+                    and int(getattr(self.target, "layer", 0)) != int(getattr(self, "layer", 0))):
+                self.target = None
             self._arrow_timer = max(0.0, self._arrow_timer - dt)
             if self._arrow_timer <= 0.0:
                 best_target = None
@@ -64,12 +70,15 @@ class Guardhouse(Building):
                 for enemy in enemies:
                     if not getattr(enemy, "is_alive", False):
                         continue
+                    if int(getattr(enemy, "layer", 0)) != int(getattr(self, "layer", 0)):
+                        continue
                     dist = ((self.center_x - enemy.x) ** 2 + (self.center_y - enemy.y) ** 2) ** 0.5
                     if dist < self.attack_range and dist < best_dist:
                         best_dist = dist
                         best_target = enemy
 
                 if best_target is not None:
+                    self._arrow_attack_seq += 1
                     # WK61-TUNE-002: fire GUARDHOUSE_ARROWS_PER_SHOT arrows per volley
                     for _arrow_i in range(GUARDHOUSE_ARROWS_PER_SHOT):
                         best_target.take_damage(self.arrow_damage)
@@ -95,6 +104,10 @@ class Guardhouse(Building):
                         offset_y = (i - (GUARDHOUSE_ARROWS_PER_SHOT - 1) / 2.0) * 8
                         self._last_ranged_events.append({
                             "type": "ranged_projectile",
+                            "time_ms": int(now_ms()),
+                            "layer": int(getattr(self, "layer", 0)),
+                            "target_id": combat_id(best_target),
+                            "attack_seq": self._arrow_attack_seq,
                             "from_x": float(self.center_x) + offset_x,
                             "from_y": float(self.center_y) + offset_y,
                             "to_x": to_x,

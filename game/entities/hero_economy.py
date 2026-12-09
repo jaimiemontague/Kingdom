@@ -43,10 +43,12 @@ class HeroEconomyMixin:
             self.taxed_gold = 0
 
     def use_potion(self) -> bool:
-        """Use a healing potion if available."""
-        if self.potions > 0:
+        """Use a healing potion at most once per three simulation seconds."""
+        now_ms = int(sim_now_ms())
+        if self.potions > 0 and now_ms >= self._next_potion_ms:
             self.potions -= 1
             self.heal(self.potion_heal_amount)
+            self._next_potion_ms = now_ms + 3000
             return True
         return False
 

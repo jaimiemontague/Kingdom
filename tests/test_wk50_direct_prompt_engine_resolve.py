@@ -186,7 +186,13 @@ def test_apply_validated_buy_item_commits_direct_prompt():
         hp=100,
         potions_researched=True,
     )
-    gs: dict = {"buildings": [m], "world": SimpleNamespace(width=32, height=32), "heroes": [hero]}
+    gs: dict = {
+        "buildings": [m],
+        "world": SimpleNamespace(
+            width=32, height=32, is_walkable=lambda x, y: 0 <= x < 32 and 0 <= y < 32,
+        ),
+        "heroes": [hero],
+    }
     ai = BasicAI(llm_brain=None)
     assert (
         apply_validated_direct_prompt_physical(
@@ -229,7 +235,9 @@ def test_apply_validated_retreat_commits_direct_prompt():
     )
     gs: dict = {
         "buildings": [castle],
-        "world": SimpleNamespace(width=32, height=32),
+        "world": SimpleNamespace(
+            width=32, height=32, is_walkable=lambda x, y: 0 <= x < 32 and 0 <= y < 32,
+        ),
         "heroes": [hero],
     }
     ai = BasicAI(llm_brain=None)

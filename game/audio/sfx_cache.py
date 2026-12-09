@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import pygame
 
 from game.paths import ASSETS_DIR
-from game.audio.contract import AUDIO_EVENT_MAP
+from game.audio.contract import AUDIO_EVENT_MAP, GENERIC_BOSS_EVENT_MAP, SOUND_VOLUMES, STINGER_PRIORITIES
 
 if TYPE_CHECKING:
     from game.audio.audio_system import AudioSystem
@@ -24,11 +24,7 @@ def _assets_dir():
 
 
 def _load_sfx(audio: "AudioSystem"):
-    """Preload all SFX files from assets/audio/sfx/ (flat structure, supports .wav and .ogg).
-
-    TODO (Audio Agent): Add assets/audio/sfx/poi_discovered.ogg — a brief discovery chime
-    (short rising arpeggio or crystal chime, ~0.5s, for POI discovery notifications).
-    """
+    """Preload the flat event contract; missing or undecodable files remain silent."""
     if not audio.enabled:
         return
 
@@ -39,7 +35,7 @@ def _load_sfx(audio: "AudioSystem"):
 
     # Load sounds from flat paths (sfx/building_place.wav or .ogg, etc.)
     # Include extra SFX keys not triggered by events (e.g. wk14 building_under_attack_rumble)
-    all_keys = set(AUDIO_EVENT_MAP.values())
+    all_keys = set(AUDIO_EVENT_MAP.values()) | set(GENERIC_BOSS_EVENT_MAP.values()) | {"critical_hit"}
     for sound_key in all_keys:
         # Try .wav first, then .ogg
         wav_file = sfx_dir / f"{sound_key}.wav"
@@ -81,9 +77,17 @@ def play_sfx(audio: "AudioSystem", sound_key: str, volume: float = 1.0):
 
     try:
         # WK7: Apply master volume (multiplies per-sound volume)
-        final_volume = float(volume) * audio._master_volume * audio._sfx_volume
-        sound.set_volume(max(0.0, min(1.0, final_volume)))  # Clamp to 0.0-1.0
-        sound.play()
+        jitter = audio._variation_rng.uniform(0.92, 1.08)
+        gain = float(volume) * SOUND_VOLUMES.get(sound_key, 1.0) * jitter
+        if sound_key in STINGER_PRIORITIES:
+            from game.audio import stingers
+            return stingers.play(audio, sound_key, sound, gain)
+        final_volume = gain * audio._master_volume * audio._sfx_volume
+        channel = sound.play()
+        if channel is not None:
+            # Channel gain keeps a new play from changing an overlapping copy.
+            channel.set_volume(max(0.0, min(1.0, final_volume)))
+        return channel
     except Exception:
         # Playback failed; no-op (audio should never crash sim)
         pass

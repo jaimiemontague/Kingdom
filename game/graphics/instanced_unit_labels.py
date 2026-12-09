@@ -15,7 +15,7 @@ are physically illegible there anyway; HP bars stay — they render in the
 instanced HP-bar pass regardless of zoom). Hysteresis prevents threshold
 flicker. The SELECTED hero's labels bypass the LOD (candidate spec).
 
-Label content/placement byte-matches the legacy per-Entity overlays
+Label content/placement follows the legacy per-Entity overlays
 (``ursina_unit_overlays`` / ``ursina_unit_sync``): name labels (hero name,
 enemy/worker type title, "Guard", "Tax Collector"), the hero gold ``$N(+T)``
 label, and the tax-collector carried-gold ``$N`` label. Legacy labels are
@@ -37,8 +37,10 @@ Env knobs:
 from __future__ import annotations
 
 import os
+from itertools import islice
 from typing import Sequence
 
+from panda3d.core import Point2, Point3
 from ursina import Text, Vec3, color, scene
 
 from game.graphics.ursina_unit_overlays import configure_ks_overlay
@@ -63,6 +65,8 @@ _SPEC_BY_KIND: dict[str, UnitVisualSpec] = {
 # ursina_unit_sync tax-collector gold).
 _GOLD_COLOR = color.rgb(1.0, 0.8, 0.2)
 _WHITE = color.white
+_SELECTED_COLOR = color.rgb(0.35, 1.0, 1.0)
+_THREAT_COLOR = color.rgb(1.0, 0.65, 0.55)
 
 # Legacy tax-collector carried-gold label constants (hardcoded at
 # ursina_unit_sync.py sync_snapshot_tax_collector — not in the spec).
@@ -101,6 +105,14 @@ class InstancedUnitLabelPool:
         self._free: list[Text] = []
         self._created_total = 0
         self._overflow_logged = False
+        # Reused scratch; accepted rectangles never exceed the fixed Text cap.
+        # No raycasts, scene scans, font construction, or sim snapshot reads.
+        self._occupied_rects: list[tuple[float, float, float, float]] = []
+        self._projection = None
+        self._projected_center = Point2()
+        self._projected_corner = Point2()
+        self._world_point = Point3()
+        self._camera_corner = Point3()
 
     # ------------------------------------------------------------------
     # Introspection (tests / debug)
@@ -159,6 +171,53 @@ class InstancedUnitLabelPool:
     # ------------------------------------------------------------------
     # Per-frame sync
     # ------------------------------------------------------------------
+    def _begin_layout(self, enabled: bool = True) -> None:
+        self._occupied_rects.clear()
+        self._projection = None
+        if not enabled:
+            return
+        try:
+            from ursina import application
+
+            base = application.base
+            self._projection = (base.render.getMat(base.camera), base.camLens)
+        except (AttributeError, TypeError):
+            pass  # Headless consumers can still exercise pool/LOD behavior.
+
+    def _reserve_label(self, text, scale, pos, y_off, up) -> bool:
+        """Reject collisions in projected space, with at most pool-cap comparisons.
+
+        Conservative glyph bounds avoid a font measurement/rebuild for every
+        changing gold amount. Existing unit sprites and HP bars stay visible;
+        only overlapping secondary text yields to higher-priority names.
+        """
+        if self._projection is None:
+            return True
+        matrix, lens = self._projection
+        self._world_point.set(
+            pos[0] + up[0] * y_off,
+            pos[1] + up[1] * y_off,
+            pos[2] + up[2] * y_off,
+        )
+        point = matrix.xformPoint(self._world_point)
+        if not lens.project(point, self._projected_center):
+            return True
+        half_height = float(Text.size) * scale * 0.7
+        half_width = half_height * max(1, len(text)) * 0.6
+        self._camera_corner.set(point.x + half_width, point.y, point.z + half_height)
+        if not lens.project(self._camera_corner, self._projected_corner):
+            return True
+        cx, cy = self._projected_center
+        # A few pixels of spacing also separates antialiased glyph edges.
+        hw = abs(self._projected_corner.x - cx) + 0.003
+        hh = abs(self._projected_corner.y - cy) + 0.003
+        rect = (cx - hw, cy - hh, cx + hw, cy + hh)
+        for left, bottom, right, top in self._occupied_rects:
+            if rect[0] < right and rect[2] > left and rect[1] < top and rect[3] > bottom:
+                return False
+        self._occupied_rects.append(rect)
+        return True
+
     def sync(
         self,
         sources: Sequence,
@@ -191,12 +250,15 @@ class InstancedUnitLabelPool:
             def _rank(src) -> tuple:
                 kind, dto, pos = src
                 is_sel = 0 if (selected_id is not None and dto.entity_id == selected_id) else 1
+                # Heroes retain their identities in a crowded fight; selection
+                # still gets first claim to its space, then threats and workers.
+                priority = 0 if kind == "hero" else (1 if kind == "enemy" else 2)
                 if cam_pos is None:
-                    return (is_sel, 0.0)
+                    return (is_sel, priority, str(dto.entity_id))
                 dx = pos[0] - cam_pos[0]
                 dy = pos[1] - cam_pos[1]
                 dz = pos[2] - cam_pos[2]
-                return (is_sel, dx * dx + dy * dy + dz * dz)
+                return (is_sel, priority, dx * dx + dy * dy + dz * dz, str(dto.entity_id))
 
             ordered.sort(key=_rank)
         elif selected_id is not None:
@@ -204,25 +266,49 @@ class InstancedUnitLabelPool:
         else:
             ordered = []
 
+        tax_ids = {dto.entity_id for kind, dto, _ in ordered if kind == "tax_collector"}
+        self._begin_layout(bool(ordered))
+        up = (0.0, 1.0, 0.0)
+        if ordered:
+            try:
+                from ursina import camera
+
+                camera_up = camera.up
+                up = (float(camera_up.x), float(camera_up.y), float(camera_up.z))
+            except Exception:
+                pass
+
         # Build the desired label set (capped at the pool size), preserving the
         # nearest-first order. Each entry: key -> (text, color, scale, pos, y_off).
         desired: dict[tuple[str, str], tuple] = {}
+        gold_candidates = []
         budget = self._max
-        for kind, dto, pos in ordered:
+        # Bound projection/collision work even if a future scene adds thousands
+        # of units. Selection is first; the nearest higher-priority sources win.
+        candidate_limit = min(256, max(16, budget * 4))
+        for kind, dto, pos in islice(ordered, candidate_limit):
             if len(desired) >= budget:
                 break
             spec = _SPEC_BY_KIND.get(kind)
             if spec is None:
                 continue
             eid = dto.entity_id
+            selected = eid == selected_id
+            emphasis = min(2.5, max(1.15, 1.0 / max(0.3, zoom_ratio))) if selected else 1.0
             name_text = self._name_text(kind, dto)
             if name_text:
+                if selected:
+                    name_text = f"[ {name_text} ]"
+                name_scale = float(spec.label_scale) * spec.scale_y * emphasis
+                name_y = float(spec.label_y) * spec.scale_y + (0.12 if selected else 0.0)
+                if not self._reserve_label(name_text, name_scale, pos, name_y, up):
+                    continue
                 desired[(eid, "name")] = (
                     name_text,
-                    _WHITE,
-                    float(spec.label_scale) * spec.scale_y,
+                    _SELECTED_COLOR if selected else (_THREAT_COLOR if kind == "enemy" else _WHITE),
+                    name_scale,
                     pos,
-                    float(spec.label_y) * spec.scale_y,
+                    name_y,
                 )
             if len(desired) >= budget:
                 break
@@ -231,23 +317,31 @@ class InstancedUnitLabelPool:
                 taxed = int(getattr(dto, "taxed_gold", 0) or 0)
                 if gold + taxed > 0:
                     gold_text = f"${gold}(+{taxed})" if taxed > 0 else f"${gold}"
-                    desired[(eid, "gold")] = (
+                    gold_candidates.append(((eid, "gold"), (
                         gold_text,
                         _GOLD_COLOR,
                         float(spec.gold_label_scale or 10) * spec.scale_y,
                         pos,
                         float(spec.gold_label_y or -0.35) * spec.scale_y,
-                    )
+                    )))
             elif kind == "tax_collector":
                 carried = int(getattr(dto, "carried_gold", 0) or 0)
                 if carried > 0:
-                    desired[(eid, "gold")] = (
+                    gold_candidates.append(((eid, "gold"), (
                         f"${carried}",
                         _GOLD_COLOR,
                         _TC_GOLD_SCALE * spec.scale_y,
                         pos,
                         _TC_GOLD_Y * spec.scale_y,
-                    )
+                    )))
+
+        # Names get the first pass; gold must not obscure a neighboring name.
+        for key, data in gold_candidates:
+            if len(desired) >= budget:
+                break
+            txt, _, scl, pos, y_off = data
+            if self._reserve_label(txt, scl, pos, y_off, up):
+                desired[key] = data
 
         # Release labels whose key is no longer desired (disable ONCE, gated on
         # the real _enabled attr — no per-frame unstash storms).
@@ -260,16 +354,6 @@ class InstancedUnitLabelPool:
         if not desired:
             return
 
-        # Legacy labels are children of a BILLBOARDED parent, so their local +y
-        # offset rides the camera-up axis — reproduce with the camera up vector.
-        try:
-            from ursina import camera
-
-            up = camera.up
-            up = (float(up.x), float(up.y), float(up.z))
-        except Exception:
-            up = (0.0, 1.0, 0.0)
-
         for key, (txt, clr, scl, pos, y_off) in desired.items():
             lbl = self._assigned.get(key)
             if lbl is None:
@@ -277,6 +361,10 @@ class InstancedUnitLabelPool:
                 if lbl is None:
                     continue  # pool exhausted — farthest labels skipped
                 self._assigned[key] = lbl
+            depth_test = not (key[0] == selected_id or (key[0] in tax_ids and key[1] == "gold"))
+            if getattr(lbl, "_ks_depth_test", None) != depth_test:
+                lbl.set_depth_test(depth_test)
+                lbl._ks_depth_test = depth_test
             if not getattr(lbl, "_enabled", True):
                 lbl.enabled = True
             if lbl.text != txt:

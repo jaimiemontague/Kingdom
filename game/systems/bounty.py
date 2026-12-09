@@ -3,6 +3,7 @@ Bounty system for incentivizing hero behavior.
 """
 from config import TILE_SIZE
 from game.sim.timebase import now_ms as sim_now_ms
+from game.systems.building_threat import building_threatened
 from game.systems.protocol import GameSystem, SystemContext
 
 
@@ -117,7 +118,7 @@ class Bounty:
         # Allow "stealing" if the assignment is stale.
         return not self.is_assigned_active(now_ms, ttl_ms)
 
-    def is_valid(self, buildings: list) -> bool:
+    def is_valid(self, buildings: list, enemies=()) -> bool:
         """
         Whether the bounty still makes sense.
 
@@ -138,10 +139,9 @@ class Bounty:
             return (self.target in buildings) and getattr(self.target, "hp", 1) > 0
 
         if self.bounty_type == "defend_building":
-            if self.target not in buildings:
+            if self.target not in buildings or getattr(self.target, "hp", 1) <= 0:
                 return False
-            # Only valid while damaged or under attack (or unconstructed).
-            if getattr(self.target, "is_damaged", False) or getattr(self.target, "is_under_attack", False):
+            if building_threatened(self.target, enemies, radius_tiles=6):
                 return True
             if hasattr(self.target, "is_constructed") and not getattr(self.target, "is_constructed", True):
                 return True
@@ -269,7 +269,7 @@ class BountySystem(GameSystem):
                     "goal": {"x": goal_x, "y": goal_y},
                     "distance_tiles": round(dist_px / TILE_SIZE, 1) if TILE_SIZE else 0.0,
                     "risk": round(float(b.estimate_risk(enemies)), 2),
-                    "valid": bool(b.is_valid(buildings)),
+                    "valid": bool(b.is_valid(buildings, enemies)),
                     "assigned_to": getattr(b, "assigned_to", None),
                     "assigned_active": bool(b.is_assigned_active(now_ms, ttl_ms=15000)),
                 }
@@ -323,7 +323,7 @@ class BountySystem(GameSystem):
             valid = True
             if hasattr(b, "is_valid"):
                 try:
-                    valid = bool(b.is_valid(buildings))
+                    valid = bool(b.is_valid(buildings, enemies))
                 except Exception:
                     valid = True
 

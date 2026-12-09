@@ -22,6 +22,13 @@ live tuples.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
+from game.sim.motion_presentation import MotionProjection
+
+
+def _cooldown_ms(entity, name, scale):
+    value = float(getattr(entity, name, 0.0)) * scale
+    return max(0.0, value) if math.isfinite(value) else 0.0
 
 
 def _stable_entity_id(entity: object) -> str:
@@ -83,6 +90,21 @@ class UnitDTO:
     #    Carrying ``state`` == state_name makes ``str(getattr(state_name, "name", state_name))``
     #    == state_name, i.e. byte-identical to the live read, without editing worker_renderer.
     state: str = ""
+    attack_windup_seq: int = 0
+    attack_windup_started_ms: int = 0
+    attack_windup_resolve_ms: int = 0
+    attack_windup_target_x: float | None = None
+    attack_windup_target_y: float | None = None
+    inside_building_id: str | None = None
+    relocation_seq: int = 0  # exceptional moves reset renderer interpolation
+    attack_seq: int = 0
+    attack_cooldown_duration_ms: float = 0.0
+    attack_cooldown_remaining_ms: float = 0.0
+    last_strike_time_ms: int = -1
+    own_motion_total_px: tuple[float, float] | None = None
+    own_motion_samples: tuple[tuple[int, float, float], ...] = ()
+    motion_epoch: int = 0
+    previous_ground_sample: tuple[int, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -150,7 +172,7 @@ class BountyDTO:
 # Builders — read EXACTLY the fields the renderers read, with the SAME defaults.
 # ---------------------------------------------------------------------------
 
-def unit_dto_from(entity: object, kind: str) -> UnitDTO:
+def unit_dto_from(entity: object, kind: str, *, motion: MotionProjection | None = None) -> UnitDTO:
     """Build a ``UnitDTO`` from a live hero/enemy/peasant/guard/tax-collector.
 
     Mirrors the getattr defaults in hero/enemy/worker renderers so a renderer
@@ -179,6 +201,10 @@ def unit_dto_from(entity: object, kind: str) -> UnitDTO:
     else:
         _target_x = None
 
+    # Guard cooldowns are seconds; Hero/Enemy cooldowns are milliseconds.
+    # Normalize the projection only, never the underlying combat fields.
+    cooldown_scale = 1000.0 if kind == "guard" else 1.0
+    motion = motion if motion is not None else MotionProjection()
     return UnitDTO(
         entity_id=_stable_entity_id(entity),
         kind=kind,
@@ -199,6 +225,16 @@ def unit_dto_from(entity: object, kind: str) -> UnitDTO:
         taxed_gold=int(getattr(entity, "taxed_gold", 0)),
         is_inside_building=bool(getattr(entity, "is_inside_building", False)),
         inside_building_center=inside_center,
+        inside_building_id=str(getattr(inside_ref, 'entity_id', '') or '') or None,
+        relocation_seq=int(getattr(entity, '_relocation_seq', 0)),
+        attack_seq=int(getattr(entity, 'attack_seq', 0)),
+        attack_cooldown_duration_ms=_cooldown_ms(entity, 'attack_cooldown_max', cooldown_scale),
+        attack_cooldown_remaining_ms=_cooldown_ms(entity, 'attack_cooldown', cooldown_scale),
+        last_strike_time_ms=int(getattr(entity, '_last_strike_time_ms', -1)),
+        own_motion_total_px=motion.own_motion_total_px,
+        own_motion_samples=motion.own_motion_samples,
+        motion_epoch=motion.motion_epoch,
+        previous_ground_sample=motion.previous_ground_sample,
         # WK68 R1 (ADDITIVE): same getattr-with-default the renderers use today.
         layer=int(getattr(entity, "layer", 0)),
         is_inside_castle=bool(getattr(entity, "is_inside_castle", False)),
@@ -207,6 +243,13 @@ def unit_dto_from(entity: object, kind: str) -> UnitDTO:
         # WK68 R2 (Agent 09): facing-target x (Ursina) + state alias (pygame worker label).
         target_x=_target_x,
         state=state_name,
+        attack_windup_seq=int(getattr(entity, "attack_windup_seq", 0) or 0),
+        attack_windup_started_ms=int(getattr(entity, "attack_windup_started_ms", 0) or 0),
+        attack_windup_resolve_ms=int(getattr(entity, "attack_windup_resolve_ms", 0) or 0),
+        attack_windup_target_x=(float(entity.attack_windup_target_x)
+                                if getattr(entity, "attack_windup_target_x", None) is not None else None),
+        attack_windup_target_y=(float(entity.attack_windup_target_y)
+                                if getattr(entity, "attack_windup_target_y", None) is not None else None),
     )
 
 

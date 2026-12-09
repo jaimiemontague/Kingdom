@@ -9,7 +9,7 @@ import pygame
 from game.ui.widgets import Button, ModalPanel, Slider, RadioGroup, load_image_cached
 from game.ui.theme import UITheme
 from game.ui.chat_panel import _wrap_text
-from config import COLOR_WHITE, COLOR_UI_BG, COLOR_UI_BORDER
+from config import COLOR_WHITE, COLOR_UI_BG, COLOR_UI_BORDER, HERO_HIRE_COST, BOUNTY_REWARD_LOW, GOTO_FLAG_COST
 
 
 class PauseMenu:
@@ -69,6 +69,11 @@ class PauseMenu:
             selected_value="windowed",  # Default; synced from engine when opening Graphics
             option_height=36,
             spacing=6,
+        )
+        self.damage_numbers_button = Button(
+            rect=pygame.Rect(0, 0, 272, 38),
+            text="Damage numbers: On",
+            font=self.theme.font_body,
         )
         
         # Audio page (stub until Agent 14 API)
@@ -138,22 +143,27 @@ class PauseMenu:
         """Build read-only keybinds list for Controls page."""
         return [
             ("Buildings", ""),
-            ("1-8", "Warrior Guild, Marketplace, Ranger Guild, Rogue Guild, Wizard Guild, Blacksmith, Inn, Trading Post"),
+            ("1-9", "Warrior Guild, Marketplace, Ranger Guild, Rogue Guild, Wizard Guild, Blacksmith, Inn, Trading Post, Herald's Post"),
             ("T", "Temple of Agrela"),
             ("U", "Guardhouse"),
             ("", ""),
             ("Actions", ""),
-            ("H", "Hire Hero ($50)"),
-            ("B", "Place Bounty ($50)"),
+            ("H", f"Hire Hero (${HERO_HIRE_COST}; a constructed guild needs room)"),
+            ("B", f"Choose bounty, then click map (${BOUNTY_REWARD_LOW}). Esc cancels free; Shift/Ctrl+B: larger."),
+            ("N", f"Go-To Flag (${GOTO_FLAG_COST})"),
+            ("I", "Hero Inventory"),
             ("P", "Use Potion (selected hero)"),
             ("", ""),
             ("Camera", ""),
-            ("WASD / Mouse Edge", "Scroll camera"),
-            ("Mouse Wheel / +/-", "Zoom"),
+            ("WASD", "Scroll camera (or move mouse to edge)"),
+            ("Wheel / +/-", "Zoom"),
             ("Space", "Center on Castle"),
+            ("[ / ]", "Slower / Faster simulation speed"),
+            ("`", "Pause / Resume simulation"),
+            ("F3", "Show / Hide help"),
             ("", ""),
             ("Menu", ""),
-            ("Esc", "Pause / Open Menu"),
+            ("Esc", "Cancel placement / Open Menu"),
         ]
 
     def _measure_controls_content_height(self, inner_width: int) -> int:
@@ -247,8 +257,22 @@ class PauseMenu:
         self.audio_master_slider.rect.y = panel_rect.y + 190
         self.audio_music_slider.rect.y = panel_rect.y + 260
         self.audio_sfx_slider.rect.y = panel_rect.y + 330
+
+    def _position_damage_numbers_button(self):
+        panel_rect = self.modal.get_panel_rect()
+        self.damage_numbers_button.rect = pygame.Rect(
+            panel_rect.x + 24, panel_rect.y + 312, panel_rect.width - 48, 38,
+        )
     
     def handle_click(self, pos: tuple[int, int]) -> str | None:
+        from game.ui.ui_feedback import play_ui_sound
+        before = self.current_page
+        action = self._handle_click(pos)
+        if action is not None or self.current_page != before:
+            play_ui_sound(self.audio_system, "ui_confirm" if action == "difficulty_locked" else "ui_click")
+        return action
+
+    def _handle_click(self, pos: tuple[int, int]) -> str | None:
         """
         Handle mouse click.
         Returns action string: "resume", "quit", "graphics", "audio", "controls", or None.
@@ -301,6 +325,12 @@ class PauseMenu:
                 else:
                     self.engine.apply_display_settings(selected, window_size)
                 return f"graphics_select_{selected}"
+            self._position_damage_numbers_button()
+            setter = getattr(self.engine, "set_combat_numbers_enabled", None)
+            if self.damage_numbers_button.rect.collidepoint(pos) and callable(setter):
+                enabled = not bool(getattr(self.engine, "combat_numbers_enabled", True))
+                setter(enabled)
+                return f"graphics_combat_numbers_{'on' if enabled else 'off'}"
         
         elif self.current_page == "audio":
             # Audio page: slider drag start (track or thumb — WK24 wider hit area)
@@ -505,6 +535,23 @@ class PauseMenu:
                     (130, 130, 145),
                 )
                 surface.blit(note, (radio_x, note_y))
+
+            self._position_damage_numbers_button()
+            numbers_enabled = bool(getattr(self.engine, "combat_numbers_enabled", True))
+            self.damage_numbers_button.text = f"Damage numbers: {'On' if numbers_enabled else 'Off'}"
+            self.damage_numbers_button.render(
+                surface, cur_mouse,
+                enabled=callable(getattr(self.engine, "set_combat_numbers_enabled", None)),
+                texture_normal=self._button_tex_normal,
+                texture_hover=self._button_tex_hover,
+                texture_pressed=self._button_tex_pressed,
+                slice_border=self._button_slice_border,
+                text_color=self.theme.text,
+            )
+            hint = self.theme.font_small.render(
+                "Damage, healing and gold popups.", True, (190, 190, 205),
+            )
+            surface.blit(hint, (panel_rect.x + 24, panel_rect.y + 360))
             
             # Back button
             back_text = self.theme.font_small.render("< Back", True, self.theme.text)

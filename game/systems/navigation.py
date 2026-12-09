@@ -15,7 +15,7 @@ import time
 import time as _time
 
 from config import TILE_SIZE
-from game.systems.pathfinding import find_path, grid_to_world_path, _rebuild_blocked_cache
+from game.systems.pathfinding import find_path, find_path_to_any, grid_to_world_path, blocked_tiles_for
 from game.systems import perf_stats
 
 # Mythos S5 (astar-burst-cap-tile-goals): chase goals key on the goal TILE so a
@@ -109,7 +109,7 @@ def get_pathfinding_budget() -> PathfindingBudget:
 
 
 def _occupied_tiles(buildings: Iterable) -> set[tuple[int, int]]:
-    return _rebuild_blocked_cache(list(buildings) if buildings else [])
+    return blocked_tiles_for(buildings)
 
 
 def best_adjacent_tile(world, buildings: list, building, from_x: float, from_y: float) -> Optional[tuple[int, int]]:
@@ -165,14 +165,19 @@ def compute_path_worldpoints(
     start_y: float,
     goal_x: float,
     goal_y: float,
+    *,
+    strict_building_corners: bool = False,
+    allow_partial: bool = False,
 ) -> list[tuple[float, float]] | None:
     """Compute an A* path (world-space waypoints) avoiding solid buildings.
 
     Returns:
-        list: the path, or [] when there is genuinely no path to the goal.
+        list: the path, or [] when the bounded query finds no usable route.
         None: DEFERRED -- the per-frame budget is exhausted. The caller MUST
               keep its existing ``path`` and retry next frame. Do NOT treat
               None as failure and do NOT assign it to ``entity.path``.
+        allow_partial: opt into a strict legal prefix on the expansion limit;
+              its endpoint may precede the goal. Default callers keep full paths.
     """
     budget = get_pathfinding_budget()
 
@@ -183,10 +188,22 @@ def compute_path_worldpoints(
 
     start = world.world_to_grid(start_x, start_y)
     goal = world.world_to_grid(goal_x, goal_y)
+    limits = {}
+    if allow_partial:
+        # The opted-in progress query never spends beyond either existing cap.
+        distance = abs(start[0] - goal[0]) + abs(start[1] - goal[1])
+        limits = dict(allow_partial=True)
+        max_expansions = min(8000, max(800, distance * 12),
+                             budget.MAX_EXPANSIONS_PER_FRAME - budget._frame_expansions)
+    else:
+        max_expansions = 8000
 
     # Wall-clock timing for metrics only (does NOT gate budget)
     t0 = time.perf_counter()
-    grid_path, expansions = find_path(world, start, goal, buildings=buildings, max_expansions=8000)
+    grid_path, expansions = find_path(
+        world, start, goal, buildings=buildings, max_expansions=max_expansions,
+        strict_building_corners=strict_building_corners, **limits,
+    )
     t1 = time.perf_counter()
     wall_ms = (t1 - t0) * 1000.0
 
@@ -204,6 +221,16 @@ def compute_path_worldpoints(
     return grid_to_world_path(grid_path)
 
 
+def trim_passed_start_waypoint(path: list, x: float, y: float) -> None:
+    """Avoid walking backward to a tile center already passed during a chase."""
+    if len(path) < 2:
+        return
+    ax, ay = path[0]
+    bx, by = path[1]
+    if (x - ax) * (bx - ax) + (y - ay) * (by - ay) > 0:
+        path.pop(0)
+
+
 def step_towards(x: float, y: float, tx: float, ty: float, speed: float, dt: float) -> tuple[float, float, bool]:
     """Move a point towards (tx, ty) at speed (px/sec), returns (x, y, reached)."""
     dx = tx - x
@@ -217,11 +244,60 @@ def step_towards(x: float, y: float, tx: float, ty: float, speed: float, dt: flo
     return x + (dx / dist) * move_dist, y + (dy / dist) * move_dist, False
 
 
-def follow_path(entity, dt: float, arrive_radius: float = 10.0) -> bool:
+# At most three tile checks per crossing, plus the starting tile. A normal
+# simulation step crosses zero or one cell; anomalous long steps fail closed.
+_SEGMENT_MAX_CROSSINGS = 128
+
+
+def is_legal_motion_segment(world, buildings, start, end, *, include_buildings: bool = True) -> bool:
+    """Pure bounded supercover query for the actual next step, not its far goal."""
+    from game.sim.placement import is_legal_tile
+    if world is None or not all(math.isfinite(value) for value in (*start, *end)):
+        return False
+    # Terrain-only queries must not replace the shared footprint/path cache.
+    blocked = blocked_tiles_for(buildings) if include_buildings else set()
+    x, y = world.world_to_grid(*start)
+    gx, gy = world.world_to_grid(*end)
+    if not is_legal_tile(world, blocked, (x, y)):
+        return False
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    sx, sy = (1 if dx > 0 else -1), (1 if dy > 0 else -1)
+    inf = float("inf")
+    tx = (((x + (sx > 0)) * TILE_SIZE - start[0]) / dx) if dx else inf
+    ty = (((y + (sy > 0)) * TILE_SIZE - start[1]) / dy) if dy else inf
+    dtx = TILE_SIZE / abs(dx) if dx else inf
+    dty = TILE_SIZE / abs(dy) if dy else inf
+    for _ in range(_SEGMENT_MAX_CROSSINGS):
+        if (x, y) == (gx, gy):
+            return True
+        if min(tx, ty) >= 1.0:
+            # At t=1, use the endpoint's half-open tile directly. A negative
+            # axis must not step past an exact boundary into an unvisited cell.
+            return is_legal_tile(world, blocked, (gx, gy))
+        if abs(tx - ty) <= 1e-12:
+            # A diagonal may not cut either orthogonal obstacle at its corner.
+            if not (is_legal_tile(world, blocked, (x + sx, y)) and
+                    is_legal_tile(world, blocked, (x, y + sy))):
+                return False
+            x, y = x + sx, y + sy
+            tx, ty = tx + dtx, ty + dty
+        elif tx < ty:
+            x, tx = x + sx, tx + dtx
+        else:
+            y, ty = y + sy, ty + dty
+        if not is_legal_tile(world, blocked, (x, y)):
+            return False
+    return False
+
+
+def follow_path(entity, dt: float, arrive_radius: float = 10.0, *,
+                world=None, buildings=None, validate_step: bool = False) -> bool:
     """
     Step an entity along its `path` list of world-space waypoints.
     Returns True if the entity reached the end of the path (or has no path).
     arrive_radius: consider waypoint reached when within this many px (reduces overshoot jitter).
+    validate_step: check current geometry before a coordinate write; preserve a
+    corner waypoint when consuming it early would make the next segment unsafe.
     """
     path: List[Tuple[float, float]] = getattr(entity, "path", None) or []
     if not path:
@@ -230,10 +306,19 @@ def follow_path(entity, dt: float, arrive_radius: float = 10.0) -> bool:
     tx, ty = path[0]
     speed = getattr(entity, "speed", 1.5)
     x, y, reached = step_towards(getattr(entity, "x"), getattr(entity, "y"), tx, ty, speed, dt)
+    if validate_step and not is_legal_motion_segment(world, buildings, (entity.x, entity.y), (x, y)):
+        entity.path = []
+        entity._path_goal = None
+        return False
     entity.x = x
     entity.y = y
 
     if reached or (abs(entity.x - tx) + abs(entity.y - ty)) <= arrive_radius:
+        if (validate_step and not reached and len(path) > 1
+                and not is_legal_motion_segment(world, buildings, (x, y), path[1])):
+            # Preserve the waypoint until its center when the normal early pop
+            # would cut the next corner. Legal shortcuts keep legacy arithmetic.
+            return False
         # Consume waypoint
         path.pop(0)
         entity.path = path
@@ -249,6 +334,9 @@ def advance_along_path_to(
     goal_y: float,
     dt: float,
     now_ms_val: int,
+    *,
+    validate_step: bool = False,
+    allow_partial: bool = False,
 ) -> None:
     """Replan-and-follow a path toward (goal_x, goal_y), with a direct-steer fallback.
 
@@ -260,8 +348,9 @@ def advance_along_path_to(
     Replan only if no path, or (goal changed AND commitment window expired), and only
     once the replan throttle (``_next_replan_ms``) has elapsed. A ``None`` from
     ``compute_path_worldpoints`` means the per-frame budget is exhausted (deferred):
-    keep the existing path and retry next frame. Falls back to ``move_towards`` (direct
-    steering) when there is no usable path so the entity never freezes.
+    keep the existing path and retry next frame. Without a usable path, take only
+    a bounded, geometry-checked step toward the target. ``validate_step`` also
+    checks a path candidate before committing it; existing callers default off.
 
     NOTE: ``game/entities/guard.py`` deliberately does NOT use this helper -- its block
     omits the ``_next_replan_ms`` throttle and follows the path unconditionally (no
@@ -287,8 +376,31 @@ def advance_along_path_to(
         (not has_path) or (getattr(entity, "_path_goal", None) != goal_key and now_ms_val >= path_commit)
     ) and now_ms_val >= int(getattr(entity, "_next_replan_ms", 0) or 0)
     if want_replan:
-        _new_path = compute_path_worldpoints(world, buildings, entity.x, entity.y, goal_x, goal_y)
+        if validate_step:
+            progress_options = {"allow_partial": True} if allow_partial else {}
+            _new_path = compute_path_worldpoints(
+                world, buildings, entity.x, entity.y, goal_x, goal_y,
+                strict_building_corners=True, **progress_options,
+            )
+        else:
+            _new_path = compute_path_worldpoints(world, buildings, entity.x, entity.y, goal_x, goal_y)
         if _new_path is not None:
+            entity._path_failed = not _new_path
+            if allow_partial or hasattr(entity, "_path_partial"):
+                from game.sim.placement import is_legal_tile
+                requested_goal = world.world_to_grid(goal_x, goal_y)
+                entity._path_partial = bool(
+                    allow_partial and validate_step and _new_path
+                    and world.world_to_grid(*_new_path[-1]) != requested_goal
+                    # An invalid endpoint's existing perimeter recovery is a
+                    # completed approach, not a capped progress prefix.
+                    and is_legal_tile(world, blocked_tiles_for(buildings), requested_goal)
+                )
+            # An off-center actor may not safely skip its starting tile center.
+            # Check the whole shortcut, not just this frame's tiny first step.
+            if (not validate_step or len(_new_path) < 2 or
+                    is_legal_motion_segment(world, buildings, (entity.x, entity.y), _new_path[1])):
+                trim_passed_start_waypoint(_new_path, entity.x, entity.y)
             entity.path = _new_path
             entity._path_goal = goal_key
             commit_ms = getattr(entity, "_path_commit_duration_ms", 500)
@@ -308,9 +420,186 @@ def advance_along_path_to(
         # else: deferred -- keep existing path, retry next frame
 
     if entity.path:
+        if validate_step:
+            candidate = step_towards(entity.x, entity.y, *entity.path[0],
+                                     getattr(entity, "speed", 1.5), dt)[:2]
+            if not is_legal_motion_segment(world, buildings, (entity.x, entity.y), candidate):
+                # Reject before any coordinate assignment or waypoint consumption.
+                # Only this unusable route is invalidated; replan timing is retained.
+                entity.path = []
+                entity._path_goal = None
+                if hasattr(entity, "_path_partial"):
+                    entity._path_partial = False
+                return
         follow_path(entity, dt)
     else:
-        # Fallback: still move roughly toward the goal so enemies don't freeze.
-        entity.move_towards(goal_x, goal_y, dt)
+        safe_exterior_step(entity, world, buildings, (goal_x, goal_y), dt)
 
 
+
+
+
+def _footprint(building):
+    gx, gy = getattr(building, "grid_x", None), getattr(building, "grid_y", None)
+    size = getattr(building, "size", None)
+    return (gx, gy, *size) if gx is not None and gy is not None and size else None
+
+
+def invalidate_movement_after_relocation(entity) -> None:
+    """Discard stale routes only; never touch combat, targets or task state."""
+    if hasattr(entity, "path"):
+        entity.path = []
+    if hasattr(entity, "_path_goal"):
+        entity._path_goal = None
+    if hasattr(entity, "_path_partial"):
+        entity._path_partial = False
+    for name in ("_path_commit_until_ms", "_next_replan_ms", "_path_last_replan_ms"):
+        if hasattr(entity, name):
+            setattr(entity, name, 0)
+    if hasattr(entity, "_exterior_destination_cache"):
+        entity._exterior_destination_cache = None
+
+
+def resolve_spawn_position(world, buildings, building, legacy_point, *, stable_key=""):
+    """Pure preflight: no slot consumption, entity construction or RNG."""
+    from game.sim.placement import repair_perimeter_point
+    footprint = _footprint(building)
+    if world is None:
+        return legacy_point
+    if footprint is None:
+        from game.sim.placement import is_legal_point
+        return legacy_point if is_legal_point(world, blocked_tiles_for(buildings), legacy_point) else None
+    return repair_perimeter_point(
+        world, blocked_tiles_for(buildings), footprint, legacy_point,
+        stable_key=str(stable_key), slot_counter=int(getattr(building, "_exterior_slot_counter", 0)),
+    )
+
+
+def commit_spawn_position(entity, building, point, legacy_point) -> None:
+    repaired = point != legacy_point
+    moved = (entity.x, entity.y) != point
+    entity.x, entity.y = point
+    if repaired:
+        building._exterior_slot_counter = int(getattr(building, "_exterior_slot_counter", 0)) + 1
+        invalidate_movement_after_relocation(entity)
+        if moved:
+            entity._relocation_seq = int(getattr(entity, "_relocation_seq", 0)) + 1
+
+
+def repair_spawn_position(entity, world, buildings, building) -> bool:
+    """False leaves coordinates, slot counter and route state unchanged."""
+    legacy = (entity.x, entity.y)
+    key = (getattr(entity, "hero_id", None) or getattr(entity, "entity_id", None)
+           or getattr(entity, "giver_id", None) or type(entity).__name__)
+    point = resolve_spawn_position(world, buildings, building, legacy, stable_key=key)
+    if point is None:
+        return False
+    commit_spawn_position(entity, building, point, legacy)
+    return True
+
+
+def repair_exterior_destination(world, buildings, building, legacy_point, from_x, from_y):
+    """Repair-only approach query. None means retry, never an unsafe center goal.
+
+    Existing legal points cost no search. A replacement needs a bounded reachable
+    route; queries do not consume spawn/exit slots or mutate any actor.
+    """
+    from game.sim.placement import is_legal_point, footprint_perimeter
+    if world is None:
+        return legacy_point
+    blocked = blocked_tiles_for(buildings)
+    if is_legal_point(world, blocked, legacy_point):
+        return legacy_point
+    footprint = _footprint(building)
+    if footprint is None or not all(math.isfinite(value) for value in (from_x, from_y)):
+        return None
+    budget = get_pathfinding_budget()
+    if not budget.budget_available():
+        return None
+    remaining = min(1024, max(0, budget.MAX_EXPANSIONS_PER_FRAME - budget._frame_expansions))
+    candidates = list(footprint_perimeter(footprint))
+    candidates.sort(key=lambda tile: (tile[0] * TILE_SIZE + TILE_SIZE / 2 - from_x) ** 2
+                    + (tile[1] * TILE_SIZE + TILE_SIZE / 2 - from_y) ** 2)
+    path, used = find_path_to_any(
+        world, world.world_to_grid(from_x, from_y), candidates,
+        buildings, max_expansions=remaining,
+    )
+    budget.record_plan(used)
+    if not path:
+        return None
+    gx, gy = path[-1]
+    return gx * TILE_SIZE + TILE_SIZE / 2, gy * TILE_SIZE + TILE_SIZE / 2
+
+
+def move_exterior_towards(entity, world, buildings, point, dt, *, validate_step: bool = False) -> bool:
+    """Exterior worker/departure movement without unsafe direct-failure steering."""
+    if point is None:
+        return False
+    if world is None:
+        return entity.move_towards(*point, dt)
+    goal = world.world_to_grid(*point)
+    if getattr(entity, "_path_goal", None) != goal:
+        entity.path = []
+    if not getattr(entity, "path", None) or getattr(entity, "_path_goal", None) != goal:
+        from game.sim.timebase import now_ms
+        now = int(now_ms())
+        if now >= int(getattr(entity, "_next_exterior_replan_ms", 0)):
+            if validate_step:
+                new_path = compute_path_worldpoints(world, buildings, entity.x, entity.y, *point,
+                                                    strict_building_corners=True)
+            else:
+                new_path = compute_path_worldpoints(world, buildings, entity.x, entity.y, *point)
+            if new_path is not None:
+                entity.path = new_path
+                entity._path_goal = goal
+                entity._next_exterior_replan_ms = now + 200
+                if not new_path:
+                    entity._exterior_destination_cache = None
+    if getattr(entity, "path", None):
+        follow_path(entity, dt, arrive_radius=0, world=world, buildings=buildings, validate_step=validate_step)
+    return entity.distance_to(*point) < 5
+
+
+def exterior_destination_for(entity, world, buildings, building, legacy_point):
+    """Entity-side cached query; failed queries retry on simulation time only."""
+    from game.sim.timebase import now_ms
+    from game.sim.placement import is_legal_point
+    if world is None:
+        return legacy_point
+    blocked = blocked_tiles_for(buildings)
+    cached = getattr(entity, "_exterior_destination_cache", None)
+    now = int(now_ms())
+    if (cached and cached[0] is world and cached[1] is building
+            and cached[2] == legacy_point and cached[3] is blocked):
+        if cached[4] is not None and is_legal_point(world, blocked, cached[4]):
+            return cached[4]
+        if cached[4] is None and now < cached[5]:
+            return None
+    point = repair_exterior_destination(world, buildings, building, legacy_point, entity.x, entity.y)
+    entity._exterior_destination_cache = (world, building, legacy_point, blocked, point, now + 250)
+    return point
+
+
+def safe_exterior_step(entity, world, buildings, point, dt) -> bool:
+    """A failed path permits at most one checked half-tile step, never a wall jump."""
+    from game.sim.placement import is_legal_point, is_legal_tile
+    if world is None:
+        return entity.move_towards(*point, dt)
+    if dt <= 0:
+        return False
+    blocked = blocked_tiles_for(buildings)
+    start = entity.x, entity.y
+    if not is_legal_point(world, blocked, start):
+        return False
+    speed = min(max(0.0, float(entity.speed)), TILE_SIZE / (2 * dt))
+    x, y, reached = step_towards(*start, *point, speed, dt)
+    if not is_legal_point(world, blocked, (x, y)):
+        return False
+    sx, sy = world.world_to_grid(*start)
+    gx, gy = world.world_to_grid(x, y)
+    if sx != gx and sy != gy and not (
+        is_legal_tile(world, blocked, (sx, gy)) and is_legal_tile(world, blocked, (gx, sy))
+    ):
+        return False
+    entity.x, entity.y = x, y
+    return reached

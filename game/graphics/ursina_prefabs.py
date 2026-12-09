@@ -36,6 +36,14 @@ _PREFAB_BUILDING_TYPE_TO_FILE: dict[str, str] = {
     "trading_post": "trading_post_v1.json",
     "ranger_guild": "ranger_guild_v1.json",
     "temple": "temple_v1.json",
+    "temple_agrela": "temple_v1.json",
+    "temple_dauros": "temple_v1.json",
+    "temple_fervus": "temple_v1.json",
+    "temple_krypta": "temple_v1.json",
+    "temple_krolm": "temple_v1.json",
+    "temple_helia": "temple_v1.json",
+    "temple_lunord": "temple_v1.json",
+    "palace": "castle_v1.json",
     "guardhouse": "guardhouse_v1.json",
 }
 
@@ -233,6 +241,107 @@ def _resolve_prefab_path(bts: str, building) -> Path | None:
     return path if path.is_file() else None
 
 
+def _terrain_triangle_height_range(x0, x1, z0, z1):
+    """Exact extrema of the terrain triangles clipped to an XZ rectangle.
+
+    This is a presentation query only. Bilinear sampling misses extrema where
+    the mesh diagonal crosses a support edge; never flatten the sim heightmap.
+    """
+    import math
+    from game.graphics import terrain_height as heights
+
+    hmap = heights._heightmap
+    if hmap is None or heights._grid_w < 2 or heights._grid_h < 2:
+        return (0.0, 0.0)
+    sx = (heights._grid_w - 1) / heights._world_w
+    sz = (heights._grid_h - 1) / heights._world_h
+    direction = -1 if heights._rows_toward_negative_z else 1
+    xs = [(v - heights._world_origin_x) * sx for v in (x0, x1)]
+    zs = [direction * (v - heights._world_origin_z) * sz for v in (z0, z1)]
+    ax, bx = (max(0., min(heights._grid_w - 1., v)) for v in sorted(xs))
+    az, bz = (max(0., min(heights._grid_h - 1., v)) for v in sorted(zs))
+
+    def clip(points, axis, boundary, greater):
+        clipped = []
+        for previous, current in zip(points[-1:] + points[:-1], points):
+            pin = previous[axis] >= boundary if greater else previous[axis] <= boundary
+            cin = current[axis] >= boundary if greater else current[axis] <= boundary
+            if pin != cin:
+                t = (boundary - previous[axis]) / (current[axis] - previous[axis])
+                clipped.append(tuple(a + (b-a)*t for a, b in zip(previous, current)))
+            if cin:
+                clipped.append(current)
+        return clipped
+
+    values = []
+    for gz in range(min(int(math.floor(az)), heights._grid_h-2), min(int(math.floor(bz)), heights._grid_h-2)+1):
+        for gx in range(min(int(math.floor(ax)), heights._grid_w-2), min(int(math.floor(bx)), heights._grid_w-2)+1):
+            a = (gx, gz, hmap[gz][gx])
+            b = (gx+1, gz, hmap[gz][gx+1])
+            c = (gx, gz+1, hmap[gz+1][gx])
+            d = (gx+1, gz+1, hmap[gz+1][gx+1])
+            for triangle in ([a, b, c], [b, d, c]):
+                for axis, boundary, greater in ((0, ax, True), (0, bx, False), (1, az, True), (1, bz, False)):
+                    if not triangle:
+                        break
+                    triangle = clip(triangle, axis, boundary, greater)
+                values.extend(p[2] for p in triangle)
+    return (min(values), max(values)) if values else (0.0, 0.0)
+
+
+def _sync_temple_slope_support(ent, wx, wz, terrain_y):
+    """Seat only the temple family's existing per-instance support geometry."""
+    from game.graphics import terrain_height as heights
+
+    pieces = getattr(ent, "_ks_temple_support_pieces", ())
+    if not pieces or not heights.is_initialized():
+        return 0.0
+    sx, sy, sz = (float(v) for v in ent.scale)
+    key = (wx, wz, terrain_y, sx, sy, sz, id(heights._heightmap),
+           heights._world_origin_x, heights._world_origin_z,
+           heights._world_w, heights._world_h, heights._rows_toward_negative_z)
+    if getattr(ent, "_ks_temple_support_key", None) == key:
+        return ent._ks_temple_support_lift
+    ranges = []
+    lift = 0.0
+    for piece in pieces:
+        lo, hi = piece["bounds"]
+        low, high = _terrain_triangle_height_range(wx+lo[0]*sx, wx+hi[0]*sx,
+                                                   wz+lo[2]*sz, wz+hi[2]*sz)
+        ranges.append((low, high))
+        if piece["role"] in ("foundation", "road", "door"):
+            # Preserve the authored flat embedding of the door trim. The
+            # service threshold is the doorway wall's bottom, not its decal.
+            datum = lo[1] if piece["role"] == "door" else hi[1]
+            lift = max(lift, high - terrain_y - datum*sy)
+    if lift < 1e-5:
+        lift = 0.0
+    for piece, (low, high) in zip(pieces, ranges):
+        child = piece["entity"]
+        py, original_sy = piece["y"], piece["scale_y"]
+        lo, hi = piece["bounds"]
+        new_y, new_sy = py, original_sy
+        if piece["role"] in ("foundation", "road"):
+            bottom = min(lo[1], (low - terrain_y - lift) / sy)
+            old_height = hi[1] - lo[1]
+            if old_height > 1e-6 and bottom < lo[1] - 1e-5:
+                ratio = (hi[1] - bottom) / old_height
+                new_sy = original_sy * ratio
+                new_y = hi[1] - (hi[1] - py) * ratio
+        elif piece["role"] == "statue" and lift > 0:
+            # These freestanding props are outside the plinth and road. Seat
+            # them with their original small embed; keep their silhouette.
+            new_y = py + (high - terrain_y - lift) / sy
+        if abs(float(child.y) - new_y) > 1e-6:
+            child.y = new_y
+        if abs(float(child.scale_y) - new_sy) > 1e-6:
+            child.scale_y = new_sy
+    ent._ks_temple_support_key = key
+    ent._ks_temple_support_lift = lift
+    ent._ks_temple_support_state = {"lift": lift, "piece_count": len(pieces)}
+    return lift
+
+
 def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
     """Instantiate a prefab JSON as a container Entity with one child model per piece."""
     from game.graphics.prefab_texture_overrides import (
@@ -281,6 +390,10 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
     root._ks_prefab_authored_ft = (authored_w, authored_d)
     root._ks_prefab_xz_spread = (spread_x, spread_z)
     root._ks_prefab_xz_centroid = (centroid_x, centroid_z)
+    temple_support = prefab_path.name in {
+        "temple_v1.json", "temple_build_20_v1.json", "temple_build_50_v1.json",
+    }
+    support_pieces = []
 
     models_root = PROJECT_ROOT / "assets" / "models"
 
@@ -311,8 +424,10 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
             collider=None,
             double_sided=True,
         )
+        if "door" in rel.lower() and not hasattr(root, "_ks_door_piece"):
+            root._ks_door_piece = child  # presentation anchor from authored geometry
         child.collision = False
-        child.render_queue = 1
+        child.set_bin("opaque", 0)
         _mark_scene_ignore(child)  # Mythos S1: piece children — no update/input
         try:
             child.set_depth_test(True)
@@ -339,6 +454,23 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
         except Exception:
             pass
 
+        if temple_support:
+            role = {
+                "wall-block-half-fantasy-town.glb": "foundation",
+                "road-fantasy-town.glb": "road",
+                "wall-doorway-round-fantasy-town.glb": "door",
+                "statue_obelisk.glb": "statue",
+            }.get(Path(rel).name)
+            if role:
+                bounds = child.get_tight_bounds(root)
+                if bounds:
+                    # Local Entity transforms only; never alter cached model
+                    # vertices or copy a previously extended stage/template.
+                    support_pieces.append({"entity": child, "role": role,
+                        "bounds": tuple(tuple(float(v) for v in point) for point in bounds),
+                        "y": float(child.y), "scale_y": float(child.scale_y)})
+    if support_pieces:
+        root._ks_temple_support_pieces = tuple(support_pieces)
     return root
 
 

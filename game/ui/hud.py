@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import COLOR_GOLD, COLOR_UI_BG, COLOR_UI_BORDER, COLOR_WHITE
+from config import COLOR_GOLD, COLOR_UI_BG, COLOR_UI_BORDER, COLOR_WHITE, HERO_HIRE_COST, BOUNTY_REWARD_LOW
 from game.sim.timebase import now_ms as sim_now_ms
 from game.ui.command_bar import CommandBar
 from game.ui.hero_panel import HeroPanel
@@ -117,6 +117,7 @@ class HUD:
         self._bounty_hint_cache: pygame.Surface | None = None
         self._last_placing = None
         self._placing_banner_cache: pygame.Surface | None = None
+        self._placing_banner_rect: pygame.Rect | None = None
 
         self._panel_tex_top = "assets/ui/kingdomsim_ui_cc0/panels/panel_top.png"
         self._panel_tex_bottom = "assets/ui/kingdomsim_ui_cc0/panels/panel_bottom.png"
@@ -372,6 +373,12 @@ class HUD:
         self._wave_toast_duration_ms: int = 4000
         self._wave_toast_countdown_end_ms: int = 0  # 0 = no countdown
         self._wave_toast_font: pygame.font.Font = pygame.font.Font(None, 30)
+        self._notification_state: dict = {}
+        self._lifecycle_event_bus = None
+
+    def bind_event_bus(self, event_bus) -> None:
+        from game.ui import hud_notifications
+        hud_notifications.bind_event_bus(self, event_bus)
 
     # ------------------------------------------------------------------
     # WK60: Wave event toast API (consumed by engine EventBus subscription)
@@ -694,12 +701,15 @@ class HUD:
                 ("Controls (F3 to hide)", COLOR_GOLD),
                 ("Build:", (200, 200, 200)),
                 ("1 Warrior  2 Market  3 Ranger  4 Rogue  5 Wizard", COLOR_WHITE),
-                ("6 Blacksmith  7 Inn  8 Trading Post", COLOR_WHITE),
+                ("6 Blacksmith  7 Inn  8 Trading Post  9 Herald", COLOR_WHITE),
                 ("T Temple  U Guardhouse", COLOR_WHITE),
                 ("Actions:", (200, 200, 200)),
-                ("H Hire hero (select a built guild first)", COLOR_WHITE),
-                ("B Bounty at mouse (cost=reward). Shift/Ctrl: bigger", COLOR_WHITE),
+                (f"H Hire hero: ${HERO_HIRE_COST} (a guild needs room)", COLOR_WHITE),
+                (f"B Choose bounty (${BOUNTY_REWARD_LOW}), then click map", COLOR_WHITE),
+                ("Shift/Ctrl+B: larger; Esc cancels free", COLOR_WHITE),
                 ("P Use potion (selected hero)", COLOR_WHITE),
+                ("N Go-To flag  I Hero inventory", COLOR_WHITE),
+                ("[ Slower  ] Faster  ` Pause / resume", COLOR_WHITE),
                 ("View:", (200, 200, 200)),
                 ("Space center castle  ESC pause/cancel", COLOR_WHITE),
                 ("WASD pan  Wheel or +/- zoom  F1 debug  F2 perf", COLOR_WHITE),
@@ -867,6 +877,7 @@ class HUD:
         return hud_messages.render_messages(self, surface, left_rect)
 
     def render(self, surface: pygame.Surface, game_state: dict) -> None:
+        self._notification_state = game_state
         # Right panel vanishes when nothing is selected (maximize map view)
         # Fix: right menu shouldn't come up for building descriptions since left menu already shows it
         has_right_content = self._micro_view.mode != ViewMode.OVERVIEW
@@ -1019,18 +1030,33 @@ class HUD:
         self._quest_tracker.render(surface, game_state, top)
 
         placing = game_state.get("placing_building_type")
-        if placing != self._last_placing:
-            self._last_placing = placing
-            if placing:
+        placing_bounty = bool(game_state.get("placing_bounty", False))
+        pending_reward = game_state.get("pending_bounty_reward")
+        bounty_cost = int(pending_reward if pending_reward is not None else BOUNTY_REWARD_LOW)
+        placement_key = ("bounty", bounty_cost) if placing_bounty else ("building", placing)
+        if placement_key != self._last_placing:
+            self._last_placing = placement_key
+            if placing_bounty:
+                banner_text = f"Click map to place ${bounty_cost} bounty | Esc cancels"
+                text_surf = self.theme.font_body.render(banner_text, True, COLOR_WHITE)
+                self._placing_banner_cache = self._build_placing_banner(text_surf)
+            elif placing:
                 placing_name = str(placing).replace("_", " ").title()
                 banner_text = f"Placing: {placing_name} (LMB: place, ESC: cancel)"
                 text_surf = self.theme.font_body.render(banner_text, True, COLOR_WHITE)
                 self._placing_banner_cache = self._build_placing_banner(text_surf)
             else:
                 self._placing_banner_cache = None
+        self._placing_banner_rect = None
         if self._placing_banner_cache is not None:
             bx = int(cmd.x + (cmd.width - self._placing_banner_cache.get_width()) // 2) if cmd.width > 0 else int(self.theme.margin)
             by = int(bottom.y - self._placing_banner_cache.get_height() - 6)
+            if placing_bounty:
+                # Leave the speed row and selected-hero rail unobstructed.
+                world_left = int(main_col.right)
+                bx = world_left + (surface.get_width() - world_left - self._placing_banner_cache.get_width()) // 2
+                by = int(speed_rect.top - self._placing_banner_cache.get_height() - 8)
+            self._placing_banner_rect = self._placing_banner_cache.get_rect(topleft=(bx, by))
             surface.blit(self._placing_banner_cache, (bx, by))
 
         if self.show_help:
@@ -1043,24 +1069,26 @@ class HUD:
             if (not has_any_bounty) and elapsed_ms < 90000 and (not self.show_help):
                 if self._bounty_hint_cache is None:
                     self._bounty_hint_cache = self.font_small.render(
-                        "Tip: Press B to place a bounty at mouse (Shift/Ctrl: bigger).",
+                        f"B: choose bounty (${BOUNTY_REWARD_LOW}), then click map. Esc cancels.",
                         True,
                         (220, 220, 255),
                     )
-                surface.blit(self._bounty_hint_cache, (20, self.top_bar_height + 28))
+                # Leave the selected-hero header and quest tracker unobstructed.
+                hint_x = max(20, int(main_col.right) + 16)
+                hint_y = int(bottom.y - self._bounty_hint_cache.get_height() - 8)
+                if hint_x + self._bounty_hint_cache.get_width() <= surface.get_width() - 12 and self._placing_banner_cache is None:
+                    surface.blit(self._bounty_hint_cache, (hint_x, hint_y))
         except Exception:
             pass
 
         show_left = selected_hero is not None or selected_peasant is not None or selected_enemy is not None
+        self._render_wave_toast(surface)
         self.render_messages(surface, main_col if show_left else None)
 
         # POI discovery + interaction toasts (WK58/WK59)
         self._ensure_poi_interaction_subscription(game_state)
         self._check_poi_discoveries(game_state)
         self._render_poi_toasts(surface)
-
-        # WK60: Wave event toast (centered, prominent)
-        self._render_wave_toast(surface)
 
         # WK60: DEV MODE label
         self._render_dev_mode_label(surface)
@@ -1071,7 +1099,8 @@ class HUD:
             cursor_pos = (int(_cur[0]), int(_cur[1]))
         else:
             cursor_pos = pygame.mouse.get_pos()
-        self._command_bar.render(surface, cmd, mouse_pos=cursor_pos)
+        self._command_bar.render(surface, cmd, mouse_pos=cursor_pos,
+                                 placing_bounty=placing_bounty, pending_bounty_reward=bounty_cost)
         self._speed_bar.render(surface, speed_rect, cursor_pos)
         self._speed_rect = speed_rect
 
@@ -1181,6 +1210,13 @@ class HUD:
         return hud_menu_scroll.handle_menu_scroll(self, pos, wheel_y, game_state, building_panel)
 
     def handle_click(self, mouse_pos: tuple[int, int], game_state: dict) -> str | None:
+        from game.ui.ui_feedback import play_ui_sound, state_audio
+        action = self._handle_click(mouse_pos, game_state)
+        if action is not None and action not in ("placement_hint_click", "sidebar_split_drag", "inventory_click"):
+            play_ui_sound(state_audio(game_state))
+        return action
+
+    def _handle_click(self, mouse_pos: tuple[int, int], game_state: dict) -> str | None:
         x = int(mouse_pos[0])
         y = int(mouse_pos[1])
         profiles = game_state.get("hero_profiles_by_id") or {}
@@ -1199,6 +1235,10 @@ class HUD:
         if self.inventory_panel.visible:
             self.inventory_panel.handle_click((x, y))
             return "inventory_click"
+
+        if (game_state.get("placing_bounty") and self._placing_banner_rect is not None
+                and self._placing_banner_rect.collidepoint((x, y))):
+            return "placement_hint_click"
 
         if self._quest_tracker.handle_click((x, y)):
             return "quest_tracker_click"
@@ -1367,6 +1407,8 @@ class HUD:
         if action:
             return action
         if getattr(self, "_speed_rect", None) is not None and self._speed_bar.handle_click((x, y)):
+            from game.ui.ui_feedback import play_ui_sound, state_audio
+            play_ui_sound(state_audio(game_state))
             return None
         return None
 

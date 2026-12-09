@@ -88,15 +88,16 @@ def test_route_to_building_uses_adjacent_tile_world_center(monkeypatch):
     assert hero.target_position == expected
 
 
-def test_route_to_building_falls_back_to_building_center_when_no_adj(monkeypatch):
-    """When best_adjacent_tile returns None, target_position is the building center."""
+def test_route_to_building_preserves_no_space_from_exterior_query(monkeypatch):
+    """WK154: no adjacent space must not become an illegal center fallback."""
     monkeypatch.setattr(movement, "best_adjacent_tile", lambda *a, **k: None)
+    monkeypatch.setattr(movement, "exterior_destination", lambda *a, **k: None)
 
     hero = _FakeHero()
     building = _FakeBuilding(center_x=640.0, center_y=480.0)
     route_to_building(hero, world=object(), buildings=[building], building=building)
 
-    assert hero.target_position == (building.center_x, building.center_y)
+    assert hero.target_position is None
 
 
 def test_route_to_building_falls_back_to_building_center_when_world_falsy(monkeypatch):

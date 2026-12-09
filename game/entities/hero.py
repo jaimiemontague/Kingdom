@@ -2,11 +2,13 @@
 Hero entity with stats, inventory, and AI state machine.
 """
 import math
+from hashlib import blake2s
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 from game.systems.buffs import Buff
-from game.sim.determinism import get_rng
+from game.sim.determinism import get_rng, get_sim_seed
 from game.sim.timebase import now_ms as sim_now_ms
+from game.sim.motion_presentation import mark_motion_transfer
 from game.sim.contracts import HeroDecisionRecord  # type hint for Hero.last_decision (set in __init__)
 from game.sim.hero_profile import HeroMemoryEntry, KnownPlaceSnapshot  # type hints in __init__
 from config import (
@@ -114,6 +116,7 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         self.potions = 0
         self.max_potions = 5  # Can carry up to 5 potions
         self.potion_heal_amount = 50
+        self._next_potion_ms = 0
         # WK131: accessory slot + small backpack of carried loot (ItemDef refs).
         # Defaults (None / empty) keep attack/defense byte-identical, so the
         # WK67 digest is unaffected (loot is unreachable in the digest scenario).
@@ -132,12 +135,15 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         self.target = None  # Could be position tuple, enemy, or building
         self.target_position = None
         self.path = []
+        self._direct_obstacle_route = None
         # Grid tile (gx, gy) we last planned A* toward — avoids replanning every tick on sub-tile float jitter.
         self._path_goal: tuple[int, int] | None = None
         self._path_last_replan_ms: int = 0
         
         # Combat
         self.attack_cooldown = 0
+        self.attack_seq = 0
+        self._last_attack_crit = False
         self.attack_cooldown_max = 1000  # ms between attacks
         # WK5 Hotfix: Rangers have proper ranged attack range (5-7 tiles, using 6 tiles)
         if self.hero_class == "ranger":
@@ -203,6 +209,11 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         self.is_inside_building = False
         self.inside_building = None
         self.inside_timer = 0.0  # for short non-rest "enter" moments (e.g. shopping)
+        self._navigation_world = None
+        self._navigation_buildings = ()
+        self._pending_building_exit = None
+        self._pending_exit_detached = False
+        self._next_exit_retry_ms = 0
         self.pending_task: str | None = None
         self.pending_task_building: Building | None = None
         self._rest_heal_progress = 0.0
@@ -272,18 +283,30 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
 
     def begin_descent(self, area_id: str, entrance_x: int, entrance_y: int):
         """Start descending into an underground area."""
+        motion_before = (self.layer, self.underground_area_id,
+                         self.underground_local_x, self.underground_local_z)
+        self._ai_exterior_route = None
         self.layer = -1
         self.underground_area_id = area_id
         # Place hero at entrance chamber (local coords: center_x, z=0)
         self.underground_local_x = 0
         self.underground_local_z = 0
+        if motion_before != (self.layer, self.underground_area_id,
+                             self.underground_local_x, self.underground_local_z):
+            mark_motion_transfer(self)
 
     def begin_ascent(self):
         """Start ascending back to surface."""
+        motion_before = (self.layer, self.underground_area_id,
+                         self.underground_local_x, self.underground_local_z)
+        self._ai_exterior_route = None
         self.layer = 0
         self.underground_area_id = None
         self.underground_local_x = 0
         self.underground_local_z = 0
+        if motion_before != (self.layer, self.underground_area_id,
+                             self.underground_local_x, self.underground_local_z):
+            mark_motion_transfer(self)
 
     @property
     def attack(self) -> int:
@@ -298,6 +321,27 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
                 buff_bonus += int(getattr(b, "atk_delta", 0))
         return self.base_attack + weapon_bonus + accessory_bonus + buff_bonus + (self.level - 1) * 2
     
+    def compute_attack_damage(self, target=None) -> int:
+        """Commit one seed-aware BLAKE2s attack, rounded half up exactly.
+
+        Normalize the pre-defense expectation for the 1.75x critical multiplier;
+        integer rounding, armor and overkill still affect delivered damage.
+        """
+        self.attack_seq += 1
+        key = f"{get_sim_seed()}:{self.hero_id}:{self.attack_seq}"
+        # Fixed domain and independent uint32 lanes; no shared RNG draw and no
+        # construction-time seed cache (session/probe reseeding remains valid).
+        draws = blake2s(key.encode("utf-8"), digest_size=8, person=b"KngAtk1").digest()
+        variance = int.from_bytes(draws[:4], "little")
+        critical = int.from_bytes(draws[4:], "little")
+        maximum = 4294967295
+        chance_percent = 12 if self.hero_class == "ranger" else 8
+        self._last_attack_crit = critical * 100 < chance_percent * maximum
+        numerator = int(self.attack) * (85 * maximum + 30 * variance)
+        numerator *= 7 if self._last_attack_crit else 4
+        denominator = maximum * (400 + 3 * chance_percent)
+        return max(1, (2 * numerator + denominator) // (2 * denominator))
+
     @property
     def defense(self) -> int:
         """Total defense including armor bonus."""
@@ -624,9 +668,11 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
     def update(self, dt: float, game_state: dict):
         """Update hero state and behavior."""
         if not self.is_alive:
+            self._direct_obstacle_route = None
             self.intent = "idle"
             return
         if getattr(self, "is_captured", False) or self.state == HeroState.CAPTURED:
+            self._direct_obstacle_route = None
             try:
                 self._update_intent_and_decision(game_state)
             except Exception:
@@ -641,9 +687,15 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         except Exception:
             pass
 
+        if not self._retry_pending_building_exit():
+            self.can_attack = False
+            self.attack_blocked_reason = "exit_pending"
+            return
+
         # Combat gating: source of truth for Build A is inside-building state.
         # Combat system must treat can_attack=False as a hard gate (no damage/events).
         if getattr(self, "is_inside_building", False):
+            self._direct_obstacle_route = None
             self.can_attack = False
             self.attack_blocked_reason = "inside_building"
         else:
@@ -679,11 +731,16 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         # State machine transitions are handled by `ai/basic_ai.py`.
         # This method only performs movement (now with pathfinding around buildings).
         # Note: RETREATING still moves towards a target_position, so treat it like MOVING here.
+        if self.state not in (HeroState.MOVING, HeroState.RETREATING) or not self.target_position:
+            self._direct_obstacle_route = None
         if self.state in (HeroState.MOVING, HeroState.RETREATING) and self.target_position and not self.is_inside_building:
             world = game_state.get("world")
             buildings = game_state.get("buildings", [])
             if world:
-                from game.systems.navigation import compute_path_worldpoints, follow_path, best_adjacent_tile
+                from game.systems.navigation import (
+                    compute_path_worldpoints, follow_path, best_adjacent_tile,
+                    trim_passed_start_waypoint, is_legal_motion_segment,
+                )
                 from game.world import Visibility
 
                 goal_x, goal_y = self.target_position
@@ -692,6 +749,14 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
                 # (matches enemy AI pattern for consistency)
                 dist = self.distance_to(goal_x, goal_y)
                 goal_grid_x, goal_grid_y = world.world_to_grid(goal_x, goal_y)
+                now = int(sim_now_ms())
+                route_key = (world, (goal_grid_x, goal_grid_y), int(getattr(self, "layer", 0)),
+                             int(getattr(self, "_relocation_seq", 0)))
+                detour = self._direct_obstacle_route
+                if detour is not None and (detour[:4] != route_key or now < detour[4]):
+                    self._direct_obstacle_route = None
+                elif detour is not None:
+                    self._direct_obstacle_route = (*route_key, now)
                 goal_in_black_fog = False
 
                 # Check if goal is in black fog (UNSEEN)
@@ -701,9 +766,14 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
 
                 # Use direct steering for far-away targets (avoids expensive A* on large maps).
                 # WK59 perf: also use direct steering for long revealed-terrain paths (>20 tiles).
-                if dist > TILE_SIZE * 20 or (goal_in_black_fog and dist > TILE_SIZE * 12):
-                    self.move_towards(goal_x, goal_y, dt)
-                    return
+                if self._direct_obstacle_route is None and (dist > TILE_SIZE * 20 or (goal_in_black_fog and dist > TILE_SIZE * 12)):
+                    from game.systems.navigation import is_legal_motion_segment, step_towards
+                    candidate = step_towards(self.x, self.y, goal_x, goal_y, self.speed, dt)[:2]
+                    if is_legal_motion_segment(world, buildings, (self.x, self.y), candidate):
+                        self.move_towards(goal_x, goal_y, dt)
+                        return
+                    self._direct_obstacle_route = (*route_key, now)
+                    # Unsafe direct steps use the existing path budget/throttle below.
 
                 # Replan when we have no path or the *destination tile* changed (not every float nudge).
                 goal_gx, goal_gy = world.world_to_grid(goal_x, goal_y)
@@ -731,28 +801,37 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
 
                 if need_replan:
                     _new_path = compute_path_worldpoints(
-                        world, buildings, self.x, self.y, goal_x, goal_y
+                        world, buildings, self.x, self.y, goal_x, goal_y, strict_building_corners=True
                     )
                     if _new_path is not None:
+                        if (getattr(self.target, "enemy_type", None) is not None
+                                and (len(_new_path) < 2 or is_legal_motion_segment(
+                                    world, buildings, (self.x, self.y), _new_path[1]))):
+                            trim_passed_start_waypoint(_new_path, self.x, self.y)
+                        self._path_failed = not _new_path
                         self.path = _new_path
                         self._path_goal = goal_key
                         self._path_last_replan_ms = int(sim_now_ms())
                     elif not self.path:
                         # WK64 A2.1: budget DEFERRED and we have NO path to follow.
-                        # Do NOT stall -- direct-steer toward the goal this frame (the
-                        # same fallback the far-target/black-fog branch above uses, and
-                        # that guard.py/tax_collector.py already use). A precise A* path
-                        # is acquired on a later frame once budget frees up. This prevents
-                        # first-path starvation under heavy entity load (30+ heroes) from
-                        # registering as a stuck unit. Do NOT stamp _path_last_replan_ms.
-                        self.move_towards(goal_x, goal_y, dt)
+                        # Take a checked short step while waiting for a precise route.
+                        # Never cross solid geometry or stamp the replan throttle here.
+                        from game.systems.navigation import safe_exterior_step
+                        safe_exterior_step(self, world, buildings, (goal_x, goal_y), dt)
                         return
                     # else: budget DEFERRED but we still have a path -- keep following it
                     # and retry the replan next frame. Do NOT stamp _path_last_replan_ms
                     # (so the replan is re-attempted ASAP rather than rate-limited 200ms+).
 
-                follow_path(self, dt)
+                if not self.path and getattr(self, "_path_failed", False):
+                    from game.systems.navigation import safe_exterior_step
+                    safe_exterior_step(self, world, buildings, (goal_x, goal_y), dt)
+                else:
+                    had_path = bool(self.path)
+                    if follow_path(self, dt, world=world, buildings=buildings, validate_step=True) and had_path:
+                        self._direct_obstacle_route = None
             else:
+                self._direct_obstacle_route = None
                 self.move_towards(self.target_position[0], self.target_position[1], dt)
 
     def _queue_render_animation(self, name: str) -> None:
@@ -815,6 +894,10 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
             captured_at_ms=now_ms,
             status="captured",
         )
+        self._pending_building_exit = None
+        self._pending_exit_detached = False
+        self._next_exit_retry_ms = 0
+        self._ai_exterior_route = None
         self.capture_state = capture
         self.is_captured = True
         self.hp = max(1, int(self.hp) or 1)
@@ -833,6 +916,7 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         self.inside_building = None
         self.inside_timer = 0.0
         self.intent = "captured"
+        mark_motion_transfer(self)
         try:
             self.record_decision(
                 action="captured",
@@ -887,6 +971,7 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         self.is_inside_building = False
         self.inside_building = None
         self.inside_timer = 0.0
+        mark_motion_transfer(self)
         self.hp = max(int(self.hp), max(1, int(self.max_hp // 4)))
         self.damage_since_left_home = max(int(self.damage_since_left_home), 10)
         self.intent = "returning_to_safety"

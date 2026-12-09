@@ -72,6 +72,19 @@ MOVED_METHODS_BY_MIXIN = {
     HeroMemoryMixin: MEMORY_METHODS,
 }
 
+# WK154 adds explicit exit/context lifecycle ownership; the original27-method
+# movement inventory and its independent assertions above remain unchanged.
+REST_LIFECYCLE_METHODS = [
+    "bind_navigation_context",
+    "_retry_pending_building_exit",
+    "detach_destroyed_exit",
+]
+ALL_METHODS_BY_MIXIN = {
+    HeroRestMixin: REST_METHODS + REST_LIFECYCLE_METHODS,
+    HeroEconomyMixin: ECONOMY_METHODS,
+    HeroMemoryMixin: MEMORY_METHODS,
+}
+
 
 def _make_headless_hero() -> Hero:
     """Construct a Hero with no pygame/display dependency.
@@ -246,7 +259,7 @@ def test_representative_moved_methods_execute_end_to_end():
 # ---------------------------------------------------------------------------
 def test_mixins_define_only_their_methods_no_collisions():
     seen: dict[str, str] = {}
-    for mixin, names in MOVED_METHODS_BY_MIXIN.items():
+    for mixin, names in ALL_METHODS_BY_MIXIN.items():
         public = {
             n
             for n, v in vars(mixin).items()
@@ -262,3 +275,7 @@ def test_mixins_define_only_their_methods_no_collisions():
                 f"{n!r} defined in both {seen[n]} and {mixin.__name__}"
             )
             seen[n] = mixin.__name__
+    for name in REST_LIFECYCLE_METHODS:
+        assert name not in vars(Hero), f"Hero must not shadow lifecycle method {name}"
+        owner = next(klass for klass in Hero.__mro__ if name in vars(klass))
+        assert owner is HeroRestMixin, f"Hero.{name} must resolve from HeroRestMixin"

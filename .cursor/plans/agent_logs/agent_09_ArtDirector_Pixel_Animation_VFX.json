@@ -9,462 +9,6 @@
     "Structure nests rounds inside sprints to keep history organized."
   ],
   "sprints": {
-    "wk124_hero_kit_ai_and_ui_fixes": {
-      "sprint_meta": {
-        "created_utc": "2026-06-03T00:00:00Z",
-        "plan_ref": ".cursor/plans/wk124_hero_kit_ai_and_ui_fixes.plan.md",
-        "notes": "WK124 Wave 1 (Agent 09): T1 tax-gold $N draw-on-top fix + T5 builder-peasant P-circle fix. Render-only/sprite-build edits in game/graphics/ursina_unit_overlays.py and game/graphics/worker_sprites.py + 2 headless tests. VFX wave-2 (T3c/T4c in vfx.py / ursina_misc_props_sync.py) intentionally NOT touched -- later message after Agent 05 lands kind:'magic' + HERO_HEAL."
-      },
-      "rounds": {
-        "r1": {
-          "sprint_id": "wk124_hero_kit_ai_and_ui_fixes",
-          "round_id": "r1",
-          "status": "done",
-          "role": "Agent 09 ArtDirector (Wave 1). Two precise, behavior-preserving fixes from the PM-diagnosed tickets: T1 (overlay render-bin ordering) and T5 (worker-sprite missing-action fallback). No VFX/vfx.py work this round.",
-          "what_i_changed": {
-            "game/graphics/ursina_unit_overlays.py": [
-              "configure_ks_overlay: fixed the SELF-CANCELLING bin. OLD order: set_bin('fixed',60) THEN always_on_top=True -- Ursina's always_on_top setter internally calls set_bin('fixed',0)+depth-off, clobbering the high bin back to sort 0, so labels ended at fixed,0 and drew UNDER buildings (fixed,1). NEW order: billboard=True; always_on_top=True FIRST (let its setter reset bin->0 + depth off); then re-assert set_depth_test(False)+set_depth_write(False); then set_bin('fixed',110) LAST so nothing clobbers it. 110 > buildings(fixed,1) AND instanced units(fixed,100).",
-              "Removed the dead `ent.render_queue = 2` line (no-op for Text -- Text has no .model; setter only acts on self.model).",
-              "Kept unchanged: the early-return _ks_overlay_cfg guard, the z>=0 -> z=-0.02 nudge, the trailing ent._ks_overlay_cfg=True. Updated the docstring to record the root cause + ordering rule. Shared helper -> HP bars, name labels, hero $N/Zzz, tax-collector gold, building tax-gold $N all now correctly draw on top (net-positive)."
-            ],
-            "game/graphics/worker_sprites.py": [
-              "clips_for: two-pass build. Pass 1 builds clips ONLY from actions with real PNG frames; actions with no art are collected into missing_actions (was: immediately filled from _procedural_frames -> the letter-on-circle 'P' placeholder). Pass 2: if missing_actions, pick base_clip = clips['idle'] (or first available clip); if base_clip is None (unit has NO real art at all) keep the legacy procedural fallback; else fill each missing action by reusing list(base_clip.frames) (this unit's real idle frames). Clips are cached -> static, not per-frame. Fixes peasant_builder hurt/dead (idle/walk/work exist, no hurt/dead folders) to show the real green builder art instead of the P-circle. Regular peasant has its own hurt/dead PNGs so it loads them in pass 1 and is unaffected."
-            ],
-            "tests/test_wk124_overlay_bin.py": [
-              "NEW. Layer 1 (no GPU, never skips): a _FakeAlwaysOnTopNode whose always_on_top setter clobbers the bin to ('fixed',0) like Ursina's; asserts configure_ks_overlay leaves the FINAL set_bin == ('fixed',110), plus depth off and idempotent-guard no-op on 2nd call. Layer 2 (real offscreen Ursina, skips cleanly if Panda3D/Ursina can't init): builds a real Text, asserts getBinName()=='fixed' and getBinDrawOrder()==110."
-            ],
-            "tests/test_wk124_peasant_builder_clips.py": [
-              "NEW. Asserts clips_for('peasant_builder')['hurt'].frames and ['dead'].frames are byte-identical to ['idle'].frames (real fallback, not the P-circle); a direct guard that the builder hurt frames are NOT equal to _procedural_frames('peasant_builder','hurt',...); and that regular clips_for('peasant')['hurt'].frames != ['idle'].frames (keeps its own hurt art). Clears WorkerSpriteLibrary._cache before/after each test; inits headless pygame."
-            ]
-          },
-          "why": "T1: tax-gold $N (and other world overlays) were occluded by tall/near buildings because the high render bin was being reset to 0 by always_on_top -- a self-cancelling sequence (continuation of WK122-BUG-A2). T5: builder peasants flashed the 'circle-with-a-P' placeholder when hit/killed because peasant_builder ships no hurt/dead PNGs and the old code synthesized those from the procedural placeholder.",
-          "how_to_test": [
-            "python -m pytest tests/test_wk124_overlay_bin.py tests/test_wk124_peasant_builder_clips.py -q",
-            "python tools/qa_smoke.py --quick",
-            "python -c \"import game.graphics.ursina_unit_overlays, game.graphics.worker_sprites\"",
-            "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > NUL"
-          ],
-          "evidence": {
-            "wk124_tests": {
-              "command": "python -m pytest tests/test_wk124_overlay_bin.py tests/test_wk124_peasant_builder_clips.py -q",
-              "exit_code": 0,
-              "status": "PASS",
-              "tail": "6 passed, 1 warning in 2.17s (incl. the real offscreen-Ursina getBinDrawOrder()==110 assertion -- NOT skipped on this GPU box)"
-            },
-            "qa_smoke": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "status": "PASS",
-              "tail": "[qa_smoke] exit_code=0 ; [qa_smoke] DONE: PASS"
-            },
-            "import_smoke": {
-              "command": "python -c \"import game.graphics.ursina_unit_overlays, game.graphics.worker_sprites\"",
-              "exit_code": 0,
-              "status": "PASS",
-              "tail": "IMPORT_SMOKE_OK"
-            },
-            "wk67_digest_confidence": {
-              "command": "python -m pytest tests/test_wk67_ai_boundary.py -q",
-              "exit_code": 0,
-              "status": "PASS",
-              "tail": "10 passed -- render-only edits are inert; AI-decision digest byte-identical (not a required gate for T1/T5 but verified for confidence)"
-            },
-            "manual_probe": "Confirmed offscreen Ursina on this box: buggy order (set_bin then always_on_top) -> getBinDrawOrder()==0 (the occlusion bug); fixed order -> ==110. Confirmed on disk: peasant_builder has only idle/walk/work folders (no hurt/dead); peasant has hurt(4)/dead(1)."
-          },
-          "blockers": [],
-          "assumptions": [
-            "T5 base-clip choice is idle when present (per ticket); if idle were absent it uses the first available real clip, and only true zero-art units keep the procedural placeholder. peasant_builder has idle, so hurt/dead reuse idle.",
-            "peasant_builder idle ships a single PNG frame, so the builder's hurt/dead are 1-frame loops of that idle -- correct per the ticket (use the real idle art, not the P-circle)."
-          ],
-          "follow_ups": [
-            "Wave 2 (later message): T3c/T4c VFX in game/graphics/vfx.py + game/graphics/ursina_misc_props_sync.py (magic projectile kind:'magic'; cleric heal burst) -- depends on Agent 05 landing kind:'magic' + HERO_HEAL. NOT started this round.",
-            "PM (Agent 01) live screenshot-verify on GPU box: tax $N never occluded by tall/near buildings; HP bars / name labels still correct (not doubled / no z-fighting); builder peasant taking a hit shows green builder art, never the P-circle. (Headless agent cannot GPU-verify ursina_* render output.)"
-          ],
-          "constraints_met": "Edited ONLY game/graphics/ursina_unit_overlays.py, game/graphics/worker_sprites.py, the 2 new tests, and this log. Did NOT touch vfx.py / ursina_misc_props_sync.py (Wave 2). Did NOT run git / commit / add / push. Stayed in lane (Agent 09 owns game/graphics + tests for own tickets).",
-          "wave2": {
-            "sub_round": "r1_wave2",
-            "status": "done",
-            "role": "Agent 09 ArtDirector (Wave 2). T3c (wizard magic projectile billboard) + T4c (cleric heal VFX, visible in pygame + Ursina), consuming Agent 05's landed contracts (kind:'magic' on RANGED_PROJECTILE + new HERO_HEAL event).",
-            "contracts_verified_from_code": {
-              "projectile_kind_field": "game/systems/combat.py:199 emits event field 'projectile_kind' (value from (spec or {}).get('kind','arrow')); color via 'color' (spec 'color'); size via 'size_px'. vfx.py:_emit_event already reads event.get('projectile_kind','arrow') + 'color' + 'size_px' and passes them to _spawn_projectile. Wizard: Hero.get_ranged_spec() (game/entities/hero.py:575-580) returns {'kind':'magic','color':WIZARD_SPELL_COLOR=(170,90,230),'size_px':WIZARD_SPELL_SIZE_PX=4}; every non-wizard returns None (ranger arrow unchanged).",
-              "hero_heal_event": "game/systems/cleric_heal.py:88-95 emits {'type':GameEventType.HERO_HEAL.value=='hero_heal','x':target_x,'y':target_y,'from_x':cleric_x,'from_y':cleric_y,'amount':N}. game/events.py:24 HERO_HEAL='hero_heal'."
-            },
-            "what_i_changed": {
-              "game/graphics/vfx.py": [
-                "ProjectileVFX dataclass: added field `kind: str = 'arrow'` (additive default; 'arrow'|'magic'|'heal'). Picks the 3D billboard in the Ursina sync.",
-                "_emit_event: added a `et == 'hero_heal'` case BEFORE the hero_attack branch (after the x/y None-guard): calls _spawn_heal(x,y) for the pygame green/gold particle burst AND, when from_x/from_y present, _spawn_projectile(from_x,from_y,x,y,'heal',None,3) so a green heal bolt is also visible via the Ursina billboard path. Returns after.",
-                "_spawn_projectile: made kind-aware. For kind=='magic' honors the spec color (default (170,90,230) WIZARD_SPELL_COLOR) + lilac highlight, size clamped 2..4 (default 4). For kind=='heal' green core (default (90,220,120)) + pale-gold highlight, size 2..4 (default 3). For arrow (default/unknown) keeps the EXACT prior behavior: forced SaddleBrown (139,69,19) + near-white tip + 1->2 px upgrade clamp. Stores kind on the ProjectileVFX. Updated docstring.",
-                "_spawn_heal(x,y): NEW. Green/gold particle burst modeled on _spawn_big but lighter + biased upward (vy-45 to rise). Deterministic position-seeded random.Random((int(x)<<16)^int(y)^0x4EA1) -- no wall-clock/global randomness. 14 motes, ~70% soft green / ~30% gold, 2-3px, life 0.40-0.65s.",
-                "Added cached billboard surfaces: _make_orb_surface(core_rgb,halo_rgb) builds a 32x32 RGBA glowing orb (3 translucent halo rings -> solid core -> bright highlight). get_magic_billboard_surface() (purple core 170,90,230 / halo 200,150,255) and get_heal_billboard_surface() (green core 90,220,120 / halo 170,255,190), each module-cached in _MAGIC_BILLBOARD_CACHE / _HEAL_BILLBOARD_CACHE -> generated ONCE (FPS guardrail: no per-frame surface regeneration). Mirrors existing get_projectile_billboard_surface()."
-              ],
-              "game/graphics/ursina_misc_props_sync.py": [
-                "Import: added get_magic_billboard_surface + get_heal_billboard_surface alongside get_projectile_billboard_surface.",
-                "sync_snapshot_projectiles: cache the magic + heal textures ONCE on the renderer via getattr(r,'_magic_tex',None)/getattr(r,'_heal_tex',None) (renderer __init__ only declares _projectile_tex; getattr fallback safe since I cannot edit ursina_renderer.py this lane) using TerrainTextureBridge.surface_to_texture with cache_keys ('ursina','projectile_magic_billboard_v1') / ('ursina','projectile_heal_billboard_v1').",
-                "Per projectile: pick tex by getattr(proj,'kind','arrow') -> magic=_magic_tex, heal=_heal_tex, else arrow _projectile_tex. Threaded the chosen `tex` into BOTH get_or_create_entity(texture=tex) and sync_billboard_entity(tex=tex) (was hardcoded ptex). Arrow path is byte-identical for kind=='arrow'. No per-frame surface/texture regeneration (FPS guardrail)."
-              ]
-            },
-            "snapshot_contract_test": "NOT touched. tests/test_renderer_snapshot_contract.py does NOT pin the ProjectileVFX field shape -- it only asserts vfx_projectiles is plumbed via VFXSystem.get_active_projectiles() (line 84-96). Adding `kind` with a default is a purely additive extension; the test passed unchanged (in the 52-test subset). The other vfx_projectiles consumer, game/graphics/instanced_unit_renderer.py:575, reads only proj.x/proj.y -- not affected by the new field.",
-            "how_to_test": [
-              "python tools/qa_smoke.py --quick",
-              "python -c \"import game.graphics.vfx, game.graphics.ursina_misc_props_sync\"",
-              "python -m pytest tests/ -q -k \"vfx or projectile or renderer_snapshot or combat\"",
-              "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > NUL"
-            ],
-            "evidence": {
-              "import_smoke": {
-                "command": "python -c \"import game.graphics.vfx, game.graphics.ursina_misc_props_sync\"",
-                "exit_code": 0,
-                "status": "PASS",
-                "tail": "IMPORT_SMOKE_OK"
-              },
-              "pytest_subset": {
-                "command": "python -m pytest tests/ -q -k \"vfx or projectile or renderer_snapshot or combat\"",
-                "exit_code": 0,
-                "status": "PASS",
-                "tail": "52 passed, 1489 deselected, 1 warning in 10.07s (incl. tests/test_renderer_snapshot_contract.py 6 passed unchanged)"
-              },
-              "qa_smoke": {
-                "command": "python tools/qa_smoke.py --quick",
-                "exit_code": 0,
-                "status": "PASS",
-                "tail": "[qa_smoke] DONE: PASS ; QA_EXIT=0 (determinism_guard PASS; embedded pytest 1536 passed, 5 skipped)"
-              },
-              "json_validate": {
-                "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > NUL",
-                "exit_code": 0,
-                "status": "PASS"
-              },
-              "behavior_sanity": "Standalone probe: ranged_projectile kind:'magic' color:(170,90,230) size:4 -> ProjectileVFX.kind=='magic', color preserved (170,90,230); kind:'arrow' -> color forced (139,69,19) (brown preserved); hero_heal event -> 1 heal-bolt projectile (kind=='heal', color (90,220,120)) + 14 deterministic particles; two identical heal events produce identical particle layouts (deterministic). get_magic/heal_billboard_surface() are cached (same object on 2nd call), 32x32."
-            },
-            "blockers": [],
-            "assumptions": [
-              "Renderer __init__ does not pre-declare _magic_tex/_heal_tex (only _projectile_tex at ursina_renderer.py:334). I cannot edit ursina_renderer.py this lane, so I used getattr(r,'_magic_tex',None)/getattr(r,'_heal_tex',None) lazy-init on first projectile sync -- consistent with the existing _projectile_tex None-guard pattern, zero per-frame cost after first use.",
-              "Magic/heal billboards are MVP procedural glowing orbs (purple/green) per the ticket -- the Wizard-Attack01_Effect / Priest-Heal_Effect sprite-sheet slicing is an explicit STRETCH and was NOT done (no asset files added; tools/assets_manifest.json + validate_assets NOT touched).",
-              "STRETCH '+N green flash on the healed HP bar' was SKIPPED per the ticket's 'skip if it risks the HP-bar code' guidance (HP-bar code is outside this lane).",
-              "_spawn_projectile applies particle gravity in update() (vy*0.90 + 35*dt); heal motes use vy-45 so they net-rise briefly then settle -- intended."
-            ],
-            "live_verification": "DEFERRED to PM (Agent 01) on the GPU box per feedback_ursina_deferred_screenshots: the magic-orb + heal-orb billboards and the green particle burst are ursina_*/pygame render output a headless agent cannot screenshot-verify. Shipped behind import/pytest/qa_smoke + the behavior_sanity probe + verbatim diff.",
-            "constraints_met": "Edited ONLY game/graphics/vfx.py, game/graphics/ursina_misc_props_sync.py, and this log. Did NOT touch Wave-1 files / ui / ai / sim / config / assets / manifest. No per-frame allocation (all surfaces + textures cached). Did NOT run git / commit / add / push. Did NOT iterate after reporting done."
-          }
-        }
-      }
-    },
-    "wk133_quests_vertical_slice": {
-      "sprint_meta": {
-        "created_utc": "2026-06-10T00:00:00Z"
-      },
-      "rounds": {
-        "r1_t8_quest_marker": {
-          "status": "done",
-          "ticket": "WK126-T8 (executed in WK133 wave 2): yellow ! overhead quest-giver marker, Ursina + pygame",
-          "what_i_changed": [
-            "game/graphics/ursina_unit_overlays.py: new sync_quest_giver_marker(ent, is_open) modeled EXACTLY on sync_hero_rest_label (lazy Text(!), color.rgb(1.0,0.85,0.15), y=0.8, scale=14, configure_ks_overlay -> fixed,110 WK124 bin fix; .enabled toggled per frame, text/transform set only at creation = zero per-frame re-raster). Registered _ks_quest_marker in _OVERLAY_CHILD_ATTRS (WK123 C1 leak fix). NOT added to _HERO_OVERLAY_ATTRS: giver is stationary, no facing un-mirror applies.",
-            "game/graphics/ursina_unit_sync.py: new sync_snapshot_quest_givers(r, snapshot, active_ids) modeled on sync_snapshot_tax_collector — classic (non-instanced) Entity quad billboard per WK133 PM decision; herald-gold COLOR_QUEST_GIVER, keyed quest_giver:<giver_id> (stable, never id()), underground layer gate, position/color/scale/shader dirty-gated via UrsinaEntityRenderCollab.sync_billboard_entity (_ks_last_* pattern), Herald name label, marker via sync_quest_giver_marker(ent, qg.is_open). Reads snapshot_quest_giver_states(): quest_giver_dtos first, quest_givers fallback, () when absent.",
-            "game/graphics/ursina_renderer.py: HOOKS — new _sync_snapshot_quest_givers wrapper (delegates to ursina_unit_sync, same pattern as _sync_snapshot_tax_collector); called in BOTH update branches: instanced branch right before _sync_snapshot_bounties (~:630, like bounties — Entity-based survives instancing) and legacy branch after _sync_snapshot_tax_collector (stage tag 16b). Removal path _destroy_removed_entities already frees the marker via free_entity_overlays + _OVERLAY_CHILD_ATTRS.",
-            "game/graphics/renderers/quest_giver_renderer.py (NEW): pygame QuestGiverRenderer — herald-gold diamond + white outline + H glyph (tax-collector procedural pattern), yellow ! above the sprite when is_open via render_text_cached(20,!,(255,215,0)) (cached Surface, Zzz-block precedent hero_renderer.py:197-200).",
-            "game/graphics/renderers/registry.py: one shared QuestGiverRenderer instance (stateless, like GuardRenderer) + render_quest_giver().",
-            "game/graphics/pygame_renderer.py: minimal call-site hook in _draw_world_layers after tax collector — iterates snapshot.quest_giver_dtos (tolerated-absent -> no-op).",
-            "tests/test_wk126_quest_marker_overlay.py (NEW): 9 tests — _OVERLAY_CHILD_ATTRS registration; fake-Text layer (never skips): lazy single create, is_open toggle without re-create, NO per-frame text/bin mutation over 50 frames, final bin (fixed,110) after always_on_top clobber (WK124 pattern); real offscreen-Ursina layer: getBinDrawOrder()==110 + 3-cycle scene.entities leak proof via free_entity_overlays; pygame layer: ! pixels appear only when is_open + render_text_cached identity."
-          ],
-          "contract_gap_flagged": "WAVE-1 GAP: the render snapshot does NOT carry quest givers. SimEngine.quest_givers exists and build_ai_view exports them, but RenderSnapshot (game/sim/snapshot.py) has no quest_giver_dtos field and SimEngine.build_snapshot does not populate one. Both files are sim/ (out of T8 lane: Agent 03 / Agent 05). All T8 render code is live and reads getattr(snapshot, quest_giver_dtos, ())/(quest_givers) tolerantly — empty today, zero-cost no-op, digest-safe. BEFORE the PM live capture, Agent 05 (or 03) must add: (1) quest_giver_dtos: tuple = () on RenderSnapshot, (2) in SimEngine.build_snapshot: quest_giver_dtos=tuple(g.to_ai_info() for g in self.quest_givers). build_snapshot is render-prep only (never runs in the headless digest), so this is digest-safe.",
-          "how_to_test": [
-            "python -m pytest tests/test_wk126_quest_marker_overlay.py -q",
-            "python -m pytest tests/test_mythos_instanced_overlays.py tests/test_mythos_prefab_swap_leak.py tests/test_wk124_overlay_bin.py tests/test_wk123_scene_entity_leak.py tests/test_wk61_r4_ursina_regressions.py -q",
-            "python -m pytest tests/ -q"
-          ],
-          "evidence": {
-            "new_test": "tests/test_wk126_quest_marker_overlay.py -q -> 9 passed (incl. real offscreen Ursina layer on this box)",
-            "overlay_leak_gates": "mythos_instanced_overlays + mythos_prefab_swap_leak + wk124_overlay_bin + wk123_scene_entity_leak + wk61_r4 -> 29 passed",
-            "full_suite": "PENDING_FILL"
-          },
-          "fps_rails": "Marker: lazy create once, constant ! text (no re-raster), enabled-only per-frame writes, configure_ks_overlay idempotent guard (asserted over 50 frames). Giver billboard: all transform/color/shader writes dirty-gated by sync_billboard_entity _ks_last_* compares; stationary NPC -> attribute-compare-only steady state. Pygame: render_text_cached surfaces.",
-          "do_not": "No commits made; no git run; no qa_smoke (per PM prompt)."
-        },
-        "r2_t8_quest_giver_render_fix": {
-          "status": "done",
-          "ticket": "WK133 T8 fix round: quest-giver NPC + '!' marker not rendering in Ursina (PM live-capture FAIL)",
-          "root_cause": "RenderSnapshot (game/sim/snapshot.py) has no quest-giver field and SimEngine.build_snapshot never exports self.quest_givers (the r1 handoff to Agent 05/03 was never executed). snapshot_quest_giver_states() is tolerated-absent by design, so it ALWAYS returned () and sync_snapshot_quest_givers — correctly hooked in BOTH renderer branches since r1 — iterated nothing. The QuestGiver existed sim-side with is_open=True; the data simply never crossed the render boundary.",
-          "hook_point": "game/graphics/ursina_app_frame.py run_frame(): immediately after snapshot = owner.engine.build_snapshot(), call ursina_unit_sync.attach_quest_giver_states(snapshot, owner.engine). This file is graphics-lane and is the render-boundary owner of the snapshot handoff, so the export lives render-side (sim lane untouched, WK67 digest byte-safe — the headless digest never builds render snapshots nor runs ursina_app_frame). The helper value-copies each live giver into a frozen QuestGiverRenderState NamedTuple (giver_id/x/y/is_open/is_alive — L1 no-live-object rule preserved) and object.__setattr__s the tuple as snapshot.quest_givers — the exact fallback field snapshot_quest_giver_states already reads; the sim's own quest_giver_dtos field still wins if a later wave adds it. No-op (1 getattr) when no givers exist.",
-          "what_i_changed": [
-            "game/graphics/ursina_unit_sync.py: new QuestGiverRenderState NamedTuple + attach_quest_giver_states(snapshot, engine) (render-boundary export, see hook_point).",
-            "game/graphics/ursina_unit_sync.py sync_snapshot_quest_givers(): NPC body switched from the untextured herald-gold quad to the tax-collector atlas-UV billboard (PM-designated humanoid stand-in): r._sync_unit_atlas_billboard(ent, obj_id, qg, 'worker', 'tax_collector', ...) at PEASANT_SCALE_XZ/Y (the exact sync_snapshot_tax_collector call shape); QuestGiverRenderState carries no state/anim fields so base_clip_from_dto resolves to the looping 'idle' clip; Herald label now at TAX_COLLECTOR_SPEC.label_y/scale. Marker call (sync_quest_giver_marker(ent, qg.is_open)) + quest_giver:<giver_id> keying + underground gate + _OVERLAY_CHILD_ATTRS teardown all unchanged.",
-            "game/graphics/ursina_app_frame.py: 2-line hook after build_snapshot (lazy import + attach call).",
-            "tests/test_wk126_quest_marker_overlay.py: +3 boundary tests — attach populates the REAL frozen RenderSnapshot under the field the sync reads (and is a value copy: post-attach sim mutation does not bleed); no-givers/no-sim engines are no-ops; is_open=False crosses the boundary False (ARM_QUEST=0 contract)."
-          ],
-          "evidence": {
-            "live_capture_on": "docs/screenshots/wk133_quest_giver/fix1_20260610_031522_246.png — PASS: tax-collector-sprite NPC standing beside the Herald's Post, 'Herald' label, yellow '!' floating above the head on top of the scene (sim log: quest armed=True giver_open=True). Verified full frame + PIL crop/upscale.",
-            "live_capture_off": "docs/screenshots/wk133_quest_giver/fix1_off_20260610_031610_928.png — PASS: KINGDOM_WK133_ARM_QUEST=0 — NPC + label render, NO '!' anywhere. Verified full frame + PIL crop/upscale.",
-            "gates": "python -m pytest tests/test_wk126_quest_marker_overlay.py tests/test_mythos_instanced_overlays.py -q -> 28 passed (r1's 9 + 3 new + instanced overlays)."
-          },
-          "fps_rails": "attach: zero-cost (single getattr) when no givers; ~1 NamedTuple/giver/frame otherwise. NPC billboard: dirty-gated by _sync_unit_atlas_billboard (_ks_last_appearance_key / pos compares); stationary idle NPC = compare-only steady state. Marker unchanged (lazy-once, enabled-toggle).",
-          "do_not": "No commits, no git, no sim/ai/ui/config/entities edits."
-        }
-      }
-    },
-    "wk126_urgent_font_cache_crash": {
-      "sprint_meta": {
-        "created_utc": "2026-06-10T00:00:00Z",
-        "notes": "URGENT fix round: full-suite Windows access violation (0xC0000005) killing the entire pytest process ~44% in; faulthandler pointed at font_cache.render_text_cached via quest_giver_renderer in test_wk126_quest_marker_overlay. Order-dependent: an earlier test pygame.quit() left module-level cached Font objects dangling; next native render = uncatchable AV."
-      },
-      "rounds": {
-        "wk126_urgent_w1": {
-          "sprint_id": "wk126_urgent_font_cache_crash",
-          "round_id": "wk126_urgent_w1",
-          "status": "done",
-          "role": "Make font_cache teardown-safe (generation counter + quit hooks) and make the wk126 pygame marker tests self-initializing; reproduce first, prove after.",
-          "reproducer": "python -m pytest tests/test_renderer_snapshot_contract.py tests/test_wk126_quest_marker_overlay.py -q -> access violation at font_cache.py:48 (exit -1073741819) BEFORE the fix; 18 passed AFTER. test_renderer_snapshot_contract.py drives a full renderer pass (populates _FONT_CACHE) then pygame.quit() with no cache flush; the marker test re-inits pygame and hits a stale Font (use-after-free in SDL_ttf).",
-          "what_i_changed": {
-            "game/graphics/font_cache.py": [
-              "Added _FONT_GENERATION init-cycle counter; _FONT_CACHE now maps size -> (generation, Font).",
-              "get_font returns a cached Font only if its generation matches (one int compare on the healthy hot path - per-frame HUD, FPS guardrails); on miss/stale it re-inits pygame.font if needed and rebuilds the entry.",
-              "_install_quit_hooks() (idempotent, marker attr on pygame) wraps pygame.quit AND pygame.font.quit to bump the generation and flush _FONT_CACHE/_TEXT_CACHE/_TEXT_SHADOW_CACHE before native teardown - protects EVERY font_cache caller, not just quest_giver_renderer. pygame.quit tears font down at C level without routing through pygame.font.quit, hence both wraps."
-            ],
-            "tests/test_wk126_quest_marker_overlay.py": [
-              "pygame_surface fixture now explicitly self-initializes (pygame.init() + pygame.font.init()) with a docstring pinning the order-independence requirement."
-            ]
-          },
-          "gates": [
-            "reproducer pair: 18 passed (was hard crash)",
-            "tests/test_wk126_quest_marker_overlay.py + test_mythos_text_font_cache.py + test_wk102_hud_messages.py: 38 passed",
-            "tests/test_wk66_render_boundary.py (direct _FONT_CACHE dict consumer, only .clear()s - shape-compatible): 7 passed 1 skipped",
-            "hook sanity: font.quit and pygame.quit both bump generation + flush caches; render after quit/re-init cycle works (pygame.quit may bump twice via font autoquit - harmless over-invalidation)"
-          ],
-          "handoff": "FULL SUITE MUST BE RE-RUN BY THE PM (not run here per lane). No commits made (DO NOT COMMIT honored). quest_giver_renderer.py unchanged - it uses the cache correctly; the cache itself was the hazard."
-        }
-      }
-    },
-    "wk141_blackbanners_toll_epic_boss_quest": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/wk141_blackbanners_toll_epic_boss_quest.plan.md",
-        "notes": "Wave 2 visual readability check; no production graphics change was needed."
-      },
-      "rounds": {
-        "r2_wave1_gate_wave2_kickoff": {
-          "sprint_id": "wk141_blackbanners_toll_epic_boss_quest",
-          "round_id": "r2_wave1_gate_wave2_kickoff",
-          "prompt_text": "Verify or add readable Rusk Blackbanner, toll-taker elite, and boss phase visual markers using WK139 visual language.",
-          "status": "partial",
-          "what_i_changed": [
-            "Added tests/test_wk141_blackbanner_visuals.py to pin the existing WK139 boss/elite language for Blackbanner: Rusk Blackbanner crown/name readability, Blackbanner Toll-Taker elite badge readability, and Toll Banner/Smoke Retreat telegraph clear-state behavior.",
-            "No production graphics changes were needed. The current WK139 renderer already makes the bandit_lord boss and bandit elite readable with crown/name/badge/telegraph markers.",
-            "Captured the requested boss showcase output in docs/screenshots/wk141_blackbanner_boss/boss_encounter_showcase.png and added focused Rusk proof renders in docs/screenshots/wk141_blackbanner_boss/rusk_toll_banner_showcase.png and docs/screenshots/wk141_blackbanner_boss/rusk_smoke_retreat_showcase.png."
-          ],
-          "commands_run": [
-            {
-              "cmd": "python -m pytest tests/test_wk141_blackbanner_visuals.py tests/test_wk139_boss_visuals.py tests/test_wk139_elite_visuals.py -q",
-              "exit_code": 0
-            },
-            {
-              "cmd": "python tools/capture_screenshots.py --scenario boss_encounter_showcase --seed 3 --out docs/screenshots/wk141_blackbanner_boss --size 1920x1080 --ticks 900",
-              "exit_code": 0
-            },
-            {
-              "cmd": "python tools/qa_smoke.py --quick",
-              "exit_code": "running in background; foreground attempts timed out at 120s and 600s",
-              "note": "background output at %TEMP%\\wk141_qa_smoke.out.txt"
-            },
-            {
-              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
-              "exit_code": 0,
-              "note": "JSON validation passed."
-            }
-          ],
-          "evidence": {
-            "visual_verdict": "Existing WK139 visuals are sufficient for Rusk and the toll-taker; the new test and focused renders show the same crown/name/badge/telegraph language clearly.",
-            "screenshot_paths_inspected": [
-              "docs/screenshots/wk141_blackbanner_boss/boss_encounter_showcase.png",
-              "docs/screenshots/wk141_blackbanner_boss/rusk_toll_banner_showcase.png",
-              "docs/screenshots/wk141_blackbanner_boss/rusk_smoke_retreat_showcase.png"
-            ],
-            "pytest": {
-              "cmd": "python -m pytest tests/test_wk141_blackbanner_visuals.py tests/test_wk139_boss_visuals.py tests/test_wk139_elite_visuals.py -q",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "capture_screenshots": {
-              "cmd": "python tools/capture_screenshots.py --scenario boss_encounter_showcase --seed 3 --out docs/screenshots/wk141_blackbanner_boss --size 1920x1080 --ticks 900",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "json_tool": {
-              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
-              "exit_code": 0,
-              "status": "PASS"
-            }
-          },
-          "blockers": [
-            "python tools/qa_smoke.py --quick is still running in the background; final exit code is pending."
-          ],
-          "follow_ups": [
-            "Poll the background qa_smoke process and record the final exit code once it finishes."
-          ]
-        }
-      }
-    },
-    "wk142_dynamic_rescue_revenge": {
-      "sprint_meta": {
-        "created_utc": "2026-06-15T00:00:00Z",
-        "plan_ref": ".cursor/plans/wk142_dynamic_rescue_revenge.plan.md",
-        "notes": "Wave 2 visual readability verification. Existing WK139/WK141 boss/elite language already makes Blackbanner rescue/revenge targets readable, so no renderer changes were needed."
-      },
-      "rounds": {
-        "r2_wave1_gate_wave2_kickoff": {
-          "sprint_id": "wk142_dynamic_rescue_revenge",
-          "round_id": "r2_wave1_gate_wave2_kickoff",
-          "prompt_text": "Verify whether existing WK139/WK141 boss/elite visual language already makes captive/revenge targets readable. Prefer tests/screenshots over new visuals. If minimal markers are needed, keep them deterministic and renderer-only.",
-          "status": "done",
-          "what_i_changed": [
-            "Added tests/test_wk142_rescue_visuals.py to pin the existing boss crown/name/telegraph and elite badge language for Rusk Blackbanner and the Blackbanner Toll-Taker. The test proves no new renderer markers are needed for this wave.",
-            "Captured docs/screenshots/wk142_rescue_revenge_boss/boss_encounter_showcase.png with the existing deterministic boss showcase scenario and inspected the PNG. The same boss/elite language stays readable at gameplay zoom.",
-            "Left game/graphics/** unchanged; this wave was proof-first, not a visual rewrite."
-          ],
-          "commands_run": [
-            {
-              "cmd": "python -m pytest tests/test_wk142_rescue_visuals.py tests/test_wk141_blackbanner_visuals.py -q",
-              "exit_code": 0
-            },
-            {
-              "cmd": "python tools/capture_screenshots.py --scenario boss_encounter_showcase --seed 3 --out docs/screenshots/wk142_rescue_revenge_boss --size 1920x1080 --ticks 900",
-              "exit_code": 0
-            },
-            {
-              "cmd": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "note": "Completed in a hidden background run because the foreground shell timed out; final log tail ended with '[qa_smoke] DONE: PASS'."
-            },
-            {
-              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "visual_verdict": "Existing WK139/WK141 visuals are sufficient: the boss crown, name plate, elite badge, and telegraph badge remain readable, so no new renderer-only markers were needed.",
-            "screenshot_paths_inspected": [
-              "docs/screenshots/wk142_rescue_revenge_boss/boss_encounter_showcase.png",
-              "docs/screenshots/wk141_blackbanner_boss/rusk_toll_banner_showcase.png",
-              "docs/screenshots/wk141_blackbanner_boss/rusk_smoke_retreat_showcase.png"
-            ],
-            "pytest": {
-              "cmd": "python -m pytest tests/test_wk142_rescue_visuals.py tests/test_wk141_blackbanner_visuals.py -q",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "capture_screenshots": {
-              "cmd": "python tools/capture_screenshots.py --scenario boss_encounter_showcase --seed 3 --out docs/screenshots/wk142_rescue_revenge_boss --size 1920x1080 --ticks 900",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "qa_smoke": {
-              "cmd": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "status": "PASS",
-              "evidence": "[qa_smoke] DONE: PASS"
-            },
-            "json_tool": {
-              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
-              "exit_code": 0,
-              "status": "PASS"
-            }
-          },
-          "blockers": [],
-          "follow_ups": []
-        }
-      }
-    },
-    "wk143_dragon_hunt_showcase": {
-      "sprint_meta": {
-        "created_utc": "2026-06-15T00:00:00Z",
-        "plan_ref": ".cursor/plans/wk143_dragon_hunt_showcase.plan.md",
-        "notes": "Wave 2 visual readability pass for Ashwing: dragon-specific sprite/aura markers, cone telegraph readability, resolved impact readability, and a render-only regression fix so the WK142 rescue visual pin still passes."
-      },
-      "rounds": {
-        "r2_wave1_gate_wave2_kickoff": {
-          "sprint_id": "wk143_dragon_hunt_showcase",
-          "round_id": "r2_wave1_gate_wave2_kickoff",
-          "prompt_text": "Make Ashwing, fire telegraph, impact, and hoard/phase visuals readable. Renderer must not mutate sim state. Screenshot loop is mandatory.",
-          "status": "partial",
-          "role": "WAVE W2 - render-only dragon readability pass: keep Ashwing distinct from WK142/Blackbanner visuals, make the fire telegraph and resolved impact easy to read, keep the dragon hoard/phase labels legible, and do not mutate sim state from the renderer.",
-          "what_i_changed": [
-            "game/graphics/enemy_sprites.py: added a procedural dragon sprite branch so Ashwing reads as a dragon body/wings/head/tail/flame silhouette instead of a generic enemy blob.",
-            "Repair: renamed the procedural sprite factory's local enemy-kind selector to `enemy_kind` / `body_kind` so the dragon path no longer depends on a shadow-prone `et` name, and added a direct regression pin for procedural dragon clip creation.",
-            "game/graphics/renderers/enemy_renderer.py: added dragon phase color mapping and a small dragon aura/phase label treatment so sleeping hoard / air and fire / wounded fury reads clearly without changing sim state.",
-            "game/graphics/vfx.py: added renderer-side dragon fire cone telegraph and impact overlays, including geometry inference from boss/hero positions, plus a render-only resolved-impact tint fix so the WK142 rescue telegraph regression stays green.",
-            "game/graphics/pygame_renderer.py: passed hero DTOs through to VFX rendering so cone direction can be inferred deterministically during captures.",
-            "tests/test_wk143_dragon_visuals.py: added proof renders for hoard phase, fire phase, telegraph, and impact plus a render-only mutation pin for the dragon DTO.",
-            "docs/screenshots/wk143_dragon_hunt_visuals/*.png and docs/screenshots/wk143_dragon_hunt_showcase/*.png: regenerated and inspected capture evidence for the dragon hunt showcase."
-          ],
-          "commands_run": [
-            {
-              "cmd": "python -m pytest tests/test_wk143_dragon_visuals.py tests/test_wk142_rescue_visuals.py -q",
-              "exit_code": 0,
-              "result": "4 passed"
-            },
-            {
-              "cmd": "python -m pytest tests/test_wk139_boss_visuals.py tests/test_wk142_rescue_visuals.py tests/test_wk143_dragon_visuals.py tests/test_wk143_dragon_capture_scenario.py -q",
-              "exit_code": 0,
-              "result": "8 passed, 1 warning"
-            },
-            {
-              "cmd": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_showcase --size 1920x1080 --ticks 1200",
-              "exit_code": 0,
-              "result": "2 PNGs plus manifest written"
-            },
-            {
-              "cmd": "python -m pytest tests/test_wk143_dragon_visuals.py tests/test_wk142_rescue_visuals.py -q (repair rerun)",
-              "exit_code": 0,
-              "result": "5 passed, 1 warning"
-            },
-            {
-              "cmd": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_visuals --size 1920x1080 --ticks 1200 (repair rerun)",
-              "exit_code": 0,
-              "result": "2 PNGs plus manifest written"
-            },
-            {
-              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
-              "exit_code": 0,
-              "result": "JSON validation passed"
-            }
-          ],
-          "evidence": {
-            "visual_verdict": "Ashwing reads as a dragon boss, the fire cone telegraph is clearly visible before the hit, the resolved impact now reads as a deep red strike instead of another orange warning, the hoard/phase labels are legible at capture scale, and the procedural dragon clip path reran cleanly without the earlier NameError.",
-            "screenshot_paths_inspected": [
-              "docs/screenshots/wk143_dragon_hunt_showcase/dragon_hunt_showcase_world.png",
-              "docs/screenshots/wk143_dragon_hunt_showcase/dragon_hunt_showcase_ledger.png",
-              "docs/screenshots/wk143_dragon_hunt_visuals/wk143_dragon_hoard_phase.png",
-              "docs/screenshots/wk143_dragon_hunt_visuals/wk143_dragon_fire_phase.png",
-              "docs/screenshots/wk143_dragon_hunt_visuals/wk143_dragon_fire_telegraph.png",
-              "docs/screenshots/wk143_dragon_hunt_visuals/wk143_dragon_fire_impact.png"
-            ],
-            "pytest": {
-              "focused_gate": "python -m pytest tests/test_wk143_dragon_visuals.py tests/test_wk142_rescue_visuals.py -q -> 4 passed",
-              "broader_gate": "python -m pytest tests/test_wk139_boss_visuals.py tests/test_wk142_rescue_visuals.py tests/test_wk143_dragon_visuals.py tests/test_wk143_dragon_capture_scenario.py -q -> 8 passed, 1 warning"
-            },
-            "capture_screenshots": {
-              "cmd": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_showcase --size 1920x1080 --ticks 1200",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "repair_capture": {
-              "cmd": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_visuals --size 1920x1080 --ticks 1200",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "json_tool": {
-              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
-              "exit_code": 0,
-              "status": "PASS"
-            }
-          },
-          "blockers": [
-            "python tools/qa_smoke.py --quick was intentionally interrupted by PM before completion, so the long-running smoke gate was not finished in this turn."
-          ],
-          "follow_ups": [
-            "Resume qa_smoke only if PM re-asks for it; otherwise wait for the next QA pass.",
-            "No additional renderer edits are needed unless a later gate shows a new regression."
-          ]
-        }
-      }
-    },
     "wk147_normal_difficulty_rebalance_goto_flag": {
       "sprint_meta": {
         "plan_ref": ".cursor/plans/wk147_normal_difficulty_rebalance_goto_flag.plan.md",
@@ -536,6 +80,2131 @@
           "follow_ups": [
             "Agent 12 should add or expose a deterministic screenshot scenario that places both a normal bounty and a Go-To bounty in view so Phase 4b can prove the live world marker through tools/capture_screenshots.py instead of a renderer probe.",
             "PM/QA should route the remaining qa_smoke failures to their owning agents before sprint signoff."
+          ]
+        }
+      }
+    },
+    "evaluation_polish_20261024": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/evaluation_polish_20261024.plan.md"
+      },
+      "rounds": {
+        "r1_implementation": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r1_implementation",
+          "status": "validation_pending",
+          "prompt_text": "EVAL-VIS-07 bounded 3D label/selection readability and duplicate status; EVAL-TOOLS-04 F12 native Windows path repair. Native Codex owner assignment; no SDK receipt.",
+          "what_i_changed": {
+            "summary": [
+              "Removed unconditional duplicate native status from player view; retained explicit KINGDOM_URSINA_DEBUG_STATUS opt-in with early return when absent.",
+              "Preserved bounded reusable Text pool and zoom hysteresis. Selected cyan bracket name wins screen space; threat names precede ambient labels. Projected overlap checks suppress colliding lower-priority names and gold. Names reserve space before gold.",
+              "Projection work is capped at 256 candidates, uses one camera matrix/lens lookup and reusable Point2/Point3 scratch. Far zoom without selection skips projection and camera-up work. Existing sprites/HP bars remain visible; no forest, balance or sim changes.",
+              "F12 passes Filename.fromOsSpecific into ShowBase and converts returned Panda path to absolute OS path, reporting success only for an existing nonempty file.",
+              "Added regression tests for PNG creation/return path, false capture success, disabled status scans, overlap rejection, selected priority/pool reuse and far-zoom projection skip."
+            ],
+            "files_touched": [
+              "game/graphics/instanced_unit_labels.py",
+              "game/graphics/ursina_renderer.py",
+              "game/graphics/ursina_screenshot.py",
+              "tests/test_evaluation_graphics_polish.py",
+              ".cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_graphics_polish.py tests/test_mythos_instanced_overlays.py -q",
+              "exit_code": 0,
+              "result": "22 passed in 1.60s"
+            },
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_graphics_polish.py tests/test_mythos_instanced_overlays.py tests/test_wk123_scene_entity_leak.py tests/test_wk128_instanced_v_orientation.py tests/test_wk61_r4_ursina_regressions.py -q",
+              "exit_code": 0,
+              "result": "31 passed in 3.20s"
+            },
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS: no violations found"
+            }
+          ],
+          "how_to_test": [
+            "$env:PYTHONPYCACHEPREFIX=(Resolve-Path local/evaluation_20261024/pycache).Path; $env:PYTHON_DOTENV_DISABLED='1'; & .\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+            "& .\\.venv\\Scripts\\python.exe tools/run_ursina_capture_once.py --seconds 10 --hero-fps-probe-count 8 --disable-neutral-spawn --no-llm --subdir evaluation_polish_20261024/graphics --stem ordinary",
+            "$env:KINGDOM_SCREENSHOT_SUBDIR='evaluation_polish_20261024/graphics'; & .\\.venv\\Scripts\\python.exe main.py --provider mock"
+          ],
+          "evidence": {
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": null,
+              "status": "pending integrated Agent11 gate by PM assignment; code frozen after targeted checks"
+            },
+            "baseline_visuals_inspected": [
+              ".cursor/plans/evidence/evaluation_20261024/live_combat_labels.png",
+              ".cursor/plans/evidence/evaluation_20261024/live_aldric_pinned.png"
+            ],
+            "screenshots": "Pending coordinated actual Ursina ordinary/crowded selection and F12 capture via PM. No GUI launched by this owner.",
+            "fps_guardrails": "Read 11-fps-performance-guardrails.mdc. Agent10 static review consulted and recommendations applied. Existing capped pool, LOD, dirty Text properties, HUD uploads, instancing and density preserved. PM must measure both fast/zoom-out and normal/close cluster because far zoom culls labels.",
+            "diff_command": "git diff -- game/graphics/instanced_unit_labels.py game/graphics/ursina_renderer.py game/graphics/ursina_screenshot.py; new tests are tests/test_evaluation_graphics_polish.py"
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent11 integrated full gate after owner freeze.",
+            "PM actual 3D capture/inspect: confirm no giant status, clustered names/gold no overlaps, cyan selected name remains clear through building occlusion. F12 must save/read PNG at logged OS path.",
+            "PM fast/zoom-out swarm and near/default zoom stage timing; static review does not prove live performance.",
+            "This pass targets default instanced labels; legacy opt-out retains old per-Entity label layout. Selected-name emphasis is not an x-ray sprite effect."
+          ]
+        },
+        "r3_live_followup": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r3_live_followup",
+          "status": "validation_pending",
+          "prompt_text": "PM live follow-up: active chat remains open but typing h produces nothing. Coordinate Agent03 Unicode adapter; repair minimal Ursina text hook with duplicate suppression. No GUI launches.",
+          "what_i_changed": {
+            "summary": [
+              "Registered __main__.text_input next to existing physical input hook, routing printable Unicode from Agent03 adapter only during active chat or command input.",
+              "Suppressed printable physical KEYDOWN in active text mode so physical-button plus keystroke notifications insert once. Backspace, Enter, Escape and non-text world hotkeys preserve routes.",
+              "Added graphics-level callback tests covering uppercase, space, punctuation, Unicode, no duplication, edit keys, command typing, and hotkeys outside text mode."
+            ],
+            "files_touched": [
+              "game/graphics/ursina_app_input.py",
+              "tests/test_evaluation_graphics_polish.py",
+              ".cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_graphics_polish.py tests/test_evaluation_chat_input.py tests/test_wk116_ursina_app_input.py -q",
+              "exit_code": 0,
+              "result": "56 passed in 5.69s"
+            },
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS"
+            },
+            {
+              "cmd": "git diff --check -- game/graphics/ursina_app_input.py tests/test_evaluation_graphics_polish.py",
+              "exit_code": 0,
+              "result": "PASS"
+            }
+          ],
+          "how_to_test": [
+            "& .\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+            "$env:PYTHON_DOTENV_DISABLED='1'; & .\\.venv\\Scripts\\python.exe main.py --provider mock"
+          ],
+          "evidence": {
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "status": "pending repeat integrated gate; previous PM-reported gate passed 2100 tests before this live follow-up",
+              "exit_code": null
+            },
+            "cross_domain_coordination": "Agent03 owns game/ursina_input_manager.py ursina_text_to_input_event helper and actual chat/command adapter tests; Agent09 owns graphics hook and callback tests.",
+            "live_prior_fix": "PM reported F12 succeeded. Agent09 directly inspected docs/screenshots/evaluation_polish_20261024/live/ursina_20261024_225816_571.png: readable ordinary unit labels and no duplicate giant native status. Selected/crowded emphasis remains PM live verification.",
+            "live_typing": "Pending PM current executable restart and direct chat Unicode/keyboard test after this hook change.",
+            "performance": "Event callbacks only; no per-frame work added."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM verify ordinary physical typing and Unicode insertion, Backspace/Enter/Escape, and world hotkeys after restarting current build.",
+            "Agent11 repeat integrated QA after Agent03/09 code freeze. No completed claim until live behavior and full gate are recorded."
+          ]
+        },
+        "r4_live_text_diagnostics": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r4_live_text_diagnostics",
+          "status": "validation_pending",
+          "prompt_text": "PM fresh live run after r3 still showed no visible injected characters. Prove full runtime callback/queue/HUD boundary with bounded diagnostics, coordinated with Agent03; do not launch GUI.",
+          "what_i_changed": {
+            "summary": [
+              "Added first64 callback diagnostics behind existing KINGDOM_URSINA_DEBUG_INPUT=1: hook-installed marker, callback source, character count, active text mode, application pause state and queued decision. No input text contents logged.",
+              "Added explicit debug-only F8 probe while text input is active. It dispatches H through application.base.text_input, then the installed callback/adapter/queue route, distinguishing OS injection ingress from app delivery.",
+              "Added regression coverage for bounded/private trace output and opt-in probe route; flag off retains prior F8 routing."
+            ],
+            "files_touched": [
+              "game/graphics/ursina_app_input.py",
+              "tests/test_evaluation_graphics_polish.py",
+              ".cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_graphics_polish.py tests/test_evaluation_chat_input.py tests/test_wk116_ursina_app_input.py -q",
+              "exit_code": 0,
+              "result": "59 passed in 5.27s"
+            }
+          ],
+          "how_to_test": [
+            "$env:PYTHON_DOTENV_DISABLED='1'; $env:KINGDOM_URSINA_DEBUG_INPUT='1'; & .\\.venv\\Scripts\\python.exe main.py --provider mock",
+            "& .\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick"
+          ],
+          "evidence": {
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "status": "pending repeat after live diagnostic result",
+              "exit_code": null
+            },
+            "coordinated_telemetry": "Agent03 owns stage=chat-consume trace in keyboard dispatch with before/after buffer lengths; Agent09 owns app callback ingress and debug probe. No text payload logging.",
+            "live_check": "PM will compare injected typing against F8 in same active chat, both paused/unpaused as needed. No GUI launched by Agent09.",
+            "code_freeze": "Frozen after 59 affected tests passed, ready for PM diagnostic."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM inspect runtime ingress/queue/buffer evidence before any further fix; OS injection may not emit Panda keystrokes.",
+            "Repeat integrated gate after any confirmed defect correction."
+          ]
+        },
+        "r5_draft_fingerprint": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r5_draft_fingerprint",
+          "status": "validation_pending",
+          "prompt_text": "Fix confirmed EVAL-INPUT-08 invisible typed draft caused by HUD fingerprint pixel-view/byte-offset mismatch. Coordinate exact CPU repro with Agent08; minimal graphics/test change, no GUI launch.",
+          "what_i_changed": {
+            "summary": [
+              "Cast the HUD surface memoryview to bytes before applying byte row offsets. Restores intended every-eighth-row plus chrome fingerprint coverage instead of 4-pixel-element slicing that sampled 4-row blocks every 32 rows.",
+              "Added real HUD/render/upload regression for pinned/unpinned drafts at 1024x576, 1920x1080, 2048x1152 with legacy and zero-copy upload. Outside the draft input every pixel remains identical; Hh typing changes fingerprint and texture bytes equal CPU; Backspace uploads correctly.",
+              "Adjusted existing zero-copy integration fixture changed rows 10/11 to 8/9 so it targets intended every-eighth-row sample. Removed stale comment documenting buggy 32-row behavior. Assertions preserved.",
+              "No forced-upload flag, whole-HUD hash, new texture path or per-frame allocation introduced."
+            ],
+            "files_touched": [
+              "game/graphics/ursina_app_ui_overlay.py",
+              "tests/test_evaluation_hud_draft_upload.py",
+              "tests/test_mythos_hud_zerocopy.py",
+              ".cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_hud_draft_upload.py -q --maxfail=1",
+              "exit_code": 1,
+              "result": "Expected pre-fix reproduction: actual 1024 unpinned CPU draft pixels change but fingerprint remains 992720376; no pixels outside input changed."
+            },
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_hud_draft_upload.py tests/test_evaluation_chat_draft_ui.py tests/test_mythos_hud_zerocopy.py tests/test_wk117_ursina_app_ui_overlay.py -q",
+              "exit_code": 0,
+              "result": "54 passed in 8.60s after fix"
+            },
+            {
+              "cmd": "& .\\.venv\\Scripts\\python.exe tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS"
+            },
+            {
+              "cmd": "git diff --check -- game/graphics/ursina_app_ui_overlay.py tests/test_mythos_hud_zerocopy.py tests/test_evaluation_hud_draft_upload.py",
+              "exit_code": 0,
+              "result": "PASS"
+            }
+          ],
+          "how_to_test": [
+            "$env:PYTHON_DOTENV_DISABLED='1'; & .\\.venv\\Scripts\\python.exe main.py --provider mock",
+            "& .\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick"
+          ],
+          "evidence": {
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "status": "pending final Agent11 gate after PM live restart acceptance",
+              "exit_code": null
+            },
+            "test_scope": "12 real HUD draft-upload cases: 3 resolutions x 2 layouts x 2 texture-upload paths. Assert actual fingerprint, isolated pixel delta, real Panda texture byte equality after typing/backspace and released surface lock. Existing unchanged-frame early-out test passes.",
+            "visual_proof": "PM owns actual native restart and pinned/unpinned draft/send acceptance. Agent09 launched no GUI. Agent08 supplied CPU draft evidence/test fixtures.",
+            "performance": "Same intended sampled-byte volume and existing dirty upload/zero-copy mechanisms retained; no full-HUD forced upload added. Live performance remains PM acceptance."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM restart current build and verify visible ordinary draft edits and Backspace before send in pinned/unpinned chat.",
+            "Agent11 final integrated QA after all owners frozen and live acceptance."
+          ]
+        }
+      }
+    },
+    "wk152_entertainment_overhaul": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk152_entertainment_execution.plan.md"
+      },
+      "rounds": {
+        "r1_w0_owners": {
+          "sprint_id": "wk152_entertainment_overhaul",
+          "round_id": "r1_w0_owners",
+          "status": "validation_pending",
+          "prompt_text": "Implement W0 Round C under Agent09 ownership; preserve existing polish, coordinate engine hooks with03, exact fog/parity/WK67 gates and native screenshot inspection. Local Codex fallback, not SDK-launched.",
+          "what_i_changed": {
+            "summary": [
+              "Mapped seven deity temples to temple_v1 and palace to castle_v1 without changing footprints.",
+              "Vectorized reusable fog RGBA assembly, preserving reversed rows, unseen/seen colors and alpha clamping byte-for-byte.",
+              "Prewarmed cube/quad from Ursina built-ins at startup to avoid first-bounty project search.",
+              "Both unit paths now use target_x then half-pixel motion deadband; worker/guard/tax sprites mirror and fallback labels counter-mirror. Slow motion accumulates rather than starving facing changes.",
+              "Live animation excludes speed/menu pause time without resume jumps; deterministic tick basis unchanged.",
+              "Ursina can suppress pygame-only particle spawning/integration through set_world_particles_enabled; projectiles/debris/boss event state preserved. Agent03 wires before event-bus flush.",
+              "Doubled arrow/orb billboard scale to0.15 in both paths and flipped left-travel projectiles.",
+              "Compact health bars retain all heroes, bosses, selected units and1.5s damage grace; KINGDOM_SHOW_FULL_HEALTH_BARS=1 supports A/B and the original all-bar parity fixture. Hero labels rank before enemies, existing projected collision policy preserved.",
+              "Native review exposed reversed procedural arrowhead geometry; fixed its default apex to point right before left-travel mirroring. Added alpha-shape regression; scale remains0.15."
+            ],
+            "files_touched": [
+              "game/graphics/ursina_prefabs.py",
+              "game/graphics/ursina_fog_overlay.py",
+              "game/graphics/ursina_prewarm.py",
+              "game/graphics/ursina_units_anim.py",
+              "game/graphics/instanced_unit_renderer.py",
+              "game/graphics/instanced_unit_labels.py",
+              "game/graphics/ursina_misc_props_sync.py",
+              "game/graphics/ursina_unit_sync.py",
+              "game/graphics/ursina_unit_overlays.py",
+              "game/graphics/ursina_renderer.py",
+              "game/graphics/vfx.py",
+              "game/graphics/unit_health_bar_policy.py",
+              "tests/test_wk152_renderer.py",
+              "tests/test_mythos_instanced_overlays.py"
+            ],
+            "cross_owner_hooks": "Agent03 owns center_on_castle recenter callback and _flush_event_bus particle-mode selection; no Agent09 edits to engine files."
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_renderer.py tests/test_wk128_instanced_v_orientation.py tests/test_wk109_ursina_fog_overlay.py tests/test_wk89_ursina_anim.py tests/test_wk92_ursina_unit_sync.py tests/test_mythos_instanced_overlays.py tests/test_evaluation_graphics_polish.py -q",
+              "exit_code": 0,
+              "result": "85 passed in14.22s; intermediate fixture encoding and explicit legacy all-bar policy corrected before passing rerun."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "result": "10 passed in8.30s; pinned digest unchanged."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_renderer.py -q",
+              "exit_code": 0,
+              "result": "19 passed after disabled-particle allocation refinement."
+            },
+            {
+              "command": "git diff --check -- game/graphics tests/test_mythos_instanced_overlays.py tests/test_wk152_renderer.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_renderer.py tests/test_wk128_instanced_v_orientation.py -q",
+              "exit_code": 0,
+              "result": "22 passed in2.04s after arrowhead correction."
+            }
+          ],
+          "evidence": {
+            "qa_smoke": {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+              "status": "delegated_pending",
+              "owner": "Agent11/root after integrated W0, per PM serialization instruction"
+            },
+            "focused_tests": ".cursor/plans/evidence/wk152_render/focused_tests.log",
+            "digest_tests": ".cursor/plans/evidence/wk152_render/digest_tests.log",
+            "fog_bench": ".cursor/plans/evidence/wk152_render/fog_bench.json",
+            "visual": {
+              "native_units_compact": ".cursor/plans/evidence/wk152_render/native_units_compact/paused_a.png",
+              "native_units_paused_b": ".cursor/plans/evidence/wk152_render/native_units_compact/paused_b.png",
+              "result": "Fixture exit0; two native paused PNGs byte-identical SHA256 prefix3F997995 per PM. Agent09 and PM inspected selected/wounded/boss bars and worker mirroring. This capture precedes final procedural arrowhead correction, so directional-arrow final proof requires fresh capture.",
+              "remaining": "PM running full-bar A/B, temple/palace scene, live stress and integrated quick QA."
+            },
+            "performance": "CPU-only250x250 fog assembly:30-run median4.9982ms old vs1.29955ms vectorized; exactbyte parity. No liveFPS improvement claim."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM recapture compact and full-policy directional-arrow evidence after final arrowhead correction, inspect temple/palace native scene, finish FAST/out/80 stress and integrated quick QA.",
+            "Agent09 implementation handed off to free slot; status remains validation_pending. Reactivate for graphics corrections or final log close.",
+            "No SDK receipt exists for local Codex fallback; none fabricated."
+          ]
+        }
+      }
+    },
+    "wk153_combat_reads": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk152_entertainment_execution.plan.md"
+      },
+      "rounds": {
+        "r1_w1_owners": {
+          "sprint_id": "wk153_combat_reads",
+          "round_id": "r1_w1_owners",
+          "status": "validation_pending",
+          "prompt_text": "Implement W1 Combat Reads under Agent09 graphics ownership after W0 acceptance; coordinate03/05 contracts, preserve W0 and user edits, enforce caps/visibility/clocks, prove native visuals and delegate integrated QA/perf. Local Codex fallback; no SDK receipt.",
+          "what_i_changed": {
+            "summary": [
+              "Bounded immutable-event consumer and prewarmed instanced particles, numbers, evidence-only death ghosts and terrain-conforming boss tells in both native unit paths.",
+              "Actual applied-delta numbers with disabled-period watermark/HP-baseline consumption, short label-aware rise, outlines and player-setting callback binding through08's existing engine seam.",
+              "Hit flash, first-half windup poses, immutable stable-ID projectile snapshots, simulation-clock interpolation/arc and exactly-once authoritative-expiry cosmetic impacts; W0 pygame suppression retained.",
+              "Visible damaged-building smoke/fire anchored to cached rendered roof bounds, destruction dust and existing rubble material tint; no geometry/footprint changes.",
+              "PM-authorized20 missing hero death frames from shipped licensed Tiny RPG strips via unchanged exporter;211 existing hero PNGs hash-identical. Minimal hero action registration and attribution update.",
+              "Read-only live/drop/upload/resource diagnostics; malformed positions fail closed after terminal cleanup while sequence watermark advances (QA11 review)."
+            ],
+            "files_touched": [
+              "game/graphics/combat_feedback.py",
+              "game/graphics/combat_vfx_shaders.py",
+              "game/graphics/instanced_vfx_renderer.py",
+              "game/graphics/projectile_presentation.py",
+              "game/graphics/vfx.py",
+              "game/graphics/instanced_unit_shader.py",
+              "game/graphics/ursina_sprite_unlit_shader.py",
+              "game/graphics/instanced_unit_renderer.py",
+              "game/graphics/ursina_misc_props_sync.py",
+              "game/graphics/ursina_renderer.py",
+              "game/graphics/ursina_units_anim.py",
+              "game/graphics/ursina_prewarm.py",
+              "game/graphics/hero_sprites.py",
+              "game/graphics/ursina_app.py",
+              "tests/test_wk153_combat_feedback.py",
+              "assets/sprites/heroes/warrior/dead/frame_000.png",
+              "assets/sprites/heroes/warrior/dead/frame_001.png",
+              "assets/sprites/heroes/warrior/dead/frame_002.png",
+              "assets/sprites/heroes/warrior/dead/frame_003.png",
+              "assets/sprites/heroes/ranger/dead/frame_000.png",
+              "assets/sprites/heroes/ranger/dead/frame_001.png",
+              "assets/sprites/heroes/ranger/dead/frame_002.png",
+              "assets/sprites/heroes/ranger/dead/frame_003.png",
+              "assets/sprites/heroes/rogue/dead/frame_000.png",
+              "assets/sprites/heroes/rogue/dead/frame_001.png",
+              "assets/sprites/heroes/rogue/dead/frame_002.png",
+              "assets/sprites/heroes/rogue/dead/frame_003.png",
+              "assets/sprites/heroes/wizard/dead/frame_000.png",
+              "assets/sprites/heroes/wizard/dead/frame_001.png",
+              "assets/sprites/heroes/wizard/dead/frame_002.png",
+              "assets/sprites/heroes/wizard/dead/frame_003.png",
+              "assets/sprites/heroes/cleric/dead/frame_000.png",
+              "assets/sprites/heroes/cleric/dead/frame_001.png",
+              "assets/sprites/heroes/cleric/dead/frame_002.png",
+              "assets/sprites/heroes/cleric/dead/frame_003.png",
+              "assets/ATTRIBUTION.md"
+            ],
+            "cross_owner_hooks": "03 bridge/frame clocks/expiry wiring;05 actual damage/heal/windup/boss/projectile producers;08 settings engine callback. UrsinaApp binds the renderer number preference.12 review requested for narrow death export/attribution. No engine/sim/tools production edits by09."
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_render/apply_staged.py --apply-after-pm-release",
+              "exit_code": 0,
+              "result": "Initial staged patch applied after exact preimage validation; staged artifacts now historical and not reapplied."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk153_combat_feedback.py tests/test_wk152_renderer.py tests/test_wk128_instanced_v_orientation.py tests/test_wk89_ursina_anim.py tests/test_wk92_ursina_unit_sync.py tests/test_mythos_instanced_overlays.py tests/test_evaluation_graphics_polish.py tests/test_renderer_snapshot_contract.py tests/test_wk122_guardhouse_two_arrows.py tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "result": "132 passed in23.25s; final_focused.log. Prior new-test missing import corrected before passing rerun."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk153_combat_feedback.py -q",
+              "exit_code": 0,
+              "result": "40 passed after final dust-only tuning and rubble reuse/expiry regression; dust_focused.log."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/tiny_rpg_export_frames.py --map .cursor/plans/evidence/wk153_render/hero_dead_actions.csv --repo .cursor/plans/evidence/wk153_render/hero_death_export --execute --verify",
+              "exit_code": 0,
+              "result": "Scoped staging export;20 dead frames copied,211 prior hero PNGs unchanged."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/validate_assets.py --report",
+              "exit_code": 0,
+              "result": "0 errors,46 existing warnings; assets.log."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_render/capture_matrix.py",
+              "exit_code": 0,
+              "result": "Ten native cases,all paused A/B pairs SHA256-identical; owner inspected A images. Final collapse-only recapture delegated to PM after dust tuning."
+            }
+          ],
+          "evidence": {
+            "handoff": ".cursor/plans/evidence/wk153_render/implementation_handoff.md",
+            "native_index": ".cursor/plans/evidence/wk153_render/native_matrix.json",
+            "asset_receipt": ".cursor/plans/evidence/wk153_render/hero_death_asset_receipt.json",
+            "source_hashes": ".cursor/plans/evidence/wk153_render/handoff_source_hashes.json",
+            "qa_smoke": {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+              "status": "delegated_pending",
+              "owner": "PM/Agent11",
+              "exit_code": null
+            },
+            "performance": "Not claimed. Fixed-time synthetic captures are not an advancing workload. Real vfx_swarm/reset/churn and paired on/off stress pending QA11/PM; W0 reference raw p10=56.6FPS,EMA p10=68.3FPS kept separate.",
+            "visual_status": "PM accepted numbers, real hero dead clip, roof fire and corrected dust. Rubble masonry is visible; timber visibility remains unproven. Matrix receipts refreshed from actual root captures. Synthetic pause pairs do not cover actual lifecycle no-op ticks; QA11 real scene found a deterministic base-animation pause issue routed03.",
+            "rubble_review": {
+              "capture": "native_rubble/paused_a.png",
+              "receipt": "native_rubble_root_receipt.json",
+              "exit_code": 0,
+              "both_materials_visually_proven": false,
+              "finding": "Gray masonry clearly visible near circle; brown timber pile not clearly discernible at left. Metadata proves3 nodes with timber tint, not visible correctness. Cause unconfirmed; preexisting center-height/per-fragment anchoring and W2 B17 mapping are investigation candidates.",
+              "next_capture": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_render/capture_native.py --scene collapse --time-ms 1750 --focus rubble --out .cursor/plans/evidence/wk153_render/native_rubble_close"
+            },
+            "asset_independent_review": "Agent12 review passed per PM; no asset/manifest changes in this read-only follow-up.",
+            "pause_review": "Graphics clock is stateless tick_id*0.05 in deterministic mode. lifecycle increments tick_id on paused no-op update. Recommend03 menu-pause scheduler preserve accumulator/tick/blend like speed-zero, retain camera/UI/chat, and avoid resume backlog; no09 source changes.",
+            "dragon_alpha_review": {
+              "status": "diagnosed_read_only_no_source_edit",
+              "native_capture": ".cursor/plans/evidence/wk153_qa/native_swarm/boss_deaths.png",
+              "probe": ".cursor/plans/evidence/wk153_render/procedural_alpha_review.json",
+              "finding": "Procedural dragon hurt overlay paints alpha50 across all pixels; subsequent dead black overlay makes corner RGBA(163,25,25,124), all2304 canvas pixels nontransparent. Snapshot reports no live boss decals.",
+              "recommended_fix": "Preserve original sprite alpha during existing RGB hurt/dead overlay application; apply same shared helper to identical generic procedural overlays. Require corner and alpha-mask regression plus real native boss-deaths recapture. Await PM release.",
+              "separate_asset_finding": "Existing shipped spider hurt/dead PNGs also contain filled alpha corners; source-only procedural correction will not change those assets. Routed PM for narrow W1 scope decision."
+            },
+            "subsequent_r2": "See r2_alpha_fix for alpha repair and accepted real timber proof;historical earlier review findings preserved."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM release09 narrow procedural alpha-preserving tint fix and decide existing spider baked-background follow-up; actual boss-deaths native capture must be re-inspected.",
+            "PM later close-framed rubble capture must prove timber pixels; if placement buries it, route W2/B17 anchoring evidence without silently accepting W1 visible proof.",
+            "Agent03 investigate actual deterministic menu-pause scheduler; QA11 native pause/resume regression required. Do not treat fixed synthetic tick pairs as scheduler proof.",
+            "PM run08 native damage-number-toggle on/off proof in both unit paths.",
+            "QA11 prove actual producers, advancing vfx_swarm and bounded reset/churn diagnostics; run sequential on/off stress and integrated quick smoke.",
+            "Do not mark W1 complete until full gate and raw-frame performance target are met; no W2/W6/provider scope added."
+          ]
+        },
+        "r2_alpha_fix": {
+          "sprint_id": "wk153_combat_reads",
+          "round_id": "r2_alpha_fix",
+          "status": "validation_pending",
+          "prompt_text": "Eliminate native procedural/baked enemy hurt/death rectangles while preserving actual silhouettes; narrow PM release, coordinate12 exporter, no GPU launch by09, freeze for root real-scene rerun.",
+          "what_i_changed": {
+            "summary": [
+              "Preserve original full alpha mask during existing procedural dragon and generic enemy RGB hurt/dead tint application. No shader/ghost budget/lifetime change.",
+              "Nine alpha-mask/corner/visible-art/lock regressions across dragon,bandit_lord,demon_overlord idle/hurt/dead.",
+              "Verified all5 spider hurt/dead PNGs exactly matched authoritative original CC0 generator before12 fixed its2 enemy overlay paths. Exported only5 corrected frames;RGB and opaque art unchanged,1201 other sprite PNGs hash-identical.",
+              "Minimal spider source/CC0 attribution entry;manifest unchanged. Prepared optional native spider fixture;read-only real-scene evidence proves timber rubble."
+            ],
+            "files_touched": [
+              "game/graphics/enemy_sprites.py",
+              "tests/test_wk153_combat_feedback.py",
+              "assets/ATTRIBUTION.md",
+              "assets/sprites/enemies/spider/hurt/frame_000.png",
+              "assets/sprites/enemies/spider/hurt/frame_001.png",
+              "assets/sprites/enemies/spider/hurt/frame_002.png",
+              "assets/sprites/enemies/spider/hurt/frame_003.png",
+              "assets/sprites/enemies/spider/dead/frame_000.png"
+            ],
+            "cross_owner": "Agent12 owns tools/generate_cc0_placeholders.py and tests/test_wk153_placeholder_alpha.py;09 did not edit tool source.03 owns pause scheduler.11/root own final real capture and integrated/performance gates."
+          },
+          "commands_run": [
+            {
+              "command": "Read-only _enemy_frames pixel-equivalence probe",
+              "exit_code": 0,
+              "result": "All5 existing spider frames exactly matched generator RGBA;hashed1206 existing sprite PNGs;spider_provenance.json/pre_alpha_sprite_hashes.json."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_render/export_spider_alpha.py",
+              "exit_code": 0,
+              "result": "5 approved spider alpha-only outputs;1201 other sprite PNGs unchanged."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk153_combat_feedback.py tests/test_wk153_placeholder_alpha.py tests/test_wk128_instanced_v_orientation.py tests/test_wk89_ursina_anim.py tests/test_wk92_ursina_unit_sync.py tests/test_mythos_instanced_overlays.py -q",
+              "exit_code": 0,
+              "result": "93 passed in10.66s;alpha_focused.log."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/validate_assets.py --report",
+              "exit_code": 0,
+              "result": "0errors/46existingwarnings;alpha_assets.log."
+            }
+          ],
+          "evidence": {
+            "handoff": ".cursor\\plans\\evidence\\wk153_render\\alpha_fix_handoff.md",
+            "source_hashes": ".cursor\\plans\\evidence\\wk153_render\\alpha_source_hashes.json",
+            "asset_receipt": ".cursor\\plans\\evidence\\wk153_render\\spider_alpha_receipt.json",
+            "owner_inspected_contact": ".cursor\\plans\\evidence\\wk153_render\\alpha_fixed_contact.png",
+            "native": "Root running native_spider_alpha and final real17-shot scene;09 launched no GPU. Real dragon death/paused scheduler acceptance pending.",
+            "qa_smoke": {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+              "status": "delegated_pending",
+              "owner": "PM/QA11",
+              "exit_code": null
+            },
+            "timber_proof": "Real house b00000054 destruction seq73 at4050ms,(4368,4112);brown pile visibly replaces house in building_collapse.png and remains in boss_deaths.png. PM accepted. Separate synthetic grounding issue remains W2 evidence ticket.",
+            "native_spider": "Root capture exit0 and PM inspected native_spider_alpha/paused_a.png: hurt/dead silhouettes clean without squares, numbers/fire/decal/corpse visible. Receipt native_spider_alpha_result.json. Final real17-shot dragon/pause scene running under root;still validation_pending."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM/11 inspect final real dragon corpse without red rectangle and pause/resume proof; supplemental native spider hurt/dead capture accepted by PM.",
+            "Complete integrated quick QA and advancing paired performance/resource bounds;no performance claim from alpha checks.",
+            "Keep synthetic left-site grounding in W2_rubble_grounding_followup.md;B17 causality unproven,no placement changes made."
+          ]
+        }
+      }
+    },
+    "wk154_clipping": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk154_clipping_execution.plan.md"
+      },
+      "rounds": {
+        "r0_renderer_preparation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r0_renderer_preparation",
+          "status": "prepared_only",
+          "what_i_changed": {
+            "summary": [
+              "Pure asymmetric B17 probe establishes that mesh and query mirror authored sim Y; fixture data hash remains unchanged.",
+              "Pending zero-instance hide/show source copy, unified patch, preimage and focused lifecycle test staged under evidence only.",
+              "Read-only depth, feet, inside occupancy and rubble investigation with a native A/B acceptance plan."
+            ],
+            "files_touched": [
+              ".cursor/plans/evidence/wk154_render/height_alignment_probe.json",
+              ".cursor/plans/evidence/wk154_render/preparation.md",
+              ".cursor/plans/evidence/wk154_render/prepare_zero_instances.py",
+              ".cursor/plans/evidence/wk154_render/probe_height_alignment.py",
+              ".cursor/plans/evidence/wk154_render/zero_instances.pending.patch",
+              ".cursor/plans/evidence/wk154_render/zero_instances_preimage.json",
+              ".cursor/plans/evidence/wk154_render/staged/tests/test_wk154_zero_instances.py",
+              ".cursor/plans/evidence/wk154_render/staged/game/graphics/instanced_unit_renderer.py"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_render/probe_height_alignment.py",
+              "exit_code": 0,
+              "result": "Asymmetric north pad13 is queried as53; mirrored south point13; mesh row1 Z=-2.5 versus authored-.5; fixture bytes unchanged."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_render/prepare_zero_instances.py",
+              "exit_code": 0,
+              "result": "Staged one source patch only; AST valid; production unchanged."
+            },
+            {
+              "command": "Read-only installed Panda NodePath.set_instance_count documentation and CullBinManager inventory",
+              "exit_code": 0,
+              "result": "Count0 disables instancing; it does not hide geometry. Bin order opaque20, transparent30, fixed40."
+            },
+            {
+              "command": "AST parse of scoped evidence Python files",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "plan": ".cursor\\plans\\evidence\\wk154_render\\preparation.md",
+            "height_probe": ".cursor\\plans\\evidence\\wk154_render\\height_alignment_probe.json",
+            "staged_patch": ".cursor\\plans\\evidence\\wk154_render\\zero_instances.pending.patch",
+            "production_writes": false,
+            "gpu_or_heavy_tests": false,
+            "native_acceptance": "Not claimed;W1gate/sourcefreeze remains. Native before/after required after PM release."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM W1 acceptance and write release before applying staged source/test; validate preimage first.",
+            "03 additive inside_building_id and03/05 legal perimeter/door anchor coordination.",
+            "Native A/B candidates must determine the depth default; no blind depth-state flip.",
+            "Coordinate mesh/query/fog UV/winding and existing opt-in GeoMip compatibility; preserve heightmap bytes and worldgen RNG.",
+            "Full gates and soaks remain serialized with PM/QA11; no SDK receipt applies."
+          ]
+        },
+        "r1_implementation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r1_implementation",
+          "status": "validation_pending",
+          "what_i_changed": [
+            "Verified zero-instance preimage applied; explicit hide/show lifecycle.",
+            "Render-only authored-row mesh/query alignment, upward winding/normals and existing opt-in GeoMip compatibility; no worldgen bytes/RNG changes.",
+            "Both interpolation paths reset on exceptional relocation_seq.",
+            "Cached art-foot anchor shared by bodies/bars/labels/picking.",
+            "180ms sim-render-clock entry fade at authored door, hidden inside bodies and bounded64 occupancy badges; selected exterior silhouette1node with greater-depth test.",
+            "Ordinary overlays now depth tested; selected hero and tax-gold exceptions retained.",
+            "Rubble samples height at each scattered fragment.",
+            "Native fog proof caught Ursina PIL double flip; corrected static/default and existing opt-in shader UV while preserving W0 fog upload bytes.",
+            "Isolated six pristine rubble model templates from transformed shared Ursina GLB cache; native world bounds and visible pile now match the scatter site.",
+            "Updated only superseded WK129 interior/foot-position and Mythos foot-Y expectations; no-sweep exit and ordinary-lerp assertions remain."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk154_zero_instances.py tests/test_wk154_render_alignment.py tests/test_wk153_combat_feedback.py -q",
+              "exit_code": 0,
+              "result": "55 passed; initial W2 source revision"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk154_inside_presentation.py tests/test_wk154_render_alignment.py tests/test_wk154_zero_instances.py -q",
+              "exit_code": 0,
+              "result": "9 passed"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_render/capture_native.py --scenario inside --out docs/screenshots/wk154_render/inside_door",
+              "exit_code": 0,
+              "result": "8 native shots; corrected authored-door fade visible"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk154_inside_presentation.py tests/test_wk154_render_alignment.py tests/test_wk154_zero_instances.py tests/test_wk154_rubble_grounding.py tests/test_wk153_combat_feedback.py tests/test_wk129_inside_hero_pin.py tests/test_wk128_instanced_v_orientation.py tests/test_wk107_ursina_terrain_ground_mesh.py tests/test_wk106_ursina_terrain_fog_visibility.py tests/test_mythos_instanced_overlays.py tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "result": "142 passed after final fog correction; includes unchanged pinned WK67",
+              "log": ".cursor\\plans\\evidence\\wk154_render\\focused_fog_final.log"
+            },
+            {
+              "command": "capture_native.py --fog north --out docs/screenshots/wk154_render/fog_north_fixed",
+              "exit_code": 0,
+              "receipt": ".cursor/plans/evidence/wk154_render/native_fog_north_fixed_receipt.json"
+            },
+            {
+              "command": "capture_native.py --fog north --out docs/screenshots/wk154_render/fog_north",
+              "exit_code": 0,
+              "receipt": ".cursor/plans/evidence/wk154_render/native_fog_north_receipt.json"
+            },
+            {
+              "exit_code": 0,
+              "command": "capture_native.py --scenario inside --renderer legacy --out docs/screenshots/wk154_render/inside_legacy",
+              "receipt": ".cursor/plans/evidence/wk154_render/native_inside_legacy_receipt.json"
+            },
+            {
+              "command": "capture_native.py --scenario inside --out docs/screenshots/wk154_render/inside_pause",
+              "exit_code": 0,
+              "receipt": ".cursor/plans/evidence/wk154_render/native_inside_pause_receipt.json"
+            },
+            {
+              "exit_code": 0,
+              "command": "capture_native.py --renderer legacy --out docs/screenshots/wk154_render/legacy_final",
+              "receipt": ".cursor/plans/evidence/wk154_render/native_legacy_final_receipt.json"
+            },
+            {
+              "command": "capture_placement.py --renderer legacy --out docs/screenshots/wk154_render/placement_legacy",
+              "exit_code": 0,
+              "receipt": ".cursor/plans/evidence/wk154_render/native_placement_legacy_receipt.json"
+            },
+            {
+              "exit_code": 1,
+              "command": "capture_placement.py --out docs/screenshots/wk154_render/placement",
+              "receipt": ".cursor/plans/evidence/wk154_render/native_placement_receipt.json"
+            },
+            {
+              "exit_code": 0,
+              "command": "capture_placement.py --out docs/screenshots/wk154_render/placement",
+              "receipt": ".cursor/plans/evidence/wk154_render/native_placement_retry_receipt.json"
+            },
+            {
+              "command": "capture_rubble.py --scene collapse --time-ms 2600 --focus rubble --grounding after --out docs/screenshots/wk154_render/rubble_after",
+              "exit_code": 0,
+              "receipt": ".cursor/plans/evidence/wk154_render/native_rubble_after_receipt.json"
+            },
+            {
+              "command": "capture_rubble.py --scene collapse --time-ms 2600 --focus rubble --grounding before --out docs/screenshots/wk154_render/rubble_before",
+              "exit_code": 0,
+              "receipt": ".cursor/plans/evidence/wk154_render/native_rubble_before_receipt.json"
+            },
+            {
+              "command": "capture_rubble.py --scene collapse --time-ms 2600 --focus rubble --grounding after --out docs/screenshots/wk154_render/rubble_cache_probe",
+              "exit_code": 0,
+              "receipt": ".cursor/plans/evidence/wk154_render/native_rubble_cache_probe_receipt.json"
+            },
+            {
+              "command": "capture_rubble.py --scene collapse --time-ms 2600 --focus rubble --grounding after --out docs/screenshots/wk154_render/rubble_isolated",
+              "exit_code": 0,
+              "receipt": ".cursor/plans/evidence/wk154_render/native_rubble_isolated_receipt.json"
+            },
+            {
+              "exit_code": 0,
+              "command": "capture_native.py --shadows 1 --out docs/screenshots/wk154_render/shadows",
+              "receipt": ".cursor/plans/evidence/wk154_render/native_shadows_receipt.json"
+            }
+          ],
+          "evidence": {
+            "native_root": "docs/screenshots/wk154_render",
+            "feet_contact": "docs/screenshots/wk154_render/feet_contact.png",
+            "initial_native_exit0": [
+              "baseline",
+              "feet",
+              "depth_write",
+              "height_before",
+              "legacy",
+              "inside",
+              "inside_door"
+            ],
+            "qa_smoke": {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+              "status": "delegated_pending",
+              "owner": "PM/11",
+              "exit_code": null
+            },
+            "report": ".cursor/plans/evidence/wk154_render/implementation_result.md",
+            "source_hashes": ".cursor/plans/evidence/wk154_render/final_source_hashes.json",
+            "native_summary": ".cursor/plans/evidence/wk154_render/native_summary.json",
+            "focused_final": {
+              "exit_code": 0,
+              "passed": 142,
+              "log": ".cursor/plans/evidence/wk154_render/focused_fog_final.log"
+            },
+            "pinned_wk67_digest": "b73961340cd681e5c5d04d2735fe7e302fc23167433d7f566905597d8d148ded",
+            "assets_manifest_changes": false,
+            "gpu_lane": "released; last legacy_final capture exit0"
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Independent PM/11 full400 native classification, movement soak and integrated quick QA remain required before W2 acceptance.",
+            "Native GeoMip was not enabled; existing opt-in image-row/UV compatibility checked, static mesh remains default.",
+            "Shared model-cache pollution may affect future static consumers; rubble isolated locally, general static-batching repair requires a separate ticket.",
+            "No performance claim from correctness captures. Source frozen; no further changes unless independent QA reports an issue."
+          ]
+        },
+        "r5_motion_preparation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r5_motion_preparation",
+          "status": "preparation_complete_source_unreleased",
+          "what_i_changed": [
+            "Evidence-only W3 renderer handoff with exact merged attack segment boundaries and reviewed visual impact candidates.",
+            "Inventory all shipped clip counts/dimensions/hashes; composed and inspected4contact sheets only under scoped evidence.",
+            "Mapped live/deterministic clocks, renderer state/reset seams, W1impact constraints and missing03/05 primitive metadata; proposed minimal implementation and meaningful future tests/native evidence."
+          ],
+          "commands_run": [
+            {
+              "command": "Read-only Get-Content/rg source and plan discovery",
+              "exit_codes": [
+                0,
+                1
+              ],
+              "note": "Missing guessed filenames corrected; no runtime execution."
+            },
+            {
+              "command": "Inline Python filesystem/csv/PIL inventory and evidence contact composition",
+              "exit_code": 0
+            },
+            {
+              "command": "Inline Python W2final24file hash verification",
+              "exit_code": 0
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "report": ".cursor/plans/evidence/wk155_render_preparation/renderer_preparation.md",
+            "inventory": ".cursor/plans/evidence/wk155_render_preparation/clip_inventory.json",
+            "receipt": ".cursor/plans/evidence/wk155_render_preparation/preparation_receipt.json",
+            "w2_source_frozen_unchanged": true,
+            "tests_gpu_benchmarks_run": false
+          },
+          "blockers": [],
+          "follow_ups": [
+            "W3source/tests/gates remain unreleased until W2acceptance/archive.",
+            "Agent15 reviews impact candidates, combo/magic art eligibility and melee-guard bow segment; no art re-export.",
+            "Agent03/05 agree actual attack/cooldown/guard-strike and pre-separation motion DTO/event seams.",
+            "Agent03/11/PM settle deterministic distance-phase equivalence and facing dwell clock before measurements.",
+            "11/12 declare measurement definitions/thresholds and native liveclock capture schema before implementation."
+          ]
+        },
+        "r9_visual_review": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r9_visual_review",
+          "status": "baseline_inspected_uncertainties_retained",
+          "what_i_changed": [
+            "Copied reviewledgers into own evidence; inspected20nativebaselinePNGs, overview,15candidate and12manual detailcrops; preserved originalPNG/preparationbytes.",
+            "Recorded20concrete rows:4reviewed,16uncertain;24uncertain findings; no confirmed P/D/V/R under strictcoreproof.",
+            "Filed provisional currentW2shot1 southern building terraintruncation ticket with nativebefore/after crops, hashes and fixtureconstructioncheck."
+          ],
+          "commands_run": [
+            {
+              "command": "Get-Content / rg onboarding, PMprompt, ownlog, baseline metadata, reviewcontract and fixture source",
+              "exit_codes": [
+                0,
+                1
+              ],
+              "note": "One absent manifest.shots lookup and two guessed tool paths corrected; no evidence inferred from failed commands."
+            },
+            {
+              "command": "tools.view_image:20nativebaselinePNGs + overview +4candidate detailcontacts +manualdetailcontact +currentW2shot1 +beforeaftercrop",
+              "exit_code": 0
+            },
+            {
+              "command": "InlinePythonPIL: nearest-neighbor detailcrops and before/after composite; noGPU",
+              "exit_code": 0
+            },
+            {
+              "command": "InlinePython: candidate approximate camera projection including recordedroll; puremath only",
+              "exit_code": 0
+            },
+            {
+              "command": "InlinePython: all20 baseline PNG SHA256 verification and row/findings writes",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_qa/prepare_clipping_review.py summarize .cursor/plans/evidence/wk154_visual_review/baseline",
+              "exit_code": 0,
+              "result": "4reviewed/16uncertain,24uncertainfindings, review_complete=false"
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "review_directory": ".cursor/plans/evidence/wk154_visual_review/baseline",
+            "ledger": ".cursor/plans/evidence/wk154_visual_review/baseline/shot_review.csv",
+            "findings": ".cursor/plans/evidence/wk154_visual_review/baseline/findings.json",
+            "report": ".cursor/plans/evidence/wk154_visual_review/baseline/review_report.md",
+            "inspection_receipt": ".cursor/plans/evidence/wk154_visual_review/baseline/inspection_receipt.json",
+            "building_regression": ".cursor/plans/evidence/wk154_visual_review/provisional_building_regression/ticket.md",
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "status": "not_required_review_only",
+              "exit_code": null
+            },
+            "review_acceptance": false,
+            "no_source_asset_tool_test_changes": true,
+            "no_gpu_jobs": true
+          },
+          "blockers": [
+            "Baseline visualuncertainties require owner/PMadjudication; insufficient core/depth/actoridentity proof retained explicitly.",
+            "W2full400 reviewpending; rootstopped provisionalr10capture after buildingregression."
+          ],
+          "follow_ups": [
+            "PMreleasedr12 rendererdiagnosis after baseline review handoff.",
+            "Baseline20/60s is not full400control; enemies/workers/guards/natureprops absent.",
+            "Keep finalnative400/quick/soaks required after bothrenderer andgameplayrepairs freeze."
+          ],
+          "how_to_test": [
+            ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_qa/prepare_clipping_review.py summarize .cursor/plans/evidence/wk154_visual_review/baseline",
+            "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json"
+          ]
+        },
+        "r12_building_ground_alignment": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r12_building_ground_alignment",
+          "status": "complete_causal_repair_proof_w2_acceptance_pending",
+          "what_i_changed": [
+            "Diagnosed capture-only terrainquery mismatch; handed toolsowner11 the exactinitializerparityfix, no graphicsproductionpatch justified.",
+            "Evidence-only one-shot native old/corrected A/B at identicalcamera/tick60; numeric center/root/bounds/transform rows for all60 constructed/fullHPbuildings.",
+            "Productioninitializer controls with realengine.place_building and realconstruction APIs in instanced/legacy modes; nativebefore/after/pausedrepeat inspected.",
+            "Own scoped scripts, receipts, report and hashes only; no production/assets/tools/tests edits by09."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/capture_height_ab.py --mapping old --out .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/native_old",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\native_old.log"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/capture_height_ab.py --mapping authored --out .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/native_authored",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\native_authored.log"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/capture_production_placement.py --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/production_instanced",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\production_instanced.log"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/capture_production_placement.py --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/production_legacy",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\production_legacy.log"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk154_render_alignment.py tests/test_wk154_inside_presentation.py tests/test_wk154_rubble_grounding.py tests/test_wk154_zero_instances.py tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\focused_regressions.log"
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "report": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\report.md",
+            "summary": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\causal_summary.json",
+            "before_after": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\native_query_before_after.png",
+            "commands": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\command_results.json",
+            "frozen_hashes": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\frozen_source_hashes.json",
+            "old_max_ground_error": 2.5863461639497656,
+            "corrected_max_ground_error": 0.0,
+            "all60_heightmap_and_prefab_transforms_unchanged": true,
+            "production_instanced_legacy": {
+              "exit_codes": [
+                0,
+                0
+              ],
+              "correct_initializer": true,
+              "newbuilding_grid": [
+                130,
+                133
+              ],
+              "original6prefab_bounds_unchanged": true,
+              "paused_pixels_identical": true
+            },
+            "focused_regressions": {
+              "exit_code": 0,
+              "passed": 22,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\r12_ground_alignment\\focused_regressions.log"
+            },
+            "qa_smoke": {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+              "status": "delegated_pending_final_integration_PM11",
+              "exit_code": null
+            },
+            "gpu_lane": "released; all four nativejobs exited0",
+            "source_change_owner": "Agent11 tools/capture_clipping_audit.py origin0/negativeZrows; 09 no production change"
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM/11 finalquick, newfull400nativecapture/review and soaks after allsourceownersfreeze; no W2acceptance claimed.",
+            "Do not reuse aborted224nativeframes as acceptance; historical20baseline retainsuncertainties.",
+            "Noflattenhook was added; naturallysloped footprint behavior separatefrom provenqueryparityrepair."
+          ],
+          "how_to_test": [
+            ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/capture_height_ab.py --mapping old --out .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/native_old",
+            ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/capture_height_ab.py --mapping authored --out .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/native_authored",
+            ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/capture_production_placement.py --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/production_instanced",
+            ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/capture_production_placement.py --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r12_ground_alignment/production_legacy",
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk154_render_alignment.py tests/test_wk154_inside_presentation.py tests/test_wk154_rubble_grounding.py tests/test_wk154_zero_instances.py tests/test_wk67_ai_boundary.py -q",
+            "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json"
+          ]
+        },
+        "r13_audit_camera_orientation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r13_audit_camera_orientation",
+          "status": "complete_actual_hook_native_camera_contract_pass",
+          "what_i_changed": [
+            "Preserved 100 inspected current-capture rows: 60 reviewed rows and 40 uncertain rows, with four SHA-bound native slicing findings. Stopped remainder at PM direction because capture is a failed visual diagnostic.",
+            "Created evidence-only native roll A/B helper and CPU actual-Ursina orientation replay. No production, tools, tests, assets or terrain changes.",
+            "Proved accumulated audit look_at roll sends camera-up into the ground. Same-state canonical-roll native controls restore open-ground bodies.",
+            "Verified Agent11 repaired audit camera hook directly with 24 native images and no local roll override. Inspected all 20 poses plus affected closeups; reviewed compatible W1 reference and provenance."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m py_compile .cursor/plans/evidence/wk154_visual_review/r13_camera_orientation/capture_camera_ab.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r13_camera_orientation/capture_camera_ab.py",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\native_ab.log",
+              "png_count": 48
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r13_camera_orientation/measure_camera_sequence.py",
+              "exit_code": 0,
+              "transitions": 400
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m py_compile .cursor/plans/evidence/wk154_visual_review/r13_camera_orientation/capture_actual_hook.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r13_camera_orientation/capture_actual_hook.py",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\actual_hook_native.log",
+              "png_count": 24
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "report": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\report.md",
+            "summary": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\summary.json",
+            "native_receipt": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\native_ab\\receipt.json",
+            "camera_sequence": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\camera_sequence_numeric.json",
+            "canonical20_contact": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\canonical20_contact.png",
+            "review_progress": ".cursor/plans/evidence/wk154_visual_review/r11_corrected_review/inspection_progress.json",
+            "findings": ".cursor/plans/evidence/wk154_visual_review/r11_corrected_review/provisional_findings.json",
+            "native_png_count": 48,
+            "native_exit": 0,
+            "negative_up_poses_before": 196,
+            "negative_up_poses_canonical": 0,
+            "max_reproduced_roll_error_degrees": 0.000286474609367815,
+            "heightmap_unchanged": true,
+            "source_changed_by_agent09": false,
+            "sdk_receipt": "not applicable: local Codex fallback",
+            "gpu_lane": "released; actual-hook session83648 exited0",
+            "actual_hook_report": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\actual_hook_report.md",
+            "actual_hook_review": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\actual_hook_review.json",
+            "actual_hook_receipt": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\actual_hook_native\\receipt.json",
+            "w1_reference_provenance": ".cursor\\plans\\evidence\\wk154_visual_review\\r13_camera_orientation\\w1_provenance_review.json",
+            "actual_hook_pngs": 24,
+            "actual_hook_native_exit": 0,
+            "actual_hook_verdict": "PASS camera contract only",
+            "camera_hook_sha256": "83d787b53382ca7fd6aeb735d97d1fc1f33f7420b12f59628ca39665a46f93ae",
+            "source_hashes_unchanged": true
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM/11 final fixture/gates and new integrated full400 capture and independent visual review remain.",
+            "Keep historical rolling20 and failed corrected400 as diagnostics; use upright W1 reference with metadata-aware comparison.",
+            "No production repair required for r13; only Agent11 audit hook changed."
+          ]
+        },
+        "r19_final_validation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r19_final_validation",
+          "status": "interim_first200_inspected_binding_pending",
+          "what_i_changed": [
+            "Created SHA-bound contact sheets and independent200-row provisional ledger under evidence/wk154_visual_review/final_r18 only.",
+            "Inspected all200 contact cells and30 native closeups; inspected and SHA-verified uprightW1 reference20.",
+            "Preserved one representative grounding uncertainty at38 with supporting119/140/158 crops; no unit P/D/V/R confirmed provisionally."
+          ],
+          "commands_run": [
+            {
+              "command": "Read onboarding, own log, PM r19 prompt, r12/r13 evidence and review rubric",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r18/prepare_provisional_contacts.py",
+              "exit_code": 0
+            },
+            {
+              "command": "tools.view_image:10 current contact sheets,1 baseline contact sheet,30 current native fullsize PNGs",
+              "exit_code": 0,
+              "note": "One initial guessed shot20 s60 filename was absent; corrected from actual inventory to s00. No verdict inferred from failed lookup."
+            },
+            {
+              "command": "Inline Python/PIL: baseline20 SHA verification, immutable inspection crops,200 PNG rehashes and own evidence/log writes",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "report": ".cursor\\plans\\evidence\\wk154_visual_review\\final_r18\\interim_review.md",
+            "rows": ".cursor\\plans\\evidence\\wk154_visual_review\\final_r18\\provisional_rows_001_200.json",
+            "inspection": ".cursor\\plans\\evidence\\wk154_visual_review\\final_r18\\inspection_progress.json",
+            "grounding_candidate": ".cursor\\plans\\evidence\\wk154_visual_review\\final_r18\\grounding_candidate.json",
+            "confirmed_unit_findings": 0,
+            "reviewed_rows": 199,
+            "uncertain_rows": [
+              38
+            ],
+            "final_manifest_bound": false,
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "status": "not_required_read_only_review; final integrated gate delegated root/11",
+              "exit_code": null
+            },
+            "no_source_edits": true,
+            "no_gpu_or_simulation_runtime": true,
+            "sdk_receipt": "not applicable: local Codex fallback"
+          },
+          "blockers": [
+            "Final capture manifest/candidate telemetry not yet available; provisional rows not final acceptance.",
+            "Grounding candidate38 requires exact building/pad/r12 join and owner adjudication."
+          ],
+          "follow_ups": [
+            "Root inspects201–400.",
+            "Reawaken09 after capture completion for final SHA/metadata binding and grounding adjudication.",
+            "Preserve physical geometry and pixel classification as separate evidence."
+          ]
+        },
+        "r21_exterior_motion_and_spawn": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r21_exterior_motion_and_spawn",
+          "status": "adjudication_complete_grounding_fix_ticketed",
+          "what_i_changed": [
+            "Read-only adjudicated8 frozen-r18 native candidates; saved source-bound CPU fixture/terrain reconstruction and geometry measurements.",
+            "Identified379 ranger02 and380 rogue05; preserved239/339 physical failures separately from visible pixel classes.",
+            "Confirmed Lunord/Helia entrance burial from center-only placement on unflattened sloped footprints; saved bounded renderer support ticket. No production/source/asset/tool/test changes."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r18/adjudication/reconstruct_cpu.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r18/adjudication/measure_geometry_cpu.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r18/adjudication/finalize_review.py",
+              "exit_code": 0
+            }
+          ],
+          "evidence": [
+            ".cursor/plans/evidence/wk154_visual_review/final_r18/adjudication/report.md",
+            ".cursor/plans/evidence/wk154_visual_review/final_r18/adjudication/candidate_dispositions.json",
+            ".cursor/plans/evidence/wk154_visual_review/final_r18/adjudication/cpu_reconstruction.json",
+            ".cursor/plans/evidence/wk154_visual_review/final_r18/adjudication/geometry_measurements.json"
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "PM accepted r23 renderer support in principle and released smallest BEFORE native probe; implementation awaits CPU measurement source release/formalr23prompt.",
+            "QA11 may merge8 reviewed dispositions while retaining explicit confirmed building-grounding defect; reviewed is not clean acceptance.",
+            "Exact animation/interpolation history absent; nominal quad projections identify actors, not per-pixel masks. No R duration asserted from stills."
+          ],
+          "provenance": {
+            "source_archive_sha256": "d6b73959fe9ef2f4c8984ba0d9cc77314deb4b7d39dbe0308c6c1f3563bd0f2c",
+            "heightmap_sha256": "552a741fde65748669de772997783db4870368aef3c389c050b0d572195a5c73",
+            "clock_ticks": 0,
+            "clock_sim_ms": 0,
+            "gpu_runs": 0,
+            "local_codex_fallback": true,
+            "sdk_receipt": "not_applicable"
+          }
+        },
+        "r23_temple_slope_support": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r23_temple_slope_support",
+          "status": "implemented_native_verified_pending_pm_integration",
+          "what_i_changed": [
+            "Temple_v1 and supported stage instances derive local support from exact terrain-triangle extrema.",
+            "Minimum service-surface lift with top-fixed existing masonry/road downward extension; obelisks terrain-seated without stretching.",
+            "Original instance transforms retained for reset; cached model geometry untouched; unrelated prefab paths unchanged.",
+            "Added4focused support regressions and completed source-bound native production before/after in both modes."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/temple_slope_support/capture_support_probe.py --source-manifest .cursor/plans/evidence/wk154_qa/final_r18/finite/runtime_manifest.json --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/temple_slope_support/before_instanced",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\temple_slope_support\\before_instanced.log",
+              "shots": 12
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/temple_slope_support/capture_support_probe.py --source-manifest .cursor/plans/evidence/wk154_qa/final_r18/finite/runtime_manifest.json --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/temple_slope_support/before_legacy",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\temple_slope_support\\before_legacy.log",
+              "shots": 12
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/temple_slope_support/capture_support_probe.py --source-manifest .cursor/plans/evidence/wk154_visual_review/temple_slope_support/after_v1_manifest.json --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/temple_slope_support/after_v1_instanced",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\temple_slope_support\\after_v1_instanced.log",
+              "shots": 12
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/temple_slope_support/capture_support_probe.py --source-manifest .cursor/plans/evidence/wk154_visual_review/temple_slope_support/after_v1_manifest.json --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/temple_slope_support/after_v1_legacy",
+              "exit_code": 0,
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\temple_slope_support\\after_v1_legacy.log",
+              "shots": 12
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_temple_slope_support.py tests/test_wk154_render_alignment.py -q",
+              "exit_code": 0,
+              "result": "8 passed in0.94s",
+              "log": ".cursor\\plans\\evidence\\wk154_visual_review\\temple_slope_support\\focused_regressions.log"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/temple_slope_support/verify_native.py",
+              "exit_code": 0,
+              "result": "48PNG hashes/resolutions,130assetpins,camera/mode/stage/rebuild/flat contracts verified"
+            }
+          ],
+          "evidence": [
+            ".cursor/plans/evidence/wk154_visual_review/temple_slope_support/report.md",
+            ".cursor/plans/evidence/wk154_visual_review/temple_slope_support/native_verification.json",
+            ".cursor/plans/evidence/wk154_visual_review/temple_slope_support/r23_patch.diff",
+            ".cursor/plans/evidence/wk154_visual_review/temple_slope_support/hill_built378_support_before_after.png"
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "PM requested no broadgate in this slot; serialized python tools/qa_smoke.py --quick and independent renderer review remain PM integration obligations.",
+            "Final400/performance acceptance remains PM-controlled; no overallW2 acceptance claimed.",
+            "Exact-flat transforms identical;238instanced/3legacy sparse seam pixels differ across before/after processes; unchangedbeforemodecontrol226pixels. Full coordinates retained."
+          ],
+          "source_fence": {
+            "game/graphics/ursina_prefabs.py": "fc018b821030be6744d1b5d25d8d077a84c57f8f83404d78460ed49af6095931",
+            "game/graphics/ursina_entity_render_collab.py": "536511cc958cf4247388f7cad1899b3b43ea22d3a67a2034413cd5c089541da6",
+            "tests/test_wk154_temple_slope_support.py": "e61d0cf3775d864b0a0d2e7cd95588645f204f5cf9d33b6869dbed655d1c87d4"
+          },
+          "asset_changes": false,
+          "heightmap_sha256": "552a741fde65748669de772997783db4870368aef3c389c050b0d572195a5c73",
+          "local_codex_fallback": true,
+          "sdk_receipt": "not_applicable"
+        },
+        "r28_integration_repairs": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r28_integration_repairs",
+          "status": "fixture_repairs_verified_pending_integrated_gate",
+          "what_i_changed": [
+            "Updated exactly three test files with valid Panda node methods and explicit projector anchor keywords; no production/asset edits.",
+            "Preserved every original assertion and all other AST; retained exact preimages and diff."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_evaluation_graphics_polish.py::test_selected_name_wins_cluster_and_pool_reuses_nodes tests/test_wk152_renderer.py::test_instanced_worker_and_arrow_uvs_follow_direction_and_bar_policy tests/test_wk61_r4_ursina_regressions.py::test_pick_unit_at_screen_uses_projection tests/test_wk61_r4_ursina_regressions.py::test_pick_unit_at_screen_respects_radius -q",
+              "before_exit_code": 1,
+              "after_exit_code": 0,
+              "before": "4 failed",
+              "after": "4 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_evaluation_graphics_polish.py tests/test_wk152_renderer.py tests/test_wk61_r4_ursina_regressions.py -q",
+              "exit_code": 0,
+              "result": "34 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": [
+            ".cursor\\plans\\evidence\\wk154_visual_review\\r28_integration\\review.md",
+            ".cursor\\plans\\evidence\\wk154_visual_review\\r28_integration\\verification.json",
+            ".cursor\\plans\\evidence\\wk154_visual_review\\r28_integration\\fixture_only.patch"
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Root/QA11 runs consolidated full quick gate after all integration corrections. Existing r26 failure retained; no overall W2 acceptance claimed."
+          ],
+          "local_codex_fallback": true,
+          "sdk_receipt": "not applicable",
+          "source_changes": false,
+          "asset_changes": false
+        },
+        "r31_final_r30_native_first200": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r31_final_r30_native_first200",
+          "status": "first200_inspected_five_contacts_uncertain_binding_pending",
+          "what_i_changed": [
+            "Evidence-only contact sheets, five uncertain findings/crops, SHA-bound200-row provisional ledger and review. No production/tools/tests/assets/raw-image edits."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r30/prepare_provisional_contacts.py",
+              "exit_code": 0
+            },
+            {
+              "command": "view_image:ten current contacts,30 original fullsize PNGs,two inspection crops and acceptedW1 upright20 contact",
+              "exit_code": 0
+            },
+            {
+              "command": "Inline Python/PIL evidence crops,ledger,SHA verification of200current and20reference images",
+              "exit_code": 0
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": [
+            ".cursor\\plans\\evidence\\wk154_visual_review\\final_r30\\interim_review.md",
+            ".cursor\\plans\\evidence\\wk154_visual_review\\final_r30\\provisional_rows_001_200.json",
+            ".cursor\\plans\\evidence\\wk154_visual_review\\final_r30\\provisional_findings.json",
+            ".cursor\\plans\\evidence\\wk154_visual_review\\final_r30\\inspection_progress.json"
+          ],
+          "blockers": [
+            "Final capture metadata and five contact adjudications pending; no accepted clean verdict."
+          ],
+          "follow_ups": [
+            "Bind current native manifest and candidate records after rootcapture completion.",
+            "Root inspects201-400; no newcapture/sourceedit authorized from provisional observation."
+          ],
+          "local_codex_fallback": true,
+          "sdk_receipt": "not applicable"
+        },
+        "r31_final_r30_native_binding": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r31_final_r30_native_binding",
+          "status": "review_complete_hold_visual_contacts",
+          "what_i_changed": [
+            "Bound first200 review to final400 metadata. Confirmed V-class legal-anchor billboard/wall visual intersection in119/139/159/178; retained19uncertain.",
+            "CPU-only actualwall triangle and all-idle/walk-core evidence, source/asset/PNG/camera binding, minimal09correction/nativeproofproposal. No production/tool/test/asset/rawcapture edits."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r30/bind_and_measure_contacts.py",
+              "exit_code": 0,
+              "pngs": 400,
+              "source_files": 676,
+              "assets": 44,
+              "source_drift": []
+            },
+            {
+              "command": "Inline Python/PIL nominal projections and authored sprite inspection sheets; view_image actualderivedimages",
+              "exit_code": 0
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": [
+            ".cursor\\plans\\evidence\\wk154_visual_review\\final_r30\\contact_adjudication.md",
+            ".cursor\\plans\\evidence\\wk154_visual_review\\final_r30\\bound_rows_001_200.json",
+            ".cursor\\plans\\evidence\\wk154_visual_review\\final_r30\\bound_contact_dispositions.json",
+            ".cursor\\plans\\evidence\\wk154_visual_review\\final_r30\\contact_geometry.json"
+          ],
+          "blockers": [
+            "Four visible V contacts need renderer correction;19 needs actualdisplay/frame proof. RootGPU release and production authorization pending."
+          ],
+          "follow_ups": [
+            "03 may independently review CPU geometry/proposal; root201-400 ledger remains separate.",
+            "No exactframe/layer/continuousreadability claim from unavailable capture metadata."
+          ],
+          "local_codex_fallback": true,
+          "sdk_receipt": "not applicable"
+        },
+        "r32_billboard_depth_repair": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r32_billboard_depth_repair",
+          "status": "ready_for_integrated_validation",
+          "what_i_changed": [
+            "Implemented bounded upright depth reference in exactly six released graphics files; kept clip XYW/UV/foot anchors and real depth testing.",
+            "Preserved r30 preimages and complete immutable candidate archives; final candidate07 SHA e47ce862b71ee7e35a3840513761f9c38f3d8b4c0bfdab95542c359e5355d56b.",
+            "Separated generic/legacy-unit shader contracts, applied atlas defaults before UVs, and supplied actual physical foot independently of legacy billboard eye offset.",
+            "Completed bounded native correction/occlusion/transition/ghost checks with retained failed candidate evidence; bound five additional second-half contact frames to actual wall triangles."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_angle_probe.py --arm candidate06 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_candidate06_instanced",
+              "exit_code": 0,
+              "pngs": 20,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_candidate06_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_angle_probe.py --arm candidate06 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_candidate06_legacy",
+              "exit_code": 0,
+              "pngs": 20,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_candidate06_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_angle_probe.py --arm candidate07 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_candidate07_legacy",
+              "exit_code": 0,
+              "pngs": 20,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_candidate07_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_angle_probe.py --arm r30 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_r30_instanced",
+              "exit_code": 0,
+              "pngs": 20,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_r30_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_angle_probe.py --arm r30 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_r30_legacy",
+              "exit_code": 0,
+              "pngs": 20,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/angles_r30_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_depth_probe.py --arm candidate02 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate02_instanced",
+              "exit_code": 0,
+              "pngs": 30,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate02_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_depth_probe.py --arm candidate03 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate03_legacy",
+              "exit_code": 0,
+              "pngs": 30,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate03_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_depth_probe.py --arm candidate04 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate04_legacy",
+              "exit_code": 0,
+              "pngs": 30,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate04_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_depth_probe.py --arm candidate05 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate05_instanced",
+              "exit_code": 0,
+              "pngs": 30,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate05_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_depth_probe.py --arm candidate05 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate05_legacy",
+              "exit_code": 0,
+              "pngs": 30,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate05_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_depth_probe07.py --arm candidate07 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate07_legacy_retry",
+              "exit_code": 0,
+              "pngs": 30,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate07_legacy_retry/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_entry_probe.py --arm candidate05 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/entry_candidate05_instanced",
+              "exit_code": 0,
+              "pngs": 4,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/entry_candidate05_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_entry_probe.py --arm candidate06 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/entry_candidate06_legacy",
+              "exit_code": 0,
+              "pngs": 4,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/entry_candidate06_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_entry_probe.py --arm r30 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/entry_r30_instanced",
+              "exit_code": 0,
+              "pngs": 4,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/entry_r30_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_entry_probe.py --arm r30 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/entry_r30_legacy",
+              "exit_code": 0,
+              "pngs": 4,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/entry_r30_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_depth_probe.py --arm r30 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/r30_instanced",
+              "exit_code": 0,
+              "pngs": 30,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/r30_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_depth_probe.py --arm r30 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/r30_legacy",
+              "exit_code": 0,
+              "pngs": 30,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/r30_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_steep_probe.py --arm candidate05 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/steep_candidate05_instanced",
+              "exit_code": 0,
+              "pngs": 8,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/steep_candidate05_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_steep_probe.py --arm candidate05 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/steep_candidate05_legacy",
+              "exit_code": 0,
+              "pngs": 8,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/steep_candidate05_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_steep_probe.py --arm r30 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/steep_r30_instanced",
+              "exit_code": 0,
+              "pngs": 8,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/steep_r30_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_steep_probe.py --arm r30 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/steep_r30_legacy",
+              "exit_code": 0,
+              "pngs": 8,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/steep_r30_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_probe.py --arm candidate05 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/transition_candidate05_instanced",
+              "exit_code": 0,
+              "pngs": 7,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/transition_candidate05_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_probe.py --arm candidate05 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/transition_candidate05_legacy",
+              "exit_code": 0,
+              "pngs": 7,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/transition_candidate05_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_probe.py --arm r30 --renderer instanced --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/transition_r30_instanced",
+              "exit_code": 0,
+              "pngs": 7,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/transition_r30_instanced/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/capture_transition_probe.py --arm r30 --renderer legacy --out .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/transition_r30_legacy",
+              "exit_code": 0,
+              "pngs": 7,
+              "receipt": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/transition_r30_legacy/capture.json",
+              "note": "Intermediate candidates are retained diagnostics; acceptance is final_review.md."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_renderer.py tests/test_wk153_combat_feedback.py tests/test_evaluation_graphics_polish.py tests/test_wk61_r4_ursina_regressions.py tests/test_wk154_render_alignment.py tests/test_wk154_inside_presentation.py tests/test_wk154_zero_instances.py tests/test_wk154_temple_slope_support.py tests/test_wk128_instanced_v_orientation.py tests/test_mythos_instanced_overlays.py -q",
+              "exit_code": 0,
+              "result": "114 passed in3.21s; final07_focused.log"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/check_depth_geometry.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/check_bounded_depth.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/bind_second_half.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/analyze_native07.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/analyze_angles.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > $null",
+              "exit_code": 0,
+              "note": "Validated immediately after append."
+            }
+          ],
+          "evidence": {
+            "final_review": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/final_review.md",
+            "final_verification": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/final_verification.json",
+            "patch": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/candidate07.patch",
+            "native_ordinary": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/final_ordinary_detail.png",
+            "native_angles": ".cursor/plans/evidence/wk154_visual_review/r32_billboard_depth/bounded_angles_detail.png",
+            "tests": "114 passed; no test or assertion edits",
+            "full_quick": "Pending PM central serialization after combined source freeze; not claimed complete",
+            "prior_log_semantic_sha256": "afed1de338a1beb731400affc60ed91e94d15ff5167369abaf8003997fe84906",
+            "runtime_env": "PYTHON_DOTENV_DISABLED=1; PYTHONHASHSEED=0; PYTHONIOENCODING=utf-8; PYTHONUNBUFFERED=1; frozen probes set deterministic seed3/noLLM and paused tick0",
+            "failed_attempts": [
+              "Initial evidence BuildingDTO.x access fixed to footprint-derived center.",
+              "Candidate01 missing selected-silhouette uniform; separated generic shader.",
+              "Candidate03/04 legacy UV defaults ordering corrected.",
+              "Candidate05 steep roof leak; bounded transition introduced.",
+              "Candidate06 legacy60 eye-offset leak; actual physical foot input introduced.",
+              "First candidate07 probe called Ursina get_shader_input wrapper as Panda object; evidence corrected to native NodePath.get_shader_input and recaptured to new folder.",
+              "Initial independent numerical check used absolute tolerance for NDC5329 behind-camera value; now strict visible-depth absolute and clipped relative tolerance."
+            ],
+            "local_codex_fallback": true,
+            "sdk_receipt": "not applicable"
+          },
+          "blockers": [],
+          "follow_ups": [
+            "QA11/PM freeze combined R32 source; run full quick/native400/physical validation and quiet performance gate.",
+            "Original shot19 exact displayed animation/interpolation was not recorded; final native capture must classify actual current contacts anew.",
+            "Retain small legacy open-ground6/3129 edge-pixel removal under corrected physical-ground depth; no exact RGB identity claim for that one ROI.",
+            "GPU lane released; no further09 production/runtime work planned."
+          ]
+        },
+        "r33_final_native_first_half_review": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r33_final_native_first_half_review",
+          "status": "complete_scoped_visual_review",
+          "what_i_changed": [
+            "Reviewed all200 first-half raw PNGs through ten contact sheets and all30 dynamic originals at native1536x864; no confirmed clipping/grounding defect found.",
+            "Created source-bound individual ledger,6 nearest-neighbor detail crops, current actor metadata and complete400-artifact/source/asset/camera/height binding.",
+            "No production/tools/tests/assets/raw capture changes and no game/GPU/runtime/replay launch."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r33/prepare_first_half.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r33/bind_completed_capture.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_visual_review/final_r33/finalize_first_half.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "how_to_test": [
+            "Read first_half_review.md, bound_rows_001_200.json and binding_verification.json; inspect near_wall_core_review.png and original raw captures."
+          ],
+          "evidence": {
+            "review": ".cursor\\plans\\evidence\\wk154_visual_review\\final_r33\\first_half_review.md",
+            "ledger": ".cursor\\plans\\evidence\\wk154_visual_review\\final_r33\\bound_rows_001_200.json",
+            "binding": ".cursor\\plans\\evidence\\wk154_visual_review\\final_r33\\binding_verification.json",
+            "contact_details": ".cursor\\plans\\evidence\\wk154_visual_review\\final_r33\\near_wall_core_review.png",
+            "qa_smoke": {
+              "status": "not_run_in_evidence_only_review; final mandatory gate centrally owned by PM",
+              "exit_code": null
+            },
+            "native_process_receipt": ".cursor/plans/evidence/wk154_qa/final_r33/receipts/native400.exit.json",
+            "native_exit_code": 0,
+            "freeze_sha256": "34bda2a68bc80c0567cf218563285c585b2257a8f03fd0842c5e9f46402b9e4b",
+            "pngs_bound": 400,
+            "freeze_pins": 689,
+            "capture_pins": 680,
+            "accepted_asset_pins": 13155,
+            "source_asset_drift": []
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Parent separately reviews201–400 and owns final combined acceptance, quiet performance and quick gate.",
+            "Still-frame and capture-metadata limits remain explicit; no blanket all-state or FPS claim.",
+            "Ready for quiet lane: review postprocess completed, GPU released."
+          ]
+        }
+      }
+    },
+    "wk156_camera_control": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk156_camera_control_execution.plan.md",
+        "notes": "Preparation only while W2 frozen validation is active. No W4 implementation release."
+      },
+      "rounds": {
+        "r0_readonly_preparation": {
+          "sprint_id": "wk156_camera_control",
+          "round_id": "r0_readonly_preparation",
+          "status": "complete",
+          "prompt_text": "Root assigned Agent09 a read-only exact camera/input seam map for future W4; allowed only own future09 log and evidence/wk156_camera_preparation. No source edits, runtime/game imports, tests, GPU or child agents.",
+          "what_i_changed": [
+            "Added implementation_seams.md with existing09/03/08 file/function ownership, bounded defaults, minimal input/camera/pick contracts, W2/W3 invariants and native validation sequence.",
+            "Added source_manifest.json with34 inspected source/plan/library file hashes; reference snapshot only, not an acceptance/source-freeze claim.",
+            "Appended this future preparation round without modifying any existing sprint/round."
+          ],
+          "commands_run": [
+            {
+              "command": "Get-Content .cursor/plans/entertainment_overhaul_roadmap.plan.md | Select-Object -Skip 180 -First 22",
+              "exit_code": 0
+            },
+            {
+              "command": "rg -n '^def |^class |^    def ' game/graphics/ursina_app_camera.py game/graphics/ursina_app_input.py game/graphics/ursina_app_frame.py game/engine_facades/camera_display.py",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content .cursor/plans/evidence/wk155_engine_preparation/contracts.md -TotalCount 170",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content game/graphics/ursina_pick.py",
+              "exit_code": 0
+            },
+            {
+              "command": "rg --files game | rg '(input|protocol|selection|visibility|pin_hero|pin_slot|controls|help)'",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content .venv/Lib/site-packages/ursina/prefabs/editor_camera.py -TotalCount 245",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content .venv/Lib/site-packages/ursina/main.py | Select-Object -Skip 175 -First 62",
+              "exit_code": 0
+            },
+            {
+              "command": "PowerShell here-string piped to .venv\\Scripts\\python.exe -; stdlib-only documentation cleanup, SHA256 reference manifest and append-only JSON round bookkeeping",
+              "exit_code": 0
+            },
+            {
+              "command": "& .\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > $null",
+              "exit_code": 0,
+              "note": "Validation completed with exit0; revalidated after recording result."
+            }
+          ],
+          "evidence": {
+            "report": ".cursor/plans/evidence/wk156_camera_preparation/implementation_seams.md",
+            "source_reference_manifest": ".cursor/plans/evidence/wk156_camera_preparation/source_manifest.json",
+            "source_edits": false,
+            "runtime_or_game_imports": false,
+            "tests_or_gpu": false,
+            "qa_smoke": "NOT RUN: preparation-only assignment; root owns active W2 gate.",
+            "native_visuals": "NOT RUN: future camera changes require real native sequence and inspected PNGs.",
+            "ownership": "Graphics09; engine/facades/protocol03; UI/input08 with03/09 cross-domain review; QA11/tooling12 after PM release.",
+            "prior_sprints_sha256": "e69f9c1bad97dedcb750a216f3eefbf81435c96e2df93d328f2163f4078c712d",
+            "discovery_notes": "Some broad rg reads named absent candidate paths/PowerShell wildcard paths (exit1/2 or nonterminating missing-path diagnostics). Corrected with rg --files and read actual files. No source/runtime error is inferred from those discovery misses.",
+            "receipt": "Local Codex delegated preparation, not SDK-launched; no orchestrator receipt command supplied or run.",
+            "log_json_validation": "PASS (exit0), documentation/JSON only."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Before W4 implementation, re-read accepted W3 displayed-pose/motion-epoch interfaces and source line references; preparation has no release authority.",
+            "03/09 must agree managed EditorCamera update order, requested/display zoom bounds and picker callback;08/03 agree virtual event coordinates, timestamp preservation and native actor fallback.",
+            "Address actual-focus detection, lens/resize/HUD/layer cache invalidation, blended-pose projection, hidden/interior actor fallback and competing pinned/double-click layer targets within existing W4 scope.",
+            "After implementation, PM serializes quickQA, native input/capture evidence and quiet stress comparison; final camera feel-test remains outstanding."
+          ]
+        }
+      }
+    },
+    "wk155_smooth_motion": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk155_smooth_motion_execution.plan.md",
+        "notes": "Read-only W3 preparation; no source/runtime/baseline release."
+      },
+      "rounds": {
+        "r0_capture_contract": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r0_capture_contract",
+          "status": "complete",
+          "prompt_text": "Root assigned09 read-only native fixture/displayed-pose/clock seams for Agent12 W3capture draft. May edit own log and wk155_render_preparation/capture_contract only. No production/tool/test/asset/draft/PM/historical evidence edits, runtime/game imports, captures, benchmarks, W2 review or SDK receipt.",
+          "what_i_changed": [
+            "Added native_seams.md with archived-before passive class/function wrappers, exact real pose/frame/clock/camera/visibility/identity fields, null missing DTO capability rules and terminal-step risk.",
+            "Added fixture_candidate.md with one finite12-kind candidate using actual constructors, sparse real hero intents, worker work/tax producers, actual combat/cancel/hurt/transition receipts and fixed camera/terrain schedule; no baseline readiness claim.",
+            "Added source_readback.json with58 read-only source/plan hashes; reference snapshot is not accepted-W2 source freeze.",
+            "Coordinated03 transfer/reset seams,05 gameplay review and12 native binding/fixture boundaries; no edits to their files."
+          ],
+          "commands_run": [
+            {
+              "command": "Get-Content -Raw AGENTS.md; Get-Content -Raw .cursor/rules/01-studio-onboarding.mdc; rg --files .cursor/rules | Sort-Object; rg --files .cursor/plans/agent_logs | Select-String '09'",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content -Raw .cursor/rules/agent-09-artdirector-onboarding.mdc; Get-Content -Raw .cursor/rules/05-agent-log-conventions.mdc; Get-Content -Raw .cursor/rules/08-role-boundaries.mdc; Get-Content -Raw .cursor/plans/wk155_smooth_motion_execution.plan.md; Get-Content -Raw .cursor/plans/evidence/wk155_measurement_preparation/protocol.md; Get-Content -Raw .cursor/plans/evidence/wk155_measurement_preparation/drafts/README.md",
+              "exit_code": 0
+            },
+            {
+              "command": "Static Get-Content/rg reads of exact functions listed in source_readback.json; no module imports or code execution",
+              "exit_code": 0,
+              "note": "Some exploratory batches reported nonexistent candidate files or unsupported PowerShell rg wildcard paths (exit1/2 or nonterminating missing-path diagnostics); corrected by actual source discovery. See evidence.discovery_notes."
+            },
+            {
+              "command": "git status --short",
+              "exit_code": 0,
+              "note": "Read only; existing shared modifications were not changed/reverted."
+            },
+            {
+              "command": "PowerShell here-string piped to .venv\\Scripts\\python.exe -; stdlib-only source SHA256 manifest and append-only own JSON round",
+              "exit_code": 0
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > $null",
+              "exit_code": 0,
+              "status": "pass"
+            },
+            {
+              "command": "PowerShell here-string piped to .venv\\Scripts\\python.exe -; stdlib-only prior-round hash verification and final own-log readback",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "native_contract": ".cursor/plans/evidence/wk155_render_preparation/capture_contract/native_seams.md",
+            "fixed_candidate": ".cursor/plans/evidence/wk155_render_preparation/capture_contract/fixture_candidate.md",
+            "source_reference": ".cursor/plans/evidence/wk155_render_preparation/capture_contract/source_readback.json",
+            "prior_sprints_sha256": "9faac1be121ad91ae9702fc6177c4892bea8c8488ca25ae60ac72788c8f816b7",
+            "source_edits": false,
+            "runtime_or_game_imports": false,
+            "captures_or_benchmarks": false,
+            "qa_smoke": "NOT RUN: documentation-only preparation; explicit no-runtime assignment, active W2 gate belongs to root.",
+            "validate_assets": "NOT RUN: no assets/manifests changed; source_readback is documentation evidence only.",
+            "coordinated_review": "05 static: AI=None/real Hero.update; valid Guard->Spider initial target; resumed builder site; nearest living combat target; real pending-windup cancel; adjacency before brief entry.03 transfer map referenced; bridge-reset question pending.12 agreed final effective camera and actual displayed event linkage.",
+            "discovery_notes": "House is in game/entities/neutral_buildings.py and game.entities export, absent only from game.entities.buildings export; corrected candidate to real House(...,is_constructed=False) after05 readback. Legacy anchor occurs before resolver; corrected wrapper actor-context order. Exploratory absent workers.py/military.py/engine_tick_mixin.py and PowerShell rg glob misses were source-discovery misses, not game/test failures.",
+            "receipt": "Local Codex delegated preparation; no SDK receipt command supplied or run.",
+            "log_json_validation": "PASS (exit0); revalidated after final evidence bookkeeping.",
+            "prior_rounds_preserved": "PASS: canonical prior sprints hash unchanged after appending the new preparation sprint."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "W3 tooling/baseline remains gated on accepted-W2 archive and explicit PM release; no runtime release claimed.",
+            "03/05 must approve/freeze candidate geometry, real native layer context, action boundary and presentation-session reset meaning; missing exposure remains explicit.",
+            "03/12 settle exact480-step terminal bound without extra renderFrame, pause-to-save or synthetic tick increments.",
+            "12/11 implement/readback only the scoped adapters, verify dependency/task/resolution API and passive state/event/RNG neutrality/independent legality, then collect the existing finite before batch.",
+            "09/15 review actual before native feet/attack holds and freeze stride/taste thresholds before W3 behavior or after arm."
+          ]
+        },
+        "r1_native_framing_review": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1_native_framing_review",
+          "status": "complete",
+          "prompt_text": "Root assigned09 read-only native v5 PNG/metadata framing review. Then explicitly approved five fixed groups of0.4sim seconds in each existing2second locomotion burst plus existing20combat slots; same12actors/paths/fourruns, no new cohorts/renders/GPU/runtime/source edits. May edit own log and capture_contract/framing_review only. Deliver concrete frozen candidate camera schedule/source-pinned body estimates, send12 and yield.",
+          "what_i_changed": [
+            "Inspected real native_instanced_short_v5/frame_00000010.png; confirmed collector offright and bodies too small for native feet review.",
+            "Added framing_review/review.md and closeup_schedule.json with five fixed group cameras per locomotion burst,8requested50ms slots/group/burst and16requested slots/kind, plus5/5/10combat allocation; no actual exposure/baseline claim.",
+            "Added projection_readback.json with image/manifest/art source pins, calibrated perspective arithmetic, overview limits and actual native body/lower-band pixel estimates.",
+            "Coordinated12 actual camera/projection fields and parent approval; cited15 motion_measures review and03 closed terminal/session seams while preserving native layer gap."
+          ],
+          "commands_run": [
+            {
+              "command": "Get-Content -Raw .cursor/plans/evidence/wk155_measurement/r1/native_instanced_short_v5/manifest.json; Get-Content -Raw .cursor/plans/evidence/wk155_art_preparation/motion_measures/review.md; Get-Content -Raw .cursor/plans/evidence/wk155_engine_preparation/capture_contract/review.md; rg --files .cursor/plans/evidence/wk155_measurement/r1/native_instanced_short_v5",
+              "exit_code": 0,
+              "note": "Large manifest output was truncated; replaced with bounded stdlib JSON field extraction."
+            },
+            {
+              "command": "view_image C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\native_instanced_short_v5\\frame_00000010.png",
+              "exit_code": 0,
+              "note": "Native PNG inspected via image tool; no media edit."
+            },
+            {
+              "command": "rg -n '^def apply_camera|^def _apply_camera|focus|span|fov|look_at|projected_center|effective_camera|hide_world' tools/capture_motion_quality.py; Get-FileHash tools/capture_motion_quality.py -Algorithm SHA256; Get-FileHash .cursor/plans/evidence/wk155_measurement/r1/native_instanced_short_v5/frame_00000010.png -Algorithm SHA256; Get-FileHash .cursor/plans/evidence/wk155_art_preparation/motion_measures/review.md -Algorithm SHA256",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content tools/capture_motion_quality.py | Select-Object -Skip 321 -First 30; Get-Content tools/capture_motion_quality.py | Select-Object -Skip 671 -First 32",
+              "exit_code": 0
+            },
+            {
+              "command": "PowerShell here-strings piped to .venv\\Scripts\\python.exe -; stdlib-only JSON extraction, independent projection math, source hashes and framing_review JSON/own-log writes",
+              "exit_code": 0
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > $null",
+              "exit_code": 0,
+              "status": "pass"
+            }
+          ],
+          "evidence": {
+            "review": ".cursor/plans/evidence/wk155_render_preparation/capture_contract/framing_review/review.md",
+            "candidate_schedule": ".cursor/plans/evidence/wk155_render_preparation/capture_contract/framing_review/closeup_schedule.json",
+            "projection_readback": ".cursor/plans/evidence/wk155_render_preparation/capture_contract/framing_review/projection_readback.json",
+            "prior_sprints_sha256": "cecef586b91ecb67c214ce9c2fc2f3d906ec59bb40afc30eda957124ad304c5d",
+            "source_archive_sha256": "76bc6586b2635c03795f9eed87967074c29c2c5bb26dbbb164d40ee22a1387e2",
+            "native_png_sha256": "55d5bc70f1f80241fa00f0397a20bfa128838bb81d8b76fb263488458c1747bc",
+            "v5_capture_sha256": "b3397a99a0d313b0d688ade3f05cd4a96c9f26457a69ca8db4e3873a60464868",
+            "projection_math_calibration_max_abs_ndc_error": 2.6239348918655203e-07,
+            "old_actual_opaque_body_height_px": [
+              4.87093067649759,
+              10.096868291244675
+            ],
+            "old_lower_three_body_rows_px": [
+              0.6111840375587625,
+              1.6002163331810497
+            ],
+            "first_burst_estimated_smallest_body_height_px": [
+              68.5,
+              42.5,
+              24.7,
+              57.2,
+              24.3
+            ],
+            "actual_movement_in_view_readability": "NOT VALIDATED: these are fixed candidate camera estimates; one targeted prefix belongs to12 after root release.",
+            "source_edits": false,
+            "game_imports_or_runtime": false,
+            "gpu_or_capture_by09": false,
+            "qa_smoke": "NOT RUN: read-only planning/image review; no production code changes.",
+            "validate_assets": "NOT RUN: no assets/manifests changed.",
+            "art_basis": "15 motion_measures/review.md + source-pinned alpha/body-proxy records; foot landmarks, final stride and separation radius remain unlocked.",
+            "receipt": "Local Codex fallback; no SDK receipt supplied or invented.",
+            "log_json_validation": "PASS (exit0), own log and both framing JSON records; revalidated after final bookkeeping.",
+            "prior_rounds_preserved": "PASS: canonical content unchanged after removing only the new appended round."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "12 applies only the shared approved camera schedule after current pair/source freeze; root releases one instanced60positive-step/3sim-second prefix to check all first-burst groups.",
+            "Require at least one actually moving, in-frame, readable native sequence per kind; retain natural stops/despawn/interruptions, clock/pose identity and missing requested slots instead of fake16sample exposure.",
+            "42degree/slope and combat presets remain static estimates until already-declared native workload; no extra cohort or automatic camera chase.",
+            "Keep overall100cadence+8stills cap; context/terminal overview consumes existing capacity. Crops are derived inspection only and cannot recover resolution.",
+            "09/15 final stride/hold and03 radii remain unlocked until accepted native before evidence; no numeric footplant/sliding improvement claim."
+          ]
+        },
+        "r2_noise_visual_scope": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r2_noise_visual_scope",
+          "status": "complete",
+          "prompt_text": "Root assigned read-only R1g underground floor native route preparation; after09 found the sole mesh consumer dormant, root explicitly classified fix as world-creation/native-noise determinism/reliability and withdrew preview/GPU requirement. Finish bounded source/call-graph pins only; optional diagnostic note, no restore/renderer work/runtime. May write own noise_visual_preparation plans/log only.",
+          "what_i_changed": [
+            "Added noise_visual_preparation/review.md: actual producer executes during world creation, actual registered areas, only retained floor-height consumer has no active call site, existing camera toggle cannot prove a visible floor.",
+            "Added source_readback.json with16 file pins, actual before/candidate geometry/floor identities and explicit static-search limitations.",
+            "Coordinated03 actual area IDs and dormant-consumer finding; informed root, accepted no-GPU disposition, left W3 five-group prefix separately queued."
+          ],
+          "commands_run": [
+            {
+              "command": "Get-Content -Raw .cursor/plans/evidence/wk155_engine_preparation/noise_determinism/candidate.patch; Get-Content game/graphics/underground_terrain.py -TotalCount 245; Get-Content game/graphics/ursina_app_camera.py | Select-Object -Skip 232 -First 180",
+              "exit_code": 0
+            },
+            {
+              "command": "rg -n 'UndergroundTerrainManager|create_underground_mesh|create_stalactites|set_underground_visible|underground_terrain' . -g '*.py' -g '!underground.candidate.py' -g '!underground.before.py' -g '!*.venv*'",
+              "exit_code": 0
+            },
+            {
+              "command": "rg -n 'floor_heightmap|create_underground_mesh|UndergroundTerrainManager' game tools; rg -n 'def compute_layout|def generate_underground_area|compute_layout\\(|floor_heightmap|underground_areas\\[|generate_underground_area\\(' game/underground.py game/sim_engine.py game/graphics/underground_terrain.py",
+              "exit_code": 0
+            },
+            {
+              "command": "Static Get-Content source/proof reads and stdlib-only JSON summaries of initial_original.json/initial_candidate.json; no game imports",
+              "exit_code": 0,
+              "note": "Exploratory guessed tools/prefab_preview.py and tools/asset_gallery.py do not exist (rg exit2/missing-path diagnostics); no existing native floor preview command was found."
+            },
+            {
+              "command": "PowerShell here-string piped to .venv\\Scripts\\python.exe -; stdlib-only source/float/geometry hashes and own-log append",
+              "exit_code": 0
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > $null",
+              "exit_code": 0,
+              "status": "pass"
+            }
+          ],
+          "evidence": {
+            "review": ".cursor/plans/evidence/wk155_render_preparation/noise_visual_preparation/review.md",
+            "source_readback": ".cursor/plans/evidence/wk155_render_preparation/noise_visual_preparation/source_readback.json",
+            "prior_sprints_sha256": "c4ceede2d7f1a356bda3f9bf5605832554e2094de6681d876e8f9402cec8205f",
+            "producer_executed": "03 actual zero-update world records contain underground_107_15 and underground_169_90;09 did not rerun producer.",
+            "non_floor_geometry_match": "PASS: canonical non-floor hashes equal between recorded arms for both actual areas.",
+            "consumer_disposition": "Sole floor-height reader is underground_terrain.py67; no active manager caller found; renderer356–359 documents dead path. PM explicitly removed preview requirement.",
+            "source_edits": false,
+            "runtime_or_game_imports": false,
+            "gpu_or_captures": false,
+            "qa_smoke": "NOT RUN by09: read-only scope review; numeric/source/layout/surface/WK67 proof and independentQA belong to root/03/11.",
+            "validate_assets": "NOT RUN: no assets/manifests changed.",
+            "preview": "Optional evidence-only unchanged-manager replay of recorded real area <=4 native PNGs; unimplemented, not released or required.",
+            "receipt": "Local Codex fallback; no SDK receipt supplied or invented.",
+            "log_json_validation": "PASS (exit0), own log and source readback; revalidated after bookkeeping.",
+            "prior_rounds_preserved": "PASS: canonical prior round contents unchanged."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Root/03/11 review producer candidate with numeric/source/layout/surface/WK67 proof and independentQA; any approved new pre-motion reference remains distinct from immutable accepted-W2 archive.",
+            "No underground renderer restore, dungeon layout, unit grounding, native GPU preview or extra motion cohort is authorized by this report.",
+            "If dormant native floor display is revived later, owners must review floor anchoring versus surface get_terrain_height, ceiling/wall geometry, fog and decorations; no such work is part of R1g.",
+            "Keep the authorized W3 five-group60step prefix queued with12 after source freeze; actual visible animation still needs native evidence."
+          ]
+        },
+        "r1k_baseline_readiness": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1k_baseline_readiness",
+          "status": "complete",
+          "prompt_text": "Root assigned Agent09 independent actual R1k prefix PNG/camera/readability review, before-only stride/body-radius/eligible attack input table and staged future renderer handoff. No game/GPU/runtime or production/tool/test/asset edits by09. Root approved span-only correction through12 and required actual corrected image inspection.",
+          "what_i_changed": [
+            "Added own r1k_native_review evidence only: predeclared12-kind art table, pinned-file validation, original v3 failure/camera correction and corrected v4 actual PNG readback.",
+            "Inspected all23 original v3 and22 original v4 native PNGs plus three idle/walk art contacts and hero/guard attack contacts. Guard27 crop required fixed chase span10->12; corrected Guard/Spider originals31..34 inspected, Guard readable all4, actual Spider tree occlusion retained.",
+            "Finalized before-only stride design recommendation, measured body radii as03 inputs, conservative attack pool and staged not-released implementation handoff; corrected raw art logical record count164 vs prior prose154."
+          ],
+          "commands_run": [
+            {
+              "command": "Read-only Get-Content AGENTS.md/relevant rules, PM current round, own current log and listed W3 render/art preparation reports; stdlib JSON extraction/hashes through PowerShell here-strings piped to .venv\\Scripts\\python.exe -",
+              "exit_code": 0,
+              "note": "One exploratory Get-Content prefix.log before launch reported absent file, followed by successful directory read; no game/runtime affected."
+            },
+            {
+              "command": "tools.view_image for all original instanced_prefix_v3 frame14..36 and all22 original instanced_prefix_v4 shot files listed in native_v4_readback.json, plus three art idle/walk contacts and heroes/workers attack contacts",
+              "exit_code": 0,
+              "note": "Tool success, no process exit; actual original PNGs independently inspected."
+            },
+            {
+              "command": "PowerShell here-strings piped to .venv\\Scripts\\python.exe - for independent fixed-span projection math,12-row finite/index checks,22 source pins/150 unique PNG hash verification, metadata readback and own evidence/log writes",
+              "exit_code": 0
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor\\plans\\agent_logs\\agent_09_ArtDirector_Pixel_Animation_VFX.json > $null",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "files": {
+              "review.md": {
+                "path": ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/review.md",
+                "sha256": "f3a638e89e8cafcfdc5e325a8600440667c6f67e71d58f3358d07544f7f7bca4"
+              },
+              "before_art_inputs.json": {
+                "path": ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/before_art_inputs.json",
+                "sha256": "b867a4a9a0a5d9a4ac38c414ade93bb1c0da133ce1ff61b324f6fd1b9a11ba83"
+              },
+              "art_input_validation.json": {
+                "path": ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/art_input_validation.json",
+                "sha256": "b3cf6fa5cecc88758c5dcd30c3c02d307ea30506286c16942f215449013d1ebb"
+              },
+              "camera_correction.json": {
+                "path": ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/camera_correction.json",
+                "sha256": "4037c7794fb3e188a1c5d6bb163a81490aaddfb9f6da791bcefb977179e57b58"
+              },
+              "native_v3_readback.json": {
+                "path": ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/native_v3_readback.json",
+                "sha256": "b17813aac6d7a411a78cc064e13d105ee7dc4140f2bf726ba48e4d325ad52a01"
+              },
+              "native_v4_readback.json": {
+                "path": ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/native_v4_readback.json",
+                "sha256": "dda1de6f66093f3ffecc26bc995ff51b12ddd71f42728c7faf39ee29bd9f98ba"
+              },
+              "lock_recommendation.json": {
+                "path": ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/lock_recommendation.json",
+                "sha256": "a980d064d73bfb8c67ca00986fc01bbd17b9f2eae4ed35774d488d317ccbc4e7"
+              },
+              "implementation_handoff.md": {
+                "path": ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/implementation_handoff.md",
+                "sha256": "1afbf528689a625fac62979fa61e7bc01df238805e74833698ecc59edb4d93f5"
+              }
+            },
+            "prior_log_canonical_sha256": "35dba19514543238aaa564f48c9a709894d7c26974af0c993e99b16a8a4789b0",
+            "current_review_status": "PASS for corrected first-burst framing only",
+            "actual_v4_steps": 60,
+            "actual_v4_sim_ms": 3000,
+            "actual_v4_frames": 38,
+            "actual_v4_pngs": 22,
+            "actual_v4_firstburst_saved": 21,
+            "actual_v4_firstburst_missed": 19,
+            "actual_v4_later_unreached": 60,
+            "source_asset_edits_by09": false,
+            "game_runtime_gpu_by09": false,
+            "performance_claim": false,
+            "qa_smoke": "NOT RUN by09: plans-only review; integrated W3 code gate remains required.",
+            "validate_assets": "NOT RUN: no asset/manifest edits.",
+            "log_json_validation": "PASS: .venv\\Scripts\\python.exe -m json.tool own log, exit0 after append; revalidated after bookkeeping.",
+            "receipt": "Local Codex fallback; no SDK receipt supplied or invented."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Root/11 accept remaining full before workloads and threshold_lock before motion behavior release.",
+            "12 retains fixed span12 shared schedule and no actor/nature/layout changes; no further prefix retry recommended.",
+            "03 decides actual separation radius/cap policy from art inputs and proves additive DTO parity;09 source implementation remains held.",
+            "Full native Normal/Fast instanced/legacy slope/combat/transition evidence still needed; no footplant/sliding or completed W3 claim from3s prefix."
+          ]
+        },
+        "r1l_r0_consult": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1l_r0_consult",
+          "status": "complete",
+          "prompt_text": "Root assigned minimal read-only current backend CPU unit lifecycle/resolver/resource sink/clock seams for12 bounded synthetic R0 before adapter. No production/tool/test edits, imports/runtime/GPU/tests by09; send useful findings promptly, pin short handoff, log and yield.",
+          "what_i_changed": [
+            "Added r1l_r0_consult/handoff.md and source_readback.json with19 source/test pins, actual unit lifecycle entrypoints, minimal RAM/Entity/Text sink contracts, DTO/event and clock dependencies.",
+            "Sent12 immediate instanced/legacy/removal/inside/resource binding findings and before defects; clarified in_view culls instanced labels only, per-kind legacy frustum/fog differences, session reset does not clear every body FSM.",
+            "Preserved no-window adapter closure as12/11 runtime proof, not a claim inferred from delegation/offscreen tests."
+          ],
+          "commands_run": [
+            {
+              "command": "Read-only rg/Get-Content on actual renderer/anim/unit-sync/Entity collaborator/inside/overlays/anchor/projectile/feedback/DTO/snapshot sources and existing WK66/WK92/WK123/WK152/WK154 tests",
+              "exit_code": 0,
+              "note": "One rg invocation with literal Windows wildcard test paths failed exit1 with os123; corrected to rg tests -g patterns. No game/test execution occurred."
+            },
+            {
+              "command": "PowerShell here-strings piped to .venv\\Scripts\\python.exe - for stdlib-only AST function ranges,19 SHA256 pins, scoped handoff and own log writes",
+              "exit_code": 0
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor\\plans\\agent_logs\\agent_09_ArtDirector_Pixel_Animation_VFX.json > $null",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "handoff": ".cursor/plans/evidence/wk155_render_preparation/r1l_r0_consult/handoff.md",
+            "handoff_sha256": "a60fa4f3e10e8f72b3f5bb60ee5f75a6a43404f98abc882fbc3b179324c457e8",
+            "source_readback": ".cursor/plans/evidence/wk155_render_preparation/r1l_r0_consult/source_readback.json",
+            "source_readback_sha256": "3dcb68e642847e42a5eabbf338dccc6ae01bfb130e01f2d97866f665dbf8780d",
+            "prior_log_canonical_sha256": "1d7a5ed04380e3cd00f991183e77c0e012c1f5a6ab9337619cd82ca4c27541a6",
+            "production_tool_test_asset_edits": false,
+            "game_imports_runtime_gpu_tests": false,
+            "qa_smoke": "NOT RUN: plans-only static consult; mandatory final W3 code gate remains pending.",
+            "validate_assets": "NOT RUN: no asset/manifest edits.",
+            "log_json_validation": "PASS: post-append json.tool exit0, revalidated after bookkeeping; prior semantic content preserved.",
+            "receipt": "Local Codex fallback; no SDK receipt supplied or invented."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "12 implements/runs finite R0 adapter against real production unit methods;11 independently validates resource closure and before outcomes.",
+            "No blanket fog/frustum/session-reset normalization; record actual current per-kind differences and unsupported capabilities.",
+            "Yield slot; narrow follow-up only if actual API ambiguity remains."
+          ]
+        },
+        "r1l_native_before_review": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1l_native_before_review",
+          "status": "complete",
+          "prompt_text": "Root assigned independent read-only native BEFORE visual review of closed full four-arm captures, per-kind usable exposure, approved minimal camera correction if demonstrated, unchanged before-only art choices and future implementation handoff.12 owned all runtime/GPU/tools; no source implementation by09.",
+          "what_i_changed": [
+            "Added failed partial and four corrected full-arm contact navigation/exposure readbacks; all185 completed-arm PNG hashes match original manifests and all are1536x864.",
+            "Individually inspected105 completed-arm native originals and6 failed-arm originals, with every saved image navigated through contacts; preserved explicit camera/HUD/prop/death/zero-travel/missing-transition censors.",
+            "Proposed four minimal fixed L2 camera fields from actual preserved poses; root approved and12 applied to pinned schedule. Actual corrected v2 originals verified. No actor/layout/action/clock/health edits.",
+            "Froze review.md and review_receipt.json: USABLE BOUNDED BEFORE, no further before runtime required for bounded gait/resolver/sequence work. Prior b867 stride/radius/attack table remains byte-identical; future implementation handoff and conditional separate paired-control scope stated.",
+            "Updated only own log and assigned evidence subtree; no production/tool/test/assets/PM/other-agent edits."
+          ],
+          "commands_run": [
+            {
+              "command": "Read-only focused Get-Content and stdlib JSON/hash/heightmap-camera reprojection analysis through PowerShell here-strings piped to .venv\\Scripts\\python.exe -",
+              "exit_code": 0,
+              "note": "No game imports/runtime/GPU/tests. Pillow used only for modest offline contact navigation."
+            },
+            {
+              "command": "tools.view_image:14 completed-arm contacts,4 failed-arm contacts,105 completed-arm originals and6 failed-arm originals at native1536x864",
+              "exit_code": 0
+            },
+            {
+              "command": "PowerShell stdlib JSON writes/hash verification of own review artifacts and own log; assert prior log semantic content unchanged after append",
+              "exit_code": 0
+            },
+            {
+              "command": "Own-log post-write semantic verification using default Windows text codec",
+              "exit_code": 1,
+              "note": "Default cp1252 readback misdecoded3 prior en-dashes; restored every prior entry from pinned UTF-8 preimage and revalidated using explicit UTF-8. No prior semantic changes remain."
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor\\plans\\agent_logs\\agent_09_ArtDirector_Pixel_Animation_VFX.json > $null",
+              "exit_code": 0,
+              "note": "Validation performed immediately after append and again after bookkeeping."
+            }
+          ],
+          "evidence": {
+            "review": ".cursor/plans/evidence/wk155_render_preparation/r1l_native_before_review/review.md",
+            "review_sha256": "495bd3a8a402bbb4a1a6fb96230794a9e1245d41c40198a68160075d859bc426",
+            "review_receipt": ".cursor/plans/evidence/wk155_render_preparation/r1l_native_before_review/review_receipt.json",
+            "review_receipt_sha256": "6af7c9f290f80f6a688c89275d2855e93380e51087cef09f8c9a68b23ec74d58",
+            "camera_correction_proposal_sha256": "727b9634e5dd93fb7f81bfb5bd2b50895fb4f7d35f94e15bb7d2b440e1e3dcee",
+            "prior_log_canonical_sha256": "100e36a16d932d7982116afca3e4fc3730f79ef74f88baf3ce8f7ab5f2211669",
+            "completed_arms": 4,
+            "positive_updates_each": 480,
+            "sim_ms_each": 24000,
+            "native_frames_total": 1407,
+            "saved_pngs_total": 185,
+            "native_originals_inspected": 105,
+            "failed_partial_originals_inspected": 6,
+            "gait_threshold_or_after_tuning": false,
+            "before_art_table_sha256": "b867a4a9a0a5d9a4ac38c414ade93bb1c0da133ce1ff61b324f6fd1b9a11ba83",
+            "qa_smoke": "NOT RUN: plans-only visual review; integrated W3 source gates remain required.",
+            "validate_assets": "NOT RUN: no asset/manifest edits by09.",
+            "log_json_validation": "PASS: json.tool exit0; prior-content equality checked with explicit UTF-8 after codec correction.",
+            "receipt": "Local Codex fallback; no SDK receipt supplied or invented."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "11/root freeze threshold_lock against bounded native findings and exact separately labelled R0 controls, then release additive W3 implementation.",
+            "Retain Warrior stop HUD censor; legacyFast Warrior/Ranger zero-travel north samples are not moving gait proof. Preserve Guard combat treadmill/no landed strike, dead Spider and Cleric native hold uncertainty.",
+            "No anatomical footplant/FPS/all-kind native transition claim. Do not invent missing native capture_release/hurt/interior/layer/reset exposure.",
+            "If stronger per-alias native claims are later required, root must declare a separate paired fixed-view control before either arm; no silent baseline replacement/fixture extension.",
+            "Yield slot; future09 source work only on explicit implementation release."
           ]
         }
       }

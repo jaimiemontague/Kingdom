@@ -2,6 +2,7 @@
 Enemy entities.
 """
 import math
+from collections import deque
 from dataclasses import dataclass
 from enum import Enum, auto
 
@@ -27,6 +28,7 @@ from config import (
     COLOR_RED
 )
 from game.sim.timebase import now_ms
+from game.entities.combat_feedback import combat_id, combat_position, landed_payload
 
 
 def scale_monster_damage(amount: int) -> int:
@@ -211,10 +213,14 @@ class Enemy:
         # which forces frequent A* replans and causes severe slowdown once enemies spawn.
         self._approach_target = None
         self._approach_pos = None  # (x, y) world-space
+        self._approach_context = None
         self._next_replan_ms = 0  # backoff timer for pathfinding (prevents A* spam on no-path)
         # Commitment window: stick to current path for N ms to avoid jitter when chasing moving targets.
         self._path_commit_until_ms = 0
         self._path_commit_duration_ms = 500
+        # Target/world/layer/relocation/clock token for a required obstacle detour.
+        self._obstacle_route = None
+        self._target_rosters = None  # Bound by update; standalone attack helpers have no roster context.
         
         # WK5: Ranged projectile event storage (for engine collection)
         self._last_ranged_event = None
@@ -223,6 +229,16 @@ class Enemy:
         
         # Combat
         self.attack_cooldown = 0
+        self.attack_seq = 0
+        self.attack_windup_seq = 0
+        self.attack_windup_started_ms = 0
+        self.attack_windup_resolve_ms = 0
+        self.attack_windup_target_x = None
+        self.attack_windup_target_y = None
+        self._windup_target = None
+        self._windup_range_point = None
+        self._resolving_attack_windup = False
+        self._combat_events = deque(maxlen=8)
         self.attack_cooldown_max = 1500  # ms between attacks
         self.attack_range = TILE_SIZE * 1.2
         # Named additive combat modifiers let boss/elite auras stack cleanly and
@@ -283,6 +299,8 @@ class Enemy:
         self.hp = max(0, self.hp - actual_damage)
         self._sync_elite_frenzy_state()
         if self.hp <= 0:
+            self._clear_attack_windup()
+            self._release_obstacle_route()
             self.state = EnemyState.DEAD
             self._queue_render_animation("dead")
             return True
@@ -385,9 +403,17 @@ class Enemy:
         except Exception:
             return False
 
+    def _same_layer(self, target) -> bool:
+        """Missing layer metadata denotes the surface, as at the hit boundary."""
+        return int(getattr(target, "layer", 0)) == int(getattr(self, "layer", 0))
+
     def _needs_new_target(self) -> bool:
         """Return True when the current target is invalid for attacking."""
         if self.target is None:
+            return True
+        if not self._target_is_active(self.target):
+            return True
+        if not self._same_layer(self.target):
             return True
         if hasattr(self.target, "is_alive") and not self.target.is_alive:
             return True
@@ -396,6 +422,14 @@ class Enemy:
         if self._is_inside_building_target(self.target):
             return True
         return False
+
+    def _target_is_active(self, target) -> bool:
+        """An alive object removed from the simulation is no longer a target."""
+        if getattr(target, "should_despawn", False):
+            return False
+        return self._target_rosters is None or any(
+            unit is target for roster in self._target_rosters for unit in (roster or ())
+        )
     
     def move_towards(self, target_x: float, target_y: float, dt: float):
         """Move towards a target position."""
@@ -422,14 +456,17 @@ class Enemy:
         building_priority_range = ENEMY_BUILDING_PRIORITY_RANGE_TILES * TILE_SIZE
         near_town = False
         for b in buildings:
-            if b.hp > 0 and getattr(b, "is_targetable", False):
+            if b.hp > 0 and getattr(b, "is_targetable", False) and self._same_layer(b):
                 if self.distance_to(b.center_x, b.center_y) < building_priority_range:
                     near_town = True
                     break
 
         # Check peasants that are NOT inside the castle
         for peasant in peasants or []:
-            if getattr(peasant, "is_alive", False) and not getattr(peasant, "is_inside_castle", False):
+            if not self._same_layer(peasant):
+                continue
+            if (getattr(peasant, "is_alive", False) and not getattr(peasant, "is_inside_castle", False)
+                    and not getattr(peasant, "should_despawn", False)):
                 dist = self.distance_to(peasant.x, peasant.y)
                 if dist < best_dist:
                     best_dist = dist
@@ -437,6 +474,8 @@ class Enemy:
 
         # Check heroes that are NOT inside buildings (covers resting/shopping/etc).
         for hero in heroes:
+            if not self._same_layer(hero):
+                continue
             if hero.is_alive and not bool(getattr(hero, "is_inside_building", False)) and not bool(getattr(hero, "is_captured", False)):
                 dist = self.distance_to(hero.x, hero.y)
                 if dist < best_dist:
@@ -445,6 +484,8 @@ class Enemy:
 
         # Check guards (always targetable)
         for guard in guards or []:
+            if not self._same_layer(guard):
+                continue
             if getattr(guard, "is_alive", False):
                 dist = self.distance_to(guard.x, guard.y)
                 if dist < best_dist:
@@ -465,6 +506,8 @@ class Enemy:
             other_bias = 1.0
 
         for building in buildings:
+            if not self._same_layer(building):
+                continue
             if building.hp <= 0:
                 continue
             if hasattr(building, "is_targetable") and not building.is_targetable:
@@ -488,35 +531,83 @@ class Enemy:
         self.target = best_target
         return best_target
     
+    def _release_obstacle_route(self):
+        """Discard an abandoned partial detour; leave legacy full paths alone."""
+        self._obstacle_route = None
+        if getattr(self, "_path_partial", False):
+            self.path = []
+            self._path_goal = None
+            self._path_partial = False
+
+    def _refresh_obstacle_route(self, world, heroes, peasants, buildings, guards, now_ms_val):
+        """Shared lifecycle check for ordinary and ranged obstacle detours."""
+        detour = self._obstacle_route
+        if detour is not None:
+            target, route_world, layer, relocation_seq, last_ms = detour
+            if (self.target is not target or world is not route_world
+                    or getattr(self, "layer", 0) != layer
+                    or int(getattr(self, "_relocation_seq", 0)) != relocation_seq
+                    or now_ms_val < last_ms or not self._legal_attack_target(target)
+                    or not any(unit is target for roster in (heroes, peasants, buildings, guards)
+                               for unit in (roster or ()))):
+                self._release_obstacle_route()
+            else:
+                self._obstacle_route = (target, world, layer, relocation_seq, now_ms_val)
+
     def update(self, dt: float, heroes: list, peasants: list, buildings: list, guards: list = None, world=None):
         """Update enemy state and behavior."""
         if not self.is_alive:
+            self._clear_attack_windup()
+            self._release_obstacle_route()
             return
+
+        now_ms_val = now_ms()
+        self._target_rosters = (heroes, peasants, buildings, guards)
+        self._refresh_obstacle_route(world, heroes, peasants, buildings, guards, now_ms_val)
         
         # Update attack cooldown
         if self.attack_cooldown > 0:
             self.attack_cooldown -= dt * 1000
+
+        if self._advance_attack_windup(int(now_ms_val)):
+            return
         
         # Retarget if we don't have one, the target died, or the target moved inside a building.
         if self._needs_new_target():
             self.find_target(heroes, peasants, buildings, guards=guards)
         
         if self.target is None:
+            self._release_obstacle_route()
             self.state = EnemyState.IDLE
             return
-
-        now_ms_val = now_ms()
         
-        # Get target position
-        if hasattr(self.target, 'x'):
+        # Buildings expose x/y center aliases too; geometry takes precedence.
+        target_size = getattr(self.target, "size", None)
+        has_footprint = (getattr(self.target, "grid_x", None) is not None
+                         and getattr(self.target, "grid_y", None) is not None
+                         and isinstance(target_size, (tuple, list)) and len(target_size) == 2)
+        is_unit_target = hasattr(self.target, "x") and not has_footprint
+        if is_unit_target:
             # Moving targets: don't use cached building approach.
             self._approach_target = None
             self._approach_pos = None
+            self._approach_context = None
             target_x, target_y = self.target.x, self.target.y
         else:
             # For buildings, approach an adjacent tile instead of walking through the footprint.
             # Cache the chosen approach point per target to avoid per-frame A* thrash.
-            if self._approach_target is not self.target or not self._approach_pos:
+            footprint = (self.target.grid_x, self.target.grid_y, *target_size) if has_footprint else None
+            approach_context = (world, footprint, getattr(self.target, "layer", 0),
+                                getattr(self, "layer", 0), int(getattr(self, "_relocation_seq", 0)))
+            refresh_approach = self._approach_target is not self.target or not self._approach_pos
+            if has_footprint and world is not None and not refresh_approach:
+                from game.sim.placement import is_legal_point
+                from game.systems.pathfinding import blocked_tiles_for
+                refresh_approach = (
+                    self._approach_context != approach_context
+                    or not is_legal_point(world, blocked_tiles_for(buildings), self._approach_pos)
+                )
+            if refresh_approach:
                 if world is not None:
                     from game.systems.navigation import best_adjacent_tile
                     adj = best_adjacent_tile(world, buildings, self.target, self.x, self.y)
@@ -530,6 +621,7 @@ class Enemy:
                 else:
                     self._approach_pos = (self.target.center_x, self.target.center_y)
                 self._approach_target = self.target
+                self._approach_context = approach_context
 
             target_x, target_y = self._approach_pos
         
@@ -537,29 +629,123 @@ class Enemy:
         
         # Attack if in range
         if dist <= self.attack_range:
+            self._release_obstacle_route()
             self.state = EnemyState.ATTACKING
-            if self.attack_cooldown <= 0:
-                self.do_attack()
-                self.attack_cooldown = self.attack_cooldown_max
+            self._start_attack_windup(int(now_ms_val),
+                                     None if is_unit_target else (target_x, target_y))
         else:
             # Move towards target
             self.state = EnemyState.MOVING
             if world is not None:
+                if self._obstacle_route is not None:
+                    self._advance_obstacle_route(world, buildings, target_x, target_y, dt, now_ms_val)
+                    return
                 # Avoid long-distance A*: it is expensive on large maps and not needed until near the goal.
-                # Far away, just steer straight towards the goal (we only truly need pathing to avoid
-                # building footprints when we are close to them).
+                # Preserve straight movement when its next segment is legal; an
+                # obstacle uses the existing bounded path budget even at long range.
                 if dist > TILE_SIZE * 12 or (getattr(self, "_long_distance_mode", False) and dist > TILE_SIZE * 10):
                     self._long_distance_mode = True
-                    self.move_towards(target_x, target_y, dt)
+                    from game.systems.navigation import (
+                        is_legal_motion_segment, step_towards,
+                    )
+                    candidate = step_towards(self.x, self.y, target_x, target_y, self.speed, dt)[:2]
+                    if is_legal_motion_segment(world, buildings, (self.x, self.y), candidate):
+                        self.move_towards(target_x, target_y, dt)
+                    else:
+                        self._obstacle_route = (
+                            self.target, world, getattr(self, "layer", 0),
+                            int(getattr(self, "_relocation_seq", 0)), now_ms_val,
+                        )
+                        self._advance_obstacle_route(world, buildings, target_x, target_y, dt, now_ms_val)
                     return
                 self._long_distance_mode = False
 
                 # Path around buildings/blocked tiles.
                 # WK72 W2: shared replan-and-follow helper (byte-identical to former inline block).
                 from game.systems.navigation import advance_along_path_to
-                advance_along_path_to(self, world, buildings, target_x, target_y, dt, now_ms_val)
+                advance_along_path_to(self, world, buildings, target_x, target_y, dt, now_ms_val,
+                                      validate_step=True)
             else:
                 self.move_towards(target_x, target_y, dt)
+
+    def _advance_obstacle_route(self, world, buildings, x, y, dt, now_ms_val):
+        """Finish the necessary detour instead of undoing it with direct steering."""
+        from game.systems.navigation import advance_along_path_to, get_pathfinding_budget
+        had_path = bool(getattr(self, "path", None))
+        budget = get_pathfinding_budget()
+        plans_before = budget._frame_plans
+        advance_along_path_to(self, world, buildings, x, y, dt, now_ms_val,
+                              validate_step=True, allow_partial=True)
+        # Empty deferred/failed/rejected routes are not arrival. A consumed path
+        # retains its goal; rejected candidates clear it before any coordinate write.
+        if (not self.path and getattr(self, "_path_goal", None) is not None
+                and not getattr(self, "_path_failed", False)
+                and not getattr(self, "_path_partial", False)
+                and (had_path or budget._frame_plans > plans_before)):
+            self._release_obstacle_route()
+
+    def _clear_attack_windup(self) -> None:
+        self.attack_windup_seq = 0
+        self.attack_windup_started_ms = 0
+        self.attack_windup_resolve_ms = 0
+        self.attack_windup_target_x = None
+        self.attack_windup_target_y = None
+        self._windup_target = None
+        self._windup_range_point = None
+
+    def _legal_attack_target(self, target) -> bool:
+        return (target is not None and self.is_alive
+                and self._target_is_active(target)
+                and bool(getattr(target, "is_alive", getattr(target, "hp", 1) > 0))
+                and not bool(getattr(target, "is_captured", False))
+                and not bool(getattr(target, "is_inside_castle", False))
+                and not self._is_inside_building_target(target)
+                and self._same_layer(target))
+
+    def _start_attack_windup(self, now: int, range_point=None) -> None:
+        if self.attack_cooldown > 0 or self.attack_windup_seq or not self._legal_attack_target(self.target):
+            return
+        duration = {"wolf": 200, "skeleton": 500, "skeleton_archer": 500, "bandit": 500}.get(self.enemy_type, 350)
+        if getattr(self, "is_boss", False) or self.enemy_type in ("goblin_warchief", "bandit_lord", "demon_overlord", "dragon"):
+            duration = 700
+        self.attack_seq += 1
+        self.attack_windup_seq = self.attack_seq
+        self.attack_windup_started_ms = int(now)
+        self.attack_windup_resolve_ms = int(now) + duration
+        self.attack_windup_target_x, self.attack_windup_target_y = combat_position(self.target)
+        self._windup_target = self.target
+        self._windup_range_point = range_point
+        self.attack_cooldown = self.attack_cooldown_max
+        self._queue_render_animation("attack")
+
+    def _advance_attack_windup(self, now: int) -> bool:
+        """Consume at most one pending swing and never move during its update."""
+        if not self.attack_windup_seq:
+            return False
+        target = self._windup_target
+        if self.target is not target or not self._legal_attack_target(target):
+            self._clear_attack_windup()
+            return True
+        if now < self.attack_windup_resolve_ms:
+            return True
+        # Range is an impact-time requirement. A temporary separation nudge
+        # during the tell must not discard the swing before its deadline.
+        point = self._windup_range_point or combat_position(target)
+        if self.distance_to(*point) > self.attack_range:
+            self._clear_attack_windup()
+            return True
+        self._clear_attack_windup()
+        self._resolving_attack_windup = True
+        try:
+            self.do_attack()
+        finally:
+            self._resolving_attack_windup = False
+        return True
+
+    def drain_combat_events(self) -> tuple[dict, ...]:
+        events = tuple(self._combat_events)
+        self._combat_events.clear()
+        return events
 
     def do_attack(self):
         """
@@ -568,37 +754,50 @@ class Enemy:
         WK5: For ranged attackers, stores ranged projectile event in _last_ranged_event
         for collection by engine.
         """
-        if self.target is None or not hasattr(self.target, "take_damage"):
+        target = self.target
+        if target is None or not hasattr(target, "take_damage"):
             self._last_ranged_event = None
             return
-        if self._is_inside_building_target(self.target):
+        if not self._legal_attack_target(target):
             # Hard safety gate: never apply damage to heroes while they are inside buildings.
             self.target = None
             self._last_ranged_event = None
             return
 
-        if self.target and hasattr(self.target, 'take_damage'):
-            self._queue_render_animation("attack")
+        if target and hasattr(target, 'take_damage'):
+            if not self._resolving_attack_windup:
+                self.attack_seq += 1
+                self._queue_render_animation("attack")
             # Scale only at the final hostile hit boundary.  Ranged attacks use
             # this same instant-hit path; their projectile event is visual only.
-            self.target.take_damage(self.outgoing_attack_damage)
+            damage = self.outgoing_attack_damage
+            hp_before = int(getattr(target, "hp", 0))
+            target.take_damage(damage)
             attack_now_ms = int(now_ms())
+            self._combat_events.append(landed_payload(
+                self, target, damage, hp_before,
+                attack_seq=self.attack_seq, time_ms=attack_now_ms,
+            ))
+            target_x, target_y = combat_position(target)
 
-            if killed := not getattr(self.target, "is_alive", True):
+            if killed := not getattr(target, "is_alive", True):
+                killed_target = target
                 callbacks = list(getattr(self, "_hero_killed_hooks", None) or [])
                 callback = getattr(self, "on_hero_killed", None)
                 if callable(callback) and callback not in callbacks:
                     callbacks.append(callback)
                 for callback in callbacks:
                     try:
-                        callback(self.target, killer=self, now_ms=attack_now_ms)
+                        callback(target, killer=self, now_ms=attack_now_ms)
                     except TypeError:
                         try:
-                            callback(self.target, self, attack_now_ms)
+                            callback(target, self, attack_now_ms)
                         except Exception:
                             pass
                     except Exception:
                         pass
+                if not getattr(killed_target, "is_alive", True):
+                    killed_target._last_killer_type = self.enemy_type
             
             # WK5: Emit ranged projectile event for ranged attackers
             if getattr(self, "is_ranged_attacker", False):
@@ -613,24 +812,17 @@ class Enemy:
                 color = (spec or {}).get("color", (200, 200, 200))
                 size = (spec or {}).get("size_px", 2)  # Build B: default 2px for readability
                 
-                # Get target position (handle both entities and buildings)
-                if hasattr(self.target, "x") and hasattr(self.target, "y"):
-                    to_x = float(self.target.x)
-                    to_y = float(self.target.y)
-                elif hasattr(self.target, "center_x") and hasattr(self.target, "center_y"):
-                    to_x = float(self.target.center_x)
-                    to_y = float(self.target.center_y)
-                else:
-                    to_x = float(getattr(self.target, "x", 0.0))
-                    to_y = float(getattr(self.target, "y", 0.0))
-                
                 # Store event for engine collection (WK5: enemy attacks happen in update(), not combat system)
                 self._last_ranged_event = {
                     "type": "ranged_projectile",
+                    "time_ms": attack_now_ms,
+                    "layer": int(self.layer),
+                    "target_id": combat_id(target),
+                    "attack_seq": self.attack_seq,
                     "from_x": float(self.x),
                     "from_y": float(self.y),
-                    "to_x": to_x,
-                    "to_y": to_y,
+                    "to_x": target_x,
+                    "to_y": target_y,
                     "projectile_kind": kind,
                     "color": color,
                     "size_px": size,
@@ -696,12 +888,35 @@ class SkeletonArcher(Enemy):
         self._kite_attempts = 0  # Bounded attempts per target to avoid infinite loops
         self._max_kite_attempts = 5  # Fallback to stand-and-shoot after N attempts
         self._kite_target_key = None  # Track target for attempt counting
+
+    def _approach_with_legal_detour(self, world, buildings, x, y, dt, now_ms_val):
+        """Keep direct approach arithmetic until an obstacle requires a detour."""
+        if world is None:
+            self.move_towards(x, y, dt)
+            return
+        if self._obstacle_route is not None:
+            self._advance_obstacle_route(world, buildings, x, y, dt, now_ms_val)
+            return
+        from game.systems.navigation import is_legal_motion_segment, step_towards
+        candidate = step_towards(self.x, self.y, x, y, self.speed, dt)[:2]
+        if is_legal_motion_segment(world, buildings, (self.x, self.y), candidate):
+            self.move_towards(x, y, dt)
+            return
+        self._obstacle_route = (
+            self.target, world, getattr(self, "layer", 0),
+            int(getattr(self, "_relocation_seq", 0)), now_ms_val,
+        )
+        self._advance_obstacle_route(world, buildings, x, y, dt, now_ms_val)
     
     def update(self, dt: float, heroes: list, peasants: list, buildings: list, guards: list = None, world=None):
         """Override to add kiting behavior: maintain distance band with hysteresis/commitment."""
         if not self.is_alive:
+            self._clear_attack_windup()
+            self._release_obstacle_route()
             return
         now_ms_val = now_ms()
+        self._target_rosters = (heroes, peasants, buildings, guards)
+        self._refresh_obstacle_route(world, heroes, peasants, buildings, guards, now_ms_val)
         
         # Update attack cooldown
         if self.attack_cooldown > 0:
@@ -710,6 +925,9 @@ class SkeletonArcher(Enemy):
         # Update kite reposition cooldown
         if self._kite_reposition_cooldown_ms > 0:
             self._kite_reposition_cooldown_ms -= dt * 1000
+
+        if self._advance_attack_windup(int(now_ms_val)):
+            return
         
         # Retarget if we don't have one, the target died, or the target moved inside a building.
         if self._needs_new_target():
@@ -723,6 +941,7 @@ class SkeletonArcher(Enemy):
                     self._kite_commit_until_ms = now_ms_val + 500  # Initial commitment window
         
         if self.target is None:
+            self._release_obstacle_route()
             self.state = EnemyState.IDLE
             return
 
@@ -745,16 +964,17 @@ class SkeletonArcher(Enemy):
         if self._kite_attempts >= self._max_kite_attempts:
             # Stand and shoot: attack if in range, otherwise move closer
             if in_attack_range:
+                self._release_obstacle_route()
                 self.state = EnemyState.ATTACKING
-                if self.attack_cooldown <= 0:
-                    self.do_attack()
-                    self.attack_cooldown = self.attack_cooldown_max
+                self._start_attack_windup(int(now_ms_val))
             else:
                 self.state = EnemyState.MOVING
-                self.move_towards(target_x, target_y, dt)
+                self._approach_with_legal_detour(world, buildings, target_x, target_y, dt, now_ms_val)
         # Normal kiting behavior
         elif too_close and can_reposition:
             # Too close: kite away
+            if getattr(self, "_path_partial", False):
+                self._release_obstacle_route()
             self._kite_attempts += 1
             self._kite_reposition_cooldown_ms = self._kite_reposition_interval_ms
             self._kite_commit_until_ms = now_ms_val + 500  # Commit to this decision
@@ -768,30 +988,43 @@ class SkeletonArcher(Enemy):
                 kite_x = self.x + (dx / kite_dist) * (self.min_range * 0.5)
                 kite_y = self.y + (dy / kite_dist) * (self.min_range * 0.5)
                 if world is not None:
-                    from game.systems.navigation import compute_path_worldpoints, follow_path
+                    from game.systems.navigation import (
+                        compute_path_worldpoints, follow_path,
+                        is_legal_motion_segment, step_towards,
+                    )
                     if not hasattr(self, "path"):
                         self.path = []
                         self._path_goal = None
                     goal_key = (int(kite_x), int(kite_y))
-                    if getattr(self, "_path_goal", None) != goal_key:
-                        _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, kite_x, kite_y)
+                    if getattr(self, "_path_goal", None) != goal_key or not self.path:
+                        _new_path = compute_path_worldpoints(
+                            world, buildings, self.x, self.y, kite_x, kite_y,
+                            strict_building_corners=True,
+                        )
                         if _new_path is not None:
                             self.path = _new_path
                             self._path_goal = goal_key
                         # else: deferred -- keep existing path, retry next frame
                     if self.path:
-                        follow_path(self, dt)
+                        candidate = step_towards(self.x, self.y, *self.path[0], self.speed, dt)[:2]
+                        if is_legal_motion_segment(world, buildings, (self.x, self.y), candidate):
+                            follow_path(self, dt)
+                        else:
+                            # Reject before coordinate writes or waypoint consumption.
+                            self.path = []
+                            self._path_goal = None
                     else:
-                        self.move_towards(kite_x, kite_y, dt)
+                        candidate = step_towards(self.x, self.y, kite_x, kite_y, self.speed, dt)[:2]
+                        if is_legal_motion_segment(world, buildings, (self.x, self.y), candidate):
+                            self.move_towards(kite_x, kite_y, dt)
                 else:
                     self.move_towards(kite_x, kite_y, dt)
                 self.state = EnemyState.MOVING
         elif in_attack_range:
             # In attack range: attack
+            self._release_obstacle_route()
             self.state = EnemyState.ATTACKING
-            if self.attack_cooldown <= 0:
-                self.do_attack()
-                self.attack_cooldown = self.attack_cooldown_max
+            self._start_attack_windup(int(now_ms_val))
         else:
             # Too far: move closer (but respect min_range)
             self.state = EnemyState.MOVING
@@ -802,7 +1035,8 @@ class SkeletonArcher(Enemy):
                 if world is not None:
                     # WK72 W2: shared replan-and-follow helper (byte-identical to former inline block).
                     from game.systems.navigation import advance_along_path_to
-                    advance_along_path_to(self, world, buildings, target_x, target_y, dt, now_ms_val)
+                    advance_along_path_to(self, world, buildings, target_x, target_y, dt, now_ms_val,
+                                          validate_step=True)
                 else:
                     self.move_towards(target_x, target_y, dt)
 

@@ -34,16 +34,16 @@ def _pygame_session():
     pygame.quit()
 
 
-def _out_dir() -> Path:
-    out_dir = Path("docs/screenshots/wk142_rescue_revenge_ui")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    return out_dir
+@pytest.fixture(scope="module")
+def _save(tmp_path_factory):
+    out_dir = tmp_path_factory.mktemp("wk142_rescue_revenge_ui")
 
+    def save(surface: pygame.Surface, name: str) -> Path:
+        path = out_dir / name
+        pygame.image.save(surface, path.as_posix())
+        return path
 
-def _save(surface: pygame.Surface, name: str) -> Path:
-    path = _out_dir() / name
-    pygame.image.save(surface, path.as_posix())
-    return path
+    return save
 
 
 def _quest_chain_system(chain_snapshot: QuestChainSnapshot, live_chain: SimpleNamespace) -> SimpleNamespace:
@@ -200,7 +200,7 @@ def _render_modal(chain_snapshot: QuestChainSnapshot, live_chain: SimpleNamespac
     return surface
 
 
-def test_blackbanner_rescue_active_state_renders_captive_captor_location_and_modal_png():
+def test_blackbanner_rescue_active_state_renders_captive_captor_location_and_modal_png(_save):
     chain_snapshot, live_chain = _rescue_snapshot("active")
     lines, board_surface = _render_direct_board(chain_snapshot, live_chain, (246, 300))
 
@@ -223,7 +223,7 @@ def test_blackbanner_rescue_active_state_renders_captive_captor_location_and_mod
     assert modal_saved.exists()
 
 
-def test_blackbanner_rescue_completed_state_compacts_cleanly_with_outcome_and_location():
+def test_blackbanner_rescue_completed_state_compacts_cleanly_with_outcome_and_location(_save):
     chain_snapshot, live_chain = _rescue_snapshot("completed")
     lines, board_surface = _render_direct_board(chain_snapshot, live_chain, (320, 120))
 
@@ -240,7 +240,7 @@ def test_blackbanner_rescue_completed_state_compacts_cleanly_with_outcome_and_lo
     assert board_saved.exists()
 
 
-def test_blackbanner_revenge_active_state_renders_fallen_boss_location_and_modal_png():
+def test_blackbanner_revenge_active_state_renders_fallen_boss_location_and_modal_png(_save):
     chain_snapshot, live_chain = _revenge_snapshot("active")
     lines, board_surface = _render_direct_board(chain_snapshot, live_chain, (246, 300))
 
@@ -264,7 +264,7 @@ def test_blackbanner_revenge_active_state_renders_fallen_boss_location_and_modal
     assert modal_saved.exists()
 
 
-def test_blackbanner_revenge_completed_state_compacts_cleanly_with_outcome_and_location():
+def test_blackbanner_revenge_completed_state_compacts_cleanly_with_outcome_and_location(_save):
     chain_snapshot, live_chain = _revenge_snapshot("completed")
     lines, board_surface = _render_direct_board(chain_snapshot, live_chain, (320, 120))
 

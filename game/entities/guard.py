@@ -44,6 +44,8 @@ class Guard:
         # Combat
         self.attack_cooldown = 0.0
         self.attack_cooldown_max = 1.2  # seconds
+        self.attack_seq = 0
+        self._last_strike_time_ms = -1
         self.attack_range = TILE_SIZE * 1.4
         self.aggro_range = TILE_SIZE * 6.0
 
@@ -112,6 +114,8 @@ class Guard:
         for e in enemies or []:
             if not getattr(e, "is_alive", False):
                 continue
+            if int(getattr(e, "layer", 0)) != int(getattr(self, "layer", 0)):
+                continue
             dist = self.distance_to(e.x, e.y)
             if dist <= self.aggro_range and dist < best_dist:
                 best_dist = dist
@@ -124,12 +128,23 @@ class Guard:
             return
 
         self._sync_home()
+        self._home_navigation_blocked = False
+        if world is not None and self.home_building is not None:
+            from game.systems.navigation import exterior_destination_for
+            point = exterior_destination_for(self, world, buildings or [], self.home_building,
+                                             (self.home_x, self.home_y))
+            self._home_navigation_blocked = point is None
+            if point is not None:
+                self.home_x, self.home_y = point
 
         # Cooldown tick
         self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
 
         # Validate target
         if self.target is not None and hasattr(self.target, "is_alive") and not self.target.is_alive:
+            self.target = None
+        if (self.target is not None
+                and int(getattr(self.target, "layer", 0)) != int(getattr(self, "layer", 0))):
             self.target = None
 
         # Acquire
@@ -138,6 +153,10 @@ class Guard:
 
         # If no target, return home if wandered
         if self.target is None:
+            if getattr(self, "_home_navigation_blocked", False):
+                self.state = GuardState.IDLE
+                self.target_position = None
+                return
             dist_home = self.distance_to(self.home_x, self.home_y)
             if dist_home > TILE_SIZE * 2:
                 self.state = GuardState.MOVING
@@ -153,6 +172,8 @@ class Guard:
             self.state = GuardState.ATTACKING
             if self.attack_cooldown <= 0:
                 killed = self.target.take_damage(self.attack_power)
+                self.attack_seq += 1
+                self._last_strike_time_ms = int(now_ms())
                 if killed:
                     self.target = None
                 self.attack_cooldown = self.attack_cooldown_max
@@ -172,13 +193,13 @@ class Guard:
                     getattr(self, "_path_goal", None) != goal_key and now_ms_val >= path_commit
                 )
                 if want_replan:
-                    _new_path = compute_path_worldpoints(world, buildings or [], self.x, self.y, self.target_position[0], self.target_position[1])
+                    _new_path = compute_path_worldpoints(world, buildings or [], self.x, self.y, self.target_position[0], self.target_position[1], strict_building_corners=True)
                     if _new_path is not None:
                         self.path = _new_path
                         self._path_goal = goal_key
                         self._path_commit_until_ms = now_ms_val + getattr(self, "_path_commit_duration_ms", 500)
                     # else: deferred -- keep existing path, retry next frame
-                follow_path(self, dt)
+                follow_path(self, dt, world=world, buildings=buildings or [], validate_step=True)
             else:
                 self.move_towards(self.target_position[0], self.target_position[1], dt)
 

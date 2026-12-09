@@ -10,6 +10,8 @@ from config import TILE_SIZE
 from game.events import GameEventType
 from game.systems.protocol import GameSystem, SystemContext
 from game.types import EnemyType
+from game.sim.timebase import now_ms as sim_now_ms
+from game.entities.combat_feedback import combat_id
 
 
 class CombatSystem(GameSystem):
@@ -32,6 +34,23 @@ class CombatSystem(GameSystem):
             except Exception:
                 return not bool(getattr(hero, "is_inside_building", False))
         return not bool(getattr(hero, "is_inside_building", False))
+
+    @staticmethod
+    def _same_layer(attacker, target) -> bool:
+        """Legacy entities without layer metadata belong to the surface."""
+        return int(getattr(attacker, "layer", 0)) == int(getattr(target, "layer", 0))
+
+    @staticmethod
+    def _hit_metadata(hero, target, hp_before: int, target_kind: str) -> dict:
+        return {
+            "time_ms": int(sim_now_ms()), "attacker_id": combat_id(hero),
+            "target_id": combat_id(target), "target_kind": target_kind,
+            "attack_seq": int(getattr(hero, "attack_seq", 0)),
+            "applied_damage": max(0, hp_before - max(0, int(getattr(target, "hp", hp_before)))),
+            "crit": bool(getattr(hero, "_last_attack_crit", False)),
+            "is_ranged": bool(getattr(hero, "is_ranged_attacker", False)),
+            "layer": int(getattr(target, "layer", 0)),
+        }
 
     @staticmethod
     def _hero_in_combat_state(hero) -> bool:
@@ -91,6 +110,8 @@ class CombatSystem(GameSystem):
         if not getattr(lair, "is_lair", False):
             return False
         if getattr(lair, "hp", 0) <= 0:
+            return False
+        if not CombatSystem._same_layer(hero, lair):
             return False
         lair_x = float(getattr(lair, "center_x", getattr(lair, "x", 0.0)))
         lair_y = float(getattr(lair, "center_y", getattr(lair, "y", 0.0)))
@@ -157,6 +178,8 @@ class CombatSystem(GameSystem):
             for enemy in enemies:
                 if not enemy.is_alive:
                     continue
+                if not self._same_layer(hero, enemy):
+                    continue
                 dist = hero.distance_to(enemy.x, enemy.y)
                 if dist <= hero.attack_range and dist < closest_dist:
                     closest_dist = dist
@@ -179,7 +202,9 @@ class CombatSystem(GameSystem):
                         damage = hero.compute_attack_damage(closest_enemy)
                     except TypeError:
                         damage = hero.compute_attack_damage()
+                hp_before = int(getattr(closest_enemy, "hp", 0))
                 killed = closest_enemy.take_damage(damage)
+                hit_metadata = self._hit_metadata(hero, closest_enemy, hp_before, "enemy")
                 hero.attack_cooldown = hero.attack_cooldown_max
 
                 # Allow hero to trigger visuals/audio (animations, etc.)
@@ -191,6 +216,7 @@ class CombatSystem(GameSystem):
                         hero.on_attack_landed()
 
                 self._emit_event(emit_event, GameEventType.HERO_ATTACK, {
+                    **hit_metadata,
                     "attacker": hero.name,
                     "target": self._normalize_enemy_type(getattr(closest_enemy, "enemy_type", "")),
                     "damage": damage,
@@ -212,6 +238,10 @@ class CombatSystem(GameSystem):
                     size = (spec or {}).get("size_px", 2)  # Build B: default 2px for readability
 
                     self._emit_event(emit_event, GameEventType.RANGED_PROJECTILE, {
+                        "time_ms": hit_metadata["time_ms"],
+                        "layer": int(getattr(hero, "layer", 0)),
+                        "target_id": combat_id(closest_enemy),
+                        "attack_seq": hit_metadata["attack_seq"],
                         "from_x": float(hero.x),
                         "from_y": float(hero.y),
                         "to_x": float(closest_enemy.x),
@@ -237,6 +267,8 @@ class CombatSystem(GameSystem):
                             recipient.add_gold(gold_share)
 
                         self._emit_event(emit_event, GameEventType.ENEMY_KILLED, {
+                            "time_ms": hit_metadata["time_ms"],
+                            "layer": int(getattr(closest_enemy, "layer", 0)),
                             "hero": hero.name,
                             "hero_id": str(getattr(hero, "hero_id", "") or ""),
                             "enemy": self._normalize_enemy_type(getattr(closest_enemy, "enemy_type", "")),
@@ -274,6 +306,8 @@ class CombatSystem(GameSystem):
                 continue
             if getattr(lair, "hp", 0) <= 0:
                 continue
+            if not self._same_layer(hero, lair):
+                continue
 
             # Use center distance with a small slack for footprint.
             dist = hero.distance_to(lair.center_x, lair.center_y)
@@ -289,6 +323,7 @@ class CombatSystem(GameSystem):
 
             # Record attacker if supported.
             killed = False
+            hp_before = int(getattr(lair, "hp", 0))
             if hasattr(lair, "take_damage"):
                 try:
                     killed = lair.take_damage(damage, attacker=hero)
@@ -302,6 +337,7 @@ class CombatSystem(GameSystem):
             lair_y = float(getattr(lair, "center_y", getattr(lair, "y", 0.0)))
 
             self._emit_event(emit_event, GameEventType.HERO_ATTACK_LAIR, {
+                **self._hit_metadata(hero, lair, hp_before, "building"),
                 "attacker": hero.name,
                 "target": getattr(lair, "building_type", "lair"),
                 "damage": damage,
@@ -323,6 +359,10 @@ class CombatSystem(GameSystem):
                 size = (spec or {}).get("size_px", 1)
 
                 self._emit_event(emit_event, GameEventType.RANGED_PROJECTILE, {
+                    "time_ms": int(sim_now_ms()),
+                    "layer": int(getattr(hero, "layer", 0)),
+                    "target_id": combat_id(lair),
+                    "attack_seq": int(getattr(hero, "attack_seq", 0)),
                     "from_x": float(hero.x),
                     "from_y": float(hero.y),
                     "to_x": float(lair.center_x),
@@ -343,6 +383,8 @@ class CombatSystem(GameSystem):
                 lair_y = float(getattr(lair, "center_y", getattr(lair, "y", 0.0)))
 
                 self._emit_event(emit_event, GameEventType.LAIR_CLEARED, {
+                    "time_ms": int(sim_now_ms()),
+                    "layer": int(getattr(lair, "layer", 0)),
                     "hero": hero.name,
                     "lair_type": getattr(lair, "building_type", "lair"),
                     "gold": summary.get("gold", 0),
@@ -363,8 +405,20 @@ class CombatSystem(GameSystem):
 
         # Check for building destruction
         for building in buildings:
-            if building.hp <= 0 and building.building_type == "castle":
+            if (
+                building.hp <= 0 and building.building_type == "castle"
+                and not getattr(building, "_castle_destroyed_emitted", False)
+            ):
+                building._castle_destroyed_emitted = True
                 self._emit_event(emit_event, GameEventType.CASTLE_DESTROYED, {
+                    "time_ms": int(sim_now_ms()),
+                    "layer": int(getattr(building, "layer", 0)),
+                    "building_id": combat_id(building),
+                    "building_type": "castle",
+                    "w": int(getattr(building, "size", (1, 1))[0] * TILE_SIZE),
+                    "h": int(getattr(building, "size", (1, 1))[1] * TILE_SIZE),
+                    "x": float(getattr(building, "center_x", getattr(building, "x", 0.0))),
+                    "y": float(getattr(building, "center_y", getattr(building, "y", 0.0))),
                 })
 
     def get_enemies_in_range(self, x: float, y: float, range_dist: float, enemies: list) -> list:

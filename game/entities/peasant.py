@@ -12,6 +12,7 @@ Peasants are attackable and can die.
 import math
 from enum import Enum, auto
 from config import TILE_SIZE
+from game.sim.motion_presentation import mark_motion_transfer
 
 # Monotonic entity ID allocation (deterministic: follows spawn order).
 _next_peasant_id = 0
@@ -65,6 +66,7 @@ class Peasant:
         Peasant._spawn_counter += 1
         self._idle_offset = Peasant._idle_offsets[slot]
         self._idle_outside = False
+        self._refuge_route = None
         self._render_anim_trigger: str | None = None
         self._anim_trigger_seq: int = 0  # WK66 Move 1a: monotonic one-shot trigger counter
 
@@ -113,9 +115,21 @@ class Peasant:
         return False
 
     def _adjacent_to_building(self, building) -> bool:
-        # Adjacent ~= within ~1 tile of building edge/center (simple heuristic)
-        dist = self.distance_to(building.center_x, building.center_y)
-        return dist <= TILE_SIZE * 1.5
+        # Keep old work reach, adding reachable exterior edges for wider footprints.
+        size = getattr(building, "size", None)
+        if size and getattr(self, "_exterior_work_required", False):
+            gx, gy = self.x // TILE_SIZE, self.y // TILE_SIZE
+            if building.grid_x <= gx < building.grid_x + size[0] and building.grid_y <= gy < building.grid_y + size[1]:
+                return False
+        if self.distance_to(building.center_x, building.center_y) <= TILE_SIZE * 1.5:
+            return True
+        if not size or (max(size) <= 2 and not getattr(self, "_exterior_work_required", False)):
+            return False
+        left, top = building.grid_x * TILE_SIZE, building.grid_y * TILE_SIZE
+        right, bottom = left + size[0] * TILE_SIZE, top + size[1] * TILE_SIZE
+        dx = max(left - self.x, 0, self.x - right)
+        dy = max(top - self.y, 0, self.y - bottom)
+        return dx * dx + dy * dy <= (TILE_SIZE * 0.75) ** 2
 
     def _eligible_regular_build_candidate(self, b) -> bool:
         """Player-placed scaffolding: unconstructed HP>0 sites regular peasants may work."""
@@ -124,6 +138,43 @@ class Peasant:
             and getattr(b, "hp", 0) > 0
             and not getattr(b, "requires_builder_peasant", False)  # WK43: neutral plots are builder-only
         )
+
+    def _leave_castle(self, world, buildings, castle) -> bool:
+        was_inside = self.is_inside_castle
+        if world is not None:
+            from game.systems.navigation import repair_spawn_position
+            if not repair_spawn_position(self, world, buildings, castle):
+                return False
+        self.is_inside_castle = False
+        self._refuge_route = None
+        self.state = PeasantState.MOVING
+        if was_inside:
+            mark_motion_transfer(self)
+        return True
+
+    def _move_to_refuge(self, castle, world, buildings, dt) -> bool:
+        from game.sim.timebase import now_ms
+        from game.systems.navigation import is_legal_motion_segment, step_towards, move_exterior_towards
+        # Only the intended live home is an interior destination. All other
+        # footprints and terrain remain obstacles throughout this trip.
+        obstacles = [b for b in buildings if b is not castle or getattr(castle, "hp", 0) <= 0]
+        goal = (castle.center_x, castle.center_y)
+        now = int(now_ms())
+        key = (world, castle, int(getattr(self, "_relocation_seq", 0)))
+        old = self._refuge_route
+        if old is not None and (old[:3] != key or now < old[3]):
+            self._refuge_route = None
+            self.path = []
+            self._path_goal = None
+            self._next_exterior_replan_ms = 0
+        if self._refuge_route is None:
+            point = goal if self.distance_to(*goal) < 3 else step_towards(self.x, self.y, *goal, self.speed, dt)[:2]
+            if is_legal_motion_segment(world, obstacles, (self.x, self.y), point):
+                return self.move_towards(*goal, dt)
+            self.path = []
+            self._path_goal = None
+        self._refuge_route = (*key, now)
+        return move_exterior_towards(self, world, obstacles, goal, dt, validate_step=True)
 
     def _pick_build_target(self, buildings: list):
         """Pick an unconstructed site for regular peasants.
@@ -167,6 +218,8 @@ class Peasant:
 
         castle = game_state.get("castle")
         buildings = game_state.get("buildings", [])
+        world = game_state.get("world")
+        self._exterior_work_required = world is not None
         speed_mult = 1.0
 
         # Decide what to do each tick (simple, responsive)
@@ -179,8 +232,8 @@ class Peasant:
 
         # If something needs work, leave the castle immediately.
         if (castle_repair or build_target or repair_target) and self.is_inside_castle:
-            self.is_inside_castle = False
-            self.state = PeasantState.MOVING
+            if not self._leave_castle(world, buildings, castle):
+                return
 
         if castle_repair:
             self.target_building = castle_repair
@@ -204,13 +257,23 @@ class Peasant:
                     self._idle_outside = False
                     self.target_position = (castle.center_x, castle.center_y)
                 else:
+                    if self.is_inside_castle and not self._leave_castle(world, buildings, castle):
+                        return
                     self._idle_outside = True
-                    self.is_inside_castle = False
                     ox, oy = self._idle_offset
                     self.target_position = (castle.center_x + ox, castle.center_y + oy)
             else:
                 self.target_position = None
                 self._idle_outside = False
+
+
+        # Keep deliberate castle refuge; repair exterior work/idle points only.
+        if world is not None and self.target_position and (self.target_building or self._idle_outside):
+            from game.systems.navigation import exterior_destination_for
+            site = self.target_building or castle
+            self.target_position = exterior_destination_for(
+                self, world, buildings, site, self.target_position,
+            )
 
         # If no target position, idle
         if not self.target_position:
@@ -218,15 +281,32 @@ class Peasant:
             return
 
         # Move toward target
-        reached = self.move_towards(self.target_position[0], self.target_position[1], dt)
+        if world is not None and (self.target_building or self._idle_outside):
+            from game.systems.navigation import move_exterior_towards
+            self._refuge_route = None
+            reached = move_exterior_towards(self, world, buildings, self.target_position, dt, validate_step=True)
+        elif world is not None and castle:
+            reached = self._move_to_refuge(castle, world, buildings, dt)
+        else:
+            reached = self.move_towards(self.target_position[0], self.target_position[1], dt)
 
         # Handle inside-castle behavior
         if castle and self.target_building is None and not self._idle_outside:
             if reached or self.distance_to(castle.center_x, castle.center_y) < TILE_SIZE * 1.5:
+                if world is not None:
+                    from game.systems.navigation import is_legal_motion_segment
+                    obstacles = [b for b in buildings if b is not castle or getattr(castle, "hp", 0) <= 0]
+                    if not is_legal_motion_segment(world, obstacles, (self.x, self.y), (castle.center_x, castle.center_y)):
+                        self.state = PeasantState.MOVING
+                        return
+                self._refuge_route = None
+                motion_before = (self.x, self.y, self.is_inside_castle)
                 self.is_inside_castle = True
                 self.state = PeasantState.IN_CASTLE
                 self.x = castle.center_x
                 self.y = castle.center_y
+                if motion_before != (self.x, self.y, self.is_inside_castle):
+                    mark_motion_transfer(self)
                 return
 
         # Work on building if adjacent

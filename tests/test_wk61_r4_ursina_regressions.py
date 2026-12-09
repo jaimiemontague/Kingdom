@@ -39,7 +39,8 @@ def test_pick_unit_at_screen_uses_projection(monkeypatch) -> None:
     hero = _StubEntity(100.0, 200.0)
     monkeypatch.setattr(
         "game.graphics.ursina_pick.sim_xy_to_virtual_screen",
-        lambda sx, sy, yoff, virtual_w=1920, virtual_h=1080: (50.0, 60.0),
+        lambda sx, sy, yoff, virtual_w=1920, virtual_h=1080,
+        anchor_kind=None, anchor_class="": (50.0, 60.0),
     )
     hit = pick_unit_at_screen((52, 58), heroes=[hero], pick_radius_px=10.0)
     assert hit == ("hero", hero)
@@ -49,6 +50,7 @@ def test_pick_unit_at_screen_respects_radius(monkeypatch) -> None:
     hero = _StubEntity(100.0, 200.0)
     monkeypatch.setattr(
         "game.graphics.ursina_pick.sim_xy_to_virtual_screen",
-        lambda sx, sy, yoff, virtual_w=1920, virtual_h=1080: (50.0, 60.0),
+        lambda sx, sy, yoff, virtual_w=1920, virtual_h=1080,
+        anchor_kind=None, anchor_class="": (50.0, 60.0),
     )
     assert pick_unit_at_screen((200, 200), heroes=[hero], pick_radius_px=10.0) is None

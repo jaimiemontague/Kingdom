@@ -253,7 +253,7 @@ def build_3d_terrain(owner, world, buildings) -> None:
 
     if has_heightmap and not is_initialized():
         # World origin: X starts at 0, Z is negative (sim_px_to_world_xz negates Y).
-        # Grid row 0 -> most-negative Z (bottom of map in world space).
+        # Authored sim row 0 is Z=0; increasing sim Y moves toward negative Z.
         # The map spans X=[0, w_world], Z=[-d_world, 0].
         init_heightmap(
             heightmap=hmap,
@@ -262,7 +262,8 @@ def build_3d_terrain(owner, world, buildings) -> None:
             world_w=w_world,
             world_h=d_world,
             world_origin_x=0.0,
-            world_origin_z=-d_world,
+            world_origin_z=0.0,
+            rows_toward_negative_z=True,
         )
 
     # --- Build heightmap-displaced terrain mesh (or flat fallback) ---

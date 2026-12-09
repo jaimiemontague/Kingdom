@@ -3,12 +3,14 @@ from __future__ import annotations
 import math
 import random
 import zlib
+from collections import deque
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 import pygame
 
 from config import TILE_SIZE
+from game.graphics.projectile_presentation import ProjectileSnapshot
 from game.graphics.font_cache import render_text_shadowed_cached
 
 
@@ -37,6 +39,12 @@ class ProjectileVFX:
     tip_color: Tuple[int, int, int]  # Bright tip pixel
     size_px: int  # 1, 2, or 3 pixels (default 2)
     kind: str = "arrow"  # WK124-T3c/T4c: "arrow" (default) | "magic" | "heal" — picks the 3D billboard
+
+    projectile_id: int = 0
+    spawn_time_ms: int = -1
+    layer: int = 0
+    target_id: str = ""
+    attack_seq: int = 0
 
     @property
     def x(self) -> float:
@@ -196,10 +204,46 @@ class VFXSystem:
         self._boss_telegraphs: dict[str, BossTelegraphVFX] = {}
         self._boss_impacts: dict[str, BossImpactVFX] = {}
         self.enabled = True
+        self._world_particles_enabled = True
+        self._next_projectile_id = 1
+        self._clock_ms = 0.0
+        self._presentation_events = deque(maxlen=128)
+        self.presentation_events_dropped = 0
+        self._projectile_snapshots = ()
+        self._projectiles_dirty = True
+        self.projectiles_dropped = 0
 
-    def get_active_projectiles(self) -> List[ProjectileVFX]:
-        """Snapshot for external renderers (e.g. Ursina 3D) without exposing private lists."""
-        return list(self._projectiles)
+    def set_world_particles_enabled(self, enabled: bool) -> None:
+        """Disable pygame-only particle work while preserving 3D event consumers."""
+        self._world_particles_enabled = bool(enabled)
+        if not self._world_particles_enabled:
+            self._particles.clear()
+
+    def get_active_projectiles(self) -> list[ProjectileSnapshot]:
+        """Frozen values cached per visual-simulation update; no mutable refs escape."""
+        if self._projectiles_dirty:
+            self._projectile_snapshots = tuple(ProjectileSnapshot.from_projectile(p) for p in self._projectiles)
+            self._projectiles_dirty = False
+        return list(self._projectile_snapshots)
+
+    def drain_presentation_events(self) -> tuple[dict, ...]:
+        """Engine-owned drain after update; not an authoritative EventBus producer."""
+        events = tuple(self._presentation_events)
+        self._presentation_events.clear()
+        return events
+
+    def presentation_diagnostics(self):
+        """Read-only presentation counters for QA; no mutation or gameplay state."""
+        from types import MappingProxyType
+        return MappingProxyType({
+            "projectiles_live": len(self._projectiles),
+            "projectile_capacity": 256,
+            "projectiles_dropped": self.projectiles_dropped,
+            "impact_outbox_size": len(self._presentation_events),
+            "impact_outbox_capacity": self._presentation_events.maxlen,
+            "impact_outbox_dropped": self.presentation_events_dropped,
+            "pygame_particles_live": len(self._particles),
+        })
 
     def emit_from_events(self, events: list[dict]):
         if not self.enabled:
@@ -302,7 +346,9 @@ class VFXSystem:
                 self._spawn_projectile(
                     float(from_x), float(from_y),
                     float(to_x), float(to_y),
-                    kind, color, size_px
+                    kind, color, size_px,
+                    time_ms=event.get("time_ms"), layer=int(event.get("layer", 0)),
+                    target_id=str(event.get("target_id", "")), attack_seq=int(event.get("attack_seq", 0)),
                 )
             return
 
@@ -324,11 +370,14 @@ class VFXSystem:
                     float(from_x), float(from_y),
                     float(x), float(y),
                     "heal", None, 3,
+                    time_ms=event.get("time_ms"), layer=int(event.get("layer", 0)),
+                    target_id=str(event.get("target_id", "")), attack_seq=int(event.get("attack_seq", 0)),
                 )
             return
 
-        if et in ("hero_attack", "hero_attack_lair"):
-            self._spawn_hit(float(x), float(y))
+        if et in ("hero_attack", "hero_attack_lair", "enemy_attack_landed"):
+            if not event.get("is_ranged", False):
+                self._spawn_hit(float(x), float(y))
         elif et == "enemy_killed":
             self._spawn_kill(float(x), float(y))
         elif et == "lair_cleared":
@@ -341,6 +390,8 @@ class VFXSystem:
             self._spawn_debris(float(x), float(y), building_type, float(w), float(h))
 
     def _spawn_hit(self, x: float, y: float):
+        if not self._world_particles_enabled:
+            return
         rnd = random.Random((int(x) << 16) ^ int(y))
         for _ in range(6):
             ang = rnd.random() * 6.283
@@ -360,6 +411,8 @@ class VFXSystem:
             )
 
     def _spawn_kill(self, x: float, y: float):
+        if not self._world_particles_enabled:
+            return
         rnd = random.Random((int(x) << 16) ^ int(y) ^ 0xBEEF)
         for _ in range(10):
             ang = rnd.random() * 6.283
@@ -380,6 +433,8 @@ class VFXSystem:
             )
 
     def _spawn_big(self, x: float, y: float):
+        if not self._world_particles_enabled:
+            return
         rnd = random.Random((int(x) << 16) ^ int(y) ^ 0xCAFE)
         for _ in range(18):
             ang = rnd.random() * 6.283
@@ -400,6 +455,8 @@ class VFXSystem:
             )
 
     def _spawn_heal(self, x: float, y: float):
+        if not self._world_particles_enabled:
+            return
         """WK124-T4c: cleric heal burst — gentle GREEN/GOLD motes rising on the
         healed ally (modeled on ``_spawn_big`` but lighter/upward). Deterministic
         position-seeded RNG — no wall-clock/global randomness."""
@@ -424,7 +481,8 @@ class VFXSystem:
             )
 
     def _spawn_projectile(self, from_x: float, from_y: float, to_x: float, to_y: float,
-                          kind: str, color: Optional[Tuple[int, int, int]], size_px: int):
+                          kind: str, color: Optional[Tuple[int, int, int]], size_px: int,
+                          *, time_ms=None, layer: int = 0, target_id: str = "", attack_seq: int = 0):
         """
         Spawn a visual-only projectile traveling from source to target.
 
@@ -442,6 +500,9 @@ class VFXSystem:
         For "magic"/"heal" the spec ``color`` is honored (not overridden); for
         "arrow" the art-contract brown is always used.
         """
+        if len(self._projectiles) >= 256:
+            self.projectiles_dropped += 1
+            return
         # Deterministic seed from event fields (not wall-clock)
         seed = (int(from_x) << 16) ^ int(from_y) ^ (int(to_x) << 8) ^ int(to_y) ^ 0x4A2B
         rnd = random.Random(seed)
@@ -487,8 +548,14 @@ class VFXSystem:
                 tip_color=tip_color,
                 size_px=size_px,
                 kind=kind,
+                projectile_id=self._next_projectile_id,
+                spawn_time_ms=-1 if time_ms is None else int(time_ms),
+                layer=layer, target_id=target_id, attack_seq=attack_seq,
             )
         )
+
+        self._next_projectile_id += 1
+        self._projectiles_dirty = True
 
     def _spawn_debris(self, x: float, y: float, building_type: str, w: float = 0.0, h: float = 0.0):
         """
@@ -807,10 +874,12 @@ class VFXSystem:
                 continue
             _render_attack(geometry, resolved=True, impact=impact)
 
-    def update(self, dt: float):
+    def update(self, dt: float, *, now_ms: int | None = None):
         if not self.enabled:
             self._particles.clear()
             self._projectiles.clear()
+            self._presentation_events.clear()
+            self._projectiles_dirty = True
             self._debris.clear()
             self._boss_telegraphs.clear()
             self._boss_impacts.clear()
@@ -819,26 +888,40 @@ class VFXSystem:
         if dt <= 0:
             return
 
-        # Update particles (existing hit/kill/big bursts)
-        alive: List[VFXParticle] = []
-        for p in self._particles:
-            p.life -= dt
-            if p.life <= 0:
-                continue
-            # basic drag + gravity
-            p.vx *= 0.90
-            p.vy = p.vy * 0.90 + 35.0 * dt
-            p.x += p.vx * dt
-            p.y += p.vy * dt
-            alive.append(p)
-        self._particles = alive
+        if self._world_particles_enabled:
+            alive: List[VFXParticle] = []
+            for p in self._particles:
+                p.life -= dt
+                if p.life <= 0:
+                    continue
+                # basic drag + gravity
+                p.vx *= 0.90
+                p.vy = p.vy * 0.90 + 35.0 * dt
+                p.x += p.vx * dt
+                p.y += p.vy * dt
+                alive.append(p)
+            self._particles = alive
         
+        self._clock_ms += dt * 1000.0
+        self._projectiles_dirty = bool(self._projectiles) or self._projectiles_dirty
         # Update projectiles (WK5: visual-only arrows/bolts)
         active_projectiles: List[ProjectileVFX] = []
         for proj in self._projectiles:
-            proj.age += dt
+            if now_ms is not None and proj.spawn_time_ms >= 0:
+                proj.age = max(0.0, (int(now_ms) - proj.spawn_time_ms) / 1000.0)
+            else:
+                proj.age += dt
             if proj.age >= proj.lifetime:
-                continue  # Expired
+                if len(self._presentation_events) == self._presentation_events.maxlen:
+                    self.presentation_events_dropped += 1
+                self._presentation_events.append({
+                    "type": "projectile_impact", "projectile_id": proj.projectile_id,
+                    "time_ms": int(now_ms) if now_ms is not None else int(round(self._clock_ms)),
+                    "x": proj.to_x, "y": proj.to_y, "layer": proj.layer,
+                    "projectile_kind": proj.kind, "target_id": proj.target_id,
+                    "attack_seq": proj.attack_seq,
+                })
+                continue  # Exactly one arrival; disabling/resetting never creates an impact.
             # Update progress (0.0 to 1.0)
             proj.progress = proj.age / proj.lifetime
             active_projectiles.append(proj)
@@ -1008,8 +1091,8 @@ def get_projectile_billboard_surface() -> pygame.Surface:
     tip = (245, 245, 245, 255)
     cy = s // 2
     pygame.draw.line(surf, brown, (4, cy), (18, cy), 4)
-    pygame.draw.polygon(surf, tip, [(18, cy), (28, cy - 8), (28, cy + 8)])
-    pygame.draw.polygon(surf, brown, [(16, cy), (22, cy - 5), (22, cy + 5)])
+    pygame.draw.polygon(surf, tip, [(18, cy - 8), (28, cy), (18, cy + 8)])
+    pygame.draw.polygon(surf, brown, [(16, cy - 5), (22, cy), (16, cy + 5)])
     _PROJ_BILLBOARD_CACHE = surf
     return surf
 

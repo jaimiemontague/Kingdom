@@ -368,6 +368,9 @@ def virtual_pointer_in_hud_chrome(
     if mem_ov is not None and getattr(mem_ov, "visible", False):
         return True
     regions = [top, bottom, minimap, command, speed_rect]
+    placement_hint = getattr(hud, "_placing_banner_rect", None)
+    if game_state.get("placing_bounty") and placement_hint is not None:
+        regions.append(placement_hint)
     if pin.hero_id is not None:
         regions.append(recall)
         regions.append(memorial)

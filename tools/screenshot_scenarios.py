@@ -3545,66 +3545,51 @@ def scenario_ranger_guild_rest_stability(engine, *, seed: int) -> list[Shot]:
     return shots
 
 
+SCENARIO_REGISTRY: dict[str, Callable[..., list[Shot]]] = {
+    'building_catalog': scenario_building_catalog,
+    'enemy_catalog': scenario_enemy_catalog,
+    'base_overview': scenario_base_overview,
+    'wk147_goto_flag_verify': scenario_wk147_goto_flag_verify,
+    'ranger_guild_rest_stability': scenario_ranger_guild_rest_stability,
+    'ui_panels': scenario_ui_panels,
+    'ui_pause_menu': scenario_ui_pause_menu,
+    'ui_build_catalog': scenario_ui_build_catalog,
+    'ui_audio_blacksmith': scenario_ui_audio_blacksmith,
+    'v1_3_audio_blacksmith': scenario_ui_audio_blacksmith,
+    'ui_polish_after': scenario_ui_polish_after,
+    'v1_3_after': scenario_ui_polish_after,
+    'v1.3_after': scenario_ui_polish_after,
+    'world_variation': scenario_world_variation,
+    'terrain_variety': scenario_world_variation,
+    'v1_3_world_variation': scenario_world_variation,
+    'worker_catalog': scenario_worker_catalog,
+    'ranged_projectiles': scenario_ranged_projectiles,
+    'building_debris': scenario_building_debris,
+    'bounty_in_black_fog': scenario_bounty_in_black_fog,
+    'building_menu_open': scenario_building_menu_open,
+    'wk52_pin_alerts': scenario_wk52_pin_alerts,
+    'wk61_hold_g_tax_overlay': scenario_wk61_hold_g_tax_overlay,
+    'wk61_guardhouse_hp_panel': scenario_wk61_guardhouse_hp_panel,
+    'wk61_hero_menu_chat': scenario_wk61_hero_menu_chat,
+    'ursina_melee_combat': scenario_ursina_melee_combat,
+    'boss_encounter_showcase': scenario_boss_encounter_showcase,
+    'hero_agency_showcase': scenario_hero_agency_showcase,
+    'dragon_hunt_showcase': scenario_dragon_hunt_showcase,
+    'quest_chain_launcher_ui': scenario_quest_chain_launcher_ui,
+    'quest_chain_live_blackbanner': scenario_quest_chain_live_blackbanner,
+    'quest_chain_live_ashwing': scenario_quest_chain_live_ashwing,
+    'wk133_quest_ui': scenario_wk133_quest_ui,
+    'wk135_inventory_ui': scenario_wk135_inventory_ui,
+}
+
+
+def resolve_scenario(scenario_name: str) -> Callable[..., list[Shot]]:
+    name = str(scenario_name).strip()
+    try:
+        return SCENARIO_REGISTRY[name]
+    except KeyError as exc:
+        raise ValueError(f"Unknown scenario: {name}; available: {', '.join(sorted(SCENARIO_REGISTRY))}") from exc
+
+
 def get_scenario(engine, scenario_name: str, *, seed: int) -> list[Shot]:
-    scenario_name = str(scenario_name).strip()
-    if scenario_name == "building_catalog":
-        return scenario_building_catalog(engine, seed=int(seed))
-    if scenario_name == "enemy_catalog":
-        return scenario_enemy_catalog(engine, seed=int(seed))
-    if scenario_name == "base_overview":
-        return scenario_base_overview(engine, seed=int(seed))
-    if scenario_name == "wk147_goto_flag_verify":
-        return scenario_wk147_goto_flag_verify(engine, seed=int(seed))
-    if scenario_name == "ranger_guild_rest_stability":
-        return scenario_ranger_guild_rest_stability(engine, seed=int(seed))
-    if scenario_name == "ui_panels":
-        return scenario_ui_panels(engine, seed=int(seed))
-    if scenario_name == "ui_pause_menu":
-        return scenario_ui_pause_menu(engine, seed=int(seed))
-    if scenario_name == "ui_build_catalog":
-        return scenario_ui_build_catalog(engine, seed=int(seed))
-    if scenario_name in ("ui_audio_blacksmith", "v1_3_audio_blacksmith"):
-        return scenario_ui_audio_blacksmith(engine, seed=int(seed))
-    if scenario_name in ("ui_polish_after", "v1_3_after", "v1.3_after"):
-        return scenario_ui_polish_after(engine, seed=int(seed))
-    if scenario_name in ("world_variation", "terrain_variety", "v1_3_world_variation"):
-        return scenario_world_variation(engine, seed=int(seed))
-    if scenario_name == "worker_catalog":
-        return scenario_worker_catalog(engine, seed=int(seed))
-    if scenario_name == "ranged_projectiles":
-        return scenario_ranged_projectiles(engine, seed=int(seed))
-    if scenario_name == "building_debris":
-        return scenario_building_debris(engine, seed=int(seed))
-    if scenario_name == "bounty_in_black_fog":
-        return scenario_bounty_in_black_fog(engine, seed=int(seed))
-    if scenario_name == "building_menu_open":
-        return scenario_building_menu_open(engine, seed=int(seed))
-    if scenario_name == "wk52_pin_alerts":
-        return scenario_wk52_pin_alerts(engine, seed=int(seed))
-    if scenario_name == "wk61_hold_g_tax_overlay":
-        return scenario_wk61_hold_g_tax_overlay(engine, seed=int(seed))
-    if scenario_name == "wk61_guardhouse_hp_panel":
-        return scenario_wk61_guardhouse_hp_panel(engine, seed=int(seed))
-    if scenario_name == "wk61_hero_menu_chat":
-        return scenario_wk61_hero_menu_chat(engine, seed=int(seed))
-    if scenario_name == "ursina_melee_combat":
-        return scenario_ursina_melee_combat(engine, seed=int(seed))
-    if scenario_name == "boss_encounter_showcase":
-        return scenario_boss_encounter_showcase(engine, seed=int(seed))
-    if scenario_name == "hero_agency_showcase":
-        return scenario_hero_agency_showcase(engine, seed=int(seed))
-    if scenario_name == "dragon_hunt_showcase":
-        return scenario_dragon_hunt_showcase(engine, seed=int(seed))
-    if scenario_name == "quest_chain_launcher_ui":
-        return scenario_quest_chain_launcher_ui(engine, seed=int(seed))
-    if scenario_name == "quest_chain_live_blackbanner":
-        return scenario_quest_chain_live_blackbanner(engine, seed=int(seed))
-    if scenario_name == "quest_chain_live_ashwing":
-        return scenario_quest_chain_live_ashwing(engine, seed=int(seed))
-    if scenario_name == "wk133_quest_ui":
-        return scenario_wk133_quest_ui(engine, seed=int(seed))
-    if scenario_name == "wk135_inventory_ui":
-        return scenario_wk135_inventory_ui(engine, seed=int(seed))
-    raise ValueError(f"Unknown scenario: {scenario_name}")
-
-
+    return resolve_scenario(scenario_name)(engine, seed=int(seed))

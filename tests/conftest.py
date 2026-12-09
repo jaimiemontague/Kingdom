@@ -220,3 +220,29 @@ def make_economy() -> Callable[..., EconomySystem]:
         return economy
 
     return _factory
+
+
+@pytest.fixture
+def unit_sim_frame(monkeypatch):
+    """Supply the clock/budget boundary omitted by direct entity unit tests.
+
+    W2-QA-BUILDER-CLOCK: enter once around a fixture frame's entire entity loop,
+    never once per entity. SimEngine.update owns this boundary in real play.
+    Fresh globals keep these tests independent of prior suite engine/budget use;
+    monkeypatch restores the exact previous clock value and budget object.
+    """
+    from contextlib import contextmanager
+
+    from game.sim import timebase
+    from game.systems import navigation
+
+    monkeypatch.setattr(timebase, "_SIM_NOW_MS", 0)
+    monkeypatch.setattr(navigation, "_pathfinding_budget", navigation.PathfindingBudget())
+
+    @contextmanager
+    def frame(dt: float):
+        navigation.get_pathfinding_budget().begin_frame()
+        timebase.set_sim_now_ms(timebase.now_ms() + round(float(dt) * 1000))
+        yield
+
+    return frame

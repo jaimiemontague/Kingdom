@@ -113,6 +113,9 @@ class _World:
         if 0 <= cx + 1 < size and 0 <= cy - 3 < size:
             self.visibility[cy - 3][cx + 1] = Visibility.VISIBLE
 
+    def is_walkable(self, x: int, y: int) -> bool:
+        return 0 <= x < self.width and 0 <= y < self.height
+
 
 class _AI:
     def __init__(self, seed: int = 11) -> None:

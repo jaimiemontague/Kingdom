@@ -47,6 +47,8 @@ import config
 from ursina import color
 
 from game.graphics.ursina_sprite_unlit_shader import sprite_unlit_shader
+from game.graphics.unit_health_bar_policy import UnitHealthBarPolicy
+from game.graphics.ursina_units_anim import anim_clock_seconds
 from game.graphics.ursina_coords import sim_px_to_world_xz
 from game.graphics.terrain_height import get_terrain_height, is_initialized as _terrain_height_ok
 from game.graphics.visual_specs import (
@@ -122,6 +124,19 @@ def _ensure_ks_name_label(
     _ensure_ks_name_label_impl(ent, attr, text, y=y, scale=scale, label_color=label_color)
 
 
+def _sync_dto_hp_bar(r, ent, dto, spec) -> None:
+    policy = getattr(r, "_hp_bar_policy", None)
+    if policy is None:
+        policy = r._hp_bar_policy = UnitHealthBarPolicy()
+    now = anim_clock_seconds(
+        getattr(r, "_frame_tick_id", 0), paused=bool(getattr(r, "_frame_paused", False))
+    )
+    sync_hp_bar(
+        ent, int(dto.hp), int(dto.max_hp), spec,
+        visible=policy.visible(dto, now, getattr(r, "_selected_unit_id", None)),
+    )
+
+
 def sync_snapshot_heroes(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", active_ids: set, HeroClass) -> None:
     # Heroes — atlas UV billboards (WK59 perf: single shared texture, UV offset per frame)
     # WK68 R2 (Agent 09): consume frozen UnitDTOs and key r._entities on the stable
@@ -151,6 +166,15 @@ def sync_snapshot_heroes(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", acti
         _h_reenable = r._entities.get(obj_id)
         if _h_reenable is not None and getattr(_h_reenable, "enabled", True) is False:
             _h_reenable.enabled = True
+        inside = bool(getattr(h, "is_inside_building", False))
+        presentation = getattr(r, "_inside_presentation", None)
+        fade = presentation.fades.get(obj_id) if presentation is not None else None
+        if inside and fade is None:
+            existing = r._entities.get(obj_id)
+            if existing is not None:
+                existing.enabled = False
+                active_ids.add(obj_id)
+            continue
         col = COLOR_HERO
         if HeroClass:
             hc = getattr(h, "hero_class", None)
@@ -179,6 +203,15 @@ def sync_snapshot_heroes(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", acti
         wx, wz = sim_px_to_world_xz(h.x, h.y)
         terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
         y_center = terrain_y + sy * 0.5
+        if fade is not None:
+            wx, ground_y, wz = fade.position
+            y_center = ground_y + sy * .5
+        ent._ks_entry_opacity = fade.opacity if fade is not None else 1.0
+        was_inside = bool(getattr(ent, "_ks_was_inside", False))
+        if inside or was_inside:
+            ent._ks_prev_sim_pos = ent._ks_curr_sim_pos = (wx, y_center, wz)
+            ent._ks_last_tick_id = r._frame_tick_id
+        ent._ks_was_inside = inside
         facing = r._facing_from_dto(h)
         sx = sy * facing  # negative scale_x flips the billboard horizontally
 
@@ -188,7 +221,13 @@ def sync_snapshot_heroes(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", acti
         )
         # Layer compositing (not Y offset): draw after building billboards; skip depth so the
         # "inside" bubble paints over the same footprint as the facade.
-        r._entity_render.sync_inside_hero_draw_layer(ent, bool(getattr(h, "is_inside_building", False)))
+        r._entity_render.sync_inside_hero_draw_layer(ent, False)
+        if inside and presentation is not None:
+            for attr in ("_ks_name_label", "_ks_gold_label", "_ks_hp_bg", "_ks_hp_fg", "_ks_rest_label"):
+                overlay = getattr(ent, attr, None)
+                if overlay is not None: overlay.enabled = False
+            active_ids.add(obj_id)
+            continue
 
         # --- R5: Native Ursina health bar (Agent 09) ---
         # WK62: delegates to ursina_unit_overlays.sync_hp_bar
@@ -289,7 +328,7 @@ def sync_snapshot_enemies(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", wor
         # WK62: delegates to ursina_unit_overlays.sync_hp_bar
         _e_hp = int(getattr(e, 'hp', 0) or 0)
         _e_max_hp = int(getattr(e, 'max_hp', 1) or 1)
-        sync_hp_bar(ent, _e_hp, _e_max_hp, ENEMY_SPEC)
+        _sync_dto_hp_bar(r, ent, e, ENEMY_SPEC)
 
         # WK137: prefer the instance name (boss "The Goblin Warchief") over the
         # title-cased enemy_type key.
@@ -346,19 +385,21 @@ def sync_snapshot_peasants(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", ac
         wx, wz = sim_px_to_world_xz(p.x, p.y)
         terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
 
+        facing = r._facing_from_dto(p)
         r._sync_unit_atlas_billboard(
             ent, obj_id, p, "worker", wk, None,
-            col, (sx, sy, 1), (wx, terrain_y + sy * 0.5, wz), sprite_unlit_shader,
+            col, (sx * facing, sy, 1), (wx, terrain_y + sy * 0.5, wz), sprite_unlit_shader,
         )
 
         # --- R5: Native Ursina health bar (Agent 09) ---
         # WK62: delegates to ursina_unit_overlays.sync_hp_bar
         _p_hp = int(getattr(p, 'hp', 0) or 0)
         _p_max_hp = int(getattr(p, 'max_hp', 1) or 1)
-        sync_hp_bar(ent, _p_hp, _p_max_hp, PEASANT_SPEC)
+        _sync_dto_hp_bar(r, ent, p, PEASANT_SPEC)
 
         worker_label = str(getattr(p, "render_worker_type", "peasant") or "peasant").replace("_", " ").title()
         _ensure_ks_name_label(ent, "_ks_name_label", worker_label, y=PEASANT_SPEC.label_y, scale=PEASANT_SPEC.label_scale)
+        sync_unit_overlays_facing(ent, facing)
 
         active_ids.add(obj_id)
 
@@ -402,9 +443,10 @@ def sync_snapshot_guards(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", acti
         wx, wz = sim_px_to_world_xz(g.x, g.y)
         terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
 
+        facing = r._facing_from_dto(g)
         r._sync_unit_atlas_billboard(
             ent, obj_id, g, "worker", "guard", None,
-            col, (GUARD_SCALE_XZ, GUARD_SCALE_Y, 1),
+            col, (GUARD_SCALE_XZ * facing, GUARD_SCALE_Y, 1),
             (wx, terrain_y + GUARD_SCALE_Y * 0.5, wz), sprite_unlit_shader,
         )
 
@@ -412,9 +454,10 @@ def sync_snapshot_guards(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", acti
         # WK62: delegates to ursina_unit_overlays.sync_hp_bar
         _g_hp = int(getattr(g, 'hp', 0) or 0)
         _g_max_hp = int(getattr(g, 'max_hp', 1) or 1)
-        sync_hp_bar(ent, _g_hp, _g_max_hp, GUARD_SPEC)
+        _sync_dto_hp_bar(r, ent, g, GUARD_SPEC)
 
         _ensure_ks_name_label(ent, "_ks_name_label", "Guard", y=GUARD_SPEC.label_y, scale=GUARD_SPEC.label_scale)
+        sync_unit_overlays_facing(ent, facing)
 
         active_ids.add(obj_id)
 
@@ -450,9 +493,10 @@ def sync_snapshot_tax_collector(r: "UrsinaRenderer", snapshot: "SimStateSnapshot
             wx, wz = sim_px_to_world_xz(tc.x, tc.y)
             terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
 
+            facing = r._facing_from_dto(tc)
             r._sync_unit_atlas_billboard(
                 ent, obj_id, tc, "worker", "tax_collector", None,
-                col, (sx, sy, 1), (wx, terrain_y + sy * 0.5, wz), sprite_unlit_shader,
+                col, (sx * facing, sy, 1), (wx, terrain_y + sy * 0.5, wz), sprite_unlit_shader,
             )
 
             _ensure_ks_name_label(ent, "_ks_name_label", "Tax Collector", y=TAX_COLLECTOR_SPEC.label_y, scale=TAX_COLLECTOR_SPEC.label_scale)
@@ -478,6 +522,7 @@ def sync_snapshot_tax_collector(r: "UrsinaRenderer", snapshot: "SimStateSnapshot
             elif tc_gold_ent is not None:
                 tc_gold_ent.enabled = False
 
+            sync_unit_overlays_facing(ent, facing)
             active_ids.add(obj_id)
 
 

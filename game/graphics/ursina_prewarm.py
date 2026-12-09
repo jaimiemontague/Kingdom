@@ -50,6 +50,20 @@ def prewarm_unit_spawn_assets(renderer=None, base=None) -> dict:
     timings: dict = {}
     t_total = time.perf_counter()
 
+    # Resolve built-in primitives from Ursina's own folder, avoiding its recursive
+    # project-wide search when the first bounty pole needs a cube during play.
+    t0 = time.perf_counter()
+    try:
+        from ursina import application
+        from ursina.mesh_importer import load_model
+
+        for primitive in ("cube", "quad"):
+            if load_model(primitive, folder=application.internal_models_compressed_folder) is None:
+                raise RuntimeError(f"Missing built-in primitive: {primitive}")
+        timings["primitives_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+    except Exception:
+        timings["primitives_ms"] = -1.0
+
     # ------------------------------------------------------------------
     # (a) Unit sprite atlas — covers every unit sprite texture per
     # hero class / enemy type / worker type (they are all packed into the one
@@ -212,6 +226,24 @@ def prewarm_unit_spawn_assets(renderer=None, base=None) -> dict:
             timings["instanced_renderer_ms"] = -1.0
 
     # ------------------------------------------------------------------
+    # W1 effect resources warm once; never cold-create Texts/meshes on a hit.
+    if renderer is not None:
+        t0 = time.perf_counter()
+        from game.graphics.instanced_vfx_renderer import InstancedVFXRenderer
+        effects = getattr(renderer, "_combat_vfx", None)
+        if effects is None:
+            effects = InstancedVFXRenderer()
+            renderer._combat_vfx = effects
+        number_choice = getattr(renderer, "_combat_numbers_enabled", None)
+        if number_choice is not None:
+            effects.set_options(numbers=number_choice)
+        if effects.feedback.enabled:
+            effects._ensure_initialized()
+            if gsg is not None:
+                for node in effects._nodes:
+                    node.prepare_scene(gsg)
+        timings["combat_vfx_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+
     # Tear the warm bundle down orphan-free (WK123 C1 contract: overlay/child
     # sweep BEFORE destroying the parent so nothing lingers in scene.entities).
     # ------------------------------------------------------------------

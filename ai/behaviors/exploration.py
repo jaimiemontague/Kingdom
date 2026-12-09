@@ -22,6 +22,7 @@ from game.world import Visibility
 from ai.behaviors.movement import route_to_building
 from ai.behaviors.shopping import blacksmith_has_affordable_upgrade, shop_cooldown_active
 from ai.behaviors.view_compat import as_ai_view
+from ai.behaviors.targeting import same_layer
 
 # WK84 Round D-4: patrol-zone assignment now lives in ``ai.behaviors.zones``
 # (shared with movement/stuck_recovery via ``ai.exploration_behavior``). Re-import
@@ -407,7 +408,7 @@ def _idle_engage_nearby_enemy(ai: Any, hero: Any, view: Any) -> bool:
 
     enemies_nearby = []
     for enemy in enemies:
-        if not enemy.is_alive:
+        if not enemy.is_alive or not same_layer(hero, enemy):
             continue
 
         dist_to_hero = hero.distance_to(enemy.x, enemy.y)
@@ -421,7 +422,7 @@ def _idle_engage_nearby_enemy(ai: Any, hero: Any, view: Any) -> bool:
         if now_ms < int(getattr(hero, "_target_commit_until_ms", 0) or 0):
             cur = getattr(hero, "target", None)
             # WK61-R4-BUG-005: buildings now expose is_alive; only honor enemy commit windows.
-            if _is_live_enemy_target(cur):
+            if _is_live_enemy_target(cur) and same_layer(hero, cur):
                 return True
         enemies_nearby.sort(key=lambda x: x[1])
         target_enemy, target_dist = enemies_nearby[0]
@@ -444,7 +445,7 @@ def _idle_get_drink(ai: Any, hero: Any, view: Any) -> bool:
     awareness_radius = TILE_SIZE * 5
     enemies_nearby = []
     for enemy in view.enemies:
-        if not enemy.is_alive:
+        if not enemy.is_alive or not same_layer(hero, enemy):
             continue
         dist_to_hero = hero.distance_to(enemy.x, enemy.y)
         if dist_to_hero <= awareness_radius:

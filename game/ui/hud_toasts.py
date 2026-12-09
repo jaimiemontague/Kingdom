@@ -13,9 +13,13 @@ render() call) so the call sites are unchanged.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import pygame
+
+from game.sim.timebase import now_ms as sim_now_ms
+from game.ui import hud_notifications
 
 if TYPE_CHECKING:
     from game.ui.hud import HUD
@@ -33,7 +37,7 @@ def on_wave_incoming(hud: "HUD", event: dict) -> None:
     hud._wave_toast_color = (255, 100, 100)
     hud._wave_toast_start_ms = pygame.time.get_ticks()
     hud._wave_toast_duration_ms = (seconds + 2) * 1000  # show for countdown duration + 2s
-    hud._wave_toast_countdown_end_ms = pygame.time.get_ticks() + seconds * 1000
+    hud._wave_toast_countdown_end_ms = int(event.get("deadline_ms", sim_now_ms() + seconds * 1000))
 
 
 def on_wave_cleared(hud: "HUD", event: dict) -> None:
@@ -49,47 +53,74 @@ def on_wave_cleared(hud: "HUD", event: dict) -> None:
 
 def render_wave_toast(hud: "HUD", surface: pygame.Surface) -> None:
     """Render the wave event toast banner (centered, top-center area)."""
-    if hud._wave_toast_text is None:
-        return
+    hud._toast_banner_height = 0
     now = pygame.time.get_ticks()
     elapsed = now - hud._wave_toast_start_ms
-    if elapsed > hud._wave_toast_duration_ms:
+    deadline = hud._wave_toast_countdown_end_ms
+    sim_now = int(getattr(hud, "_notification_state", {}).get("sim_now_ms", sim_now_ms()))
+    expired = sim_now > deadline + 2000 if deadline else elapsed > hud._wave_toast_duration_ms
+    if expired:
         hud._wave_toast_text = None
-        return
-
-    # Build display text with optional countdown
     display_text = hud._wave_toast_text
-    if hud._wave_toast_countdown_end_ms > 0:
-        remaining_sec = max(0, (hud._wave_toast_countdown_end_ms - now) / 1000.0)
-        if remaining_sec > 0:
-            display_text = f"{hud._wave_toast_text} ({int(remaining_sec)}s)"
-
-    # Fade in/out
+    color = hud._wave_toast_color
+    duration = hud._wave_toast_duration_ms
+    if display_text and deadline:
+        remaining_sec = max(0, math.ceil((deadline - sim_now) / 1000.0))
+        display_text = f"{display_text} ({remaining_sec}s)" if remaining_sec else display_text
+    if not display_text:
+        notification = hud_notifications.current_banner(hud)
+        if notification is None:
+            return
+        display_text, color = notification["text"], notification["color"]
+        elapsed = now - notification["started_ms"]
+        duration = notification["duration_ms"]
+        deadline = 0
     alpha = 255
     fade_ms = 400
     if elapsed < fade_ms:
         alpha = int(255 * elapsed / fade_ms)
-    elif elapsed > hud._wave_toast_duration_ms - fade_ms:
-        alpha = int(255 * (hud._wave_toast_duration_ms - elapsed) / fade_ms)
+    elif not deadline and elapsed > duration - fade_ms:
+        alpha = int(255 * (duration - elapsed) / fade_ms)
     alpha = max(0, min(255, alpha))
+    _draw_banner(hud, surface, display_text, color, alpha)
 
-    text_surf = hud._wave_toast_font.render(display_text, True, hud._wave_toast_color)
-    tw, th = text_surf.get_size()
-    pad_x, pad_y = 20, 8
-    banner_w = tw + pad_x * 2
-    banner_h = th + pad_y * 2
 
-    # Position: top-center, below top bar
-    bx = (surface.get_width() - banner_w) // 2
-    by = hud.top_bar_height + 8
-
-    bg = pygame.Surface((banner_w, banner_h), pygame.SRCALPHA)
-    bg.fill((20, 20, 40, min(200, alpha)))
-    pygame.draw.rect(bg, (*hud._wave_toast_color, min(180, alpha)), (0, 0, banner_w, banner_h), 2)
-    surface.blit(bg, (bx, by))
-
-    text_surf.set_alpha(alpha)
-    surface.blit(text_surf, (bx + pad_x, by + pad_y))
+def _draw_banner(hud, surface, text, color, alpha):
+    available_width = surface.get_width() - (320 if getattr(hud, "show_help", False) else 0)
+    max_width = max(120, min(660, available_width - 40))
+    key = (text, color, max_width)
+    if getattr(hud, "_toast_banner_cache_key", None) != key:
+        font = hud._wave_toast_font
+        lines = [""]
+        for word in text.split():
+            candidate = (lines[-1] + " " + word).strip()
+            if lines[-1] and font.size(candidate)[0] > max_width - 32:
+                lines.append(word)
+            else:
+                lines[-1] = candidate
+        lines = lines[:3]
+        width = min(max_width, max(font.size(line)[0] for line in lines) + 32)
+        height = len(lines) * font.get_linesize() + 16
+        banner = pygame.Surface((width, height), pygame.SRCALPHA)
+        banner.fill((20, 20, 35, 235))
+        pygame.draw.rect(banner, (*color, 220), banner.get_rect(), 2)
+        for i, line in enumerate(lines):
+            label = font.render(line, True, color)
+            banner.blit(label, ((width - label.get_width()) // 2, 8 + i * font.get_linesize()))
+        hud._toast_banner_cache_key = key
+        hud._toast_banner_cache = banner
+    banner = hud._toast_banner_cache
+    banner.set_alpha(alpha)
+    top = hud.top_bar_height + 8
+    tracker = getattr(hud, "_quest_tracker", None)
+    tracker_rect = tracker.active_hit_rect() if tracker is not None else None
+    boss_rect = getattr(getattr(hud, "_top_bar", None), "boss_panel_rect", None)
+    for occupied in (tracker_rect, boss_rect):
+        if occupied is not None:
+            top = max(top, occupied.bottom + 8)
+    hud._toast_banner_rect = banner.get_rect(topleft=((available_width - banner.get_width()) // 2, top))
+    surface.blit(banner, hud._toast_banner_rect)
+    hud._toast_banner_height = hud._toast_banner_rect.bottom - hud.top_bar_height
 
 
 def notify_poi_discovered(hud: "HUD", poi_name: str, interaction_type: str = "") -> None:
@@ -194,7 +225,8 @@ def render_poi_toasts(hud: "HUD", surface: pygame.Surface) -> None:
     hud._poi_last_tick_ms = now_ms
 
     screen_w = surface.get_width()
-    y_offset = hud.top_bar_height + 16
+    y_offset = (hud.top_bar_height + 16 + getattr(hud, "_toast_banner_height", 0)
+                + len(hud.messages) * 18)
 
     # POI type -> dot color (matches minimap palette)
     _type_colors = {

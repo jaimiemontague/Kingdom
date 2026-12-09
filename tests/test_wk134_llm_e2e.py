@@ -103,7 +103,10 @@ def _game_state(hero: Hero, buildings: list, *, bounties: list | None = None,
         "enemies": [],
         "bounties": bounties or [],
         "castle": None,
-        "world": SimpleNamespace(width=w, height=h, is_walkable=lambda gx, gy: True),
+        "world": SimpleNamespace(
+            width=w, height=h, is_walkable=lambda gx, gy: True,
+            world_to_grid=lambda x, y: (int(x // TILE_SIZE), int(y // TILE_SIZE)),
+        ),
     }
     if pois is not None:
         gs["pois"] = pois

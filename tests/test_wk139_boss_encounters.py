@@ -79,6 +79,7 @@ def test_warchief_banner_phase_transitions_to_rally_and_reinforces_when_thin():
     far = Goblin(160.0 + 320.0, 160.0)
     enemies = [boss, nearby, far]
     ctx = _make_context([hero], enemies, bus)
+    ctx.world = None  # Standalone encounter timing test; no world geometry supplied.
 
     set_sim_now_ms(1000)
     system.register_boss(boss, event_bus=bus, now_ms=1000)

@@ -53,6 +53,7 @@ from ai.context_builder import ContextBuilder
 from game.input_manager import InputManager
 from game.sim_engine import SimEngine
 from game.engine_facades.camera_display import EngineCameraDisplay
+from game.engine_facades.combat_feedback import CombatPresentationBridge
 from game.engine_facades.render_coordinator import EngineRenderCoordinator
 
 if TYPE_CHECKING:
@@ -109,6 +110,15 @@ class GameEngine:
         self.clock = pygame.time.Clock()
         self.running = True
         self.paused = False
+        self._castle_loss_handled = False
+        self._combat_presentation = CombatPresentationBridge()
+        # Presentation preference, retained for this session like display/audio settings.
+        self.combat_numbers_enabled = os.environ.get("KINGDOM_COMBAT_NUMBERS", "1").strip().lower() not in (
+            "0", "false", "off", "no",
+        )
+        self._combat_numbers_callback = None
+        self.event_bus.subscribe("*", self._capture_combat_presentation_event)
+        self.event_bus.subscribe(GameEventType.CASTLE_DESTROYED, self._on_castle_destroyed_event)
 
         # Universal command/chat input (opened with Enter key)
         self._command_mode = False
@@ -243,6 +253,7 @@ class GameEngine:
             # WK60: wave event toasts (prominent countdown banner)
             self.event_bus.subscribe("wave_incoming", self._on_wave_incoming_event)
             self.event_bus.subscribe("wave_cleared", self._on_wave_cleared_event)
+            self.hud.bind_event_bus(self.event_bus)
             if hasattr(getattr(self, "hud", None), "_alert_watcher"):
                 try:
                     self.hud._alert_watcher.subscribe(self.event_bus)
@@ -305,6 +316,13 @@ class GameEngine:
                 self.hud.add_message(str(text), tuple(color))
         except Exception:
             pass
+
+    def _on_castle_destroyed_event(self, event: dict) -> None:
+        if getattr(self, "_castle_loss_handled", False):
+            return
+        self._castle_loss_handled = True
+        self.paused = True
+        self._ursina_hud_force_upload = True
 
     def _on_wave_incoming_event(self, event: dict) -> None:
         """WK60: Route wave_incoming event to HUD wave toast banner."""
@@ -631,6 +649,18 @@ class GameEngine:
     def request_display_settings(self, display_mode: str, window_size: tuple[int, int] | None = None):
         """Queue a display mode change to be applied at a safe point (between frames)."""
         self._pending_display_settings = (str(display_mode), window_size)
+
+    def bind_combat_numbers_callback(self, callback):
+        """Attach the native renderer and apply the current presentation choice."""
+        self._combat_numbers_callback = callback
+        if callback is not None:
+            callback(self.combat_numbers_enabled)
+
+    def set_combat_numbers_enabled(self, enabled: bool):
+        """Change number visibility without changing combat or other effects."""
+        self.combat_numbers_enabled = bool(enabled)
+        if self._combat_numbers_callback is not None:
+            self._combat_numbers_callback(self.combat_numbers_enabled)
     
     def select_building_for_placement(self, building_type: str) -> bool:
         """Select a building type for placement if checks pass."""
@@ -705,10 +735,10 @@ class GameEngine:
         from game.engine_facades import actions
         return actions.place_building(self, grid_x, grid_y)
 
-    def place_bounty(self):
+    def place_bounty(self, screen_pos: tuple[int, int] | None = None, reward: int | None = None):
         """Place a bounty at the current mouse position."""
         from game.engine_facades import actions
-        return actions.place_bounty(self)
+        return actions.place_bounty(self, screen_pos=screen_pos, reward=reward)
 
     def place_goto_flag(self, screen_pos: tuple[int, int] | None = None):
         """Place a Go-To Flag at the current mouse position."""
@@ -821,7 +851,7 @@ class GameEngine:
             self._flush_event_bus()
             if self.vfx_system is not None and hasattr(self.vfx_system, "update"):
                 try:
-                    self.vfx_system.update(dt)
+                    self._advance_vfx_presentation(dt)
                 except Exception:
                     pass
             return
@@ -858,12 +888,27 @@ class GameEngine:
         # Update VFX (after simulation state is updated).
         if self.vfx_system is not None and hasattr(self.vfx_system, "update"):
             try:
-                self.vfx_system.update(dt)
+                self._advance_vfx_presentation(dt)
             except Exception:
                 get_logger(__name__).exception("VFX update/render failed")  # behavior unchanged; now observable
 
+    def _capture_combat_presentation_event(self, event):
+        self._combat_presentation.capture(event, self.world, now_ms=int(self.sim._sim_now_ms))
+
+    def _advance_vfx_presentation(self, dt):
+        drain = getattr(self.vfx_system, "drain_presentation_events", None)
+        if callable(drain):
+            self.vfx_system.update(dt, now_ms=int(self.sim._sim_now_ms))
+            for event in drain():
+                self._capture_combat_presentation_event(event)
+        else:  # Legacy VFX/test fixtures retain the update(dt) call contract.
+            self.vfx_system.update(dt)
+
     def _flush_event_bus(self):
         """Flush queued events once per frame after updating listener context."""
+        set_particle_mode = getattr(getattr(self, "vfx_system", None), "set_world_particles_enabled", None)
+        if callable(set_particle_mode):
+            set_particle_mode(not bool(getattr(self, "_ursina_skip_world_render", False)))
         if self.audio_system is not None:
             win_w = int(self.window_width)
             win_h = int(self.window_height)
@@ -881,7 +926,11 @@ class GameEngine:
     
     def _cleanup_destroyed_buildings(self, emit_messages: bool = True):
         """Remove buildings at hp <= 0 (except castle) and clear references."""
+        before = len(self.buildings)
         self.cleanup_manager.cleanup_destroyed_buildings(emit_messages=emit_messages)
+        if len(self.buildings) != before:
+            from game.systems.pathfinding import invalidate_blocked_cache
+            invalidate_blocked_cache()
     
     def apply_display_settings(self, display_mode: str, window_size: tuple[int, int] | None = None):
         """Apply display mode settings (fullscreen/borderless/windowed)."""
@@ -972,6 +1021,9 @@ class GameEngine:
             gs["selected_hero_profile"] = None
         # Expose the presentation-layer engine for HUD command mode rendering.
         gs["engine"] = self
+        pending_bounty = getattr(getattr(self, "input_handler", None), "pending_bounty_reward", None)
+        gs["placing_bounty"] = pending_bounty is not None
+        gs["pending_bounty_reward"] = pending_bounty
         return gs
 
     def build_snapshot(self) -> "RenderSnapshot":
@@ -1010,6 +1062,15 @@ class GameEngine:
         if self._FIXED_SIM_DT > 0:
             blend = max(0.0, min(1.0, self._sim_accumulator / self._FIXED_SIM_DT))
 
+        bridge = getattr(self, "_combat_presentation", None)
+        if bridge is None:  # Minimal/headless fixtures may bypass normal init.
+            bridge = self._combat_presentation = CombatPresentationBridge()
+        menu_visible = bool(getattr(getattr(self, "pause_menu", None), "visible", False))
+        presentation_paused = bool(self.paused) or menu_visible
+        render_time_ms = bridge.render_time_ms(
+            int(getattr(self.sim, "_sim_now_ms", 0)), blend, self._FIXED_SIM_DT,
+            frozen=presentation_paused or get_time_multiplier() == 0,
+        )
         return PresentationFrameState(
             camera_x=float(getattr(self, "camera_x", 0.0) or 0.0),
             camera_y=float(getattr(self, "camera_y", 0.0) or 0.0),
@@ -1017,11 +1078,14 @@ class GameEngine:
             default_zoom=float(getattr(self, "default_zoom", 1.0) or 1.0),
             screen_w=int(getattr(self, "window_width", 0) or 0),
             screen_h=int(getattr(self, "window_height", 0) or 0),
-            paused=bool(getattr(self, "paused", False)),
+            paused=presentation_paused,
             running=bool(getattr(self, "running", True)),
-            pause_menu_visible=bool(getattr(getattr(self, "pause_menu", None), "visible", False)),
+            pause_menu_visible=menu_visible,
             sim_blend_fraction=blend,
             sim_tick_id=self._sim_tick_counter,
+            render_time_ms=render_time_ms,
+            presentation_session_id=bridge.session_id,
+            presentation_events=bridge.snapshot(),
             selected_hero=self.selected_hero,
             selected_building=self.selected_building,
         )

@@ -280,12 +280,21 @@ class POIInteractionSystem:
         hero_name = getattr(hero, "name", "Unknown")
         poi_name = getattr(poi_def, "display_name", "Unknown POI")
 
+        spawn_metadata = {}
+        sim = self._sim_engine
+        begin = getattr(sim, "_begin_poi_combat_spawn", None)
+        if callable(begin) and event_bus is getattr(sim, "event_bus", None):
+            # Establish pending state before another hero can attempt outpost
+            # phase2 in this same proximity pass. Only primitive metadata leaves
+            # the engine; its registry retains all object/world references.
+            spawn_metadata = begin(poi, spawn_count, enemy_types, (spawn_x, spawn_y))
         self._emit_event(
             event_bus, "poi_combat_triggered",
             hero=hero, poi=poi, interaction_type=interaction_type,
             hero_name=hero_name, poi_name=poi_name,
             spawn_count=spawn_count, enemy_types=enemy_types,
             spawn_x=spawn_x, spawn_y=spawn_y,
+            **spawn_metadata,
         )
 
     def _handle_knowledge(self, hero, poi, world, economy, event_bus, cooldown_key, pois=None) -> None:
@@ -578,6 +587,9 @@ class POIInteractionSystem:
             return
 
         # Phase 2: combat already triggered — claim once no enemies remain nearby.
+        if getattr(poi, "_combat_spawn_status", None) in {"pending", "cancelled"}:
+            self._hero_poi_cooldowns[cooldown_key] = _OUTPOST_RETRY_COOLDOWN_SEC
+            return
         if self._enemies_near_poi(poi, _OUTPOST_CLEAR_RADIUS_TILES):
             self._hero_poi_cooldowns[cooldown_key] = _OUTPOST_RETRY_COOLDOWN_SEC
             return

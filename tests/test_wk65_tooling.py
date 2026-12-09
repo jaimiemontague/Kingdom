@@ -203,18 +203,30 @@ def test_parse_error_plus_violation_exits_one_but_reports_both(
 # --------------------------------------------------------------------------- #
 # (a) --paths outside the repo must not raise
 # --------------------------------------------------------------------------- #
-def test_display_path_outside_repo_does_not_raise(tmp_path: Path) -> None:
-    # tmp_path is outside PROJECT_ROOT; the old `relative_to(PROJECT_ROOT)` raised.
-    outside = tmp_path / "somewhere.py"
+@pytest.fixture
+def outside_repo_path(tmp_path: Path, monkeypatch) -> Path:
+    # Model the relationship explicitly: pytest's base temp may itself live
+    # inside the checkout (e.g. a OneDrive-safe TEMP override).
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    outside = tmp_path / "external"
+    outside.mkdir()
+    monkeypatch.setattr(dg, "PROJECT_ROOT", project_root)
+    assert not outside.is_relative_to(dg.PROJECT_ROOT)
+    return outside
+
+
+def test_display_path_outside_repo_does_not_raise(outside_repo_path: Path) -> None:
+    outside = outside_repo_path / "somewhere.py"
     outside.write_text("x = 1\n", encoding="utf-8")
     assert dg._display_path(outside) == str(outside)
 
 
 def test_paths_outside_repo_clean_file_does_not_raise(
-    tmp_path: Path, capsys, monkeypatch
+    outside_repo_path: Path, capsys, monkeypatch
 ) -> None:
     # A benign file outside the repo: must scan cleanly and not crash.
-    f = _write(tmp_path, "clean.py", "def add(a, b):\n    return a + b\n")
+    f = _write(outside_repo_path, "clean.py", "def add(a, b):\n    return a + b\n")
     monkeypatch.setattr(sys, "argv", ["determinism_guard.py", "--paths", str(f)])
     rc = dg.main()  # must not raise ValueError
     out = capsys.readouterr().out
@@ -223,11 +235,11 @@ def test_paths_outside_repo_clean_file_does_not_raise(
 
 
 def test_paths_outside_repo_violation_reports_absolute_path(
-    tmp_path: Path, capsys, monkeypatch
+    outside_repo_path: Path, capsys, monkeypatch
 ) -> None:
     # A violation in an out-of-repo file must be reported (with a usable path)
     # and exit 1 — not crash.
-    f = _write(tmp_path, "ext_violation.py", "import random\n\nx = random.random()\n")
+    f = _write(outside_repo_path, "ext_violation.py", "import random\n\nx = random.random()\n")
     monkeypatch.setattr(sys, "argv", ["determinism_guard.py", "--paths", str(f)])
     rc = dg.main()
     out = capsys.readouterr().out

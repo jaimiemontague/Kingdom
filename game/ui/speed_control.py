@@ -123,6 +123,8 @@ class SpeedControlBar:
             inner = btn_rect.inflate(-2, -2)
             if inner.width > 0 and inner.height > 0:
                 pygame.draw.rect(surface, self._frame_inner, inner, 1)
+            if is_active:
+                pygame.draw.rect(surface, self._accent, btn_rect, 2)
 
             # Symbol (cached by symbol + color) — light text on active (dark), dark text on inactive (light)
             sym = SPEED_SYMBOLS[i]

@@ -104,6 +104,7 @@ class QuestCreatePanel:
         self.post = None            # the selected Herald's Post Building
         self._sim = None            # game_state["sim"] (SimEngine — has create_quest)
         self._world = None          # for discovered-tile checks + explore presets
+        self._audio_system = None
 
         # Selection state.
         self.selected_type: str | None = None
@@ -135,6 +136,7 @@ class QuestCreatePanel:
         self.post = post
         self._sim = game_state.get("sim") or getattr(game_state.get("engine"), "sim", None)
         self._world = game_state.get("world") or getattr(self._sim, "world", None)
+        self._audio_system = getattr(game_state.get("engine"), "audio_system", None)
         self.selected_type = None
         self.target_index = None
         self.slay_count = int(QUEST_SLAY_DEFAULT_COUNT)
@@ -161,8 +163,8 @@ class QuestCreatePanel:
         if (w, h) != (self.screen_width, self.screen_height):
             self.on_resize(w, h)
         # Keep the modal inside short windows (never hardcode 1080p).
-        self.modal.panel_height = max(420, min(620, self.screen_height - 90))
-        self.modal.panel_width = max(420, min(560, self.screen_width - 40))
+        self.modal.panel_height = max(420, min(620, self.screen_height - 24))
+        self.modal.panel_width = max(420, min(940, self.screen_width - 40))
 
     # ------------------------------------------------------------------
     # Target candidates
@@ -285,6 +287,19 @@ class QuestCreatePanel:
     # Click handling (modal: consumes every click while visible)
     # ------------------------------------------------------------------
     def handle_click(self, pos: tuple[int, int], economy=None) -> bool:
+        from game.ui.ui_feedback import play_ui_sound
+        before = (self.visible, self.selected_type, self.target_index, self.slay_count, self.reward_key, self.feedback)
+        confirm = self.confirm_rect is not None and self.confirm_rect.collidepoint(pos)
+        story = any(rect.collidepoint(pos) for rect in self.story_chain_rects.values())
+        consumed = self._handle_click(pos, economy)
+        after = (self.visible, self.selected_type, self.target_index, self.slay_count, self.reward_key, self.feedback)
+        if before != after:
+            success = (confirm and not self.visible) or (story and ("started." in self.feedback or "offered." in self.feedback))
+            sound = "ui_confirm" if success else ("ui_error" if self.feedback else "ui_click")
+            play_ui_sound(self._audio_system, sound)
+        return consumed
+
+    def _handle_click(self, pos: tuple[int, int], economy=None) -> bool:
         """Handle a click while visible. Always returns True (modal consumes)."""
         if not self.visible:
             return False
@@ -388,7 +403,11 @@ class QuestCreatePanel:
         return None
 
     def _story_chain_label(self, chain_type: str, label: str) -> str:
-        return f"{label} Active" if self._live_story_chain(chain_type) is not None else label
+        chain = self._live_story_chain(chain_type)
+        if chain is None:
+            return label
+        state = "Offered" if getattr(chain, "status", "") == "offered" else "Active"
+        return f"{label} {state}"
 
     def _confirm_story_chain(self, chain_type: str) -> None:
         if self._live_story_chain(chain_type) is not None:
@@ -416,7 +435,8 @@ class QuestCreatePanel:
             self.feedback = "Story chain unavailable."
             return
         label = next((name for key, name in STORY_CHAIN_CHOICES if key == chain_type), "Story")
-        self.feedback = f"{label} started."
+        self.feedback = (f"{label} offered. Waiting for a healthy hero."
+                         if getattr(chain, "status", "") == "offered" else f"{label} started.")
 
     # ------------------------------------------------------------------
     # Render
@@ -433,7 +453,7 @@ class QuestCreatePanel:
         cost_ok: bool = True,
     ) -> None:
         hovered = enabled and rect.collidepoint(self._mouse_pos)
-        if not enabled:
+        if not enabled or cost_text is not None:
             # Flat dark disabled style — the tan 9-slice texture has too little
             # contrast for disabled text (WK133 screenshot review).
             pygame.draw.rect(surface, (52, 48, 50), rect)
@@ -444,13 +464,13 @@ class QuestCreatePanel:
                 pygame.draw.rect(surface, bg, rect)
         border = (220, 190, 90) if selected else ((120, 130, 160) if hovered else self.theme.panel_border)
         pygame.draw.rect(surface, border, rect, 2 if selected else 1)
-        color = self.theme.text if enabled else (150, 145, 150)
+        color = self.theme.text if enabled else (195, 190, 195)
         label = self.theme.font_small.render(text, True, color)
         ly = rect.y + (rect.height - label.get_height()) // 2
         if cost_text is None:
             surface.blit(label, (rect.centerx - label.get_width() // 2, ly))
         else:
-            cost = self.theme.font_small.render(cost_text, True, COLOR_GREEN if cost_ok else COLOR_RED)
+            cost = self.theme.font_small.render(cost_text, True, (255, 220, 120) if cost_ok else (255, 150, 150))
             total_w = label.get_width() + 6 + cost.get_width()
             x0 = rect.centerx - total_w // 2
             surface.blit(label, (x0, ly))
@@ -497,8 +517,12 @@ class QuestCreatePanel:
         self.close_rect = pygame.Rect(close_rect)
 
         x = panel_rect.x + pad
-        inner_w = panel_rect.width - pad * 2
+        available_w = panel_rect.width - pad * 2
+        ledger_w = min(390, available_w // 2) if available_w >= 780 else 0
+        column_gap = 20 if ledger_w else 0
+        inner_w = available_w - ledger_w - column_gap
         y = header_rect.bottom + 10
+        ledger_top = y
 
         # ── 1. Quest type ────────────────────────────────────────────────
         y = self._render_section_label(surface, x, y, "1. Quest type")
@@ -516,12 +540,14 @@ class QuestCreatePanel:
         self.target_rects = []
         self.count_minus_rect = None
         self.count_plus_rect = None
-        target_area_h = _MAX_TARGET_ROWS * 28
+        # Reserve actual target rows; an unselected quest should not create a
+        # large empty block while the active adventure is squeezed below it.
+        candidates = self._target_candidates() if self.selected_type is not None else []
+        target_area_h = max(1, len(candidates)) * 28
         if self.selected_type is None:
             hint = self.theme.font_small.render("Choose a quest type above.", True, (150, 150, 160))
             surface.blit(hint, (x + 4, y + 4))
         else:
-            candidates = self._target_candidates()
             if not candidates:
                 msg = self.theme.font_small.render(self._no_target_message(), True, (200, 150, 150))
                 surface.blit(msg, (x + 4, y + 4))
@@ -591,11 +617,19 @@ class QuestCreatePanel:
         if self.feedback:
             fb = self.theme.font_small.render(self.feedback, True, (230, 120, 120))
             surface.blit(fb, (x, y))
-        y += 20
+        y += 20 if self.feedback else 4
 
         # ── Active-quest board (WK126 readout, shared with QuestViewPanel) ──
         board_bottom = panel_rect.bottom - pad - 36 - 8
-        board_rect = pygame.Rect(x, y, inner_w, max(0, board_bottom - y))
+        if ledger_w:
+            board_rect = pygame.Rect(x + inner_w + column_gap, ledger_top,
+                                     ledger_w, max(0, board_bottom - ledger_top))
+            pygame.draw.line(surface, self.theme.panel_border,
+                             (board_rect.x - column_gap // 2, ledger_top),
+                             (board_rect.x - column_gap // 2, board_bottom), 1)
+        else:
+            board_rect = pygame.Rect(x, y, inner_w, max(0, board_bottom - y))
+        self.board_rect = board_rect.copy()
         if board_rect.height >= 40:
             if self._board is None:
                 from game.ui.quest_view_panel import QuestViewPanel

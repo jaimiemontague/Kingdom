@@ -10,7 +10,7 @@ a sanitized harness — enemies enabled, heroes earn gold, shops present):
 
 WHAT THIS SOAK DOES (deterministic, headless):
   * ``GameEngine(headless=True)`` with ``DETERMINISTIC_SIM=1``, dummy SDL
-    drivers and a fixed ``set_sim_seed``; no-LLM ``BasicAI`` so idle heroes run
+    drivers and an explicit child ``SIM_SEED=1``; no-LLM ``BasicAI`` so idle heroes run
     the deterministic fallback pipeline (explore / hunt / go_shopping). Mirrors
     tests/test_wk124_ranger_idle_soak.py's engine setup.
   * Spawns 4 warriors + 2 rangers homed at the starting warrior/ranger guilds.
@@ -38,11 +38,9 @@ run. The cross-run residue itself is filed in the QA report (Agent 03/04
 follow-up: a "new game" in a live session reuses those singletons too).
 
 ASSERTIONS (WK131 acceptance, per PM kickoff):
-  (a) >= 1 enemy-kill drop actually landed (outcome equipped/stored). With
-      seed 20260609 the 10-min run yields ~770 kill rolls and ~50 drops, so
-      the 7% common-drop chance fires many times — wide margin.
+  (a) >= 1 enemy-kill drop actually landed (outcome equipped/stored).
   (b) >= 1 hero sold backpack loot at a shop (``hero_sold_items`` with items
-      and gold > 0; seed 20260609 yields 5 sale events).
+      and gold > 0).
   (c) determinism: run twice with the same seed -> identical per-hero
       (gold, taxed_gold, weapon, armor, accessory, backpack ids, potions)
       tuples AND identical drop/sale/kill event sequences. Run B is 5
@@ -81,15 +79,22 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("DETERMINISTIC_SIM", "1")
 
+# SimEngine re-seeds from config.SIM_SEED during construction. Set the child's
+# environment before importing config/engine, including when invoked directly.
+# The date-sized historical seed was never applied by that constructor and is
+# unsafe for the native terrain-noise base parameter; use the passing seed 1.
+_SOAK_SEED = 1
+if __name__ == "__main__":
+    os.environ["SIM_SEED"] = str(int(sys.argv[1]) if len(sys.argv) > 1 else _SOAK_SEED)
+
 import pygame
 
-from config import SIM_TICK_HZ
+from config import SIM_SEED, SIM_TICK_HZ
 from game.engine import GameEngine
 from game.entities.hero import Hero
 
 
 # --- soak parameters ---------------------------------------------------------
-_SOAK_SEED = 20260609
 _SIM_MINUTES = 10           # run A (assertions a/b/d)
 _CHECKPOINT_MINUTES = 5     # run A checkpoint == run B length (assertion c)
 _SALE_DRIVE_AFTER_MINUTES = 6
@@ -117,6 +122,7 @@ def _build_soak_engine(seed: int) -> GameEngine:
     from ai.basic_ai import BasicAI
     from game.sim.determinism import set_sim_seed
 
+    assert SIM_SEED == seed, f"child config seed {SIM_SEED} differs from requested {seed}"
     set_sim_seed(seed)
     engine = GameEngine(headless=True)
     engine.ai_controller = BasicAI(llm_brain=None)
@@ -190,6 +196,7 @@ def _run_soak(seed: int, minutes: int, checkpoint_minutes: int | None = None) ->
         engine = _build_soak_engine(seed)
 
         telemetry: dict = {
+            "config_seed": SIM_SEED,
             "enemy_rolls": 0,           # every kill-loot roll (incl. no-drop)
             "enemy_drops": [],          # [[item_id, hero_name, outcome], ...]
             "drops_landed": 0,          # equipped|stored outcomes
@@ -310,6 +317,7 @@ def _spawn_soak(minutes: int, checkpoint_minutes: int | None) -> dict:
     env["SDL_VIDEODRIVER"] = "dummy"
     env["SDL_AUDIODRIVER"] = "dummy"
     env["DETERMINISTIC_SIM"] = "1"
+    env["SIM_SEED"] = str(_SOAK_SEED)
     cmd = [
         sys.executable, os.path.abspath(__file__),
         str(_SOAK_SEED), str(minutes), str(checkpoint_minutes or 0),
@@ -324,7 +332,9 @@ def _spawn_soak(minutes: int, checkpoint_minutes: int | None) -> dict:
     )
     lines = [l for l in proc.stdout.splitlines() if l.startswith(_JSON_MARKER)]
     assert lines, f"no telemetry marker in soak subprocess output:\n{proc.stdout[-2000:]}"
-    return json.loads(lines[-1][len(_JSON_MARKER):])
+    telemetry = json.loads(lines[-1][len(_JSON_MARKER):])
+    assert telemetry["config_seed"] == _SOAK_SEED, telemetry["config_seed"]
+    return telemetry
 
 
 def _soak(run_key: str) -> dict:
@@ -339,6 +349,12 @@ def _soak(run_key: str) -> dict:
 # ---------------------------------------------------------------------------
 # (a) enemy-kill loot lands in inventory (equip or backpack)
 # ---------------------------------------------------------------------------
+
+def test_soak_child_seed_ignores_inherited_environment(monkeypatch):
+    monkeypatch.setenv("SIM_SEED", "99")
+    run = _spawn_soak(0, None)
+    assert run["config_seed"] == 1
+
 
 def test_soak_enemy_kill_loot_lands_in_hero_inventory():
     run = _soak("A")

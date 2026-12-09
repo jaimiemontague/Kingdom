@@ -17,6 +17,7 @@ _grid_h: int = 0
 _world_w: float = 0.0  # total world extent in Ursina X units
 _world_h: float = 0.0  # total world extent in Ursina Z units (positive)
 _world_origin_x: float = 0.0  # min world X of the map (usually 0)
+_rows_toward_negative_z: bool = False
 _world_origin_z: float = 0.0  # min world Z of the map (most-negative Z)
 
 
@@ -28,6 +29,8 @@ def init_heightmap(
     world_h: float,
     world_origin_x: float = 0.0,
     world_origin_z: float = 0.0,
+    *,
+    rows_toward_negative_z: bool = False,
 ) -> None:
     """Store a reference to the world's heightmap for interpolation queries.
 
@@ -37,10 +40,12 @@ def init_heightmap(
         world_w: total map extent along the Ursina X axis.
         world_h: total map extent along the Ursina Z axis (positive value).
         world_origin_x: X coordinate of grid index 0.
-        world_origin_z: Z coordinate of grid index 0 (most-negative Z edge).
+        world_origin_z: Z coordinate of grid row 0.
+        rows_toward_negative_z: Surface sim rows increase toward negative Z;
+            generic callers retain the historical increasing-Z default.
     """
     global _heightmap, _grid_w, _grid_h, _world_w, _world_h
-    global _world_origin_x, _world_origin_z
+    global _world_origin_x, _world_origin_z, _rows_toward_negative_z
     _heightmap = heightmap
     _grid_w = int(grid_w)
     _grid_h = int(grid_h)
@@ -48,6 +53,7 @@ def init_heightmap(
     _world_h = float(world_h)
     _world_origin_x = float(world_origin_x)
     _world_origin_z = float(world_origin_z)
+    _rows_toward_negative_z = bool(rows_toward_negative_z)
 
 
 def clear_heightmap() -> None:
@@ -73,13 +79,14 @@ def get_terrain_height(world_x: float, world_z: float) -> float:
     # X axis: world_origin_x .. world_origin_x + world_w  ->  grid 0 .. grid_w-1
     # Z axis: world_origin_z .. world_origin_z + world_h  ->  grid 0 .. grid_h-1
     #
-    # NOTE: the Ursina Z axis is negative (sim_px_to_world_xz negates Y), so
-    # ``world_origin_z`` is the most-negative Z and grid row 0 maps there.
+    # Surface callers opt into negative-Z rows at origin Z=0. Generic callers
+    # retain increasing-Z rows from their explicit origin.
     if _world_w <= 0.0 or _world_h <= 0.0:
         return 0.0
 
     gx_f = (float(world_x) - _world_origin_x) / _world_w * (_grid_w - 1)
-    gz_f = (float(world_z) - _world_origin_z) / _world_h * (_grid_h - 1)
+    direction = -1.0 if _rows_toward_negative_z else 1.0
+    gz_f = direction * (float(world_z) - _world_origin_z) / _world_h * (_grid_h - 1)
 
     # Clamp to valid grid range
     gx_f = max(0.0, min(gx_f, _grid_w - 1.0))

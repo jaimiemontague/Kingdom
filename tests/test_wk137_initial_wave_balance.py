@@ -32,11 +32,10 @@ WHAT IS HARD-ASSERTED (regression gates):
   * composition is exactly ``goblin_count`` goblins + 1 warchief,
   * determinism — same (seed,H,count) twice -> byte-identical outcome,
   * H=10 win-band: clean win, mean deaths <= 1.5 (in-process subset),
-  * H=8 difficulty band (WK137 r3): >=majority wins AND mean deaths in [1.0, 4.5]
-    on the canonical 5-seed subset. r2's edge-spawn shipped 0.60 deaths (FAIL); the
-    r3 clustered_near dist=29 config landed the band, so this XPASSing marker is now
-    a HARD ASSERT (a future change that makes 8 heroes stop taking damage is a real
-    regression worth a red gate).
+  * H=8 difficulty guard (WK154 R28 policy): >=majority wins AND mean deaths <=6
+    on the canonical 5-seed subset. The minimum was retired before the R30 cohort
+    so safer legal movement cannot fail a death quota. Pressure remains subject
+    to the expanded clear/castle and causal-review gates in the sprint plan.
 
 WHAT IS XFAIL (a documented, Sovereign-owned gap — NOT a red gate):
   * H=6 "hard-matched" band. The wave is structurally too easy for 6 clumped heroes
@@ -89,7 +88,7 @@ _H10_MIN_WINS = 3          # 3/3 — H=10 must be a clean win (in-process subset
 _H10_MIN_MEAN_DEATHS = 2.5
 _H10_MAX_MEAN_DEATHS = 4.5
 _H8_MIN_WINS = 3           # >= 3/5 on the 5-seed canonical band subset
-_H8_DEATHS_BAND = (4.0, 6.0)
+_H8_MAX_MEAN_DEATHS = 6.0  # WK154 R28 retired only the previous minimum of4.
 _H6_MAX_WINS = 3           # <= 3/5 ...
 _H6_MIN_MEAN_DEATHS = 3.5  # ... OR mean deaths >= 3.5
 
@@ -169,18 +168,11 @@ def test_h10_band_is_a_clean_win(band_summary):
 # ---------------------------------------------------------------------------
 
 def test_h8_difficulty_band(band_summary):
-    """H=8 WK149 Normal band: >=3/5 wins AND deaths in [4.0, 6.0].
-
-    This was ``xfail(strict=False)`` at r1 (edge-spawn shipped 0.60 deaths = FAIL).
-    The r3 clustered_near dist=29 config lands the band (canonical 10-seed matrix:
-    10/10 wins, 1.10 mean deaths; this 5-seed subset: 5/5 wins, 1.00 mean deaths), so
-    the marker is now a hard regression gate: if 8 heroes stop taking ~1 death each
-    (the wave gets too easy again), this goes red on purpose.
-    """
+    """H=8 WK154 R28 policy: >=3/5 wins AND mean deaths <=6, with no minimum."""
     s = band_summary[(8, SHIPPED_GOBLIN_COUNT)]
     assert s["wins"] >= _H8_MIN_WINS, f"H=8 wins {s['wins']}/{s['n']} < {_H8_MIN_WINS}"
-    assert _H8_DEATHS_BAND[0] <= s["mean_deaths"] <= _H8_DEATHS_BAND[1], (
-        f"H=8 mean deaths {s['mean_deaths']} not in {_H8_DEATHS_BAND}"
+    assert s["mean_deaths"] <= _H8_MAX_MEAN_DEATHS, (
+        f"H=8 mean deaths {s['mean_deaths']} > {_H8_MAX_MEAN_DEATHS}"
     )
 
 

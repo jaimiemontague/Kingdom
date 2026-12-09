@@ -70,6 +70,8 @@ void main() {
         + camUp * (p3d_Vertex.y * dims.y + dims.z);
 
     gl_Position = p3d_ModelViewProjectionMatrix * vec4(worldPos, 1.0);
+    // Only the selected hero bypasses world occlusion. Ordinary bars depth-test.
+    if (dims.w > 0.5) gl_Position.z = -0.999 * gl_Position.w;
     uvs = p3d_MultiTexCoord0;
     fillFrac = posFill.w;
 }

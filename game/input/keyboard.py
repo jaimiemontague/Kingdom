@@ -11,6 +11,7 @@ The WK70 W2 build-hotkey reverse-map ``BUILD_HOTKEY_TO_TYPE`` lives on
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 from config import DEFAULT_SPEED_TIER, GOTO_FLAG_HOTKEY, ZOOM_STEP
@@ -22,12 +23,18 @@ if TYPE_CHECKING:
     from game.input_handler import InputHandler
 
 
+_DEBUG_URSINA_INPUT = os.environ.get("KINGDOM_URSINA_DEBUG_INPUT", "").strip() == "1"
+
+
 def handle_keydown(ih: "InputHandler", event):
     """Handle keyboard input."""
     # WK70 W2 reverse hotkey map lives on input_handler (single source); lazy-import to
     # avoid a top-level game.input_handler import (no cycle — the wrapper imports us lazily).
     from game.input_handler import BUILD_HOTKEY_TO_TYPE
     c = ih.commands
+
+    if event.key in ("esc", "escape") and ih.cancel_bounty_placement():
+        return
 
     # --- Universal command mode input (Enter to open, typed text captured) ---
     if getattr(c, '_command_mode', False):
@@ -123,6 +130,8 @@ def handle_keydown(ih: "InputHandler", event):
     # Ursina queues InputEvent(KEYDOWN) without pygame raw_event — use generic key path.
     chat_panel = getattr(c.hud, "_chat_panel", None)
     if chat_panel is not None and getattr(chat_panel, "is_active", lambda: False)():
+        trace_input = _DEBUG_URSINA_INPUT and getattr(ih, "_debug_chat_input_count", 0) < 64
+        input_length_before = len(getattr(chat_panel, "_input_text", "")) if trace_input else 0
         result = None
         if event.raw_event:
             result = chat_panel.handle_keydown(event.raw_event)
@@ -139,6 +148,15 @@ def handle_keydown(ih: "InputHandler", event):
                 c.send_player_message(chat_panel.hero_target, text)
         elif result == "end_conversation":
             chat_panel.end_conversation()
+        if trace_input:
+            ih._debug_chat_input_count = getattr(ih, "_debug_chat_input_count", 0) + 1
+            print(
+                f"[input-debug] stage=chat-consume raw={bool(event.raw_event)} "
+                f"key_len={len(event.key or '')} paused={bool(c.paused)} "
+                f"before={input_length_before} after={len(getattr(chat_panel, '_input_text', ''))} "
+                f"sent={result == 'send_message'}",
+                flush=True,
+            )
         return
 
     # Block world input when menu is open
@@ -214,8 +232,7 @@ def handle_keydown(ih: "InputHandler", event):
         c.capture_screenshot()
 
     elif event.key == 'b':
-        # Place a bounty at mouse position
-        c.place_bounty()
+        ih.arm_bounty_placement()
 
     elif event.key == 'p':
         # Use potion for selected hero

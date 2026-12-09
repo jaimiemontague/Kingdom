@@ -6,11 +6,14 @@ Auto-spawns neutral civilian buildings near the castle based on hero count.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from config import BUILDING_SIZES, TILE_SIZE
 from game.entities.neutral_buildings import House, Farm, FoodStand
 from game.entities.builder_peasant import BuilderPeasant
 from game.sim.determinism import get_rng
 from game.systems.protocol import GameSystem, SystemContext
+from game.systems.pathfinding import invalidate_blocked_cache
 
 
 def _building_type_str(building_type: object) -> str:
@@ -114,6 +117,7 @@ class NeutralBuildingSystem(GameSystem):
         self._spawn_timer = 0.0
         self.spawn_interval_sec = 6.0
         self.rng = get_rng("neutral_buildings")
+        self._pending_plot = None  # Chosen but not published; no reroll on actor no-space.
 
     def _castle_center_tile(self, castle) -> tuple[int, int]:
         gx = getattr(castle, "grid_x", 0)
@@ -134,6 +138,14 @@ class NeutralBuildingSystem(GameSystem):
     ) -> tuple[int, int] | None:
         cx, cy = self._castle_center_tile(castle)
         w, h = size
+
+        if self._pending_plot is not None:
+            _, gx, gy = self._pending_plot
+            if (self.world.is_buildable(gx, gy, w, h)
+                    and not _overlaps_any(buildings, gx, gy, w, h)
+                    and not _violates_auto_spawn_gap(buildings, gx, gy, w, h, pending=pending_same_tick)):
+                return gx, gy
+            self._pending_plot = None  # New geometry invalidated the uncommitted choice.
 
         for r in range(int(min_r), int(max_r) + 1):
             candidates = _ring_positions(cx, cy, r)
@@ -174,12 +186,53 @@ class NeutralBuildingSystem(GameSystem):
                 return b
         return None
 
+    def _spawn_builder(self, castle, plot, buildings, peasants):
+        """Create an exterior worker only after a legal spawn can commit."""
+        from game.systems.navigation import resolve_spawn_position, commit_spawn_position
+        legacy = (float(castle.center_x), float(castle.center_y))
+        point = resolve_spawn_position(
+            self.world, buildings, castle, legacy, stable_key="BuilderPeasant",
+        )
+        if point is None:
+            return None  # The unstaffed plot is retried by the normal pending loop.
+        builder = BuilderPeasant.spawn_from_castle(castle=castle, target_building=plot)
+        commit_spawn_position(builder, castle, point, legacy)
+        peasants.append(builder)
+        return builder
+
     def update(self, ctx: SystemContext, dt: float) -> None:
         """Protocol update hook for neutral building simulation."""
         castle = self._find_castle(ctx.buildings)
-        self.tick(dt, ctx.buildings, ctx.heroes, getattr(ctx, "peasants", []), castle)
+        self.tick(dt, ctx.buildings, ctx.heroes, getattr(ctx, "peasants", []), castle,
+                  placement_context=ctx)
 
-    def tick(self, dt: float, buildings: list, heroes: list, peasants: list, castle) -> None:
+    def _publish_plot(self, kind, spot, buildings, heroes, peasants, castle, placement_context, max_builders):
+        from game.sim.relocation import plan_placement_relocations, relocate_entity
+        if placement_context is None:
+            # Standalone compatibility: only the explicitly supplied positioned
+            # rosters exist here. The engine and protocol always pass full context.
+            placement_context = SimpleNamespace(
+                world=self.world, buildings=buildings,
+                heroes=[h for h in heroes or [] if hasattr(h, "x") and hasattr(h, "y")],
+                peasants=[p for p in peasants or [] if hasattr(p, "x") and hasattr(p, "y")],
+            )
+        width, height = BUILDING_SIZES[kind]
+        self._pending_plot = (kind, *spot)
+        moves = plan_placement_relocations(placement_context, (*spot, width, height))
+        if moves is None:
+            return None  # Retry the same choice on the existing six-second cadence.
+        plot = {"house": House, "food_stand": FoodStand, "farm": Farm}[kind](*spot, is_constructed=False)
+        buildings.append(plot)
+        invalidate_blocked_cache()
+        for actor, point in moves:
+            relocate_entity(actor, point)
+        self._pending_plot = None
+        if peasants is not None and sum(isinstance(p, BuilderPeasant) for p in peasants) < max_builders:
+            self._spawn_builder(castle, plot, buildings, peasants)
+        return plot
+
+    def tick(self, dt: float, buildings: list, heroes: list, peasants: list, castle,
+             *, placement_context=None) -> None:
         # Tick tax generation for existing neutral buildings
         for b in buildings:
             if getattr(b, "is_neutral", False) and hasattr(b, "update"):
@@ -231,9 +284,10 @@ class NeutralBuildingSystem(GameSystem):
                     break
                 if id(plot) in active_builders_by_plot_id:
                     continue
-                peasants.append(BuilderPeasant.spawn_from_castle(castle=castle, target_building=plot))
-                active_builders.append(peasants[-1])
-                active_builders_by_plot_id.add(id(plot))
+                builder = self._spawn_builder(castle, plot, buildings, peasants)
+                if builder is not None:
+                    active_builders.append(builder)
+                    active_builders_by_plot_id.add(id(plot))
 
         hero_count = len([h for h in (heroes or []) if getattr(h, "is_alive", False)])
         want_houses = max(0, hero_count)
@@ -311,7 +365,9 @@ class NeutralBuildingSystem(GameSystem):
                 return "farm"
             return None
 
-        bt = _pick_next_type()
+        if self._pending_plot is not None and not _needs(self._pending_plot[0]):
+            self._pending_plot = None
+        bt = self._pending_plot[0] if self._pending_plot is not None else _pick_next_type()
         if bt is None:
             return
 
@@ -325,11 +381,7 @@ class NeutralBuildingSystem(GameSystem):
                 shuffle_within_ring=False,  # "as tightly as they can"
             )
             if spot:
-                plot = House(*spot, is_constructed=False)
-                buildings.append(plot)
-                if peasants is not None:
-                    if sum(1 for p in peasants if isinstance(p, BuilderPeasant)) < int(MAX_CONCURRENT_BUILDERS):
-                        peasants.append(BuilderPeasant.spawn_from_castle(castle=castle, target_building=plot))
+                self._publish_plot(bt, spot, buildings, heroes, peasants, castle, placement_context, MAX_CONCURRENT_BUILDERS)
             return
 
         if bt == "food_stand":
@@ -367,11 +419,7 @@ class NeutralBuildingSystem(GameSystem):
                     shuffle_within_ring=True,
                 )
             if spot:
-                plot = FoodStand(*spot, is_constructed=False)
-                buildings.append(plot)
-                if peasants is not None:
-                    if sum(1 for p in peasants if isinstance(p, BuilderPeasant)) < int(MAX_CONCURRENT_BUILDERS):
-                        peasants.append(BuilderPeasant.spawn_from_castle(castle=castle, target_building=plot))
+                self._publish_plot(bt, spot, buildings, heroes, peasants, castle, placement_context, MAX_CONCURRENT_BUILDERS)
             return
 
         if bt == "farm":
@@ -385,11 +433,7 @@ class NeutralBuildingSystem(GameSystem):
                 shuffle_within_ring=True,
             )
             if spot:
-                plot = Farm(*spot, is_constructed=False)
-                buildings.append(plot)
-                if peasants is not None:
-                    if sum(1 for p in peasants if isinstance(p, BuilderPeasant)) < int(MAX_CONCURRENT_BUILDERS):
-                        peasants.append(BuilderPeasant.spawn_from_castle(castle=castle, target_building=plot))
+                self._publish_plot(bt, spot, buildings, heroes, peasants, castle, placement_context, MAX_CONCURRENT_BUILDERS)
             return
 
 

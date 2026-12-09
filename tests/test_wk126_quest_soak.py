@@ -53,7 +53,7 @@ ALSO HERE:
       ``scene.entities`` to baseline (the tests/test_wk123_scene_entity_leak.py
       pattern; skips cleanly without an offscreen Panda3D pipe).
   (e) WK67 digest backstop — the pinned digest constant in
-      tests/test_wk67_ai_boundary.py must still be the golden b73961… value
+      tests/test_wk67_ai_boundary.py must still be the validated41502108… value
       (anti-re-baseline guard; the digest itself is asserted by that test).
 """
 
@@ -79,7 +79,10 @@ os.environ.setdefault("DETERMINISTIC_SIM", "1")
 
 from config import QUEST_DECLINE_COOLDOWN_MS, SIM_TICK_HZ, TAX_RATE, TILE_SIZE
 
-_SOAK_SEED = 20260610
+# Canonical full-suite children historically used config.SIM_SEED=3. The old
+# nominal seed 20260610 (and decline+1) was overwritten by SimEngine construction.
+# Pin the observed canonical world, not whichever seed another module exports.
+_SOAK_SEED = 3
 _MAIN_MINUTES = 15                 # main soak length (a + c) — breaks early
                                    # once all four quests complete
 _DECLINE_MAX_MINUTES = 20          # hard cap for the decline run
@@ -465,7 +468,7 @@ def _run_decline_soak(seed: int) -> dict:
     pygame.init()
     brain = LLMBrain("mock")  # seeded MockProvider: reward < 50g -> DECLINE
     try:
-        engine, castle, posts = _build_engine(seed + 1, llm_brain=brain)
+        engine, castle, posts = _build_engine(seed, llm_brain=brain)
         sim = engine.sim
         cx, cy = float(castle.center_x), float(castle.center_y)
 
@@ -535,6 +538,11 @@ def _spawn(scenario: str) -> dict:
     env["SDL_VIDEODRIVER"] = "dummy"
     env["SDL_AUDIODRIVER"] = "dummy"
     env["DETERMINISTIC_SIM"] = "1"
+    # Config/module RNGs bind before _build_engine(), whose constructor resets
+    # the seed. Both canonical scenarios used seed 3; isolate that existing world
+    # from environment writes by other collected test modules.
+    env["SIM_SEED"] = str(_SOAK_SEED)
+    env["PYTHONHASHSEED"] = "0"
     cmd = [sys.executable, os.path.abspath(__file__), scenario, str(_SOAK_SEED)]
     proc = subprocess.run(
         cmd, capture_output=True, text=True, timeout=540, cwd=_REPO_ROOT, env=env,
@@ -760,23 +768,54 @@ def test_quest_giver_marker_no_scene_entity_leak_across_add_remove(ursina_app):
 # ---------------------------------------------------------------------------
 
 def test_wk67_digest_constant_not_rebaselined():
-    """The quest sprint's central constraint: the WK67 AI-decision digest stays
-    byte-identical and is NEVER re-baselined. The digest itself is computed and
-    asserted by tests/test_wk67_ai_boundary.py; this backstop pins the GOLDEN
-    CONSTANT in that file so a silent re-baseline cannot slip through a suite
-    run that happens to match a drifted sim."""
+    """Pin the accepted WK67 value against any silent future rebaseline.
+
+    WK154's user-authorized geometry update was validated by the eight-process
+    canonical replay/task traces; the primary test computes that same value.
+    """
     path = os.path.join(_REPO_ROOT, "tests", "test_wk67_ai_boundary.py")
     with open(path, "r", encoding="utf-8") as fh:
         src = fh.read()
     m = re.search(r'_AI_DECISION_DIGEST\s*=\s*"([0-9a-f]{64})"', src)
     assert m, "could not locate _AI_DECISION_DIGEST in tests/test_wk67_ai_boundary.py"
     assert m.group(1) == (
-        "b73961340cd681e5c5d04d2735fe7e302fc23167433d7f566905597d8d148ded"
+        "41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907"
     ), (
         "the WK67 AI-decision digest golden constant CHANGED — re-baselining is "
         "forbidden (wk126 plan CENTRAL CONSTRAINT); revert and fix the guard "
         "that leaked quest behavior into the digest scenario"
     )
+
+
+@pytest.mark.parametrize("parent_seed", ["3", "999"])
+def test_subprocess_seed_isolated_from_inherited_environment(monkeypatch, parent_seed):
+    """Use fresh config and real session construction, without a long soak."""
+    monkeypatch.setenv("SIM_SEED", parent_seed)
+    monkeypatch.setenv("DETERMINISTIC_SIM", "0")
+    monkeypatch.setenv("PYTHONHASHSEED", "91")
+    run_process = subprocess.run
+
+    def config_probe(command, **kwargs):
+        # Preserve the exact environment passed by _spawn and the real process
+        # boundary; replace only the long quest scenario with session telemetry.
+        assert command[-1] == str(_SOAK_SEED)
+        probe = (
+            "import config,json,os; from game.engine import GameEngine; "
+            "from game.sim.determinism import get_sim_seed; engine=GameEngine(headless=True); "
+            f"print({_JSON_MARKER!r}+json.dumps(dict(config_seed=config.SIM_SEED, "
+            "deterministic=config.DETERMINISTIC_SIM, live_seed=get_sim_seed(), "
+            "hash_seed=os.environ.get('PYTHONHASHSEED'))))"
+        )
+        return run_process([command[0], "-c", probe], **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", config_probe)
+    for scenario, intended_seed in (("main", _SOAK_SEED), ("decline", _SOAK_SEED)):
+        observed = _spawn(scenario)
+        assert observed == {"config_seed": intended_seed, "deterministic": True,
+                            "live_seed": intended_seed, "hash_seed": "0"}
+    assert os.environ["SIM_SEED"] == parent_seed
+    assert os.environ["DETERMINISTIC_SIM"] == "0"
+    assert os.environ["PYTHONHASHSEED"] == "91"
 
 
 # ---------------------------------------------------------------------------

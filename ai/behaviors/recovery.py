@@ -16,6 +16,8 @@ from config import TILE_SIZE
 from game.entities.hero import HeroState
 from game.sim.determinism import get_rng
 
+from ai.behaviors.movement import exterior_destination, repaired_destination_reached
+
 if TYPE_CHECKING:
     from ai.basic_ai import BasicAI
 
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
 def handle_retreating(ai: "BasicAI", hero, view) -> None:
     """Handle retreating state - flee to safety."""
     buildings = view.buildings
+    world = getattr(view, "world", None)
 
     # V1.3 extension: use potion during retreat if available and health is low.
     if hero.health_percent < 0.7 and hero.potions > 0:
@@ -40,10 +43,15 @@ def handle_retreating(ai: "BasicAI", hero, view) -> None:
                 nearest_safe = building
 
     if nearest_safe:
-        if nearest_dist < TILE_SIZE * 2:
+        legacy = (nearest_safe.center_x, nearest_safe.center_y)
+        if nearest_dist < TILE_SIZE * 2 or repaired_destination_reached(
+            hero, world, buildings, nearest_safe, legacy, mode="retreat",
+        ):
             hero.state = HeroState.IDLE
         else:
-            hero.target_position = (nearest_safe.center_x, nearest_safe.center_y)
+            hero.target_position = exterior_destination(
+                hero, world, buildings, nearest_safe, legacy, mode="retreat",
+            )
 
 
 def finalize_deferred_task(ai: "BasicAI", hero, view) -> None:

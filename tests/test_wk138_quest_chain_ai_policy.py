@@ -119,6 +119,7 @@ def _make_game_state(
     castle=None,
 ):
     return {
+        "world": None,
         "buildings": list(buildings),
         "enemies": list(enemies),
         "heroes": [hero],

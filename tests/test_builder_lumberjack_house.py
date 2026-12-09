@@ -76,7 +76,7 @@ def _mk_world() -> MagicMock:
     return world
 
 
-def test_builder_does_not_build_until_house_wood_threshold_met() -> None:
+def test_builder_does_not_build_until_house_wood_threshold_met(unit_sim_frame) -> None:
     world = _mk_world()
     # One eligible tree yields 10, enough for a house.
     world.set_tile(12, 10, int(TileType.TREE))
@@ -90,7 +90,8 @@ def test_builder_does_not_build_until_house_wood_threshold_met() -> None:
 
     # Run until the builder has chopped+harvested once.
     for _ in range(200):
-        bp.update(0.1, gs)
+        with unit_sim_frame(0.1):
+            bp.update(0.1, gs)
         if bp.wood_inventory >= 10:
             break
 
@@ -105,7 +106,8 @@ def test_builder_does_not_build_until_house_wood_threshold_met() -> None:
 
     # Ensure it can actually build after wood is acquired.
     for _ in range(200):
-        bp.update(0.2, gs)
+        with unit_sim_frame(0.2):
+            bp.update(0.2, gs)
         if getattr(plot, "is_constructed", False):
             break
     assert plot.is_constructed is True

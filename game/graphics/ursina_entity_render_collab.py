@@ -12,6 +12,7 @@ from game.graphics.ursina_prefabs import (
     _building_3d_origin_y,
     _footprint_scale_3d,
     _load_prefab_instance,
+    _sync_temple_slope_support,
 )
 from game.graphics.ursina_scene_ignore import mark_scene_ignore
 from game.graphics.ursina_sprite_unlit_shader import sprite_unlit_shader
@@ -216,7 +217,7 @@ class UrsinaEntityRenderCollab:
         _shadows = bool(getattr(config, "URSINA_DIRECTIONAL_SHADOWS", False))
         ent.shader = lit_with_shadows_shader if _shadows else unlit_shader
         ent.double_sided = True
-        ent.render_queue = 1
+        ent.set_bin("opaque", 0)
         ent.collision = False
         try:
             ent.setTransparency(TransparencyAttrib.M_none)
@@ -300,7 +301,8 @@ class UrsinaEntityRenderCollab:
         # scene-graph dirty propagation and bounding-volume invalidation in the
         # cull pass. Same shape for color writes. Building counts run 50-150 in
         # steady state, so this trims ~1.5-2ms / frame off ``_sync_snapshot_buildings``.
-        pos_xyz = (wx, terrain_y + ga, wz)
+        support_lift = _sync_temple_slope_support(ent, wx, wz, terrain_y + ga)
+        pos_xyz = (wx, terrain_y + ga + support_lift, wz)
         if getattr(ent, "_ks_last_position", None) != pos_xyz:
             ent.position = pos_xyz
             ent._ks_last_position = pos_xyz

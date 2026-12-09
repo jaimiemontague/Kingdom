@@ -22,34 +22,295 @@ to avoid a module-load cycle (the shim imports movement lazily too).
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any
 
 from config import TILE_SIZE
 from game.entities.hero import HeroState
 from game.sim.timebase import now_ms as sim_now_ms
-from game.systems.navigation import best_adjacent_tile
+from game.sim.placement import is_legal_point
+from game.systems.navigation import (
+    best_adjacent_tile, invalidate_movement_after_relocation,
+    repair_exterior_destination,
+)
+from game.systems.pathfinding import blocked_tiles_for
 
 from ai.behaviors.view_compat import as_ai_view
+from ai.behaviors.targeting import release_cross_layer_target, same_layer
+
+
+_UNBOUND_ROUTE_TASK = object()
+_EXTERIOR_RETRY_MS = 250  # Same sim-time retry cadence as building exits.
+_AMBIENT_DEFENSE_TASKS = frozenset({"patrol", "explore_frontier", "journey_explore", "visit_poi"})
+
+
+def _active_exterior_actor(actor: Any) -> bool:
+    return bool(getattr(actor, "is_alive", False)) and not any(
+        getattr(actor, flag, False) for flag in ("is_captured", "is_inside_building", "is_inside_castle")
+    )
+
+
+def _reflex_enemy_valid(hero: Any, enemy: Any, view: Any) -> bool:
+    return (getattr(enemy, "enemy_type", None) is not None
+            and _active_exterior_actor(enemy) and same_layer(hero, enemy)
+            and any(candidate is enemy for candidate in view.enemies))
+
+
+def release_invalid_ambient_defense_target(hero: Any, view: Any) -> None:
+    """Resume only the ambient trip interrupted by this reflex's vanished target."""
+    target = getattr(hero, "_ambient_defense_target", None)
+    if target is None:
+        return
+    still_ours = (hero.target is target and hero.state in (HeroState.MOVING, HeroState.FIGHTING)
+                  and _active_exterior_actor(hero))
+    if still_ours and _reflex_enemy_valid(hero, target, view):
+        return
+    resume = getattr(hero, "_ambient_defense_resume", None)
+    hero._ambient_defense_target = None
+    hero._ambient_defense_resume = None
+    if still_ours and resume is not None:
+        if int(getattr(hero, "layer", 0)) == resume[2]:
+            hero.target, hero.target_position = resume[:2]
+        else:
+            # A layer transition must not revive an old surface destination.
+            hero.target, hero.target_position = None, None
+        hero._target_commit_until_ms = 0
+        invalidate_movement_after_relocation(hero)
+        hero.state = HeroState.MOVING if hero.target_position is not None else HeroState.IDLE
+
+
+def _try_ambient_self_defense(ai: Any, hero: Any, view: Any) -> bool:
+    """Interrupt ordinary travel for a local enemy or an ally's actual fight."""
+    if hero.state != HeroState.MOVING or not _active_exterior_actor(hero):
+        return False
+    task = hero.target
+    if not isinstance(task, dict) or task.get("type") not in _AMBIENT_DEFENSE_TASKS:
+        return False
+    # Herald quests share these untagged movement primitives. Protect only the
+    # exact producer task while its published active quest belongs to this hero;
+    # an old assignment must not shield a later unrelated ambient trip.
+    accepted_trip = getattr(hero, "_accepted_quest_trip", None)
+    if accepted_trip is not None:
+        quest_id, quest_task = accepted_trip
+        if task is quest_task and any(
+            getattr(quest, "quest_id", None) == quest_id
+            and getattr(quest, "accepted_by", None) == str(getattr(hero, "hero_id", ""))
+            for quest in view.quests
+        ):
+            return False
+        hero._accepted_quest_trip = None
+    # POI travel also carries player quest-chain/rescue commitments. These are
+    # not discretionary scouting, even though they share a movement primitive.
+    if any(key.startswith(("quest", "bounty", "rescue")) for key in task):
+        return False
+    nearby = [enemy for enemy in view.enemies
+              if getattr(enemy, "enemy_type", None) is not None
+              and _active_exterior_actor(enemy) and same_layer(hero, enemy)
+              and hero.distance_to(enemy.x, enemy.y) <= TILE_SIZE * 2.5]
+    target = min(nearby, key=lambda e: hero.distance_to(e.x, e.y), default=None)
+    reason = "nearby enemy during ambient travel"
+    if target is None:
+        allies = [ally for ally in view.heroes
+                  if ally is not hero and _active_exterior_actor(ally)
+                  and ally.state == HeroState.FIGHTING and same_layer(hero, ally)
+                  and hero.distance_to(ally.x, ally.y) <= TILE_SIZE * 6
+                  and _reflex_enemy_valid(hero, getattr(ally, "target", None), view)
+                  and ally.distance_to(ally.target.x, ally.target.y) <= ally.attack_range]
+        ally = min(allies, key=lambda a: hero.distance_to(a.x, a.y), default=None)
+        if ally is None:
+            return False
+        target = ally.target
+        reason = "nearby ally in active combat"
+    # Reuse the combat commitment/transition; only CombatSystem applies hits.
+    from ai.behaviors.defense import engage
+    hero._ambient_defense_resume = (task, hero.target_position, int(getattr(hero, "layer", 0)))
+    hero._ambient_defense_target = target
+    in_range = hero.distance_to(target.x, target.y) <= hero.attack_range
+    engage(hero, target, int(sim_now_ms()), set_fighting=in_range, set_position=not in_range)
+    ai.set_intent(hero, "engaging_enemy")
+    ai.record_decision(hero, action="engage_enemy", reason=reason, intent="engaging_enemy",
+                       source="system", inputs_summary={"enemy_id": getattr(target, "entity_id", "")})
+    return True
+
+
+@dataclass
+class _ExteriorRoute:
+    building: Any
+    legacy: tuple
+    point: tuple | None
+    blocked: Any
+    world_token: Any
+    layer: int
+    mode: str
+    next_retry_ms: int
+    task: Any
+    task_snapshot: dict | None
+
+
+def _world_token(world: Any) -> Any:
+    # WorldView is rebuilt every tick; its public visibility grid is stable.
+    return getattr(world, "visibility", world)
+
+
+def _clear_exterior_route(hero: Any) -> None:
+    if getattr(hero, "_ai_exterior_route", None) is not None:
+        hero._ai_exterior_route = None
+
+
+def _surface_route_active(hero: Any, world: Any, buildings: Any, route: _ExteriorRoute) -> bool:
+    return (
+        world is not None and route.world_token is _world_token(world)
+        and getattr(hero, "layer", 0) == route.layer == 0
+        and not any(getattr(hero, name, False) for name in (
+            "is_captured", "is_inside_building", "is_inside_castle",
+        ))
+        and any(building is route.building for building in buildings)
+        and getattr(route.building, "hp", 1) > 0
+        and hero.target_position == route.point
+    )
+
+
+def exterior_destination(hero: Any, world: Any, buildings: Any, building: Any,
+                         legacy: tuple, *, mode: str) -> tuple | None:
+    """Resolve only illegal exterior goals; cache repairs and bounded retries."""
+    if world is None or getattr(hero, "layer", 0) != 0:
+        _clear_exterior_route(hero)
+        return legacy
+    if any(getattr(hero, name, False) for name in (
+        "is_captured", "is_inside_building", "is_inside_castle",
+    )):
+        _clear_exterior_route(hero)
+        return None
+    blocked = blocked_tiles_for(buildings)
+    if is_legal_point(world, blocked, legacy):
+        _clear_exterior_route(hero)
+        return legacy  # Preserve exact legal pixels and every existing path field.
+    route = getattr(hero, "_ai_exterior_route", None)
+    now = int(sim_now_ms())
+    same_route = (
+        route is not None and route.building is building and route.legacy == legacy
+        and route.mode == mode and _surface_route_active(hero, world, buildings, route)
+    )
+    if same_route and mode != "approach":
+        # Defense republishes its equivalent task dict on every priority pass.
+        route.task = getattr(hero, "target", None)
+        route.task_snapshot = dict(route.task) if isinstance(route.task, dict) else None
+    if same_route and route.blocked is blocked:
+        if (route.point is not None and is_legal_point(world, blocked, route.point)
+                and (not getattr(hero, "_path_failed", False) or now < route.next_retry_ms)):
+            return route.point
+        if route.point is None and now < route.next_retry_ms:
+            return None
+    point = repair_exterior_destination(world, buildings, building, legacy, hero.x, hero.y)
+    if hero.target_position != point or (point is None and getattr(hero, "path", None)):
+        invalidate_movement_after_relocation(hero)
+    target = getattr(hero, "target", None)
+    task = route.task if same_route else (_UNBOUND_ROUTE_TASK if mode == "approach" else target)
+    snapshot = route.task_snapshot if same_route else (dict(target) if isinstance(target, dict) else None)
+    hero._ai_exterior_route = _ExteriorRoute(
+        building, legacy, point, blocked, _world_token(world), getattr(hero, "layer", 0),
+        mode, now + _EXTERIOR_RETRY_MS, task, snapshot,
+    )
+    return point
+
+
+def repaired_destination_reached(hero: Any, world: Any, buildings: Any,
+                                 building: Any, legacy: tuple, *, mode: str) -> bool:
+    """Extend arrival only to the verified repair for this selected building."""
+    route = getattr(hero, "_ai_exterior_route", None)
+    if (route is None or route.building is not building or route.legacy != legacy
+            or route.mode != mode or route.point is None or route.point == legacy
+            or not _surface_route_active(hero, world, buildings, route)):
+        return False
+    blocked = blocked_tiles_for(buildings)
+    if (not is_legal_point(world, blocked, route.point)
+            or not is_legal_point(world, blocked, (hero.x, hero.y))):
+        return False
+    return hero.distance_to(*route.point) <= TILE_SIZE * 1.5
+
+
+def _published_route_task_matches(hero: Any, route: _ExteriorRoute) -> bool:
+    """Bind after route_to_building's callers publish their task dictionary."""
+    target = getattr(hero, "target", None)
+    if route.task is _UNBOUND_ROUTE_TASK:
+        if not isinstance(target, dict):
+            return False
+        refs = [target[key] for key in (
+            "building", "inn", "marketplace", "blacksmith", "shop_building", "food_stand", "target_ref",
+        ) if target.get(key) is not None]
+        if refs:
+            if not any(ref is route.building for ref in refs):
+                return False
+        elif target.get("type") == "going_home":
+            if getattr(hero, "home_building", None) is not route.building:
+                return False
+        elif target.get("type") == "patrol":
+            # Ambient building visits publish a generic patrol task; its selected
+            # building remains in ambient memory. An unrelated patrol cannot bind.
+            from ai.behaviors.daily_life import get_ambient_memory
+            if get_ambient_memory(hero).get("active_target_ref") is not route.building:
+                return False
+        else:
+            return False
+        route.task = target
+        route.task_snapshot = dict(target)
+    if target is not route.task:
+        return False
+    snapshot = route.task_snapshot
+    if snapshot is None:
+        return True
+    # References must stay identical even when a replacement object compares equal.
+    return target.keys() == snapshot.keys() and all(
+        target[key] is value or (
+            isinstance(value, (str, int, float, bool, type(None))) and target[key] == value
+        )
+        for key, value in snapshot.items()
+    )
+
+
+def _resume_exterior_route(hero: Any, view: Any) -> bool:
+    """Retry a failed goal without completing or replacing its original task."""
+    route = getattr(hero, "_ai_exterior_route", None)
+    if route is None:
+        return False
+    if (not _surface_route_active(hero, view.world, view.buildings, route)
+            or not _published_route_task_matches(hero, route)):
+        _clear_exterior_route(hero)
+        return False
+    point = exterior_destination(
+        hero, view.world, view.buildings, route.building, route.legacy, mode=route.mode,
+    )
+    hero.target_position = point
+    return point is None
 
 
 def route_to_building(hero: Any, world: Any, buildings: Any, building: Any) -> None:
     """Point ``hero.target_position`` at the best reachable tile beside ``building``.
 
-    Reproduces the canonical "route hero to a building" block byte-for-byte:
-    prefer the center of the nearest reachable adjacent tile, falling back to the
-    building center when no adjacent tile is available (or ``world`` is missing).
+    Preserve successful adjacent selection. A failed exterior query retries
+    without falling back to a blocked building center. World-less fixtures
+    retain their original center destination.
     Does NOT set ``hero.state`` or ``hero.target`` -- callers keep that.
     """
     if world:
         adj = best_adjacent_tile(world, buildings, building, hero.x, hero.y)
         if adj:
+            _clear_exterior_route(hero)
             hero.target_position = (
                 adj[0] * TILE_SIZE + TILE_SIZE / 2,
                 adj[1] * TILE_SIZE + TILE_SIZE / 2,
             )
         else:
-            hero.target_position = (building.center_x, building.center_y)
+            hero.target_position = exterior_destination(
+                hero, world, buildings, building,
+                (building.center_x, building.center_y), mode="approach",
+            )
+            route = getattr(hero, "_ai_exterior_route", None)
+            if route is not None:
+                route.task = _UNBOUND_ROUTE_TASK
+                route.task_snapshot = None
     else:
+        _clear_exterior_route(hero)
         hero.target_position = (building.center_x, building.center_y)
 
 
@@ -62,6 +323,13 @@ def handle_moving(ai: Any, hero: Any, view: Any) -> None:
 
     view = as_ai_view(view)
     buildings = view.buildings
+    if release_cross_layer_target(hero):
+        ai.refresh_intent(hero, view)
+        return
+    if _try_ambient_self_defense(ai, hero, view):
+        return
+    if _resume_exterior_route(hero, view):
+        return
     bounty_pursuit._seed_direct_prompt_explore_bearing(hero)
 
     # Bounty pursuit: claim/abandon logic while walking.
@@ -75,7 +343,7 @@ def handle_moving(ai: Any, hero: Any, view: Any) -> None:
             return
 
         # Abandon invalid or already-claimed bounties.
-        if getattr(bounty, "claimed", False) or (hasattr(bounty, "is_valid") and not bounty.is_valid(buildings)):
+        if getattr(bounty, "claimed", False) or (hasattr(bounty, "is_valid") and not bounty.is_valid(buildings, view.enemies)):
             if hasattr(bounty, "unassign") and getattr(bounty, "assigned_to", None) == hero.name:
                 bounty.unassign()
             hero.target = None

@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "created_at": "2026-07-10T15:38:55.079Z",
+  "updated_at": "2026-07-10T15:38:55.865Z",
+  "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+  "round_id": "r1_repro_fix_balance_qa",
+  "runtime": "local",
+  "mode": "assist",
+  "required_model": "composer-2.5",
+  "pm_hub_path": "C:\\Users\\Jaimie Montague\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\agent_logs\\agent_01_ExecutiveProducer_PM.json",
+  "cwd": "C:\\Users\\Jaimie Montague\\OneDrive\\Documents\\Kingdom",
+  "dry_run": false,
+  "waves": [
+    {
+      "id": "selected",
+      "parallel": true,
+      "status": "error",
+      "agents": [
+        {
+          "agent_id": "12",
+          "status": "error",
+          "model": "composer-2.5",
+          "completion_token": "77dbd6f4-1011-41a7-961e-495a70509bfc",
+          "started_at": "2026-07-10T15:38:55.091Z",
+          "error": "[plan_required] Cloud Agent is not available for free users. Please upgrade to Pro.",
+          "finished_at": "2026-07-10T15:38:55.862Z"
+        }
+      ]
+    }
+  ],
+  "stops": [
+    "human gate declared in PM hub: manual_playtest",
+    "human gate declared in PM hub: visual_approval",
+    "human gate declared in PM hub: version_bump",
+    "human gate declared in PM hub: commit",
+    "human gate declared in PM hub: push",
+    "Agent 12 prompt mentions a human gate",
+    "Stopped after selected: Agent 12 status=error"
+  ]
+}

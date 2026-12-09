@@ -227,9 +227,9 @@ def test_story_chain_click_launches_live_chain_and_keeps_modal_open():
             if chain.chain_type == "blackbanners_toll"
         ]
         assert len(chains) == 1
-        assert chains[0].status == "active"
+        assert chains[0].status == "offered"
         assert qcp.visible is True
-        assert qcp.feedback == "Blackbanner started."
+        assert qcp.feedback == "Blackbanner offered. Waiting for a healthy hero."
         snapshots = engine.sim.quest_chain_system.get_active_chain_snapshots()
         assert any(snapshot.chain_type == "blackbanners_toll" for snapshot in snapshots)
     finally:

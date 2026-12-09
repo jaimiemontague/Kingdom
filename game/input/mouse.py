@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import pygame
 
-from config import ZOOM_STEP
+from config import BOUNTY_REWARD_LOW, ZOOM_STEP
 from game.ui.micro_view_manager import ViewMode
 
 if TYPE_CHECKING:
@@ -82,15 +82,20 @@ def handle_mousedown(ih: "InputHandler", event):
 
     if event.button == 1:  # Left click
         # UI clicks should consume input before world selection.
+        ui_pos = event.pos
+        if ih.pending_bounty_reward is not None and getattr(c, "_ursina_viewer", False):
+            # The 3D map event carries projected simulation coordinates. While
+            # placing, test panels against their actual pixels before committing.
+            ui_pos = c.input_manager.get_mouse_pos()
         action = None
         try:
             gs = c.get_game_state()
             if hasattr(c.hud, "handle_sidebar_split_pointer_down"):
                 down_fn = c.hud.handle_sidebar_split_pointer_down
-                if down_fn(event.pos, gs) is True:
+                if down_fn(ui_pos, gs) is True:
                     return
             if hasattr(c.hud, "handle_click"):
-                action = c.hud.handle_click(event.pos, gs)
+                action = c.hud.handle_click(ui_pos, gs)
                 if action == "quit":
                     c.running = False
                     return
@@ -120,7 +125,7 @@ def handle_mousedown(ih: "InputHandler", event):
                     return
                 if action == "sidebar_split_drag":
                     return
-                if action in ("chat_band_close", "chat_band_open"):
+                if action in ("chat_band_close", "chat_band_open", "chat_panel_click", "placement_hint_click"):
                     return
                 # WK135: inventory window — modal click consumed / open request.
                 if action == "inventory_click":
@@ -183,7 +188,7 @@ def handle_mousedown(ih: "InputHandler", event):
                     c.try_hire_hero()
                     return
                 if action == "place_bounty":
-                    c.place_bounty()
+                    ih.arm_bounty_placement(BOUNTY_REWARD_LOW)
                     return
                 if action == "place_goto_flag":
                     c.place_goto_flag()
@@ -206,7 +211,7 @@ def handle_mousedown(ih: "InputHandler", event):
         try:
             display_mode = str(getattr(c, "display_mode", "windowed") or "windowed").strip().lower()
             if (not action) and display_mode in ("borderless", "fullscreen"):
-                x, y = int(event.pos[0]), int(event.pos[1])
+                x, y = int(ui_pos[0]), int(ui_pos[1])
                 if y <= 40:
                     quit_rect = getattr(c.hud, "quit_rect", None)
                     if not (quit_rect and quit_rect.collidepoint((x, y))):
@@ -218,14 +223,14 @@ def handle_mousedown(ih: "InputHandler", event):
         # Debug panel close/consume
         try:
             if getattr(c.debug_panel, "visible", False) and hasattr(c.debug_panel, "handle_click"):
-                if c.debug_panel.handle_click(event.pos):
+                if c.debug_panel.handle_click(ui_pos):
                     return
         except Exception:
             pass
 
         # Perf overlay close/consume
         try:
-            if c.show_perf and hasattr(c, "_perf_close_rect") and c._perf_close_rect and c._perf_close_rect.collidepoint(event.pos):
+            if c.show_perf and hasattr(c, "_perf_close_rect") and c._perf_close_rect and c._perf_close_rect.collidepoint(ui_pos):
                 c.show_perf = False
                 return
         except Exception:
@@ -233,7 +238,7 @@ def handle_mousedown(ih: "InputHandler", event):
 
         # Check if clicking on building list panel first (if visible)
         if c.building_list_panel.visible:
-            result = c.building_list_panel.handle_click(event.pos, c.economy, c.buildings)
+            result = c.building_list_panel.handle_click(ui_pos, c.economy, c.buildings)
             if result:  # Building type string
                 ih.select_building_for_placement(result)
                 return
@@ -243,7 +248,7 @@ def handle_mousedown(ih: "InputHandler", event):
 
         # Check if clicking on build catalog panel (castle-driven)
         if c.build_catalog_panel.visible:
-            building_type = c.build_catalog_panel.handle_click(event.pos, c.economy, c.buildings)
+            building_type = c.build_catalog_panel.handle_click(ui_pos, c.economy, c.buildings)
             if building_type:
                 ih.select_building_for_placement(building_type)
                 return
@@ -259,7 +264,7 @@ def handle_mousedown(ih: "InputHandler", event):
         if (
             micro_view is not None
             and right_panel_rect is not None
-            and not right_panel_rect.collidepoint(event.pos)
+            and not right_panel_rect.collidepoint(ui_pos)
         ):
             if mode == ViewMode.INTERIOR:
                 if getattr(c, "audio_system", None) is not None:
@@ -274,7 +279,7 @@ def handle_mousedown(ih: "InputHandler", event):
 
         # Check if clicking on building panel
         if c.building_panel.visible:
-            result = c.building_panel.handle_click(event.pos, c.economy, c.get_game_state())
+            result = c.building_panel.handle_click(ui_pos, c.economy, c.get_game_state())
             if isinstance(result, dict) and result.get("type") == "open_build_catalog":
                 # Open build catalog from castle
                 c.build_catalog_panel.open()
@@ -303,6 +308,11 @@ def handle_mousedown(ih: "InputHandler", event):
             elif result:  # Other panel clicks (True)
                 return
 
+        if ih.pending_bounty_reward is not None:
+            if getattr(c.hud, "_left_split_drag_kind", None) is None:
+                if c.place_bounty(screen_pos=event.pos, reward=ih.pending_bounty_reward):
+                    ih.cancel_bounty_placement()
+            return
         if c.building_menu.selected_building:
             # Try to place building
             pos = c.building_menu.get_placement()

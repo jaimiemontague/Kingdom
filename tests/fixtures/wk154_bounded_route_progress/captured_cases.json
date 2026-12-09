@@ -1,0 +1,1448 @@
+{
+  "provenance": "Exact R30 frozen-prefix first local-cap failures; no regenerated seeds or geometry.",
+  "source_sha256": {
+    ".cursor/plans/evidence/wk154_engine/final_r30_finite_health/prefix_seed11.json": "fd356be899956e10b3d267a05ea8e8cd3a60f00dda000427081d655b4b0c2b22",
+    ".cursor/plans/evidence/wk154_engine/final_r30_finite_health/prefix_seed53.json": "576e764a10577ff28f690b158dc39f6bbeba70492455a3d57e63806ccfa6643a"
+  },
+  "cases": [
+    {
+      "case_id": "seed11_e00000037",
+      "enemy_type": "goblin",
+      "effective_cap": 1320,
+      "actor_id": "e00000037",
+      "time_ms": 98702,
+      "start": [
+        4601.256394282474,
+        94.96015998702008
+      ],
+      "goal": [
+        4834.89877785527,
+        3337.518518845408
+      ],
+      "start_tile": [
+        143,
+        2
+      ],
+      "goal_tile": [
+        151,
+        104
+      ],
+      "target_id": "wk137_bp_h1",
+      "actor_layer": 0,
+      "target_layer": 0,
+      "geometry": "2bdffd59e04056d7e0132055b1fe286309ec7dea4046d7b0e5dbc6194a98a8e3"
+    },
+    {
+      "case_id": "seed11_e00000038",
+      "enemy_type": "goblin",
+      "effective_cap": 1320,
+      "actor_id": "e00000038",
+      "time_ms": 98702,
+      "start": [
+        4585.155564640851,
+        94.95458963542319
+      ],
+      "goal": [
+        4834.89877785527,
+        3337.518518845408
+      ],
+      "start_tile": [
+        143,
+        2
+      ],
+      "goal_tile": [
+        151,
+        104
+      ],
+      "target_id": "wk137_bp_h1",
+      "actor_layer": 0,
+      "target_layer": 0,
+      "geometry": "2bdffd59e04056d7e0132055b1fe286309ec7dea4046d7b0e5dbc6194a98a8e3"
+    },
+    {
+      "case_id": "seed53_e00000023",
+      "enemy_type": "spider",
+      "effective_cap": 960,
+      "actor_id": "e00000023",
+      "time_ms": 85136,
+      "start": [
+        3767.680490973021,
+        927.595869908078
+      ],
+      "goal": [
+        3705.9014626357484,
+        3407.653099870662
+      ],
+      "start_tile": [
+        117,
+        28
+      ],
+      "goal_tile": [
+        115,
+        106
+      ],
+      "target_id": "wk137_bp_h5",
+      "actor_layer": 0,
+      "target_layer": 0,
+      "geometry": "83afe120abe1fcb4ed49b0c36d20692c6e0f8d53be0f4fa2866513926ad4a002"
+    },
+    {
+      "case_id": "seed53_e00000024",
+      "enemy_type": "spider",
+      "effective_cap": 960,
+      "actor_id": "e00000024",
+      "time_ms": 85136,
+      "start": [
+        3751.730543124233,
+        927.5977136735537
+      ],
+      "goal": [
+        3705.9014626357484,
+        3407.653099870662
+      ],
+      "start_tile": [
+        117,
+        28
+      ],
+      "goal_tile": [
+        115,
+        106
+      ],
+      "target_id": "wk137_bp_h5",
+      "actor_layer": 0,
+      "target_layer": 0,
+      "geometry": "83afe120abe1fcb4ed49b0c36d20692c6e0f8d53be0f4fa2866513926ad4a002"
+    },
+    {
+      "case_id": "seed53_e00000025",
+      "enemy_type": "spider",
+      "effective_cap": 960,
+      "actor_id": "e00000025",
+      "time_ms": 85136,
+      "start": [
+        3759.705540054049,
+        927.6137351332812
+      ],
+      "goal": [
+        3705.9014626357484,
+        3407.653099870662
+      ],
+      "start_tile": [
+        117,
+        28
+      ],
+      "goal_tile": [
+        115,
+        106
+      ],
+      "target_id": "wk137_bp_h5",
+      "actor_layer": 0,
+      "target_layer": 0,
+      "geometry": "83afe120abe1fcb4ed49b0c36d20692c6e0f8d53be0f4fa2866513926ad4a002"
+    }
+  ],
+  "geometries": {
+    "2bdffd59e04056d7e0132055b1fe286309ec7dea4046d7b0e5dbc6194a98a8e3": {
+      "width": 250,
+      "height": 250,
+      "walkable_zlib_base64": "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",
+      "walkable_sha256": "ca06a9ecb33e794679d5982a68a442696d9ec3f7a9d731efee09ac73805f25d3",
+      "buildings": [
+        {
+          "id": "b00000001",
+          "type": "castle",
+          "grid_x": 124,
+          "grid_y": 124,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 500
+        },
+        {
+          "id": "b00000002",
+          "type": "warrior_guild",
+          "grid_x": 128,
+          "grid_y": 124,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000003",
+          "type": "ranger_guild",
+          "grid_x": 119,
+          "grid_y": 124,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 158
+        },
+        {
+          "id": "b00000004",
+          "type": "marketplace",
+          "grid_x": 124,
+          "grid_y": 128,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000005",
+          "type": "food_stand",
+          "grid_x": 127,
+          "grid_y": 128,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000006",
+          "type": "guardhouse",
+          "grid_x": 124,
+          "grid_y": 131,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 250
+        },
+        {
+          "id": "b00000008",
+          "type": "skeleton_crypt",
+          "grid_x": 221,
+          "grid_y": 188,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 400
+        },
+        {
+          "id": "b00000010",
+          "type": "spider_nest",
+          "grid_x": 152,
+          "grid_y": 47,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 325
+        },
+        {
+          "id": "b00000013",
+          "type": "bandit_camp",
+          "grid_x": 127,
+          "grid_y": 60,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 400
+        },
+        {
+          "id": "b00000015",
+          "type": "wolf_den",
+          "grid_x": 217,
+          "grid_y": 58,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 325
+        },
+        {
+          "id": "b00000017",
+          "type": "goblin_camp",
+          "grid_x": 143,
+          "grid_y": 3,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 325
+        },
+        {
+          "id": "b00000018",
+          "type": "poi_shrine",
+          "grid_x": 128,
+          "grid_y": 112,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000019",
+          "type": "poi_shrine",
+          "grid_x": 135,
+          "grid_y": 115,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000020",
+          "type": "poi_abandoned_camp",
+          "grid_x": 114,
+          "grid_y": 233,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000021",
+          "type": "poi_hermit_hut",
+          "grid_x": 124,
+          "grid_y": 153,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000022",
+          "type": "poi_gravestone",
+          "grid_x": 72,
+          "grid_y": 234,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000023",
+          "type": "poi_gravestone",
+          "grid_x": 118,
+          "grid_y": 151,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000024",
+          "type": "poi_abandoned_camp",
+          "grid_x": 110,
+          "grid_y": 190,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000025",
+          "type": "poi_abandoned_camp",
+          "grid_x": 84,
+          "grid_y": 230,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000026",
+          "type": "poi_gravestone",
+          "grid_x": 148,
+          "grid_y": 233,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000027",
+          "type": "poi_mysterious_well",
+          "grid_x": 172,
+          "grid_y": 234,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000028",
+          "type": "poi_abandoned_camp",
+          "grid_x": 136,
+          "grid_y": 210,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000029",
+          "type": "poi_wizard_tower",
+          "grid_x": 93,
+          "grid_y": 15,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000030",
+          "type": "poi_cave_entrance",
+          "grid_x": 92,
+          "grid_y": 41,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000031",
+          "type": "poi_shrine",
+          "grid_x": 162,
+          "grid_y": 15,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000032",
+          "type": "poi_shrine",
+          "grid_x": 100,
+          "grid_y": 35,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000033",
+          "type": "poi_wizard_tower",
+          "grid_x": 136,
+          "grid_y": 15,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000034",
+          "type": "poi_mysterious_well",
+          "grid_x": 170,
+          "grid_y": 18,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000035",
+          "type": "poi_mine_entrance",
+          "grid_x": 163,
+          "grid_y": 35,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000036",
+          "type": "poi_mysterious_well",
+          "grid_x": 105,
+          "grid_y": 76,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000037",
+          "type": "poi_mysterious_well",
+          "grid_x": 144,
+          "grid_y": 34,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000038",
+          "type": "poi_abandoned_camp",
+          "grid_x": 228,
+          "grid_y": 134,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000039",
+          "type": "poi_gravestone",
+          "grid_x": 234,
+          "grid_y": 145,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000040",
+          "type": "poi_gravestone",
+          "grid_x": 234,
+          "grid_y": 64,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000041",
+          "type": "poi_abandoned_camp",
+          "grid_x": 233,
+          "grid_y": 164,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000042",
+          "type": "poi_gravestone",
+          "grid_x": 155,
+          "grid_y": 141,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000043",
+          "type": "poi_bandit_fortress",
+          "grid_x": 230,
+          "grid_y": 101,
+          "size": [
+            5,
+            5
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000044",
+          "type": "poi_mysterious_well",
+          "grid_x": 189,
+          "grid_y": 121,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000045",
+          "type": "poi_mysterious_well",
+          "grid_x": 234,
+          "grid_y": 112,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000046",
+          "type": "poi_ancient_ruins",
+          "grid_x": 175,
+          "grid_y": 143,
+          "size": [
+            5,
+            5
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000047",
+          "type": "poi_treasure_cache",
+          "grid_x": 200,
+          "grid_y": 33,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000048",
+          "type": "poi_shrine",
+          "grid_x": 64,
+          "grid_y": 175,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000049",
+          "type": "poi_gravestone",
+          "grid_x": 210,
+          "grid_y": 211,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000050",
+          "type": "poi_cave_entrance",
+          "grid_x": 38,
+          "grid_y": 110,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000051",
+          "type": "poi_shrine",
+          "grid_x": 84,
+          "grid_y": 130,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000052",
+          "type": "poi_gravestone",
+          "grid_x": 234,
+          "grid_y": 220,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000053",
+          "type": "poi_gravestone",
+          "grid_x": 39,
+          "grid_y": 135,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000054",
+          "type": "house",
+          "grid_x": 122,
+          "grid_y": 122,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 137
+        },
+        {
+          "id": "b00000055",
+          "type": "food_stand",
+          "grid_x": 127,
+          "grid_y": 131,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000056",
+          "type": "farm",
+          "grid_x": 117,
+          "grid_y": 129,
+          "size": [
+            3,
+            2
+          ],
+          "constructed": true,
+          "hp": 220
+        },
+        {
+          "id": "b00000057",
+          "type": "house",
+          "grid_x": 122,
+          "grid_y": 128,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000058",
+          "type": "house",
+          "grid_x": 124,
+          "grid_y": 122,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000059",
+          "type": "house",
+          "grid_x": 126,
+          "grid_y": 122,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000060",
+          "type": "house",
+          "grid_x": 128,
+          "grid_y": 122,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": false,
+          "hp": 1
+        },
+        {
+          "id": "b00000061",
+          "type": "farm",
+          "grid_x": 117,
+          "grid_y": 132,
+          "size": [
+            3,
+            2
+          ],
+          "constructed": false,
+          "hp": 1
+        }
+      ],
+      "buildings_sha256": "2ab073ae51ada7941fbb88f16de7e56325cefeb280dd3a52c58b64e142744f43"
+    },
+    "83afe120abe1fcb4ed49b0c36d20692c6e0f8d53be0f4fa2866513926ad4a002": {
+      "width": 250,
+      "height": 250,
+      "walkable_zlib_base64": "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",
+      "walkable_sha256": "4c16324ae267d5ba8e089a05e118d0fb635f3c77edace19e592df931eac1048b",
+      "buildings": [
+        {
+          "id": "b00000001",
+          "type": "castle",
+          "grid_x": 124,
+          "grid_y": 124,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 500
+        },
+        {
+          "id": "b00000002",
+          "type": "warrior_guild",
+          "grid_x": 128,
+          "grid_y": 124,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000003",
+          "type": "ranger_guild",
+          "grid_x": 119,
+          "grid_y": 124,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000004",
+          "type": "marketplace",
+          "grid_x": 124,
+          "grid_y": 128,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000005",
+          "type": "food_stand",
+          "grid_x": 127,
+          "grid_y": 128,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000006",
+          "type": "guardhouse",
+          "grid_x": 124,
+          "grid_y": 131,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 250
+        },
+        {
+          "id": "b00000008",
+          "type": "spider_nest",
+          "grid_x": 116,
+          "grid_y": 29,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 325
+        },
+        {
+          "id": "b00000010",
+          "type": "bandit_camp",
+          "grid_x": 100,
+          "grid_y": 149,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 400
+        },
+        {
+          "id": "b00000012",
+          "type": "wolf_den",
+          "grid_x": 60,
+          "grid_y": 6,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 325
+        },
+        {
+          "id": "b00000014",
+          "type": "skeleton_crypt",
+          "grid_x": 107,
+          "grid_y": 114,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 400
+        },
+        {
+          "id": "b00000016",
+          "type": "goblin_camp",
+          "grid_x": 71,
+          "grid_y": 114,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 325
+        },
+        {
+          "id": "b00000017",
+          "type": "poi_shrine",
+          "grid_x": 124,
+          "grid_y": 119,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000018",
+          "type": "poi_treasure_cache",
+          "grid_x": 130,
+          "grid_y": 113,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000019",
+          "type": "poi_mysterious_well",
+          "grid_x": 139,
+          "grid_y": 182,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000020",
+          "type": "poi_gravestone",
+          "grid_x": 71,
+          "grid_y": 234,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000021",
+          "type": "poi_hermit_hut",
+          "grid_x": 125,
+          "grid_y": 194,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000022",
+          "type": "poi_druid_grove",
+          "grid_x": 106,
+          "grid_y": 232,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000023",
+          "type": "poi_gravestone",
+          "grid_x": 123,
+          "grid_y": 234,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000024",
+          "type": "poi_abandoned_camp",
+          "grid_x": 111,
+          "grid_y": 223,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000025",
+          "type": "poi_druid_grove",
+          "grid_x": 85,
+          "grid_y": 232,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000026",
+          "type": "poi_mysterious_well",
+          "grid_x": 100,
+          "grid_y": 234,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000027",
+          "type": "poi_druid_grove",
+          "grid_x": 163,
+          "grid_y": 216,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000028",
+          "type": "poi_treasure_cache",
+          "grid_x": 99,
+          "grid_y": 30,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000029",
+          "type": "poi_treasure_cache",
+          "grid_x": 160,
+          "grid_y": 49,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000030",
+          "type": "poi_mine_entrance",
+          "grid_x": 125,
+          "grid_y": 91,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000031",
+          "type": "poi_cave_entrance",
+          "grid_x": 172,
+          "grid_y": 24,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000032",
+          "type": "poi_cave_entrance",
+          "grid_x": 120,
+          "grid_y": 15,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000033",
+          "type": "poi_mysterious_well",
+          "grid_x": 129,
+          "grid_y": 98,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000034",
+          "type": "poi_mine_entrance",
+          "grid_x": 170,
+          "grid_y": 32,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000035",
+          "type": "poi_mine_entrance",
+          "grid_x": 128,
+          "grid_y": 15,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000036",
+          "type": "poi_wizard_tower",
+          "grid_x": 138,
+          "grid_y": 31,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000037",
+          "type": "poi_ruined_outpost",
+          "grid_x": 232,
+          "grid_y": 126,
+          "size": [
+            3,
+            3
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000038",
+          "type": "poi_abandoned_camp",
+          "grid_x": 181,
+          "grid_y": 128,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000039",
+          "type": "poi_ancient_ruins",
+          "grid_x": 230,
+          "grid_y": 144,
+          "size": [
+            5,
+            5
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000040",
+          "type": "poi_abandoned_camp",
+          "grid_x": 215,
+          "grid_y": 80,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000041",
+          "type": "poi_ancient_ruins",
+          "grid_x": 174,
+          "grid_y": 100,
+          "size": [
+            5,
+            5
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000042",
+          "type": "poi_abandoned_camp",
+          "grid_x": 169,
+          "grid_y": 125,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000043",
+          "type": "poi_gravestone",
+          "grid_x": 211,
+          "grid_y": 110,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000044",
+          "type": "poi_gravestone",
+          "grid_x": 225,
+          "grid_y": 170,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000045",
+          "type": "poi_demon_portal",
+          "grid_x": 233,
+          "grid_y": 118,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000046",
+          "type": "poi_windmill_ruin",
+          "grid_x": 233,
+          "grid_y": 15,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000047",
+          "type": "poi_abandoned_camp",
+          "grid_x": 78,
+          "grid_y": 105,
+          "size": [
+            2,
+            2
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000048",
+          "type": "poi_shrine",
+          "grid_x": 178,
+          "grid_y": 181,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000049",
+          "type": "poi_shrine",
+          "grid_x": 61,
+          "grid_y": 54,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000050",
+          "type": "poi_treasure_cache",
+          "grid_x": 15,
+          "grid_y": 138,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000051",
+          "type": "poi_mysterious_well",
+          "grid_x": 183,
+          "grid_y": 201,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000052",
+          "type": "poi_shrine",
+          "grid_x": 103,
+          "grid_y": 120,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 200
+        },
+        {
+          "id": "b00000053",
+          "type": "house",
+          "grid_x": 122,
+          "grid_y": 122,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000054",
+          "type": "food_stand",
+          "grid_x": 127,
+          "grid_y": 130,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000055",
+          "type": "farm",
+          "grid_x": 117,
+          "grid_y": 132,
+          "size": [
+            3,
+            2
+          ],
+          "constructed": true,
+          "hp": 220
+        },
+        {
+          "id": "b00000056",
+          "type": "house",
+          "grid_x": 122,
+          "grid_y": 128,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        },
+        {
+          "id": "b00000057",
+          "type": "house",
+          "grid_x": 124,
+          "grid_y": 122,
+          "size": [
+            1,
+            1
+          ],
+          "constructed": true,
+          "hp": 180
+        }
+      ],
+      "buildings_sha256": "b243d1716c1398e1560b0d872b5027e3d73bb225087d3118e398493745c48f9c"
+    }
+  }
+}

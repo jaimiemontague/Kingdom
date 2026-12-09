@@ -12,6 +12,8 @@ class GameEventType(str, Enum):
     HERO_ATTACK = "hero_attack"
     RANGED_PROJECTILE = "ranged_projectile"
     ENEMY_KILLED = "enemy_killed"
+    ENEMY_DIED = "enemy_died"
+    ENEMY_ATTACK_LANDED = "enemy_attack_landed"
     HERO_ATTACK_LAIR = "hero_attack_lair"
     LAIR_CLEARED = "lair_cleared"
     CASTLE_DESTROYED = "castle_destroyed"
@@ -20,6 +22,7 @@ class GameEventType(str, Enum):
     BOUNTY_PLACED = "bounty_placed"
     BOUNTY_CLAIMED = "bounty_claimed"
     HERO_LEVEL_UP = "hero_level_up"
+    HERO_DIED = "hero_died"
     # WK124-T4a: cleric heals a wounded allied hero (sim emits; VFX/audio consume).
     HERO_HEAL = "hero_heal"
     HERO_ENTERED_BUILDING = "hero_entered_building"

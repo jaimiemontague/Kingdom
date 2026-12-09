@@ -54,14 +54,14 @@ class PinAlertWatcher:
             return
         self._pin.low_health_alerted_ms = now_ms
         name = self._pin.pinned_name or "Hero"
-        self._fire(f"⚠ {name} is low health! ({int(health_pct * 100)}%)", (255, 80, 80))
+        self._fire(f"Alert: {name} is low health! ({int(health_pct * 100)}%)", (255, 80, 80))
 
     def _on_level_up(self, event: dict) -> None:
         if not self._matches(event):
             return
         name = event.get("hero_name") or self._pin.pinned_name or "Hero"
         level = event.get("new_level", "?")
-        self._fire(f"⭐ {name} reached Level {level}!", (255, 220, 50))
+        self._fire(f"{name} reached Level {level}!", (255, 220, 50))
 
     def _on_entered_building(self, event: dict) -> None:
         if not self._matches(event):
@@ -71,14 +71,14 @@ class PinAlertWatcher:
         if "inn" not in bt and "tavern" not in bt:
             return
         name = self._pin.pinned_name or "Hero"
-        self._fire(f"🍺 {name} checked into the inn.", (150, 200, 255))
+        self._fire(f"{name} checked into the inn.", (150, 200, 255))
 
     def _on_bounty_claimed(self, event: dict) -> None:
         if not self._matches(event):
             return
         name = self._pin.pinned_name or event.get("hero") or "Hero"
         reward = int(event.get("reward", 0))
-        self._fire(f"✓ {name} claimed a bounty! (+{reward}g)", (100, 255, 150))
+        self._fire(f"{name} claimed a bounty! (+{reward}g)", (100, 255, 150))
 
     def _matches(self, event: dict) -> bool:
         """True if the event concerns the currently pinned hero."""

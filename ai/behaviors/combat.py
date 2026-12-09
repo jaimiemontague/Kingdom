@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ai.behaviors.targeting import release_cross_layer_target
 from config import TILE_SIZE
 from game.entities.hero import HeroState
 from game.systems.navigation import best_adjacent_tile
@@ -22,6 +23,9 @@ if TYPE_CHECKING:
 
 def handle_fighting(ai: "BasicAI", hero, view) -> None:
     """Handle fighting state."""
+    if release_cross_layer_target(hero):
+        ai.refresh_intent(hero, view)
+        return
     # V1.3 extension: prefer using potions before health gets too low.
     if hero.health_percent < 0.6 and hero.potions > 0:
         hero.use_potion()

@@ -139,7 +139,9 @@ class HUDLayoutManager:
         memorial = pygame.Rect(recall.right + gutter, btn_y, MEMORIAL_BTN_W, btn_h)
 
         cmd_x = memorial.right + gutter
-        cmd_w = max(0, speed_rect.left - cmd_x - gutter)
+        # Speed controls sit above this row; reserving their horizontal space
+        # here squeezed every command to ~35px in a 1024px window.
+        cmd_w = max(0, screen_w - margin - cmd_x)
         command = pygame.Rect(cmd_x, btn_y, cmd_w, btn_h)
 
         return HUDLayout(

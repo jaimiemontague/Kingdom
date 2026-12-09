@@ -77,7 +77,7 @@ def bounty_commitment_active(hero: Any, view: Any, *, now_ms: int | None = None)
     buildings = list(view.buildings or [])
     if getattr(bounty, "claimed", False):
         return False
-    if hasattr(bounty, "is_valid") and not bounty.is_valid(buildings):
+    if hasattr(bounty, "is_valid") and not bounty.is_valid(buildings, view.enemies):
         return False
     return True
 
@@ -153,7 +153,7 @@ def maybe_take_bounty(ai: Any, hero: Any, view: Any) -> bool:
             hero.name, now_ms, ai.bounty_assign_ttl_ms
         ):
             continue
-        if hasattr(bounty, "is_valid") and not bounty.is_valid(buildings):
+        if hasattr(bounty, "is_valid") and not bounty.is_valid(buildings, enemies):
             continue
 
         world = view.world

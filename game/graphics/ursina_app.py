@@ -261,6 +261,9 @@ class UrsinaApp:
             self.engine.ai_controller = ai_controller_factory()
 
         self.renderer = UrsinaRenderer(self.engine.world)
+        bind_numbers = getattr(self.engine, "bind_combat_numbers_callback", None)
+        if callable(bind_numbers):
+            bind_numbers(self.renderer.set_combat_numbers_enabled)
 
         # WK30 debug: optional deterministic layout for prefab-fit iteration.
         if os.environ.get("KINGDOM_URSINA_PREFAB_TEST_LAYOUT") == "1":

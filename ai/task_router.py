@@ -8,7 +8,8 @@ behavior-affecting enhancement (it would shift the WK67 digest) and is intention
 done here — see the WK120 plan §0."""
 from __future__ import annotations
 
-from ai.behaviors import bounty_pursuit, quest_offer
+from ai.behaviors import bounty_pursuit, movement, quest_offer
+from ai.behaviors.targeting import release_cross_layer_target
 from ai.behaviors.view_compat import as_ai_view, view_to_legacy_context
 from ai.context_builder import ContextBuilder
 from ai.prompt_templates import get_fallback_decision
@@ -35,6 +36,11 @@ def update_hero(ai, hero, dt: float, view) -> None:
     # WK67 Move 5: the sim drives this with an AiGameView. A few callers/tests
     # may still pass the legacy game_state dict; normalize to the view surface.
     view = as_ai_view(view)
+    movement.release_invalid_ambient_defense_target(hero, view)
+    # Defense can return before state dispatch, so invalidate impossible live
+    # pursuits before any priority/commitment gate or intent derivation.
+    if not getattr(hero, "is_captured", False) and hero.state != HeroState.CAPTURED:
+        release_cross_layer_target(hero)
     # Keep intent non-empty even if we make no decision this tick.
     ai.refresh_intent(hero, view)
     expire_direct_prompt_commit_if_timed_out(hero)

@@ -156,7 +156,13 @@ def _run_deterministic_digest() -> dict:
 _EXPECTED_DIGEST = {
     "gold": 2101,
     "n_heroes": 0,
-    "n_enemies": 13,
+    # WK152 W0-B-OPENING: approved 75s lair dormancy leaves only the ambient
+    # spawner's skeleton archer in this 10.2s default-behavior snapshot. QA's
+    # three-process causal probe reproduced the complete old 13-enemy pin with
+    # legacy timing, and this new result twice with the approved envelope:
+    # .cursor/plans/evidence/wk152_integration/probe_wk65_opening.json
+    # PM authorized only enemy count/type/HP expectation changes; WK67 is intact.
+    "n_enemies": 1,
     # WK132: 43 -> 48. POIs live in engine.buildings; the WK132 POIs round-out
     # added 5 types to the zone palettes and +1 POI budget per zone, so seed-3
     # worldgen now places 5 more POIs. Every other pinned value (gold, enemy
@@ -164,15 +170,8 @@ _EXPECTED_DIGEST = {
     "n_buildings": 48,
     "n_peasants": 1,
     "sim_now_ms": 10200,
-    "enemy_type_counts": {
-        "bandit": 2,
-        "goblin": 3,
-        "skeleton": 1,
-        "skeleton_archer": 2,
-        "spider": 3,
-        "wolf": 2,
-    },
-    "enemy_hp": [18, 18, 18, 30, 30, 40, 40, 40, 40, 40, 42, 42, 55],
+    "enemy_type_counts": {"skeleton_archer": 1},
+    "enemy_hp": [40],
 }
 
 

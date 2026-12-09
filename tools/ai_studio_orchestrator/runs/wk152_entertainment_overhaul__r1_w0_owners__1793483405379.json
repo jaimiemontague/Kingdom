@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0",
+  "created_at": "2026-10-31T21:50:05.378Z",
+  "updated_at": "2026-10-31T21:50:05.382Z",
+  "sprint_id": "wk152_entertainment_overhaul",
+  "round_id": "r1_w0_owners",
+  "runtime": "local",
+  "mode": "assist",
+  "required_model": "composer-2.5",
+  "pm_hub_path": "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\agent_logs\\agent_01_ExecutiveProducer_PM.json",
+  "cwd": "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+  "dry_run": true,
+  "waves": [
+    {
+      "id": "wave_1",
+      "parallel": true,
+      "status": "dry_run",
+      "agents": [
+        {
+          "agent_id": "03",
+          "status": "dry_run",
+          "model": "composer-2.5"
+        },
+        {
+          "agent_id": "05",
+          "status": "dry_run",
+          "model": "composer-2.5"
+        },
+        {
+          "agent_id": "09",
+          "status": "dry_run",
+          "model": "composer-2.5"
+        }
+      ]
+    },
+    {
+      "id": "wave_2",
+      "parallel": true,
+      "status": "dry_run",
+      "agents": [
+        {
+          "agent_id": "08",
+          "status": "dry_run",
+          "model": "composer-2.5"
+        },
+        {
+          "agent_id": "14",
+          "status": "dry_run",
+          "model": "composer-2.5"
+        }
+      ]
+    },
+    {
+      "id": "wave_3",
+      "parallel": false,
+      "status": "dry_run",
+      "agents": [
+        {
+          "agent_id": "11",
+          "status": "dry_run",
+          "model": "composer-2.5"
+        },
+        {
+          "agent_id": "12",
+          "status": "dry_run",
+          "model": "composer-2.5"
+        }
+      ]
+    }
+  ],
+  "stops": [
+    "Agent 03 prompt mentions a human gate",
+    "Agent 05 prompt mentions a human gate",
+    "Agent 09 prompt mentions a human gate",
+    "Agent 08 prompt mentions a human gate",
+    "Agent 14 prompt mentions a human gate",
+    "Agent 11 prompt mentions a human gate",
+    "Agent 12 prompt mentions a human gate",
+    "Agent 03 prompt references non-owned path: assets/manifests",
+    "Agent 05 prompt references non-owned path: assets/manifests",
+    "Agent 09 prompt references non-owned path: assets/manifests",
+    "Agent 09 prompt references non-owned path: tests/test_wk67_ai_boundary.py",
+    "Agent 08 prompt references non-owned path: assets/manifests",
+    "Agent 14 prompt references non-owned path: assets/manifests",
+    "Agent 14 prompt references non-owned path: tests/test_wk67_ai_boundary.py",
+    "Agent 11 prompt references non-owned path: assets/manifests",
+    "Agent 12 prompt references non-owned path: assets/manifests"
+  ]
+}

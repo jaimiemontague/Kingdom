@@ -27631,6 +27631,1687 @@
           }
         }
       }
+    },
+    "wk143_dragon_hunt_showcase": {
+      "rounds": {
+        "r1_kickoff": {
+          "pm_status_summary": "WK143 KICKOFF: Dragon Hunt Showcase. Mission: make Dragon Cave the first mythic encounter showcase via Ashwing's Hoard: scout/prep, named dragon boss, deterministic fire telegraph before damage, hoard reward, legendary loot/title, AI preparation/retreat policy, ledger readability, dragon/fire visuals, audio cues, capture tooling, performance sanity, and final QA. WK142 was committed/pushed as f6caf02 with full QA PASS. Use gpt-5.4-mini with xhigh effort for all active subagents. Version rule: no Prototype vX.Y.Z naming; save states use WK sprint names only.",
+          "pm_feature_requests": [
+            {
+              "id": "WK143-FEAT-001",
+              "title": "Ashwing's Hoard dragon hunt chain",
+              "owner_agents": [
+                "05_GameplaySystemsDesigner",
+                "06_AIBehaviorDirector_LLM",
+                "08_UX_UI_Director",
+                "09_ArtDirector_Pixel_Animation_VFX",
+                "11_QA_TestEngineering_Lead",
+                "12_ToolsDevEx"
+              ],
+              "player_value": "Turn Dragon Cave into a mythic hunt where preparation, danger, telegraphed fire, and legendary reward are all visible and meaningful.",
+              "source_plan": ".cursor/plans/wk143_dragon_hunt_showcase.plan.md",
+              "definition_of_done": [
+                "A deterministic test completes Ashwing's Hoard through scout/prep/slay/claim.",
+                "Ashwing is a named boss using BossEncounterSystem, not a one-off stat rename.",
+                "Dragon fire telegraphs before impact/damage.",
+                "Victory grants hoard reward, legendary loot, and a hero title/memory.",
+                "AI sees dragon/prep/danger facts from structured context only and preserves retreat/survival gates.",
+                "Adventure Ledger/HUD, visuals, audio, screenshots, WK67, validate_assets if applicable, and qa_smoke are green."
+              ]
+            },
+            {
+              "id": "WK143-FEAT-002",
+              "title": "Dragon Hunt showcase capture and proof",
+              "owner_agents": [
+                "12_ToolsDevEx",
+                "09_ArtDirector_Pixel_Animation_VFX",
+                "08_UX_UI_Director",
+                "11_QA_TestEngineering_Lead"
+              ],
+              "player_value": "Produce deterministic screenshots that actually show Ashwing, fire telegraph/readability, and Dragon Hunt ledger state.",
+              "source_plan": ".cursor/plans/wk143_dragon_hunt_showcase.plan.md",
+              "definition_of_done": [
+                "A `dragon_hunt_showcase` capture scenario exists or a documented fallback is used.",
+                "Screenshots under docs/screenshots/wk143_* are inspected, not merely generated.",
+                "Fire telegraph and boss identity are readable in proof captures."
+              ]
+            }
+          ],
+          "pm_integration_order": [
+            "Wave 1 parallel: Agents 05 and 12.",
+            "PM Wave 1 gate: dragon gameplay/capture tests, WK139/WK141/WK142 regressions, WK67.",
+            "Wave 2 parallel after facts/tooling exist: Agents 06, 08, 09, and 14.",
+            "PM Wave 2 gate: dragon AI/UI/visual/audio tests, screenshot capture, WK67.",
+            "Wave 3: Agent 10 performance sanity consult.",
+            "Wave 4: Agent 11 final QA with validate_assets and qa_smoke.",
+            "PM close: commit with 'wk143: Dragon Hunt Showcase', push, continue Sprint F Content Pack + Tuning."
+          ],
+          "pm_next_actions_by_agent": {
+            "05_GameplaySystemsDesigner": "Wave 1 active. Implement Ashwing's Hoard chain, Ashwing boss runtime, fire telegraph before damage, hoard/legendary loot/title reward, and gameplay tests. Follow Agent 05 section of .cursor/plans/wk143_dragon_hunt_showcase.plan.md.",
+            "12_ToolsDevEx": "Wave 1 active. Add deterministic dragon_hunt_showcase capture scenario if still missing, plus scenario tests and screenshot proof. Follow Agent 12 section of .cursor/plans/wk143_dragon_hunt_showcase.plan.md.",
+            "06_AIBehaviorDirector_LLM": "Wave 2 pending after 05/12. Add dragon prep/danger/retreat/victory prompt context and AI policy.",
+            "08_UX_UI_Director": "Wave 2 pending after 05/12. Make Ashwing's Hoard readable in Adventure Ledger/HUD.",
+            "09_ArtDirector_Pixel_Animation_VFX": "Wave 2 pending after 05/12. Add/verify Ashwing, fire telegraph, impact, and hoard visual readability.",
+            "14_SoundDirector_Audio": "Wave 2 pending after 05/12. Add/verify roar/fire/phase SFX cues.",
+            "10_PerformanceStability_Lead": "Wave 3 pending after Wave 2. Run perf sanity and no-idle-overhead consult.",
+            "11_QA_TestEngineering_Lead": "Wave 4 pending after implementation/perf. Run full final QA."
+          },
+          "pm_agent_prompts": {
+            "05": "Task: WK143 Wave 1 gameplay for Dragon Hunt Showcase. Onboard as Agent 05 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r1_kickoff\"] and .cursor/plans/wk143_dragon_hunt_showcase.plan.md end-to-end. Your outcome: implement Ashwing's Hoard chain, Ashwing the Red named boss through BossEncounterSystem, deterministic fire telegraph before fire impact/damage, hoard reward, legendary loot, title/memory, and focused tests. Stay in your lane: MAY edit game/entities/**, game/systems/**, game/content/**, gameplay tests, and your own log; MUST NOT edit ai/**, game/ui/**, game/graphics/**, game/audio/**, tools/**, or .cursor/plans/** except your log. Do not add general party formation or multiple dragons. Update your own log, validate it, and run the Agent 05 commands in the plan.",
+            "12": "Task: WK143 Wave 1 tooling for Dragon Hunt Showcase. Onboard as Agent 12 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r1_kickoff\"] and .cursor/plans/wk143_dragon_hunt_showcase.plan.md end-to-end. Current PM check found no dragon_hunt_showcase scenario. Your outcome: add deterministic screenshot/capture scenario support for Dragon Hunt if still missing, with scenario tests and proof output. Stay in your lane: MAY edit tools/**, tool/scenario tests, docs/screenshots/wk143_*, and your own log; MUST NOT edit gameplay/AI/UI/graphics/audio production source. Update your log, validate it, and run the Agent 12 commands in the plan.",
+            "06": "Task: WK143 Wave 2 AI policy after Wave 1. Onboard as Agent 06, read PM hub r1 and the WK143 plan. Add structured dragon hunt prompt context and deterministic AI policy for preparation, danger, retreat, victory/revenge memory. Stay in ai/** plus tests/log.",
+            "08": "Task: WK143 Wave 2 UI after Wave 1. Onboard as Agent 08, read PM hub r1 and the WK143 plan. Make Ashwing's Hoard readable in Adventure Ledger/HUD and screenshot-verify. Stay in game/ui/** plus tests/screenshots/log.",
+            "09": "Task: WK143 Wave 2 visuals after Wave 1. Onboard as Agent 09, read PM hub r1 and the WK143 plan. Make Ashwing, fire telegraph, impact, and hoard/phase visuals readable; screenshot-verify. Stay in game/graphics/** plus tests/screenshots/log.",
+            "14": "Task: WK143 Wave 2 audio after Wave 1. Onboard as Agent 14, read PM hub r1 and the WK143 plan. Add/verify dragon roar, fire telegraph/impact, and phase audio cues using existing assets/events where possible; validate assets if touched. Stay in game/audio/** plus tests/log.",
+            "10": "Task: WK143 Wave 3 performance consult after Wave 2. Onboard as Agent 10, read PM hub r1 and the WK143 plan. Verify Dragon Hunt visuals/audio do not add idle overhead and report exact perf risks/fix tickets. Verification only unless PM gives repair prompt.",
+            "11": "Task: WK143 Wave 4 final QA after implementation/perf. Onboard as Agent 11, read PM hub r1 and the WK143 plan. Run full final gate, validate logs, inspect screenshots, validate assets if needed, and report PASS/FAIL."
+          },
+          "pm_universal_prompt": "You are being activated for WK143 Dragon Hunt Showcase. First onboard as your assigned agent number by reading AGENTS.md and the relevant .cursor/rules instructions for your role. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r1_kickoff\"]. Your specific prompt is under pm_agent_prompts[YOUR_AGENT_NUMBER]. Also read .cursor/plans/wk143_dragon_hunt_showcase.plan.md end-to-end. Use gpt-5.4-mini with xhigh effort. You are not alone in this worktree: never revert files you did not intentionally edit and preserve WK142. Stay inside your ownership lane. Update your own agent log, validate it with python -m json.tool .cursor/plans/agent_logs/agent_NN_YourRole.json, and run the commands in your assignment. If your change is player-visible, capture and inspect screenshots before claiming done. Do not use Prototype vX.Y.Z naming anywhere; use WK sprint naming only.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "05",
+                "12"
+              ],
+              [
+                "06",
+                "08",
+                "09",
+                "14"
+              ],
+              [
+                "10"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "05": "gpt-5.4-mini",
+              "12": "gpt-5.4-mini",
+              "06": "gpt-5.4-mini",
+              "08": "gpt-5.4-mini",
+              "09": "gpt-5.4-mini",
+              "14": "gpt-5.4-mini",
+              "10": "gpt-5.4-mini",
+              "11": "gpt-5.4-mini"
+            },
+            "reasoning_effort_by_agent": {
+              "05": "xhigh",
+              "12": "xhigh",
+              "06": "xhigh",
+              "08": "xhigh",
+              "09": "xhigh",
+              "14": "xhigh",
+              "10": "xhigh",
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "05": "high",
+              "12": "medium",
+              "06": "high",
+              "08": "medium",
+              "09": "high",
+              "14": "medium",
+              "10": "medium",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "07",
+              "13",
+              "15"
+            ],
+            "rationale": "05 is high because dragon mechanics cross chain, boss, loot, and determinism. 12 is medium because scenario work follows existing screenshot patterns but is required. 06 and 09 are high due AI danger policy and visual telegraph risk. 08/14/10 are medium scoped specialists. 11 is high for final integrated QA."
+          }
+        },
+        "r2_wave1_gate_wave2_kickoff": {
+          "pm_status_summary": "WK143 Wave 1 gate passed. Agent 05 landed Ashwing's Hoard gameplay content: chain phases, Ashwing boss content/runtime wiring, deterministic fire telegraph before impact/damage, hoard reward, legendary loot/title/memory, and focused tests. Agent 12 landed the deterministic dragon_hunt_showcase capture scenario, scenario tests, and screenshot proof under docs/screenshots/wk143_dragon_hunt_showcase. PM-ran Wave 1 gate PASS: WK143 gameplay/capture 5 passed; WK139/WK141/WK142 regressions 5 passed; WK67 10 passed. Logs for Agent 05 and Agent 12 validate. Full qa_smoke deferred to final integrated QA.",
+          "pm_wave1_evidence": [
+            "python -m pytest tests/test_wk143_dragon_hunt.py tests/test_wk143_dragon_fire_telegraph.py tests/test_wk143_dragon_rewards.py tests/test_wk143_dragon_capture_scenario.py -q -> 5 passed.",
+            "python -m pytest tests/test_wk139_boss_encounters.py tests/test_wk141_blackbanner_boss.py tests/test_wk142_boss_revenge.py -q -> 5 passed.",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed.",
+            "python -m pytest tests/test_wk143_dragon_capture_scenario.py -q -> 2 passed.",
+            "python tools/validate_assets.py --report -> exit 0, errors=0, warns=46 from Agent 12.",
+            "Agent 05 and Agent 12 logs validate as JSON."
+          ],
+          "pm_next_actions_by_agent": {
+            "06_AIBehaviorDirector_LLM": "Wave 2 active. Add structured dragon hunt prompt context and deterministic AI policy for preparation, danger, retreat, victory/revenge memory.",
+            "08_UX_UI_Director": "Wave 2 active. Make Ashwing's Hoard readable in Adventure Ledger/HUD and screenshot-verify.",
+            "09_ArtDirector_Pixel_Animation_VFX": "Wave 2 active. Make Ashwing, fire telegraph, impact, and hoard/phase visuals readable with screenshot proof.",
+            "14_SoundDirector_Audio": "Wave 2 active. Add/verify dragon roar, fire telegraph/impact, and phase audio cues using existing assets/events where possible.",
+            "10_PerformanceStability_Lead": "Wave 3 pending after Wave 2.",
+            "11_QA_TestEngineering_Lead": "Wave 4 pending after Wave 3."
+          },
+          "pm_agent_prompts": {
+            "06": "Task: WK143 Wave 2 AI policy for Dragon Hunt Showcase. Onboard as Agent 06 by reading AGENTS.md and your role rules. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r2_wave1_gate_wave2_kickoff\"] and .cursor/plans/wk143_dragon_hunt_showcase.plan.md. Wave 1 facts now exist. Add structured dragon hunt prompt context and deterministic AI policy for preparation, danger, retreat, victory/revenge memory. MAY edit ai/**, AI tests, and your own log. MUST NOT edit game/**, tools/**, assets/**, config.py, README, CHANGELOG, or .cursor/plans/** except your log. Run Agent 06 commands in the plan and validate your log.",
+            "08": "Task: WK143 Wave 2 UI for Dragon Hunt Showcase. Onboard as Agent 08 by reading AGENTS.md and your role rules. Then read PM hub r2 and the WK143 plan. Make Ashwing's Hoard readable in Adventure Ledger/HUD: phase, Ashwing identity, weakness/prep, fire warning if exposed, hoard reward, victory title. Screenshot-verify active/completed states. MAY edit game/ui/**, UI tests, docs/screenshots/wk143_*, and your own log. MUST NOT edit gameplay/AI/graphics/audio/tools.",
+            "09": "Task: WK143 Wave 2 visuals for Dragon Hunt Showcase. Onboard as Agent 09 by reading AGENTS.md and your role rules. Then read PM hub r2 and the WK143 plan. Make Ashwing, fire telegraph, impact, and hoard/phase visuals readable. Renderer must not mutate sim state. Screenshot loop is mandatory. MAY edit game/graphics/**, graphics tests, docs/screenshots/wk143_*, and your own log. MUST NOT edit gameplay/AI/UI/audio/tools.",
+            "14": "Task: WK143 Wave 2 audio for Dragon Hunt Showcase. Onboard as Agent 14 by reading AGENTS.md and your role rules. Then read PM hub r2 and the WK143 plan. Add/verify dragon roar, fire telegraph/impact, and phase audio cues using existing assets/events where possible. MAY edit game/audio/**, audio tests, asset manifests only if license-clean assets are added, and your own log. MUST NOT edit gameplay/AI/UI/graphics/tools unless coordinated. Run validate_assets if assets/manifests change."
+          },
+          "pm_universal_prompt": "You are being activated for WK143 Dragon Hunt Showcase - Wave 2. First onboard as your assigned agent number by reading AGENTS.md and the relevant .cursor/rules instructions for your role. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r2_wave1_gate_wave2_kickoff\"]. Your specific prompt is under pm_agent_prompts[YOUR_AGENT_NUMBER]. Also read .cursor/plans/wk143_dragon_hunt_showcase.plan.md end-to-end. Use gpt-5.4-mini with xhigh effort. You are not alone in this worktree: preserve Wave 1 edits and never revert files you did not intentionally edit. Stay inside your ownership lane. Update your own agent log, validate it with python -m json.tool, and run the commands in your assignment. If your change is player-visible, capture and inspect screenshots before claiming done. Do not use Prototype vX.Y.Z naming anywhere.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "06",
+                "08",
+                "09",
+                "14"
+              ],
+              [
+                "10"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "06": "gpt-5.4-mini",
+              "08": "gpt-5.4-mini",
+              "09": "gpt-5.4-mini",
+              "14": "gpt-5.4-mini",
+              "10": "gpt-5.4-mini",
+              "11": "gpt-5.4-mini"
+            },
+            "reasoning_effort_by_agent": {
+              "06": "xhigh",
+              "08": "xhigh",
+              "09": "xhigh",
+              "14": "xhigh",
+              "10": "xhigh",
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "06": "high",
+              "08": "medium",
+              "09": "high",
+              "14": "medium",
+              "10": "medium",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "05",
+              "07",
+              "12",
+              "13",
+              "15"
+            ],
+            "rationale": "06 and 09 are high because dragon danger policy and fire telegraph readability require judgment. 08 and 14 follow established UI/audio patterns. 10 and 11 wait for integration."
+          }
+        },
+        "r3_wave2_gate_perf_kickoff": {
+          "pm_status_summary": "WK143 Wave 2 integrated gate passed and performance consult is ready. Agent 06 added dragon hunt AI/prompt policy; Agent 08 added Ashwing Ledger/HUD readability; Agent 09 added dragon/fire/hoard visual readability and repaired the enemy_sprites NameError so dragon_hunt_showcase captures run; Agent 14 added/verified dragon roar/fire/phase audio cues and assets. PM-ran Wave 2 gate PASS: WK143 AI/UI/visual/audio 13 passed; WK142 regressions 10 passed; WK67 10 passed; dragon_hunt_showcase capture wrote PNGs. validate_assets passed earlier with errors=0 warns=46.",
+          "pm_wave2_evidence": [
+            "python -m pytest tests/test_wk143_dragon_ai_policy.py tests/test_wk143_dragon_prompt_context.py tests/test_wk143_dragon_ui.py tests/test_wk143_dragon_visuals.py tests/test_wk143_dragon_audio.py -q -> 13 passed.",
+            "python -m pytest tests/test_wk142_rescue_ai_policy.py tests/test_wk142_rescue_prompt_context.py tests/test_wk142_rescue_ui.py tests/test_wk142_rescue_visuals.py -q -> 10 passed.",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed.",
+            "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_pm_gate --size 1920x1080 --ticks 1200 -> wrote 2 PNGs plus manifest.",
+            "python tools/validate_assets.py --report -> errors=0 warns=46."
+          ],
+          "pm_next_actions_by_agent": {
+            "10_PerformanceStability_Lead": "Wave 3 active. Run Dragon Hunt perf sanity and no-idle-overhead consult. Verification/diagnosis only unless PM sends a repair prompt.",
+            "11_QA_TestEngineering_Lead": "Wave 4 pending after Agent 10. Final QA with full smoke, assets, screenshots, logs."
+          },
+          "pm_agent_prompts": {
+            "10": "Task: WK143 Wave 3 performance sanity for Dragon Hunt Showcase. Onboard as Agent 10 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r3_wave2_gate_perf_kickoff\"] and .cursor/plans/wk143_dragon_hunt_showcase.plan.md. Verify dragon visuals/audio do not add obvious idle overhead when no dragon encounter is active and that the dragon_hunt_showcase capture is nonblank/stable. MAY edit performance tests/docs and your own log only; MUST NOT edit production source unless PM sends a repair prompt. Run the Agent 10 commands in the plan, validate your log, and report PASS/FAIL with any exact perf risks/fix tickets. Do not use Prototype vX.Y.Z naming."
+          },
+          "pm_universal_prompt": "You are being activated for WK143 Dragon Hunt Showcase - Wave 3 performance sanity. First onboard as Agent 10 by reading AGENTS.md and the relevant .cursor/rules instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r3_wave2_gate_perf_kickoff\"]. Follow pm_agent_prompts[\"10\"] and .cursor/plans/wk143_dragon_hunt_showcase.plan.md. Use gpt-5.4-mini with xhigh effort. Verification/diagnosis only unless PM gives a repair prompt. Update your own log and validate it. Do not use Prototype vX.Y.Z naming anywhere.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "10"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "10": "gpt-5.4-mini",
+              "11": "gpt-5.4-mini"
+            },
+            "reasoning_effort_by_agent": {
+              "10": "xhigh",
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "10": "medium",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "05",
+              "06",
+              "07",
+              "08",
+              "09",
+              "12",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "10 is medium because this is a bounded perf sanity consult on existing gates; 11 remains high for final integrated QA."
+          }
+        },
+        "r4_perf_gate_qa_kickoff": {
+          "pm_status_summary": "WK143 Wave 3 performance sanity passed and final QA is ready. Agent 10 found no real perf blocker: focused dragon visual/hunt tests passed, broader boss/audio/capture slice passed, dragon_hunt_showcase capture is nonblank/readable, and repeat capture hashes matched exactly. Full qa_smoke remains assigned to final QA. Prior Wave 2 product gates are green and asset validation has errors=0 warns=46.",
+          "pm_perf_evidence": [
+            "Agent 10 PASS.",
+            "python -m pytest tests/test_wk143_dragon_visuals.py tests/test_wk143_dragon_hunt.py -q -> 4 passed.",
+            "python -m pytest tests/test_wk139_boss_encounters.py tests/test_wk143_dragon_audio.py tests/test_wk143_dragon_capture_scenario.py -q -> 8 passed.",
+            "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_showcase --size 1920x1080 --ticks 1200 -> wrote 2 PNGs; repeat capture hashes matched exactly.",
+            "Agent 10 log validates as JSON."
+          ],
+          "pm_next_actions_by_agent": {
+            "11_QA_TestEngineering_Lead": "Wave 4 active. Run full WK143 final QA: all focused tests, regressions, WK67, validate_assets, qa_smoke, agent log validation, and screenshot inspection.",
+            "01_ExecutiveProducer_PM": "After Agent 11 PASS, PM closeout, stage intended files, commit with 'wk143: Dragon Hunt Showcase', push, then continue Sprint F Content Pack + Tuning."
+          },
+          "pm_agent_prompts": {
+            "11": "Task: WK143 final QA for Dragon Hunt Showcase. Onboard as Agent 11 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r4_perf_gate_qa_kickoff\"] and .cursor/plans/wk143_dragon_hunt_showcase.plan.md. Verify all WK143 focused tests, key WK139/WK141/WK142 regressions, WK67, validate_assets, full qa_smoke, Agent 05/06/08/09/10/12/14 logs, and screenshot proof under docs/screenshots/wk143_*. Inspect PNGs, not file existence alone. MAY edit tests/docs screenshots only for QA evidence and your own log; MUST NOT edit production source unless PM sends a separate repair prompt. Report PASS/FAIL with exact commands, screenshot notes, blockers, and risks. Do not use Prototype vX.Y.Z naming."
+          },
+          "pm_universal_prompt": "You are being activated for WK143 Dragon Hunt Showcase final QA. First onboard as Agent 11 by reading AGENTS.md and the relevant .cursor/rules instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r4_perf_gate_qa_kickoff\"]. Follow pm_agent_prompts[\"11\"] and .cursor/plans/wk143_dragon_hunt_showcase.plan.md. Use gpt-5.4-mini with xhigh effort. Verification only unless PM gives a repair prompt. Update your own log, validate it, run the QA commands, inspect screenshots, and report PASS/FAIL. Do not use Prototype vX.Y.Z naming anywhere.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "11": "gpt-5.4-mini"
+            },
+            "reasoning_effort_by_agent": {
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "05",
+              "06",
+              "07",
+              "08",
+              "09",
+              "10",
+              "12",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "11 is high intelligence because final QA must reconcile gameplay, AI, UI, graphics, audio/assets, capture tooling, perf sanity, screenshots, logs, WK67, validate_assets, and qa_smoke."
+          }
+        },
+        "r5_final_qa_raid_lair_repair": {
+          "pm_status_summary": "WK143 final QA found one blocking full-smoke regression outside the dragon feature surface: tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay fails because raid_lair quests fail with reason hero_died before all four quest types complete. WK143 focused tests, WK139/WK141/WK142 regressions, WK67, validate_assets, peer log validation, and screenshot inspection were otherwise green. Repair is assigned to Agent 05 because raid_lair completion/survival lives in gameplay systems and entities.",
+          "pm_blocker_evidence": [
+            "Agent 11 final QA: python tools/qa_smoke.py --quick -> FAIL: 1 failed, 1972 passed, 5 skipped, 1 xfailed; failing test tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay.",
+            "PM reproduced: python -m pytest tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay -q -> FAIL with completed types {'explore_far', 'find_poi', 'slay_enemy_type'} and failed raid_lair quests with reason hero_died.",
+            "The WK126 soak intentionally drives raid_lair after acceptance by moving the accepting hero adjacent, setting the lair to low HP, topping the hero to max HP, weakening nearby defenders, and repinning the lair target when combat detours clear it. The desired fix is to restore the real-combat LAIR_CLEARED -> QuestSystem.on_lair_cleared completion path, not to weaken the test contract unless the production bug proves impossible."
+          ],
+          "pm_next_actions_by_agent": {
+            "05_GameplaySystemsDesigner": "Active repair. Diagnose and fix the raid_lair hero_died soak regression while preserving WK143 dragon hunt gameplay and all earlier boss/quest contracts.",
+            "11_QA_TestEngineering_Lead": "Pending after Agent 05 repair. Rerun final QA/full smoke if PM requests a second QA pass.",
+            "01_ExecutiveProducer_PM": "After repair, PM reruns the focused soak, WK143 focused tests, regressions, WK67, validate_assets, screenshots if touched, and full qa_smoke before committing."
+          },
+          "pm_agent_prompts": {
+            "05": "Task: WK143 final QA repair - restore WK126 raid_lair soak completion. Onboard as Agent 05 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r5_final_qa_raid_lair_repair\"], .cursor/plans/wk143_dragon_hunt_showcase.plan.md, and tests/test_wk126_quest_soak.py. Problem: WK143 is otherwise green, but full qa_smoke fails because tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay no longer completes raid_lair; two raid_lair quests fail with reason hero_died. Preserve the soak's intent: a real engine run, real combat, lair cleared through LAIR_CLEARED -> QuestSystem.on_lair_cleared, and payout through QuestSystem._complete. Do not paper over the failure by deleting the raid_lair objective, relaxing the all-four-types assertion, force-completing quests in the test, or globally making heroes immortal. Diagnose why the existing raid_lair drive no longer keeps the accepting hero alive/targeting long enough to land the lair clear. Likely areas are game/systems/quest.py, game/systems/combat.py, game/entities/hero.py, and any WK143 gameplay changes in game/systems/quest_chain.py or game/systems/boss_encounter.py that accidentally affect ordinary lair raids. MAY edit game/entities/**, game/systems/**, game/content/** only if needed for gameplay data, gameplay tests, and your own log. MUST NOT edit ai/**, game/ui/**, game/graphics/**, game/audio/**, tools/**, assets/**, config.py, README, CHANGELOG, or .cursor/plans/** except your Agent 05 log. Verification required from repo root PowerShell: (1) python -m pytest tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay -q, (2) python -m pytest tests/test_wk143_dragon_hunt.py tests/test_wk143_dragon_fire_telegraph.py tests/test_wk143_dragon_rewards.py -q, (3) python -m pytest tests/test_wk139_boss_encounters.py tests/test_wk141_blackbanner_chain.py tests/test_wk141_blackbanner_boss.py tests/test_wk142_dynamic_rescue_gameplay.py tests/test_wk142_boss_revenge.py -q, (4) python -m pytest tests/test_wk67_ai_boundary.py -q. If your changes are visible, capture and inspect screenshots. Update .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json with sprint_id wk143_dragon_hunt_showcase, round_id r5_final_qa_raid_lair_repair, status, what_i_changed, commands_run, evidence, blockers, and follow_ups/recommended_next_actions; validate it with python -m json.tool .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json. Do not use Prototype vX.Y.Z naming anywhere."
+          },
+          "pm_universal_prompt": "You are being activated for WK143 final QA repair. First onboard as Agent 05 by reading AGENTS.md and your relevant .cursor/rules instructions. Then follow pm_agent_prompts[\"05\"] under .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk143_dragon_hunt_showcase\"].rounds[\"r5_final_qa_raid_lair_repair\"]. Use gpt-5.5 with xhigh effort. You are not alone in this worktree: preserve all WK143 peer edits, never revert files you did not intentionally edit, and stay inside Agent 05 ownership. Report exact files touched, commands, exit codes, and remaining risks.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "05"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "05": "gpt-5.5",
+              "11": "gpt-5.5"
+            },
+            "reasoning_effort_by_agent": {
+              "05": "xhigh",
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "05": "high",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "06",
+              "07",
+              "08",
+              "09",
+              "10",
+              "12",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "05 owns gameplay systems/entities and can make the minimal production repair. 11 waits for PM's post-repair gate or a second final QA pass."
+          }
+        },
+        "r6_pm_closeout": {
+          "pm_status_summary": "WK143 Dragon Hunt Showcase is green after the Agent 05 raid_lair repair. The full quick smoke blocker from Agent 11 final QA was fixed without weakening the WK126 soak contract: accepted raid_lair heroes now clear stale inside-building attack gates when resuming a fit lair raid, and explicit in-range lair targets are not preempted by incidental nearby enemies. PM reran the focused WK126 soak, all WK143 focused tests, key WK139/WK141/WK142 regressions, WK67, asset validation, log validation, and a fresh dragon_hunt_showcase screenshot capture/inspection. Agent 05 also reran full qa_smoke after the repair and got PASS.",
+          "pm_closeout_evidence": [
+            "Agent 05 repair: python tools/qa_smoke.py --quick -> PASS; 1973 passed, 5 skipped, 1 xfailed; determinism_guard PASS.",
+            "PM rerun: python -m pytest tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay -q -> 1 passed.",
+            "PM rerun: python -m pytest tests/test_wk143_dragon_hunt.py tests/test_wk143_dragon_fire_telegraph.py tests/test_wk143_dragon_rewards.py tests/test_wk143_dragon_ai_policy.py tests/test_wk143_dragon_prompt_context.py tests/test_wk143_dragon_ui.py tests/test_wk143_dragon_visuals.py tests/test_wk143_dragon_audio.py tests/test_wk143_dragon_capture_scenario.py -q -> 18 passed.",
+            "PM rerun: python -m pytest tests/test_wk139_boss_encounters.py tests/test_wk141_blackbanner_chain.py tests/test_wk141_blackbanner_boss.py tests/test_wk142_dynamic_rescue_gameplay.py tests/test_wk142_boss_revenge.py tests/test_wk142_rescue_ai_policy.py -q -> 10 passed.",
+            "PM rerun: python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed.",
+            "PM rerun: python tools/validate_assets.py --report -> errors=0 warns=46.",
+            "PM rerun: python -m json.tool validated Agent 01/05/06/08/09/10/11/12/14 logs.",
+            "PM capture: python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_pm_final --size 1920x1080 --ticks 1200 -> wrote 2 PNGs and manifest.",
+            "PM screenshot inspection: dragon_hunt_showcase_world.png shows Ashwing, fire telegraph/impact, boss strip, and world state readable; dragon_hunt_showcase_ledger.png shows phase, hero assignment, Ashwing identity, weakness, fire warning, hoard reward, victory title, and phase timeline readable."
+          ],
+          "pm_commit_plan": {
+            "commit_message": "wk143: Dragon Hunt Showcase",
+            "version_policy": "No version bump and no Prototype vX.Y.Z naming. Pending release notes remain rolled into pending v1.6.2 per Sovereign instruction.",
+            "push_naming": "Use WK sprint naming in commit/push report."
+          },
+          "blockers": [],
+          "recommended_next_actions": [
+            "Stage only WK143 source, tests, assets, screenshots, plan, and agent logs; leave old scratch/tmp files untracked.",
+            "Commit and push as wk143: Dragon Hunt Showcase.",
+            "Continue to the next roadmap sprint after the push."
+          ]
+        }
+      }
+    },
+    "wk144_hero_agency_content_tuning": {
+      "sprint_meta": {
+        "sprint_id": "wk144_hero_agency_content_tuning",
+        "created_utc": "2026-06-15T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk144_hero_agency_content_tuning.plan.md",
+        "goal": "Tune hero agency and bounty commitment so 10 spawned heroes visibly split across varied daily-life activities instead of looping near town, while completing Sprint F content validation and elite-affix kit hardening."
+      },
+      "rounds": {
+        "r1_kickoff": {
+          "pm_status_summary": "WK144 kicked off after WK143 was committed and pushed as 11f5e08 (wk143: Dragon Hunt Showcase). This sprint combines the master plan's Sprint F content/tuning with the Sovereign's explicit hero-AI complaint: heroes spawned in a 10-hero roster should stop acting like identical tight-loop units, and bounty flags should remain compelling instead of heroes immediately reprioritizing home/rest. Wave 1 sends Agent 06 for bounty commitment + daily-life agency and Agent 05 for elite-affix/content validation. Wave 2 sends Agent 12 for a deterministic hero_agency_showcase screenshot scenario after AI contracts stabilize. Wave 3 sends Agent 11 for final QA.",
+          "pm_grounding": [
+            "ai/behaviors/daily_life.py already has ambient motives for kingdom_roam, wilderness_explore, poi_scout, monster_patrol, rescue_hero, revenge_hero, safe_rest, social_linger, opportunity_check, home_or_guild_time, and road_watch.",
+            "ai/behaviors/bounty_pursuit.py already has bounty_commitment_active and resume_committed_bounty, but task_router currently only checks resume_committed_bounty inside one rest-priority branch.",
+            "game/content/quest_chains.py already has five real chain definitions: relic_of_the_old_shrine, blackbanners_toll, blackbanner_rescue, blackbanner_revenge, and ashwings_hoard. New unsupported chain definitions are out of scope for WK144.",
+            "game/content/elite_affixes.py currently has 3 of the planned 8 affixes: banner_bearer, ironhide, frenzied. Agent 05 should expand to the eight-affix kit and add content validation tests.",
+            "Sovereign update after kickoff: after WK144, pause quest additions until Jaimie playtests. WK144 must not add new quest templates; keep it to bounty/hero-agency tuning, elite-affix content, validation, and screenshot proof.",
+            "No version bump, changelog release bump, or Prototype vX.Y.Z naming is allowed."
+          ],
+          "pm_next_actions_by_agent": {
+            "06_AIBehaviorDirector_LLM": "Wave 1 active. Fix healthy live bounty commitment being dropped for home/rest/ambient behavior, tune daily-life spread, and add WK144 AI tests.",
+            "05_GameplaySystemsDesigner": "Wave 1 active. Expand elite affix content kit and add content/chain validation tests without adding unsupported quest-chain templates.",
+            "12_ToolsDevEx_Lead": "Wave 2 pending after Agent 06. Add hero_agency_showcase capture scenario and tests.",
+            "11_QA_TestEngineering_Lead": "Wave 3 pending after Agent 12. Run integrated QA, full smoke, asset validation, and screenshot inspection."
+          },
+          "pm_agent_prompts": {
+            "06": "Task: WK144 Wave 1 AI - bounty commitment and hero agency. Onboard as Agent 06 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk144_hero_agency_content_tuning\"].rounds[\"r1_kickoff\"] and .cursor/plans/wk144_hero_agency_content_tuning.plan.md. Outcome: healthy heroes with live bounty commitments must not immediately route home/rest or get overwritten by ambient motives; 10 idle heroes should deterministically split across richer daily-life motives and destination clusters including home/rest/social, POI/frontier, monster/lair/opportunity, and some away from the town bubble. MAY edit ai/**, AI tests, and your Agent 06 log. MUST NOT edit game/**, tools/**, assets/**, version/changelog files, or .cursor/plans/** except your own log. Run the Agent 06 verification commands in the plan and validate your log.",
+            "05": "Task: WK144 Wave 1 gameplay content - elite affix kit and content validation. Onboard as Agent 05 by reading AGENTS.md and your .cursor/rules role instructions. Then read PM hub wk144 r1 and .cursor/plans/wk144_hero_agency_content_tuning.plan.md. Outcome: expand elite affix content from 3 toward the planned 8-affix kit, with bounded modifiers and readable tells/counterplay; add validation tests for elite affixes and all existing quest-chain definitions. Do not add unsupported new quest-chain templates without runtime handlers. MAY edit game/content/**, content/gameplay tests, and your Agent 05 log. MUST NOT edit ai/**, game/ui/**, game/graphics/**, game/audio/**, tools/**, assets/**, version/changelog files, or .cursor/plans/** except your own log. Run the Agent 05 verification commands in the plan and validate your log.",
+            "12": "Task: WK144 Wave 2 tools - hero agency screenshot scenario. Wait for PM's Wave 2 go-ahead after Agent 06. Then onboard as Agent 12, read PM hub wk144 latest round and the plan. Add hero_agency_showcase capture scenario proving 10 heroes spread across varied destinations, plus scenario tests and inspected screenshots.",
+            "11": "Task: WK144 Wave 3 final QA. Wait for PM's final QA go-ahead after Agents 06/05/12. Verify WK144 focused tests, WK140/AI bounty regressions, WK143/WK126 regressions, WK67, full qa_smoke, validate_assets, logs, and screenshot proof."
+          },
+          "pm_universal_prompt": "You are being activated for WK144 Hero Agency + Content Tuning. First onboard as your assigned agent by reading AGENTS.md and the relevant .cursor/rules instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk144_hero_agency_content_tuning\"].rounds[\"r1_kickoff\"]. Your specific prompt is under pm_agent_prompts[YOUR_AGENT_NUMBER]. Also read .cursor/plans/wk144_hero_agency_content_tuning.plan.md end-to-end. Use gpt-5.4-mini with xhigh effort per the active goal. You are not alone in this worktree: preserve all existing changes, never revert files you did not intentionally edit, and stay inside your ownership lane. Update your own log, validate it with python -m json.tool, and run the commands in your assignment. If your change is visible, capture and inspect screenshots before claiming done. Do not use Prototype vX.Y.Z naming or bump versions.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "06",
+                "05"
+              ],
+              [
+                "12"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "06": "gpt-5.4-mini",
+              "05": "gpt-5.4-mini",
+              "12": "gpt-5.4-mini",
+              "11": "gpt-5.4-mini"
+            },
+            "reasoning_effort_by_agent": {
+              "06": "xhigh",
+              "05": "xhigh",
+              "12": "xhigh",
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "06": "high",
+              "05": "medium-high",
+              "12": "medium",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "07",
+              "08",
+              "09",
+              "10",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "06 owns AI behavior and the bounty/daily-life complaint. 05 owns gameplay content and elite affix definitions. 12 owns capture tooling. 11 owns integrated QA."
+          }
+        },
+        "r2_wave1_gate_wave2_kickoff": {
+          "pm_status_summary": "WK144 Wave 1 gate passed. Agent 06 landed bounty commitment + hero-agency AI tests/behavior; Agent 05 landed the eight-affix content kit and content validation tests. PM also rewrote the pushed WK138-WK141 commit messages from Prototype v1.6.x names to WK sprint names, then force-pushed with lease; remote main now points at c399d4e. Sovereign direction recorded: after WK144, no more quest additions until Jaimie playtests. Wave 2 is ready for Agent 12 to add deterministic hero_agency_showcase screenshot proof.",
+          "pm_wave1_evidence": [
+            "Commit-message rewrite complete: f77a950/5901505/80daf2d/fbe78a4 are replaced in rewritten history by 23b4b8b wk138, 015b843 wk139, 1a60d7b wk140, 2871002 wk141; descendants are 1a827d4 wk142 and c399d4e wk143.",
+            "git ls-remote origin refs/heads/main -> c399d4e5c2ea6414976e4ba18321096883f1040b.",
+            "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk144_hero_agency_daily_life.py -q -> 7 passed.",
+            "python -m pytest tests/test_wk144_content_validation.py tests/test_wk144_elite_affix_content.py -q -> 5 passed.",
+            "python -m pytest tests/test_wk140_hero_daily_life_ai.py tests/test_ai_bounty.py -q -> 6 passed.",
+            "python -m pytest tests/test_wk139_boss_encounters.py tests/test_wk141_blackbanner_boss.py tests/test_wk143_dragon_hunt.py -q -> 5 passed.",
+            "python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed.",
+            "python -m json.tool validated Agent 01, 05, and 06 logs."
+          ],
+          "pm_next_actions_by_agent": {
+            "12_ToolsDevEx_Lead": "Wave 2 active. Add hero_agency_showcase capture scenario and scenario test, capture screenshots, and inspect the PNGs.",
+            "11_QA_TestEngineering_Lead": "Wave 3 pending after Agent 12. Run final integrated QA, full smoke, assets, logs, and screenshot inspection.",
+            "01_ExecutiveProducer_PM": "After WK144 push, pause further quest additions until Jaimie playtests."
+          },
+          "pm_agent_prompts": {
+            "12": "Task: WK144 Wave 2 tools - deterministic hero agency screenshot scenario. Onboard as Agent 12 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk144_hero_agency_content_tuning\"].rounds[\"r2_wave1_gate_wave2_kickoff\"] and .cursor/plans/wk144_hero_agency_content_tuning.plan.md. Outcome: add hero_agency_showcase to the capture scenario registry so a 10-hero roster visibly spreads across varied daily-life destinations after the Agent 06 AI changes. MAY edit tools/**, scenario tests, docs/screenshots/wk144_*, and your Agent 12 log. MUST NOT edit ai/**, game/** production code, assets/**, version/changelog files, or .cursor/plans/** except your own log. Required verification: python -m pytest tests/test_wk144_hero_agency_capture_scenario.py -q; python tools/capture_screenshots.py --scenario hero_agency_showcase --seed 3 --out docs/screenshots/wk144_hero_agency_showcase --size 1920x1080 --ticks 1800; python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json. Inspect generated PNGs and report whether heroes are visibly split away from a tight town clump. Do not add quest templates; after WK144 the project pauses quest additions until Jaimie playtests."
+          },
+          "pm_universal_prompt": "You are being activated for WK144 Wave 2. First onboard as Agent 12 by reading AGENTS.md and the relevant .cursor/rules instructions. Then follow pm_agent_prompts[\"12\"] under .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk144_hero_agency_content_tuning\"].rounds[\"r2_wave1_gate_wave2_kickoff\"]. Use gpt-5.4-mini with xhigh effort. Preserve existing WK144 edits and stay in Agent 12 ownership. Update your own log, validate it, run the scenario tests/capture, inspect screenshots, and report PASS/FAIL. Do not use Prototype vX.Y.Z naming or bump versions.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "12"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "12": "gpt-5.4-mini",
+              "11": "gpt-5.4-mini"
+            },
+            "reasoning_effort_by_agent": {
+              "12": "xhigh",
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "12": "medium",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "05",
+              "06",
+              "07",
+              "08",
+              "09",
+              "10",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "12 owns screenshot/capture tooling and can prove the visible hero spread. 11 waits for final QA."
+          }
+        },
+        "r3_wave2_gate_qa_kickoff": {
+          "pm_status_summary": "WK144 Wave 2 gate passed. Agent 12 added hero_agency_showcase to the screenshot scenario system, added the scenario test, captured proof under docs/screenshots/wk144_hero_agency_showcase, and validated the Agent 12 log. PM inspected both PNGs: the world shot is readable and shows heroes spread across town, roads/buildings, and frontier/threat areas instead of a single tight town clump; the detail shot shows heroes split across guilds, houses, roads, services, and nearby threat/POI space. Final QA is ready.",
+          "pm_wave2_evidence": [
+            "Agent 12 PASS.",
+            "python -m pytest tests/test_wk144_hero_agency_capture_scenario.py -q -> 1 passed.",
+            "python tools/capture_screenshots.py --scenario hero_agency_showcase --seed 3 --out docs/screenshots/wk144_hero_agency_showcase --size 1920x1080 --ticks 1800 -> wrote hero_agency_showcase_world.png, hero_agency_showcase_detail.png, and manifest.json.",
+            "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json -> valid JSON.",
+            "PM screenshot inspection: world shot shows castle/town center, road/building spread, a hero toward northern frontier/POI area, and threat/lair space to the east; detail shot shows heroes split among guilds/houses/roads/services and not all stacked in one tight loop."
+          ],
+          "pm_next_actions_by_agent": {
+            "11_QA_TestEngineering_Lead": "Wave 3 active. Run final integrated QA, full smoke, validate_assets, log validation, screenshot inspection, and report PASS/FAIL.",
+            "01_ExecutiveProducer_PM": "After Agent 11 PASS, PM reruns or confirms key gates, restores unrelated screenshot dirt if needed, commits as wk144: Hero Agency and Content Tuning, pushes, then pauses further quest additions for Jaimie's playtest."
+          },
+          "pm_agent_prompts": {
+            "11": "Task: WK144 final QA for Hero Agency + Content Tuning. Onboard as Agent 11 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk144_hero_agency_content_tuning\"].rounds[\"r3_wave2_gate_qa_kickoff\"] and .cursor/plans/wk144_hero_agency_content_tuning.plan.md. Verify WK144 focused tests, WK140/AI bounty regressions, WK143/WK126 regressions, WK67, full qa_smoke, validate_assets, Agent 05/06/12 logs, and screenshot proof under docs/screenshots/wk144_hero_agency_showcase. Inspect PNGs, not file existence alone. MAY edit QA tests/docs screenshots only for evidence and your own Agent 11 log. MUST NOT edit production source unless PM sends a repair prompt. Required commands: python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk144_hero_agency_daily_life.py tests/test_wk144_content_validation.py tests/test_wk144_elite_affix_content.py tests/test_wk144_hero_agency_capture_scenario.py -q; python -m pytest tests/test_wk140_hero_daily_life_ai.py tests/test_ai_bounty.py -q; python -m pytest tests/test_wk143_dragon_hunt.py tests/test_wk143_dragon_fire_telegraph.py tests/test_wk143_dragon_rewards.py tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay -q; python -m pytest tests/test_wk67_ai_boundary.py -q; python tools/capture_screenshots.py --scenario hero_agency_showcase --seed 3 --out docs/screenshots/wk144_hero_agency_qa --size 1920x1080 --ticks 1800; python tools/qa_smoke.py --quick; python tools/validate_assets.py --report. Validate Agent 05/06/12 logs. Record that after WK144 there should be no more quest additions until Jaimie playtests. Do not use Prototype vX.Y.Z naming or bump versions."
+          },
+          "pm_universal_prompt": "You are being activated for WK144 final QA. First onboard as Agent 11 by reading AGENTS.md and the relevant .cursor/rules instructions. Then follow pm_agent_prompts[\"11\"] under .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk144_hero_agency_content_tuning\"].rounds[\"r3_wave2_gate_qa_kickoff\"]. Use gpt-5.4-mini with xhigh effort. Verification only unless PM gives a repair prompt. Update your own log, validate it, run the QA commands, inspect screenshots, and report PASS/FAIL. Do not use Prototype vX.Y.Z naming or bump versions.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "11": "gpt-5.4-mini"
+            },
+            "reasoning_effort_by_agent": {
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "05",
+              "06",
+              "07",
+              "08",
+              "09",
+              "10",
+              "12",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "11 is high intelligence because final QA must reconcile AI behavior, content validation, capture proof, full smoke, asset validation, and the playtest pause instruction."
+          }
+        },
+        "r4_pm_closeout": {
+          "sprint_id": "wk144_hero_agency_content_tuning",
+          "round_id": "r4_pm_closeout",
+          "status": "complete",
+          "pm_status_summary": "WK144 is complete and ready to commit/push as wk144: Hero Agency and Content Tuning. Agent 06 repaired bounty commitment and daily-life agency tests, Agent 05 expanded elite affixes and content validation, Agent 12 added and captured hero_agency_showcase, and PM reran the final full quick smoke after the Agent 06 test-isolation repair. The project must now pause additional quest/quest-template additions until Jaimie playtests.",
+          "what_i_changed": [
+            "Recorded final WK144 closeout after the full quick smoke passed.",
+            "Closed the Agent 06 repair subagent after it fixed shared-module monkeypatch leakage in tests/test_wk144_bounty_commitment.py.",
+            "Restored unrelated WK142 screenshot drift so the WK144 commit stays focused.",
+            "Preserved the no-version-bump rule and WK sprint commit naming."
+          ],
+          "commands_run": [
+            "git status --short",
+            "git log --oneline -n 8",
+            "python -m json.tool .cursor\\plans\\agent_logs\\agent_06_AIBehaviorDirector_LLM.json",
+            "git restore -- docs/screenshots/wk142_rescue_revenge_ui/wk142_blackbanner_revenge_completed_320x120.png",
+            "python tools\\qa_smoke.py --quick",
+            "git restore --staged --worktree -- docs/screenshots/wk142_rescue_revenge_ui/wk142_blackbanner_revenge_completed_320x120.png"
+          ],
+          "evidence": [
+            "python tools\\qa_smoke.py --quick -> PASS; unit suite reported 1986 passed, 5 skipped, 1 xfailed, 1 warning in 916.13s, and all qa_smoke observe/direct-prompt scenarios exited 0.",
+            "Agent 06 repair evidence: WK144 focused AI tests 7 passed; mixed pollution regression command 7 passed; WK67 10 passed; Agent 06 log valid.",
+            "Earlier WK144 PM gates passed: focused WK144 tests 13 passed; WK140/AI bounty regressions 6 passed; WK143/WK126 regressions 4 passed; WK67 10 passed; validate_assets errors=0 warns=46.",
+            "Screenshot proof inspected under docs/screenshots/wk144_hero_agency_showcase and docs/screenshots/wk144_hero_agency_qa: world and detail images are nonblank/readable and show heroes split across town, roads/buildings, services, frontier/POI/threat areas instead of one tight town loop.",
+            "Commit-message rewrite already completed: remote main replaced Prototype v1.6.2-v1.6.5 subjects with wk138-wk141 sprint subjects, with descendants rewritten through c399d4e wk143."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "After WK144, do not add more quests or quest templates until Jaimie has a playtest pause.",
+            "If playtest still feels swarmy, assign Agent 06 a narrow follow-up focused on stronger long-distance destination selection and personality/class-specific downtime rather than new quest content.",
+            "Keep version/changelog bumps pending for an explicit user-authorized v1.6.2 release pass."
+          ]
+        },
+        "r5_post_push_playtest_pause_audit": {
+          "sprint_id": "wk144_hero_agency_content_tuning",
+          "round_id": "r5_post_push_playtest_pause_audit",
+          "status": "paused_for_playtest",
+          "pm_status_summary": "Post-push audit confirms the future hero quest/boss roadmap is intentionally paused after WK144. WK138-WK144 have delivered the current vertical slices through hero agency/content tuning, and Jaimie's latest direction supersedes the original autonomous roadmap loop: do not add more quests or quest templates until Jaimie has a playtest pause.",
+          "what_i_changed": [
+            "Updated .cursor/plans/future_hero_quest_boss_deepening.plan.md from stale 'WK138 kicked off' status to paused-for-playtest after WK144.",
+            "Added a shipped-sprint mapping for WK138-WK144 so a replacement Agent 01 can see what already landed.",
+            "Added an explicit hold at the roadmap Sprint Program section: no new chain definitions, quest templates, or quest-content sprints until playtest feedback."
+          ],
+          "commands_run": [
+            "git status --short --branch",
+            "Get-Content .cursor\\plans\\future_hero_quest_boss_deepening.plan.md -TotalCount 220",
+            "Get-Content .cursor\\plans\\wk144_hero_agency_content_tuning.plan.md -TotalCount 120",
+            "Select-String -Path .cursor\\plans\\agent_logs\\agent_01_ExecutiveProducer_PM.json -Pattern \"After WK144|no more quest|playtest|wk144_hero_agency_content_tuning\" -Context 0,2",
+            "Select-String -Path .cursor\\plans\\future_hero_quest_boss_deepening.plan.md -Pattern \"^## Sprint|^### Sprint|Sprint [A-Z]|WK13|WK14|Status|pause|playtest\" -Context 0,3",
+            "rg --files tests | rg \"wk13(8|9)|wk14(0|1|2|3|4)\"",
+            "rg --files .cursor\\plans | rg \"wk13(8|9)|wk14(0|1|2|3|4)|future_hero_quest_boss\"",
+            "rg \"chain_type|ashwings_hoard|blackbanner|relic_of_the_old_shrine\" game\\content game\\systems ai -n"
+          ],
+          "evidence": [
+            "git status --short --branch showed main tracking origin/main with no tracked changes before this planning update; only old tmp/ scratch was untracked.",
+            "Tests and plan files exist for WK138, WK139, WK140, WK141, WK142, WK143, and WK144, matching the shipped roadmap slices.",
+            "game/content/quest_chains.py contains relic_of_the_old_shrine, blackbanners_toll, blackbanner_rescue, blackbanner_revenge, and ashwings_hoard; this is enough content for the playtest pause.",
+            "WK144 plan and r4 closeout already record the pause; this r5 audit makes the parent roadmap match that authoritative state."
+          ],
+          "blockers": [
+            "Roadmap continuation that adds quest content is intentionally blocked by Jaimie's playtest-pause instruction."
+          ],
+          "recommended_next_actions": [
+            "Do not spawn WK145 quest/content agents yet.",
+            "Let Jaimie playtest the WK144 build.",
+            "If a pre-playtest task is needed, keep it to non-quest stabilization, verification, or playtest checklist work.",
+            "After playtest feedback arrives, restart roadmap planning from the feedback instead of blindly adding more chain templates."
+          ]
+        },
+        "r6_playtest_checklist_ready": {
+          "sprint_id": "wk144_hero_agency_content_tuning",
+          "round_id": "r6_playtest_checklist_ready",
+          "status": "ready_for_playtest",
+          "pm_status_summary": "Agent 01 created a WK144 playtest pause checklist so Jaimie can evaluate the pushed build without requiring another quest/content sprint. The checklist focuses on hero daily-life feel, bounty commitment, existing quest/boss sanity, elite readability, UI, performance, and evidence capture for regressions.",
+          "what_i_changed": [
+            "Created .cursor/plans/wk144_playtest_pause_checklist.md.",
+            "Kept the roadmap pause intact: no new quests, quest templates, or boss-chain content before Jaimie playtests.",
+            "Added post-playtest triage guidance for future Agent 01 so feedback routes to the correct owner without blindly resuming WK145."
+          ],
+          "commands_run": [
+            "git status --short --branch",
+            "Get-Content .cursor\\plans\\future_hero_quest_boss_deepening.plan.md | Select-Object -Skip 840 -First 80",
+            "Get-Content .cursor\\plans\\wk144_hero_agency_content_tuning.plan.md -TotalCount 90"
+          ],
+          "evidence": [
+            "Checklist includes recommended run command: python main.py --no-llm.",
+            "Checklist has specific acceptance observations for hero spread, bounty commitment, shipped quest/boss loops, elite readability, performance, and UI.",
+            "Checklist includes bug report format, evidence requests, and post-playtest owner routing."
+          ],
+          "blockers": [
+            "Further quest-content execution remains intentionally held until Jaimie playtests."
+          ],
+          "recommended_next_actions": [
+            "Jaimie playtests the WK144 build using .cursor/plans/wk144_playtest_pause_checklist.md.",
+            "After feedback, Agent 01 triages bugs/regressions first, then decides whether the roadmap can resume."
+          ]
+        }
+      }
+    },
+    "wk145_hero_ai_significance_hysteresis": {
+      "sprint_meta": {
+        "sprint_id": "wk145_hero_ai_significance_hysteresis",
+        "created_utc": "2026-06-16T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk145_hero_ai_significance_hysteresis.plan.md",
+        "goal": "Fix hero AI behavior flicker by adding a deterministic significance/hysteresis layer so heroes stay committed unless a new behavior meaningfully overwhelms the current one, while critical low-health danger still interrupts instantly."
+      },
+      "rounds": {
+        "r1_kickoff": {
+          "pm_status_summary": "WK145 is a non-quest stabilization sprint during the WK144 playtest pause. Jaimie reports hero behavior testing went well overall, but heroes sometimes flicker between behavior labels/targets when pulled by multiple motives. The fix should make base AI feel more confident and determined through a significance meter/hysteresis layer, with deterministic behavior traces proving fewer rapid switches. Critical low-health survival must still override instantly.",
+          "pm_grounding": [
+            "Do not add new quests, quest templates, boss-chain content, version bumps, or changelog release bumps.",
+            "Primary implementation seam is ai/behaviors/daily_life.py, which already owns ambient motive scoring, per-hero ambient memory, commit windows, candidate application, and target reapply.",
+            "Existing tests test_wk140_hero_daily_life_ai.py and test_wk144_hero_agency_daily_life.py prove deterministic motive spread; WK145 must preserve that while reducing flicker over time.",
+            "The new test must log or inspect behavior changes over timestamps so the fix is observable, not just a one-shot score assertion."
+          ],
+          "pm_next_actions_by_agent": {
+            "06_AIBehaviorDirector_LLM": "Wave 1 active. Implement significance/hysteresis and behavior trace in ai/**, add tests/test_wk145_hero_ai_significance_hysteresis.py, update Agent 06 log, and run required commands.",
+            "11_QA_TestEngineering_Lead": "Pending only if PM needs independent verification after Agent 06. Do not start until requested.",
+            "01_ExecutiveProducer_PM": "Review Agent 06 diff, run final focused gates and qa_smoke, then commit/push if green."
+          },
+          "pm_agent_prompts": {
+            "06": "Task: WK145 Wave 1 AI - fix hero behavior flicker with deterministic significance/hysteresis. Onboard as Agent 06 by reading AGENTS.md and your .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk145_hero_ai_significance_hysteresis\"].rounds[\"r1_kickoff\"] and .cursor/plans/wk145_hero_ai_significance_hysteresis.plan.md end-to-end. Outcome: heroes should continue the current ambient behavior unless a new motive is meaningfully more significant, while critical low health/danger can interrupt immediately. MAY edit ai/**, tests/test_wk145_hero_ai_significance_hysteresis.py, existing AI tests if needed, and your Agent 06 log. MUST NOT edit game/**, tools/**, assets/**, version/changelog files, or .cursor/plans/** except your own log. Implement a small deterministic significance/hysteresis layer around daily-life motive selection, store bounded behavior trace data in ambient memory, and add tests proving no rapid A/B/A flicker, significant-overwhelm switching, and instant critical-health safety bypass. Run the commands in the WK145 plan and validate your log."
+          },
+          "pm_universal_prompt": "You are being activated for WK145 Hero AI Significance + Hysteresis. First onboard as Agent 06 by reading AGENTS.md and relevant .cursor/rules instructions. Then follow pm_agent_prompts[\"06\"] under this round and the WK145 plan. Use gpt-5.4-mini with xhigh effort. Preserve existing changes, stay inside Agent 06 ownership, update your own log, validate JSON, and report exact commands/exit codes.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "06"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "06": "gpt-5.4-mini",
+              "11": "gpt-5.4-mini"
+            },
+            "reasoning_effort_by_agent": {
+              "06": "xhigh",
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "06": "high",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "05",
+              "07",
+              "08",
+              "09",
+              "10",
+              "12",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "06 owns AI behavior and can make the narrow daily-life hysteresis patch. 11 is only for independent QA if PM wants a second pass."
+          }
+        },
+        "r2_pm_closeout": {
+          "sprint_id": "wk145_hero_ai_significance_hysteresis",
+          "round_id": "r2_pm_closeout",
+          "status": "complete",
+          "pm_status_summary": "WK145 completed the non-quest stabilization fix for Jaimie's hero behavior flicker feedback. Agent 06 added deterministic daily-life significance/hysteresis and bounded behavior tracing. PM validated focused AI gates, inspected hero_agency_showcase screenshots, and reran full qa_smoke successfully.",
+          "what_i_changed": [
+            "Planned WK145 as a non-quest stabilization sprint during the WK144 playtest pause.",
+            "Delegated AI implementation to Agent 06 and closed the worker after it produced the patch.",
+            "Added missing Agent 06 log receipt after the worker stopped before writing it.",
+            "Marked the WK145 plan complete and recorded final verification evidence."
+          ],
+          "commands_run": [
+            "python -m json.tool .cursor\\plans\\agent_logs\\agent_06_AIBehaviorDirector_LLM.json",
+            "python -m json.tool .cursor\\plans\\agent_logs\\agent_01_ExecutiveProducer_PM.json",
+            "python -m pytest tests\\test_wk145_hero_ai_significance_hysteresis.py -q",
+            "python -m pytest tests\\test_wk144_hero_agency_daily_life.py tests\\test_wk144_bounty_commitment.py -q",
+            "python -m pytest tests\\test_wk140_hero_daily_life_ai.py tests\\test_wk140_hero_ambient_distribution.py tests\\test_wk140_hero_urgent_behavior_preserved.py -q",
+            "python -m pytest tests\\test_wk67_ai_boundary.py -q",
+            "python tools\\capture_screenshots.py --scenario hero_agency_showcase --seed 3 --out docs\\screenshots\\wk145_hero_ai_significance --size 1920x1080 --ticks 1800",
+            "python tools\\qa_smoke.py --quick"
+          ],
+          "evidence": [
+            "WK145 focused test -> 4 passed; covers no rapid near-tie flicker, significant-overwhelm switching, critical-health safety bypass, and WK144 spread compatibility.",
+            "WK144 hero agency/bounty regression -> 7 passed.",
+            "WK140 daily-life/ambient/urgent regression -> 11 passed.",
+            "WK67 AI boundary -> 10 passed.",
+            "hero_agency_showcase screenshots under docs/screenshots/wk145_hero_ai_significance were nonblank/readable and still showed heroes spread across roads, services, frontier/threat areas, and town activity.",
+            "qa_smoke --quick -> PASS; unit suite reported 1990 passed, 5 skipped, 1 xfailed, and all smoke scenarios exited 0."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "If live play still shows flicker, inspect non-daily-life task labels such as combat/rest/shopping/LLM state transitions next.",
+            "Continue respecting the no-new-quest-content pause until Jaimie asks to resume roadmap content."
+          ]
+        }
+      }
+    },
+    "wk146_quest_playtest_launcher_readiness": {
+      "sprint_meta": {
+        "sprint_id": "wk146_quest_playtest_launcher_readiness",
+        "created_utc": "2026-06-18T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md",
+        "goal": "Make existing WK138-WK143 multi-phase quest chains playtestable from live Herald's Post gameplay, with deterministic live scenarios and screenshots, without adding new quest content before Jaimie's playtest pause."
+      },
+      "rounds": {
+        "r1_kickoff": {
+          "sprint_id": "wk146_quest_playtest_launcher_readiness",
+          "round_id": "r1_kickoff",
+          "status": "active",
+          "pm_status_summary": "WK146 is a playtest-readiness sprint, not a new content sprint. Jaimie needs a proper in-game way to launch existing Relic, Blackbanner, and Ashwing quest chains from a Herald's Post, plus deterministic live scenarios that spawn the town/heroes/POIs needed to test quickly. Agent 01 is PM-only under AGENTS.md, so implementation is delegated to owning agents.",
+          "pm_grounding": [
+            "QuestChainSystem already has offer/start methods for relic_of_the_old_shrine, blackbanners_toll, and ashwings_hoard.",
+            "Herald's Post UI already opens QuestCreatePanel and renders an active quest board; it currently creates only WK126 one-shot quests.",
+            "Existing dragon_hunt_showcase provides visual proof but uses a synthetic/simple quest-chain snapshot; WK146 scenarios must use the same real engine action the UI uses.",
+            "Do not add new quest content, version bumps, changelog release headers, git tags, or Prototype vX.Y.Z language."
+          ],
+          "pm_feature_requests": [
+            {
+              "id": "WK146-FEAT-001",
+              "title": "Herald's Post story-chain launcher",
+              "owner_agents": [
+                "03_TechnicalDirector_Architecture",
+                "08_UX_UI"
+              ],
+              "description": "Expose existing root quest chains from live Herald's Post gameplay so Jaimie can trigger Relic, Blackbanner, and Ashwing content without harnesses.",
+              "acceptance": [
+                "Constructed Herald's Post can launch existing Relic, Blackbanner, and Ashwing chains through a real SimEngine action.",
+                "The Herald's Post modal shows compact story-chain controls and immediately renders the launched chain in the active quest board.",
+                "Duplicate clicks return/show the existing live chain instead of creating duplicates.",
+                "Missing or unconstructed post fails gracefully with no exception and no chain."
+              ]
+            },
+            {
+              "id": "WK146-FEAT-002",
+              "title": "Live quest-chain playtest scenarios",
+              "owner_agents": [
+                "12_ToolsDevEx",
+                "11_QA_TestEngineering_Lead"
+              ],
+              "description": "Add deterministic screenshot scenarios that spawn a full-ish town, Herald's Post, heroes, relevant POIs/enemies, launch the real chain path, and capture world plus quest ledger proof.",
+              "acceptance": [
+                "quest_chain_launcher_ui screenshot shows the Herald's Post launcher UI.",
+                "quest_chain_live_blackbanner screenshot uses the engine action and shows Blackbanner's Toll live.",
+                "quest_chain_live_ashwing screenshot uses the engine action and shows Ashwing's Hoard live.",
+                "Scenario metadata records chain type, active phase, hero count, and target POI."
+              ]
+            }
+          ],
+          "pm_bug_tickets": [
+            {
+              "id": "WK146-BUG-001",
+              "title": "Named multi-phase quests are not reachable from normal live play",
+              "severity": "major",
+              "owner_agent": "03_TechnicalDirector_Architecture",
+              "reporter": "human_playtest_readiness",
+              "repro_steps": [
+                "Start the game.",
+                "Build/select a Herald's Post.",
+                "Open Create Quest.",
+                "Try to start Blackbanner's Toll or Ashwing's Hoard from the UI."
+              ],
+              "expected": "Existing multi-phase story chains can be launched for playtest from Herald's Post and appear in the active quest board.",
+              "actual": "The modal only exposes one-shot quest creation; story chains are mostly reachable through tests/programmatic harnesses.",
+              "acceptance_test": [
+                "python -m pytest tests/test_wk146_quest_chain_launcher.py -q",
+                "python tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/wk146_quest_chain_launcher_ui --size 1920x1080 --ticks 480"
+              ],
+              "status": "assigned"
+            }
+          ],
+          "pm_integration_order": [
+            "Wave 1 Agent 03: add the SimEngine story-chain launch action and focused tests.",
+            "Wave 2 Agent 08 and Agent 12 after Agent 03: wire Herald's Post UI and add live screenshot scenarios using the real engine action.",
+            "Wave 3 Agent 05/06/11: gameplay/AI review and independent QA/screenshot verification.",
+            "Human gate: Jaimie playtests before any more quest content is added."
+          ],
+          "pm_next_actions_by_agent": {
+            "03_TechnicalDirector_Architecture": "Wave 1 active. Add a real SimEngine action to launch/return existing root quest chains from a constructed Herald's Post, prevent duplicate root chains, support optional hero_id, and add tests/test_wk146_quest_chain_launcher.py.",
+            "08_UX_UI": "Wave 2 pending on Agent 03. Add compact story-chain controls to QuestCreatePanel and screenshot-verify the Herald's Post launcher at 1920x1080 and 1280x720.",
+            "12_ToolsDevEx": "Wave 2 pending on Agent 03. Add deterministic live screenshot scenarios quest_chain_launcher_ui, quest_chain_live_blackbanner, and quest_chain_live_ashwing that use the real engine action.",
+            "05_GameplaySystems": "Wave 3 review. Verify Blackbanner root/rescue/revenge, Ashwing boss-chain, and Relic foundation interactions after implementation; do not add content.",
+            "06_AIBehaviorDirector_LLM": "Wave 3 review. Verify heroes in live quest scenarios do not regress to tight town loops and that WK145 significance/hysteresis still holds.",
+            "11_QA_TestEngineering_Lead": "Wave 3 final QA. Run focused tests, screenshot captures, inspect PNGs, and qa_smoke before PM tells Jaimie to playtest."
+          },
+          "pm_agent_prompts": {
+            "03": "Task: Add the engine action that starts existing quest chains from a constructed Herald's Post. Scope: In scope: game/sim_engine.py, game/sim/** only if a typed contract is truly needed, tests/test_wk146_quest_chain_launcher.py. Out of scope: game/ui/**, ai/**, tools/**, assets/**, config.py, version/changelog/git metadata. Read AGENTS.md, .cursor/rules/agent-03-techdir-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc, and .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md. Implement a SimEngine action, suggested name start_quest_chain_from_post(giver_id, chain_type, hero_id=None, *, auto_accept=True), that validates a constructed Herald's Post/QuestGiver, normalizes relic_of_the_old_shrine / blackbanners_toll / ashwings_hoard, builds a SystemContext from live sim state, resolves optional hero_id, dispatches to QuestChainSystem offer/start methods, returns an existing live root chain on duplicate clicks, and returns None on invalid post or unavailable launch. Do not add new quest content. Acceptance: tests prove the three chains launch, active snapshots are visible, missing/unconstructed post fails, duplicates do not create duplicate chains, and hero_id assignment works. Commands: python -m pytest tests/test_wk146_quest_chain_launcher.py -q; python -m pytest tests/test_wk138_quest_chain_core.py tests/test_wk141_blackbanner_chain.py tests/test_wk143_dragon_hunt.py -q; python tools/qa_smoke.py --quick. Report files touched, commands/exit codes, agent log path, and follow-ups.",
+            "08": "Task: Add the Herald's Post story-chain launcher UI. Scope: In scope: game/ui/quest_create_panel.py, game/ui/building_panel.py only if routing/hit rects require it, focused UI tests. Out of scope: game/sim_engine.py, game/systems/**, ai/**, tools/**, assets/**, version/changelog/git metadata. Read AGENTS.md, .cursor/rules/agent-08-ux-ui-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc, and .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md. After Agent 03 lands, extend the existing QuestCreatePanel with a compact Story Chains section for Relic, Blackbanner, and Ashwing. Buttons must call the new SimEngine action, keep the modal open, and let the active quest board show the chain immediately. Duplicate active chains should show concise feedback instead of spawning duplicates. Keep text compact; avoid overlap at 1920x1080 and 1280x720. Acceptance: focused UI tests pass and screenshots show the controls and active board. Commands: python -m pytest tests/test_wk126_quest_create_panel.py tests/test_wk138_quest_chain_ui.py tests/test_wk141_blackbanner_ui.py tests/test_wk143_dragon_ui.py -q; python tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/wk146_quest_chain_launcher_ui --size 1920x1080 --ticks 480; python tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/wk146_quest_chain_launcher_ui_720p --size 1280x720 --ticks 480; python tools/qa_smoke.py --quick. Inspect PNGs before reporting done.",
+            "12": "Task: Add deterministic live quest-chain screenshot scenarios using the real engine action. Scope: In scope: tools/screenshot_scenarios.py, tools/capture_screenshots.py only if scenario registration requires it, tests/test_wk146_quest_chain_scenarios.py. Out of scope: game/ui/**, game/sim_engine.py, game/systems/**, ai/**, assets/** unless unavoidable and coordinated. Read AGENTS.md, .cursor/rules/agent-12-toolsdevex-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc, and .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md. After Agent 03 lands, add quest_chain_launcher_ui, quest_chain_live_blackbanner, and quest_chain_live_ashwing scenarios. They must spawn a constructed Herald's Post, enough buildings/heroes/POIs to test quickly, launch the chain through the real SimEngine action, and capture world plus ledger proof. Metadata must include chain type, phase, hero count, and target POI id/name. Commands: python -m pytest tests/test_wk146_quest_chain_launcher.py tests/test_wk146_quest_chain_scenarios.py -q; python tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/wk146_quest_chain_launcher_ui --size 1920x1080 --ticks 480; python tools/capture_screenshots.py --scenario quest_chain_live_blackbanner --seed 3 --out docs/screenshots/wk146_quest_chain_live_blackbanner --size 1920x1080 --ticks 900; python tools/capture_screenshots.py --scenario quest_chain_live_ashwing --seed 3 --out docs/screenshots/wk146_quest_chain_live_ashwing --size 1920x1080 --ticks 900; python tools/qa_smoke.py --quick. Inspect PNGs before reporting done.",
+            "05": "Task: Gameplay systems review for WK146 after Agent 03/08/12 land. Scope: Review first; only make focused gameplay fixes if PM explicitly authorizes a blocker follow-up. Read AGENTS.md, your role rules, and .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md. Verify the launcher does not collide with Blackbanner rescue/revenge, Ashwing boss invariants, or Relic foundation behavior. Do not add new quest content. Commands: python -m pytest tests/test_wk141_blackbanner_chain.py tests/test_wk142_dynamic_rescue_gameplay.py tests/test_wk143_dragon_hunt.py -q; python tools/qa_smoke.py --quick. Report risks and whether Jaimie can playtest.",
+            "06": "Task: AI behavior review for WK146 live quest scenarios after Agent 03/08/12 land. Scope: Review first; only make ai/** fixes if PM explicitly authorizes a blocker follow-up. Read AGENTS.md, your role rules, and .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md. Verify the live scenarios do not regress into the '10 heroes acting like ants around town' failure, and that WK145 significance/hysteresis still prevents flickery quest/bounty intent. Commands: python -m pytest tests/test_wk145_hero_ai_significance_hysteresis.py tests/test_wk144_hero_agency_daily_life.py tests/test_wk144_bounty_commitment.py -q; python tools/capture_screenshots.py --scenario hero_agency_showcase --seed 3 --out docs/screenshots/wk146_hero_agency_regression --size 1920x1080 --ticks 1800; python tools/qa_smoke.py --quick. Inspect screenshots before reporting done.",
+            "11": "Task: Final independent QA for WK146. Scope: tests/** and own log only unless PM assigns a follow-up fix. Read AGENTS.md, your role rules, and .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md. Run focused launcher/scenario/UI/regression tests, run screenshot captures, inspect PNGs, and run qa_smoke. Do not claim done if the latest screenshots do not visibly show the launcher and live quest chains. Commands: python -m pytest tests/test_wk146_quest_chain_launcher.py tests/test_wk146_quest_chain_scenarios.py -q; python -m pytest tests/test_wk126_quest_create_panel.py tests/test_wk138_quest_chain_ui.py tests/test_wk141_blackbanner_ui.py tests/test_wk143_dragon_ui.py -q; python -m pytest tests/test_wk141_blackbanner_chain.py tests/test_wk142_dynamic_rescue_gameplay.py tests/test_wk143_dragon_hunt.py tests/test_wk145_hero_ai_significance_hysteresis.py -q; python tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/wk146_quest_chain_launcher_ui --size 1920x1080 --ticks 480; python tools/capture_screenshots.py --scenario quest_chain_live_blackbanner --seed 3 --out docs/screenshots/wk146_quest_chain_live_blackbanner --size 1920x1080 --ticks 900; python tools/capture_screenshots.py --scenario quest_chain_live_ashwing --seed 3 --out docs/screenshots/wk146_quest_chain_live_ashwing --size 1920x1080 --ticks 900; python tools/qa_smoke.py --quick. Report files touched, commands/exit codes, screenshot filenames inspected, and pass/fail."
+          },
+          "pm_universal_prompt": "You are being activated for WK146 Quest Playtest Launcher Readiness. First onboard by reading AGENTS.md and your relevant .cursor/rules role instructions. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk146_quest_playtest_launcher_readiness\"].rounds[\"r1_kickoff\"] and .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md. Your specific task is under pm_agent_prompts[YOUR_AGENT_NUMBER]. Use GPT-5.5 with high effort. Stay inside your ownership lane, preserve existing changes, do not add new quest content, do not bump versions, update your own agent log, validate JSON, run the required PowerShell-compatible commands, inspect screenshots for visible changes where applicable, and report exact files/commands/evidence.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "03"
+              ],
+              [
+                "08",
+                "12"
+              ],
+              [
+                "05",
+                "06",
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "03": "gpt-5.5",
+              "08": "gpt-5.5",
+              "12": "gpt-5.5",
+              "05": "gpt-5.5",
+              "06": "gpt-5.5",
+              "11": "gpt-5.5"
+            },
+            "reasoning_effort_by_agent": {
+              "03": "high",
+              "08": "high",
+              "12": "high",
+              "05": "high",
+              "06": "high",
+              "11": "high"
+            },
+            "intelligence_by_agent": {
+              "03": "high",
+              "08": "high",
+              "12": "high",
+              "05": "medium",
+              "06": "medium",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "04",
+              "07",
+              "09",
+              "10",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "Wave 1 starts with Agent 03 because UI/tools need a real engine action. Wave 2 runs Agent 08 UI and Agent 12 scenarios in parallel after the action exists. Wave 3 reviews gameplay/AI feel and final QA. All are GPT-5.5 high effort per Jaimie's instruction for subagents; intelligence tags reflect task difficulty and review scope."
+          },
+          "commands_run": [
+            "Get-ChildItem -Path .cursor/rules -Force | Select-Object Name,FullName",
+            "git status --short --branch",
+            "rg -n \"start_blackbanners_toll|start_ashwings_hoard|offer_blackbanners_toll|offer_ashwings_hoard|quest_chain|Herald|quest herald|quest board|scenario\" game tools tests .cursor/plans",
+            "Get-Content -Path .cursor/rules/agent-01-agent-identity-guardrails.mdc",
+            "Get-Content -Path .cursor/rules/agent-01-pm-onboarding.mdc",
+            "Get-Content -Path .cursor/rules/08-role-boundaries.mdc",
+            "Get-Content -Path .cursor/rules/06-workflow-sop.mdc"
+          ],
+          "evidence": [
+            "Plan saved to .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md.",
+            "PM hub records Wave 1-3 assignments, exact prompts, ownership boundaries, and verification commands.",
+            "Agent 03 subagent was spawned on GPT-5.5 high effort for the engine action."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Wait for Agent 03 result, review/integrate if needed, then activate Agent 08 and Agent 12.",
+            "Do not resume new quest content until this launcher/readiness sprint reaches Jaimie playtest."
+          ]
+        },
+        "r2_pm_playtest_ready": {
+          "sprint_id": "wk146_quest_playtest_launcher_readiness",
+          "round_id": "r2_pm_playtest_ready",
+          "status": "ready_for_human_playtest",
+          "pm_status_summary": "WK146 is ready for Jaimie playtest. Existing Relic, Blackbanner, and Ashwing root quest chains now have a live Herald's Post launch path. The Herald's Post Create Quest modal shows a Story Chains row, leaves the modal open after launch, marks active chains, and the existing Adventure Ledger/active board updates immediately. Deterministic 2D captures prove launcher UI, Blackbanner, and Ashwing. A WK146 Ursina capture also proves the same modal/launcher path in the 3D renderer.",
+          "what_i_changed": [
+            "Created the WK146 playtest-readiness sprint plan in .cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md.",
+            "Delegated engine, UI, and tooling work to GPT-5.5 high-effort subagents per Jaimie's instruction.",
+            "Verified Agent 03's SimEngine quest-chain launcher action and focused launcher tests.",
+            "Verified Agent 08's Herald's Post Story Chains UI and responsive screenshot evidence.",
+            "Redirected Agent 12 until Blackbanner/Ashwing live scenario screenshots showed readable quest situations, then added a WK146 Ursina capture requirement and verified it.",
+            "Removed the temporary .ursina_capture_runner.py generated by the Ursina capture helper."
+          ],
+          "files_changed_by_sprint": [
+            ".cursor/plans/wk146_quest_playtest_launcher_readiness.plan.md",
+            ".cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json",
+            ".cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+            "game/sim_engine.py",
+            "game/ui/quest_create_panel.py",
+            "tools/screenshot_scenarios.py",
+            "tools/wk146_quest_chain_launcher_capture_patch.py",
+            "tests/test_wk126_quest_create_panel.py",
+            "tests/test_wk146_quest_chain_launcher.py",
+            "tests/test_wk146_quest_chain_scenarios.py",
+            "tests/test_wk146_ursina_capture_scenario.py"
+          ],
+          "commands_run": [
+            "python -m pytest tests/test_wk146_quest_chain_launcher.py -q",
+            "python -m pytest tests/test_wk138_quest_chain_core.py tests/test_wk141_blackbanner_chain.py tests/test_wk143_dragon_hunt.py -q",
+            "python -m pytest tests/test_wk146_quest_chain_launcher.py tests/test_wk146_quest_chain_scenarios.py -q",
+            "python -m pytest tests/test_wk126_quest_create_panel.py tests/test_wk138_quest_chain_ui.py tests/test_wk141_blackbanner_ui.py tests/test_wk143_dragon_ui.py -q",
+            "python -m pytest tests/test_wk141_blackbanner_chain.py tests/test_wk142_dynamic_rescue_gameplay.py tests/test_wk143_dragon_hunt.py tests/test_wk145_hero_ai_significance_hysteresis.py -q",
+            "python tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/wk146_quest_chain_launcher_ui --size 1920x1080 --ticks 480",
+            "python tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/wk146_quest_chain_launcher_ui_720p --size 1280x720 --ticks 480",
+            "python tools/capture_screenshots.py --scenario quest_chain_live_blackbanner --seed 3 --out docs/screenshots/wk146_quest_chain_live_blackbanner --size 1920x1080 --ticks 900",
+            "python tools/capture_screenshots.py --scenario quest_chain_live_ashwing --seed 3 --out docs/screenshots/wk146_quest_chain_live_ashwing --size 1920x1080 --ticks 900",
+            "python -m pytest tests/test_wk146_quest_chain_launcher.py tests/test_wk146_quest_chain_scenarios.py tests/test_wk146_ursina_capture_scenario.py -q",
+            "python tools/run_ursina_capture_once.py --scenario ursina_wk146_quest_chain_launcher --out docs/screenshots/wk146_ursina_quest_chain_launcher --stem wk146_ursina_quest_chain_launcher --ticks 480",
+            "python tools/qa_smoke.py --quick"
+          ],
+          "evidence": [
+            "Focused launcher tests passed: tests/test_wk146_quest_chain_launcher.py -> 8 passed.",
+            "WK146 launcher/scenario/Ursina registration tests passed together: 13 passed.",
+            "UI/quest regression set passed: 20 passed.",
+            "Blackbanner/Rescue/Ashwing/WK145 regression set passed: 8 passed.",
+            "2D 1080p launcher capture shows Story Chains row with Relic, Blackbanner, Ashwing and no overlap.",
+            "2D 720p launcher capture shows Story Chains row still fits and bottom buttons remain usable.",
+            "2D Blackbanner live capture shows Bandit Fortress, Blackbanner Toll-Taker, and three heroes staged near the quest situation.",
+            "2D Ashwing live capture shows Dragon Cave, three heroes, visible named Ashwing/dragon, boss HUD, selected enemy panel, and hero count 10.",
+            "Ursina WK146 capture shows the 3D world behind the Pygame HUD overlay, Herald's Post selected, Create Quest modal open, Story Chains row visible, Blackbanner Active highlighted, and Adventure Ledger populated.",
+            "Final long python tools/qa_smoke.py --quick completed with QA_SMOKE_EXIT=0 and DONE: PASS."
+          ],
+          "known_nonblocking_notes": [
+            "Adventure Ledger lines are compact/tiny in screenshots; readable enough for proof but a future UI readability pass would help.",
+            "Running older UI tests/captures changed tracked WK142 screenshot files under docs/screenshots/wk142_rescue_revenge_ui. Treat them as generated-output drift, not WK146 product edits, unless a later commit intentionally includes refreshed baselines."
+          ],
+          "blockers": [],
+          "recommended_next_actions": [
+            "Jaimie should playtest via python main.py --no-llm before any more quest content is added.",
+            "During playtest, select a constructed Herald's Post, click Create Quest, and use Story Chains to start Relic, Blackbanner, or Ashwing.",
+            "If live play reveals only visual/readability issues, file those as polish tickets; if a chain fails to launch or duplicates, route to Agent 03/08/12 based on whether the bug is engine, UI, or scenario/tooling."
+          ]
+        }
+      }
+    },
+    "wk147_normal_difficulty_rebalance_goto_flag": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk147_normal_difficulty_rebalance_goto_flag.plan.md",
+        "notes": "Jaimie approved proceeding in chat on 2026-07-08. PM hub round is authoritative where the draft plan conflicts with AGENTS.md ownership boundaries."
+      },
+      "rounds": {
+        "r1_kickoff": {
+          "sprint_id": "wk147_normal_difficulty_rebalance_goto_flag",
+          "round_id": "r1_kickoff",
+          "status": "active",
+          "pm_status_summary": "WK147 kickoff is active. Jaimie approved proceeding. PM routing corrects the draft plan to respect AGENTS.md ownership: Agent 05 owns balance/systems, Agent 03 owns engine command wiring, Agent 08 owns UI/input controls, Agent 09 owns graphics markers, Agent 06 owns AI scoring, Agent 12 owns screenshot tooling, and Agent 11 owns final QA.",
+          "pm_decisions": [
+            "Use Option A base-stat rebalance; do not change difficulty multipliers.",
+            "Bump goblins, wolves, skeletons, and skeleton archers using the plan suggested values.",
+            "Initial goblin wave starts at 14 and is tuned only if the matrix misses the 1.5-3.0 mean hero-death target.",
+            "Go-To hotkey is N.",
+            "Placement requires Visibility.VISIBLE and within 5 tiles of a player-owned non-lair building.",
+            "First hero to arrive claims/removes the Go-To Flag.",
+            "Heroes in combat should not be pulled away."
+          ],
+          "pm_integration_order": [
+            "Wave 1 Agent 05: balance constants, goto constants, BountySystem proximity claim support, focused gameplay tests/matrix.",
+            "Wave 2 Agent 03: engine action, command protocol/implementation, GameEngine forwarding, placement tests.",
+            "Wave 3 Agents 08/09/06: UI/input overlay, distinct renderer marker, AI distance-decay scoring.",
+            "Wave 4 Agent 12: deterministic screenshot scenario for button/marker/error overlay if existing scenarios are insufficient.",
+            "Wave 5 Agent 11: independent QA gates, focused tests, screenshot inspection, final risk report."
+          ],
+          "pm_next_actions_by_agent": {
+            "05_GameplaySystemsDesigner": "Follow-up active. Resolve WK147-BUG-002 smoke failures caused by the approved rebalance: update intentional baselines and repair soak fixtures/harnesses without weakening approved Normal tuning unless matrix evidence requires it.",
+            "03_TechnicalDirector_Architecture": "Follow-up active. Resolve WK147-BUG-001 by exposing bounty_type on renderer-facing bounty DTO/snapshot if missing; keep change minimal and architecture-owned.",
+            "08_UX_UI_Director": "Wave 3 after Agent 03. Implement center error overlay, Go-To button, N hotkey, mouse routing.",
+            "09_ArtDirector_Pixel_Animation_VFX": "Pending on WK147-BUG-001. After Agent 03 exposes bounty_type, make goto markers visually distinct in renderer paths.",
+            "06_AIBehaviorDirector_LLM": "Wave 3 after Agent 05. Add distance-decay scoring for goto bounties.",
+            "12_ToolsDevEx_Lead": "Wave 4 after UI/graphics are in. Add screenshot scenario only if needed for visual proof.",
+            "11_QA_TestEngineering_Lead": "Wave 5 final. Run gates, focused tests, screenshot captures/inspection, and report blockers."
+          },
+          "pm_agent_prompts": {
+            "05": "Task: Make Normal mode more threatening and add the gameplay-system support for Go-To Flag bounties.\n\nScope:\n- In scope: raise base enemy/wave tuning using the approved defaults; add GOTO_FLAG_* constants; allow bounty_type=\"goto\" to be proximity-claimed; add/adjust focused tests or an initial-wave matrix only as needed.\n- Out of scope: engine command wiring, HUD/UI, input, graphics, AI scoring, difficulty multipliers, version/changelog/git metadata.\n\nFiles you MAY edit:\n- config.py (only GOBLIN/WOLF/SKELETON/SKELETON_ARCHER stats, InitialWaveConfig, and GOTO_FLAG_* constants)\n- game/systems/bounty.py (only check_claims support for goto)\n- game/systems/wave_events.py (only early wave composition tuning if the matrix shows it is needed)\n- tests/test_wk137_initial_wave.py or tests/test_wk147_goto_flag.py only for focused gameplay-system coverage\n\nFiles you MUST NOT edit:\n- game/engine.py, game/game_commands.py, game/engine_facades/**\n- game/ui/**, game/input/**, game/graphics/**, ai/**\n- game/systems/difficulty.py, combat.py, hero files\n\nAcceptance:\n- Normal uses the approved Option A base-stat rebalance: goblin attack 7, goblin HP 40, wolf attack 6, wolf HP 30, skeleton attack 9, skeleton archer attack 6, initial goblin count 14 unless your matrix proves a different count is needed.\n- Difficulty multipliers remain untouched.\n- goto bounties are claimable by proximity like explore bounties.\n- Initial-wave 10-seed evidence targets mean hero deaths 1.5-3.0 with 10 heroes, or logs the exact blocker if the existing harness cannot measure it.\n\nCommands (from repo root, PowerShell):\npython tools/qa_smoke.py --quick\npython -m pytest tests/test_wk137_initial_wave.py -v\npython -m pytest tests/test_wk147_goto_flag.py -v\n\nReport back with:\n- Files touched\n- Commands run + exit codes\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n\nOnboarding: You are Agent 05 GameplaySystemsDesigner. Read AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, .cursor/rules/agent-05-gameplay-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc, .cursor/rules/04-qa-gates.mdc, and this PM hub round before editing. You are NOT launched by tools/ai_studio_orchestrator for this task: do not run an orchestrator completion receipt. You still must update your own agent log under sprints[\"wk147_normal_difficulty_rebalance_goto_flag\"].rounds[\"r1_kickoff\"], include sprint_id/round_id/status/what_i_changed/commands_run/evidence/blockers/follow_ups, and validate it with python -m json.tool before reporting done. Preserve existing dirty work; do not revert edits you did not make.",
+            "03": "Task: Add the engine/command action that places a validated Go-To Flag.\n\nScope:\n- In scope: engine-facing place_goto_flag action, GameCommands protocol/implementation, GameEngine forwarding method, optional event enum, focused placement tests.\n- Out of scope: balance tuning, bounty-system internals except using the public BountySystem API, HUD rendering, keyboard/mouse wiring, graphics marker styling, AI scoring, version/changelog/git metadata.\n\nFiles you MAY edit:\n- game/engine_facades/actions.py\n- game/game_commands.py\n- game/engine.py\n- game/events.py only if a new GOTO_FLAG_PLACED event is truly needed\n- tests/test_wk147_goto_flag.py\n\nFiles you MUST NOT edit:\n- config.py except reading Agent 05's GOTO_FLAG_* constants\n- game/systems/** except through existing APIs\n- game/ui/**, game/input/**, game/graphics/**, ai/**\n\nAcceptance:\n- place_goto_flag converts mouse to world/grid, requires Visibility.VISIBLE, requires within GOTO_FLAG_BUILDING_PROXIMITY_TILES of a player-owned non-lair building, costs GOTO_FLAG_COST gold, and creates a bounty_type=\"goto\" bounty with reward 10.\n- Failures show a big center error via hud.show_center_error when available, with add_message fallback.\n- GameCommands and GameEngine expose place_goto_flag.\n- tests/test_wk147_goto_flag.py covers success, unseen/fog failure, far-from-building failure, no-gold failure, and hero proximity claim.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk147_goto_flag.py -v\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Commands run + exit codes\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n\nOnboarding: You are Agent 03 TechnicalDirector_Architecture. Read AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, .cursor/rules/agent-03-techdir-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc, .cursor/rules/04-qa-gates.mdc, and this PM hub round before editing. You are NOT launched by tools/ai_studio_orchestrator for this task: do not run an orchestrator completion receipt. You still must update your own agent log under sprints[\"wk147_normal_difficulty_rebalance_goto_flag\"].rounds[\"r1_kickoff\"], include sprint_id/round_id/status/what_i_changed/commands_run/evidence/blockers/follow_ups, and validate it with python -m json.tool before reporting done. Preserve existing dirty work; do not revert edits you did not make.",
+            "08": "Task: Add the Go-To Flag player-facing controls and center-screen error overlay.\n\nScope:\n- In scope: HUD show_center_error overlay, Go-To command bar button, N hotkey, mouse command routing, focused UI tests if available.\n- Out of scope: engine command implementation, config tuning, bounty system logic, AI scoring, renderer marker styling, tool/screenshot scenario authoring, version/changelog/git metadata.\n\nFiles you MAY edit:\n- game/ui/hud.py\n- game/ui/command_bar.py\n- game/input/keyboard.py\n- game/input/mouse.py\n- focused UI tests if needed\n\nFiles you MUST NOT edit:\n- config.py, game/engine.py, game/game_commands.py, game/engine_facades/**\n- game/systems/**, ai/**, game/graphics/**, tools/**, assets/**\n\nAcceptance:\n- HUD exposes show_center_error(message: str, duration_ms: int = 2500) and draws a large, centered, readable, auto-dismissing overlay on top of the HUD.\n- Command bar includes a Go-To button with hotkey N, cost 10, and action place_goto_flag.\n- N hotkey and mouse command routing call GameCommands.place_goto_flag.\n- Existing command bar and HUD layout remain readable.\n- Screenshot evidence is captured with an existing scenario if possible; if a new scenario is needed, log the need for Agent 12 instead of editing tools yourself.\n\nCommands (from repo root, PowerShell):\npython tools/capture_screenshots.py --scenario base_overview --seed 3 --out docs/screenshots/wk147_agent08_verify --size 1920x1080 --ticks 60\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Commands run + exit codes\n- Screenshot filenames inspected and what they show\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n\nOnboarding: You are Agent 08 UX_UI_Director. Read AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, .cursor/rules/agent-08-ux-ui-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc including Phase 4b, .cursor/rules/04-qa-gates.mdc, and this PM hub round before editing. You are NOT launched by tools/ai_studio_orchestrator for this task: do not run an orchestrator completion receipt. You still must update your own agent log under sprints[\"wk147_normal_difficulty_rebalance_goto_flag\"].rounds[\"r1_kickoff\"], include sprint_id/round_id/status/what_i_changed/commands_run/evidence/blockers/follow_ups, and validate it with python -m json.tool before reporting done. Preserve existing dirty work; do not revert edits you did not make.",
+            "09": "Task: Make Go-To Flag world markers visually distinct from normal bounty markers.\n\nScope:\n- In scope: minimal renderer changes so bounty_type=\"goto\" uses a distinct cyan/green flag/marker in pygame and Ursina paths where bounty markers are rendered.\n- Out of scope: UI controls, engine command wiring, config/balance, bounty system logic, AI scoring, assets, version/changelog/git metadata.\n\nFiles you MAY edit:\n- game/graphics/pygame_renderer.py\n- game/graphics/ursina_renderer.py or focused renderer helper files only if bounty markers actually live there\n- focused graphics tests if needed\n\nFiles you MUST NOT edit:\n- config.py, game/ui/**, game/input/**, game/engine.py, game/game_commands.py, game/systems/**, ai/**, assets/**\n\nAcceptance:\n- Normal bounty markers remain visually unchanged.\n- goto markers are clearly distinct in color/shape and visible at normal zoom.\n- If touching Ursina per-frame render code, read .cursor/rules/11-fps-performance-guardrails.mdc and keep the change branch-only/no unbounded per-frame work.\n- Screenshot evidence is captured if a scenario can show a goto marker; otherwise log the need for Agent 12's scenario.\n\nCommands (from repo root, PowerShell):\npython tools/capture_screenshots.py --scenario base_overview --seed 3 --out docs/screenshots/wk147_agent09_verify --size 1920x1080 --ticks 120\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Commands run + exit codes\n- Screenshot filenames inspected and what they show\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n\nOnboarding: You are Agent 09 ArtDirector_Pixel_Animation_VFX. Read AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, .cursor/rules/agent-09-artdirector-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc including Phase 4b, .cursor/rules/04-qa-gates.mdc, and .cursor/rules/11-fps-performance-guardrails.mdc before editing renderer code. You are NOT launched by tools/ai_studio_orchestrator for this task: do not run an orchestrator completion receipt. You still must update your own agent log under sprints[\"wk147_normal_difficulty_rebalance_goto_flag\"].rounds[\"r1_kickoff\"], include sprint_id/round_id/status/what_i_changed/commands_run/evidence/blockers/follow_ups, and validate it with python -m json.tool before reporting done. Preserve existing dirty work; do not revert edits you did not make.",
+            "06": "Task: Add distance-decaying AI attraction for Go-To Flag bounties without changing regular bounty behavior.\n\nScope:\n- In scope: score_bounty branch for bounty_type=\"goto\" and focused AI scoring tests.\n- Out of scope: config constants, engine placement, UI/input/graphics, systems/bounty claim logic, LLM prompt rewrites, version/changelog/git metadata.\n\nFiles you MAY edit:\n- ai/behaviors/bounty_pursuit.py\n- tests/test_wk147_goto_ai.py\n\nFiles you MUST NOT edit:\n- config.py, game/systems/**, game/ui/**, game/input/**, game/graphics/**, game/engine.py, game/game_commands.py\n\nAcceptance:\n- goto bounty score is high within GOTO_FLAG_STRONG_RADIUS_TILES, moderate between strong and max radius, and very low/negative beyond GOTO_FLAG_ATTRACT_RADIUS_TILES.\n- Regular explore/combat bounty scoring remains positive and unchanged for distant bounties.\n- Existing combat gating remains respected; do not pull heroes out of combat.\n- tests/test_wk147_goto_ai.py covers near/moderate/far goto scores and a regular distant bounty control.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk147_goto_ai.py -v\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Commands run + exit codes\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n\nOnboarding: You are Agent 06 AIBehaviorDirector_LLM. Read AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, .cursor/rules/agent-06-aibehavior-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc, .cursor/rules/04-qa-gates.mdc, and this PM hub round before editing. You are NOT launched by tools/ai_studio_orchestrator for this task: do not run an orchestrator completion receipt. You still must update your own agent log under sprints[\"wk147_normal_difficulty_rebalance_goto_flag\"].rounds[\"r1_kickoff\"], include sprint_id/round_id/status/what_i_changed/commands_run/evidence/blockers/follow_ups, and validate it with python -m json.tool before reporting done. Preserve existing dirty work; do not revert edits you did not make.",
+            "12": "Task: Add deterministic screenshot support for WK147 Go-To Flag verification if existing scenarios cannot prove it.\n\nScope:\n- In scope: add a minimal screenshot scenario that shows the Go-To command bar button, a placed Go-To marker near buildings, and a center error overlay from an invalid placement.\n- Out of scope: game mechanic implementation, UI rendering code, renderer marker styling, AI scoring, assets, version/changelog/git metadata.\n\nFiles you MAY edit:\n- tools/screenshot_scenarios.py\n- tools/capture_screenshots.py only if registration requires it\n- tests/test_wk147_*_scenario.py or focused tooling tests\n\nFiles you MUST NOT edit:\n- game/** except no direct edits; coordinate bugs back to owners\n- ai/**, config.py, assets/**\n\nAcceptance:\n- A scenario such as wk147_goto_flag_verify can be run by capture_screenshots and deterministically shows the relevant WK147 UI/visual states.\n- Output metadata or filenames make it clear which capture proves button, marker, and error overlay.\n- Existing screenshot scenarios still register.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk147_goto_flag.py tests/test_wk147_goto_ai.py -q\npython tools/capture_screenshots.py --scenario wk147_goto_flag_verify --seed 3 --out docs/screenshots/wk147_goto_flag_verify --size 1920x1080 --ticks 480\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Commands run + exit codes\n- Screenshot filenames inspected and what they show\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n\nOnboarding: You are Agent 12 ToolsDevEx_Lead. Read AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, .cursor/rules/agent-12-toolsdevex-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc including Phase 4b, .cursor/rules/04-qa-gates.mdc, and this PM hub round before editing. You are NOT launched by tools/ai_studio_orchestrator for this task: do not run an orchestrator completion receipt. You still must update your own agent log under sprints[\"wk147_normal_difficulty_rebalance_goto_flag\"].rounds[\"r1_kickoff\"], include sprint_id/round_id/status/what_i_changed/commands_run/evidence/blockers/follow_ups, and validate it with python -m json.tool before reporting done. Preserve existing dirty work; do not revert edits you did not make.",
+            "11": "Task: Final independent QA for WK147 Normal rebalance + Go-To Flag.\n\nScope:\n- In scope: run gates, focused tests, screenshot captures, inspect PNGs, and file any findings in your log. You may add focused tests only if needed to close an obvious coverage gap.\n- Out of scope: game/config/UI/AI/tool implementation fixes unless PM explicitly assigns a follow-up fix.\n\nFiles you MAY edit:\n- tests/test_wk147_*.py only for QA coverage gaps\n- your own agent log\n\nFiles you MUST NOT edit:\n- config.py, game/**, ai/**, tools/**, assets/** unless PM assigns a follow-up owner-approved fix\n\nAcceptance:\n- python tools/qa_smoke.py --quick passes.\n- Focused WK147 placement and AI tests pass.\n- Initial-wave matrix/regression evidence is recorded and the mean hero-death target is assessed.\n- Latest screenshots are inspected and visibly show the Go-To control/marker/error overlay, or you file an exact blocker naming which owner must fix it.\n\nCommands (from repo root, PowerShell):\npython tools/qa_smoke.py --quick\npython -m pytest tests/test_wk137_initial_wave.py -v\npython -m pytest tests/test_wk147_goto_flag.py -v\npython -m pytest tests/test_wk147_goto_ai.py -v\npython tools/capture_screenshots.py --scenario wk147_goto_flag_verify --seed 3 --out docs/screenshots/wk147_qa_verify --size 1920x1080 --ticks 480\n\nReport back with:\n- Files touched\n- Commands run + exit codes\n- Screenshot filenames inspected and pass/fail observations\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n\nOnboarding: You are Agent 11 QA_TestEngineering_Lead. Read AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, .cursor/rules/agent-11-qa-onboarding.mdc, .cursor/rules/06-workflow-sop.mdc including Phase 4b, .cursor/rules/04-qa-gates.mdc, and this PM hub round before running QA. You are NOT launched by tools/ai_studio_orchestrator for this task: do not run an orchestrator completion receipt. You still must update your own agent log under sprints[\"wk147_normal_difficulty_rebalance_goto_flag\"].rounds[\"r1_kickoff\"], include sprint_id/round_id/status/what_i_changed/commands_run/evidence/blockers/follow_ups, and validate it with python -m json.tool before reporting done. Preserve existing dirty work; do not revert edits you did not make.",
+            "03_followup_renderer_contract": "Task: Resolve WK147-BUG-001 so renderers can distinguish Go-To Flags from normal bounties.\n\nScope:\n- In scope: inspect and minimally update the renderer-facing bounty DTO/snapshot contract to include bounty_type if it is missing; add or extend focused tests proving bounty_type survives into the snapshot/DTO used by renderers.\n- Out of scope: marker styling, UI/input, AI scoring, balance tuning, assets, version/changelog/git metadata.\n\nFiles you MAY edit:\n- game/sim/snapshot.py or the exact snapshot/DTO contract file if different\n- game/sim_engine.py only if build_snapshot needs to populate the field\n- tests/test_wk147_goto_flag.py or a focused snapshot test\n- your own Agent 03 log\n\nFiles you MUST NOT edit:\n- game/graphics/**, game/ui/**, game/input/**, ai/**, config.py, game/systems/**\n\nAcceptance:\n- Existing normal bounty DTO behavior remains compatible.\n- goto bounties expose bounty_type=\"goto\" to renderers.\n- Focused tests pass.\n- Log the follow-up in your existing WK147 Agent 03 log entry or as r1_followup_renderer_contract under the same sprint.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk147_goto_flag.py -v\npython -m pytest tests/test_wk75_engine_facade.py -q\npython tools/qa_smoke.py --quick\npython -m json.tool .cursor/plans/agent_logs/agent_03_TechnicalDirector_Architecture.json\n",
+            "05_followup_smoke_repair": "Task: Resolve WK147-BUG-002 so qa_smoke can pass after the approved Normal rebalance.\n\nScope:\n- In scope: repair tests/fixtures/harnesses or narrowly adjust balance only if evidence shows the approved tuning overshot. Preserve the player-facing goal: Normal is more threatening.\n- In scope: update characterization baselines that intentionally changed because goblin/wolf HP changed (WK65 digest, WK139 boss/elite expectations).\n- In scope: repair WK126/WK131 long soak assumptions so the tests still validate quests/items under the harder baseline. Prefer making soak fixtures robust and deterministic over weakening live Normal balance.\n- Out of scope: Go-To UI/input/graphics/AI command work, assets, version/changelog/git metadata.\n\nFiles you MAY edit:\n- tests/test_wk65_engine_sim_hero_characterization.py\n- tests/test_wk139_boss_encounters.py\n- tests/test_wk139_boss_ui.py\n- tests/test_wk139_elite_affixes.py\n- tests/test_wk126_quest_soak.py\n- tests/test_wk131_items_soak.py\n- config.py only if evidence shows the approved active tuning must be adjusted, and then rerun the 10-seed H10 matrix\n- your own Agent 05 log\n\nFiles you MUST NOT edit:\n- game/ui/**, game/input/**, game/graphics/**, ai/**, game/engine.py, game/game_commands.py, game/engine_facades/**\n\nKnown failures from PM triage:\n- tests/test_wk126_quest_soak.py::test_soak_heroes_accept_quests_over_time -> 0 QUEST_STARTED in 15.3 sim-min.\n- tests/test_wk126_quest_soak.py::test_soak_all_four_quest_types_complete_and_pay -> all quest givers destroyed before completion.\n- tests/test_wk131_items_soak.py::test_soak_hero_sells_backpack_loot_at_shop -> drops happened but no hero_sold_items event.\n- tests/test_wk139_boss_encounters.py::test_warchief_banner_phase_transitions_to_rally_and_reinforces_when_thin -> old damage amount no longer crosses phase threshold.\n- tests/test_wk139_boss_ui.py::test_boss_status_panel_renders_and_saves_png -> old damage amount leaves War Banner at 62% HP.\n- tests/test_wk139_elite_affixes.py::test_banner_bearer_ironhide_frenzied_apply_spawn_time_effects -> old expected max_hp 36 should reflect new goblin HP baseline if intentional.\n- tests/test_wk65_engine_sim_hero_characterization.py::test_deterministic_sim_digest_matches_baseline -> enemy_hp digest changed from approved HP tuning.\n\nAcceptance:\n- Focused failure set passes.\n- WK147 focused tests still pass.\n- qa_smoke --quick passes or any remaining failure is newly diagnosed and assigned with exact owner/evidence.\n- Agent 05 log records commands, exit codes, and whether any balance values changed.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk65_engine_sim_hero_characterization.py tests/test_wk139_boss_encounters.py tests/test_wk139_boss_ui.py tests/test_wk139_elite_affixes.py -q\npython -m pytest tests/test_wk126_quest_soak.py -q\npython -m pytest tests/test_wk131_items_soak.py -q\npython -m pytest tests/test_wk137_initial_wave.py tests/test_wk137_initial_wave_balance.py tests/test_wk147_goto_flag.py tests/test_wk147_goto_ai.py tests/test_wk147_goto_ui.py tests/test_wk147_goto_marker_visuals.py -q\npython tools/qa_smoke.py --quick\npython -m json.tool .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json\n"
+          },
+          "pm_universal_prompt": "You are being activated for WK147 Normal Difficulty Rebalance + Go-To Flag. First onboard as your assigned Agent number by reading AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, your role-specific onboarding file, .cursor/rules/06-workflow-sop.mdc, and .cursor/rules/04-qa-gates.mdc. Then read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk147_normal_difficulty_rebalance_goto_flag\"].rounds[\"r1_kickoff\"]. Your specific task is under pm_agent_prompts[YOUR_AGENT_NUMBER]. Use gpt-5.5 with extra-high reasoning effort. Do not use the orchestrator receipt command. Stay in lane, preserve existing dirty work, run required gates/screenshots, update your own log, validate JSON, and report exact files/commands/evidence.",
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "05"
+              ],
+              [
+                "03"
+              ],
+              [
+                "08",
+                "09",
+                "06"
+              ],
+              [
+                "12"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "model_by_agent": {
+              "05": "gpt-5.5",
+              "03": "gpt-5.5",
+              "08": "gpt-5.5",
+              "09": "gpt-5.5",
+              "06": "gpt-5.5",
+              "12": "gpt-5.5",
+              "11": "gpt-5.5"
+            },
+            "reasoning_effort_by_agent": {
+              "05": "xhigh",
+              "03": "xhigh",
+              "08": "xhigh",
+              "09": "xhigh",
+              "06": "xhigh",
+              "12": "xhigh",
+              "11": "xhigh"
+            },
+            "intelligence_by_agent": {
+              "05": "high",
+              "03": "high",
+              "08": "medium",
+              "09": "medium",
+              "06": "medium",
+              "12": "medium",
+              "11": "low"
+            },
+            "do_not_send": [
+              "02",
+              "04",
+              "07",
+              "10",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "All active workers use GPT-5.5 extra-high effort per Jaimie. Waves respect ownership and dependency order: gameplay constants/system support first, engine command wiring second, visible/UI/AI slices third, screenshot tooling fourth, QA last."
+          },
+          "pm_bug_tickets": [
+            {
+              "id": "WK147-BUG-001",
+              "title": "Go-To marker render path may not receive bounty_type",
+              "severity": "major",
+              "owner_agent": "03_TechnicalDirector_Architecture",
+              "reporter": "Agent 05 follow-up",
+              "repro_steps": [
+                "Inspect the renderer-facing bounty DTO/snapshot contract used by pygame and Ursina bounty marker rendering.",
+                "Confirm whether each bounty marker includes its bounty_type."
+              ],
+              "expected": "Renderer-facing bounty DTOs expose bounty_type so Agent 09 can draw goto markers distinctly while leaving normal bounties unchanged.",
+              "actual": "Agent 05 reported current BountyDTO may not carry bounty_type, which would block Agent 09 from styling goto markers without crossing architecture ownership.",
+              "acceptance_test": [
+                "python -m pytest tests/test_wk147_goto_flag.py -v",
+                "python -m pytest tests/test_wk75_engine_facade.py -q",
+                "python tools/qa_smoke.py --quick"
+              ],
+              "status": "assigned"
+            },
+            {
+              "id": "WK147-BUG-002",
+              "title": "qa_smoke red after Normal rebalance: deterministic baselines and long soak fixtures need WK147-aware repair",
+              "severity": "blocker",
+              "owner_agent": "05_GameplaySystemsDesigner",
+              "reporter": "PM triage after Agent 05/03/08/09/06 runs",
+              "repro_steps": [
+                "Run python tools/qa_smoke.py --quick after WK147 implementation slices land.",
+                "Or run the focused failures from tmp/wk147_agent08_qa_smoke.stdout.txt."
+              ],
+              "expected": "Mandatory smoke gate passes while preserving the approved harder Normal tuning and deterministic test intent.",
+              "actual": "Smoke fails in WK126 quest soak, WK131 item soak, WK139 boss/elite tests, and WK65 deterministic sim digest. WK65/WK139 failures reflect expected enemy HP/stat baseline drift; WK126/WK131 soaks are disrupted by stronger monsters/giver destruction/no shop selling.",
+              "acceptance_test": [
+                "python -m pytest tests/test_wk65_engine_sim_hero_characterization.py tests/test_wk139_boss_encounters.py tests/test_wk139_boss_ui.py tests/test_wk139_elite_affixes.py -q",
+                "python -m pytest tests/test_wk126_quest_soak.py -q",
+                "python -m pytest tests/test_wk131_items_soak.py -q",
+                "python tools/qa_smoke.py --quick"
+              ],
+              "status": "assigned"
+            }
+          ],
+          "pm_feature_requests": [
+            {
+              "id": "WK147-FEATURE-001",
+              "title": "Normal mode is more threatening in the first few minutes",
+              "owner_agent": "05_GameplaySystemsDesigner",
+              "acceptance_test": [
+                "python tools/qa_smoke.py --quick",
+                "python -m pytest tests/test_wk137_initial_wave.py -v"
+              ],
+              "status": "assigned"
+            },
+            {
+              "id": "WK147-FEATURE-002",
+              "title": "Player can place a 10-gold Go-To Flag near visible player buildings to nudge nearby heroes",
+              "owner_agent": "03/05/08/09/06 with 11/12 verification",
+              "acceptance_test": [
+                "python -m pytest tests/test_wk147_goto_flag.py -v",
+                "python -m pytest tests/test_wk147_goto_ai.py -v",
+                "python tools/capture_screenshots.py --scenario wk147_goto_flag_verify --seed 3 --out docs/screenshots/wk147_qa_verify --size 1920x1080 --ticks 480"
+              ],
+              "status": "assigned"
+            }
+          ],
+          "commands_run": [
+            "rg --files .cursor/rules",
+            "rg --files .cursor/plans",
+            "git status --short",
+            "Get-Content -Raw .cursor/rules/*.mdc (selected onboarding/rules files)",
+            "Get-Content -Raw .cursor/plans/wk147_normal_difficulty_rebalance_goto_flag.plan.md",
+            "Get-Content -Raw .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json"
+          ],
+          "evidence": [
+            "Agent 01 onboarded through studio rules and PM-specific guardrails.",
+            "WK147 plan marked approved/in progress and PM decisions recorded.",
+            "PM hub kickoff now contains ownership-correct prompts and wave order."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Spawn Wave 1 Agent 05 with GPT-5.5 xhigh.",
+            "Review Agent 05 log/output before activating Agent 03.",
+            "After all worker rounds, run final gates and visual screenshot inspection before marking sprint ready for Jaimie playtest.",
+            "WK147-BUG-001 assigned to Agent 03 before Agent 09 marker styling: expose bounty_type on renderer-facing bounty DTO/snapshot if missing.",
+            "WK147-BUG-002 assigned to Agent 05: repair qa_smoke fallout from approved Normal rebalance while preserving the harder Normal target."
+          ]
+        },
+        "r2_final_qa_ready_for_playtest": {
+          "sprint_id": "wk147_normal_difficulty_rebalance_goto_flag",
+          "round_id": "r2_final_qa_ready_for_playtest",
+          "status": "ready_for_human_playtest",
+          "pm_status_summary": "WK147 implementation and automated QA are complete. Normal mode is rebalanced to a harder approved baseline, the Go-To Flag mechanic is implemented end-to-end, deterministic visual proof is captured/inspected, and final Agent 11 QA reports qa_smoke PASS. The remaining sprint-plan checkbox is Jaimie manual playtest/approval.",
+          "what_i_changed": [
+            "Onboarded as Agent 01 and updated the WK147 plan from draft to in-progress with approved defaults.",
+            "Wrote the WK147 PM hub kickoff with ownership-correct prompts and wave order.",
+            "Spawned and coordinated GPT-5.5 xhigh subagents for Agents 05, 03, 08, 06, 09, 12, and 11 without using the orchestrator receipt flow.",
+            "Filed and routed WK147-BUG-001 for renderer DTO bounty_type exposure and WK147-BUG-002 for qa_smoke fallout from the approved balance rebalance.",
+            "Reviewed worker logs, focused test evidence, final QA output, and final screenshot proof images."
+          ],
+          "files_changed_by_sprint": [
+            ".cursor/plans/wk147_normal_difficulty_rebalance_goto_flag.plan.md",
+            ".cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json",
+            ".cursor/plans/agent_logs/agent_03_TechnicalDirector_Architecture.json",
+            ".cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+            ".cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+            ".cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+            ".cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+            ".cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+            "config.py",
+            "ai/behaviors/bounty_pursuit.py",
+            "game/engine.py",
+            "game/engine_facades/actions.py",
+            "game/game_commands.py",
+            "game/graphics/renderers/bounty_renderer.py",
+            "game/graphics/ursina_misc_props_sync.py",
+            "game/input/keyboard.py",
+            "game/input/mouse.py",
+            "game/sim/render_dto.py",
+            "game/systems/bounty.py",
+            "game/ui/command_bar.py",
+            "game/ui/hud.py",
+            "tools/screenshot_scenarios.py",
+            "tests/test_wk65_engine_sim_hero_characterization.py",
+            "tests/test_wk73_enemy_stats.py",
+            "tests/test_wk126_quest_soak.py",
+            "tests/test_wk131_items_soak.py",
+            "tests/test_wk137_initial_wave.py",
+            "tests/test_wk137_initial_wave_balance.py",
+            "tests/test_wk139_boss_encounters.py",
+            "tests/test_wk139_boss_ui.py",
+            "tests/test_wk139_elite_affixes.py",
+            "tests/test_wk147_goto_ai.py",
+            "tests/test_wk147_goto_flag.py",
+            "tests/test_wk147_goto_flag_scenario.py",
+            "tests/test_wk147_goto_marker_visuals.py",
+            "tests/test_wk147_goto_ui.py",
+            "docs/screenshots/wk147_goto_flag_verify/*",
+            "docs/screenshots/wk147_qa_verify/*"
+          ],
+          "commands_run": [
+            "python -m pytest tests/test_wk65_engine_sim_hero_characterization.py tests/test_wk139_boss_encounters.py tests/test_wk139_boss_ui.py tests/test_wk139_elite_affixes.py -q -> PM rerun 19 passed",
+            "python -m pytest tests/test_wk147_goto_flag.py tests/test_wk147_goto_ai.py tests/test_wk147_goto_ui.py tests/test_wk147_goto_marker_visuals.py tests/test_wk147_goto_flag_scenario.py -q -> PM rerun 24 passed",
+            "python -m pytest tests/test_wk126_quest_soak.py -q -> PM rerun 5 passed",
+            "python -m pytest tests/test_wk131_items_soak.py -q -> PM rerun 5 passed",
+            "Agent 11 final: python tools/qa_smoke.py --quick -> exit 0, 2033 passed, 5 skipped, 1 xfailed, DONE: PASS",
+            "Agent 11 final: python -m pytest tests/test_wk147_goto_flag.py tests/test_wk147_goto_ai.py tests/test_wk147_goto_ui.py tests/test_wk147_goto_marker_visuals.py tests/test_wk147_goto_flag_scenario.py -q -> exit 0, 24 passed",
+            "Agent 11 final: python tools/capture_screenshots.py --scenario wk147_goto_flag_verify --seed 3 --out docs/screenshots/wk147_qa_verify --size 1920x1080 --ticks 480 -> exit 0",
+            "Agent 11 final: python -m pytest tests/test_wk137_initial_wave.py tests/test_wk137_initial_wave_balance.py -q -> exit 0, 15 passed, 1 xfailed"
+          ],
+          "evidence": [
+            "Normal rebalance active evidence: Agent 05 rejected 14 goblins as too lethal (H10 mean deaths 4.7) and set active initial wave count to 11, with H10 10-seed mean hero deaths 2.0 inside the 1.5-3.0 target band.",
+            "Go-To placement/engine tests pass: success, fog failure, far-from-building failure, no-gold failure, command hub, engine forwarding, proximity claim, and DTO bounty_type coverage.",
+            "Go-To AI tests pass: near/moderate/far distance-decay scoring plus regular bounty control behavior.",
+            "Go-To UI/input tests pass: command bar button, N hotkey, mouse routing, HUD center error overlay method.",
+            "Go-To marker visual tests pass for pygame/Ursina renderer branches using BountyDTO.bounty_type.",
+            "Final screenshot inspected by Agent 11 and PM: docs/screenshots/wk147_qa_verify/wk147_goto_flag__01_command_bar_button.png shows Go-To button with N hotkey.",
+            "Final screenshot inspected by Agent 11 and PM: docs/screenshots/wk147_qa_verify/wk147_goto_flag__02_marker_comparison.png shows normal gold $75 marker and cyan/green GO marker.",
+            "Final screenshot inspected by Agent 11 and PM: docs/screenshots/wk147_qa_verify/wk147_goto_flag__03_center_error_overlay.png shows large centered error overlay.",
+            "Final mandatory gate passed: python tools/qa_smoke.py --quick exit 0 with [qa_smoke] DONE: PASS."
+          ],
+          "known_nonblocking_notes": [
+            "Existing dirty WK142 screenshot files, quest tracker overlay files, and HUD/radar/sidebar files were present before this PM kickoff; they were not part of the WK147 subagent sprint work unless separately owned by the user/current workspace.",
+            "No asset/manifests changed, so validate_assets.py was not required by the WK147 work.",
+            "No version bump, changelog edit, commit, tag, or push was performed."
+          ],
+          "blockers": [],
+          "recommended_next_actions": [
+            "Jaimie playtest the sprint using python main.py --no-llm for 5-8 minutes on Normal.",
+            "Verify first wave feels threatening but not hopeless, roughly 1-3 hero deaths in the first engagement is expected from the target band.",
+            "Place a Go-To Flag with N or the Go-To button near player buildings in visible terrain; nearby heroes should be attracted to it and the cyan/green GO marker should be distinct from normal bounties.",
+            "Try placing a Go-To Flag too far from player buildings; confirm the centered error overlay is obvious and readable.",
+            "After playtest approval, Agent 01 can roll logs and prepare a WK147 save-state commit only if Jaimie explicitly asks for commit/push."
+          ]
+        }
+      }
+    },
+    "wk148_ranger_rest_stability_monster_damage": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk148_ranger_rest_stability_monster_damage.plan.md",
+        "title": "WK148 — Ranger Rest Stability + Monster Damage",
+        "status": "in_progress",
+        "requested_by": "Jaimie in chat on 2026-07-10",
+        "notes": "Preserve the existing dirty WK142/WK147 workspace. No version bump, changelog edit, commit, tag, or push."
+      },
+      "rounds": {
+        "r1_repro_fix_balance_qa": {
+          "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+          "round_id": "r1_repro_fix_balance_qa",
+          "status": "assigned",
+          "pm_status_summary": "WK148 is staged as a repro-first ranger-rest hotfix followed by AI/gameplay repair, a current-baseline +20% monster-damage pass, and independent multi-seed QA plus screenshot inspection.",
+          "pm_bug_tickets": [
+            {
+              "id": "WK148-BUG-001",
+              "title": "Rangers rapidly flicker between inside the Rangers Guild and a nearby outside tile while resting",
+              "severity": "major",
+              "owner_agent": "06_AIBehaviorDirector_LLM with 05_GameplaySystemsDesigner owner-side integration",
+              "reporter": "human_playtest",
+              "repro_steps": [
+                "Start a deterministic game with a constructed Rangers Guild and a damaged ranger.",
+                "Allow or force the ranger to go to the guild to rest.",
+                "Observe the ranger at high-frequency samples while the rest lifecycle runs."
+              ],
+              "expected": "The ranger enters the guild once, remains stably inside while resting/healing, then exits once and resumes normal behavior.",
+              "actual": "The ranger appears to pop between the guild interior and a tile roughly to its right several times per second, producing clipping/flicker.",
+              "acceptance_test": [
+                "Run the exact Agent 12 ranger-rest trace command recorded in its WK148 evidence for seeds 1, 3, and 7.",
+                "python tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability --size 1920x1080 --ticks 480",
+                "python tools/qa_smoke.py --quick"
+              ],
+              "status": "assigned"
+            }
+          ],
+          "pm_feature_requests": [
+            {
+              "id": "WK148-BALANCE-001",
+              "title": "All monsters deal approximately 20% more damage",
+              "owner_agent": "05_GameplaySystemsDesigner",
+              "acceptance_test": [
+                "Focused automated coverage enumerates all attack-capable monster, boss, and special archetypes and verifies approximately 1.20x current pre-WK148 effective damage.",
+                "python tools/qa_smoke.py --quick"
+              ],
+              "status": "assigned"
+            }
+          ],
+          "pm_integration_order": [
+            "Agent 12 first: build and run deterministic ranger-rest trace/capture; preserve failing pre-fix evidence.",
+            "Agent 06 second: diagnose/fix AI rest-state oscillation using the failing scenario, or provide a precise hero-layer handoff.",
+            "Agent 05 third: complete any hero owner-side repair and implement current-baseline +20% monster damage across every monster attack path.",
+            "Agent 11 last: independently verify multi-seed rest stability, durable regression coverage, all-monster damage coverage, screenshot proof, and mandatory gates."
+          ],
+          "pm_next_actions_by_agent": {
+            "12": "Create a deterministic pre-fix ranger-rest observation/capture scenario, quantify rapid position/inside-state oscillation, preserve failing evidence, and do not edit gameplay/AI code.",
+            "06": "Use the Agent 12 repro to diagnose and fix AI-owned ranger rest transitions; hand off exact hero-layer defects to Agent 05 when needed.",
+            "05": "Complete owner-side ranger rest stabilization if needed and make every monster deal approximately 20% more effective damage from the current workspace baseline, exactly once.",
+            "11": "Run an independent multi-seed and screenshot verification loop, add durable regression coverage, and do not sign off until the flicker counters stay at zero and monster coverage is complete."
+          },
+          "pm_agent_prompts": {
+            "12": "Task: Produce deterministic before-fix evidence that makes the ranger Rangers-Guild rest flicker objectively visible in logs/counters and capture evidence.\n\nScope:\n- In scope: add the smallest scenario/observer/capture support needed; sample sim-time, position, displacement, state, HP, rest target, and inside-building status; define a robust rapid-oscillation metric; run before any gameplay fix; preserve the failing trace/counters; capture and inspect PNG evidence.\n- Out of scope: gameplay, AI, balance, renderer redesign, assets.\n\nFiles you MAY edit:\n- tools/**\n- docs/screenshots/wk148_ranger_rest_stability/** generated evidence\n- .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json\n\nFiles you MUST NOT edit:\n- All paths outside the MAY list above.\n\nAcceptance:\n- A deterministic command reproduces the pre-fix defect and exits/reports failure because it observes repeated inside/outside toggles, state toggles, or implausible displacement in a one-second window.\n- Output includes enough samples and summary counters to distinguish normal single entry/exit from several-times-per-second oscillation.\n- The scenario is reusable after the fix for seeds 1, 3, and 7.\n- Run the screenshot loop for ranger_guild_rest_stability, open the produced PNGs, and record what is visible; the temporal trace is the primary proof.\n- Existing smoke gate remains green, or any pre-existing timeout/failure is recorded exactly.\n\nCommands (from repo root, PowerShell):\npython tools/qa_smoke.py --quick\npython tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability --size 1920x1080 --ticks 480\n\nReport back with:\n- Files touched\n- Exact pre-fix repro command, exit code, trace/counter excerpt, and artifact paths\n- Screenshot filenames opened/inspected\n- Commands run + exit codes\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n- Validate your JSON log and run the exact orchestrator completion receipt command appended to this prompt.",
+            "06": "Task: Eliminate AI-owned rapid ranger rest-state oscillation using the deterministic failing scenario without changing unrelated ranger behavior.\n\nScope:\n- In scope: read Agent 12 WK148 evidence first; trace rest-entry/resting/rest-exit transitions; fix repeated retargeting or inside/outside state churn in ai/**; preserve deterministic timing and normal healing/resume behavior.\n- Out of scope: monster damage, combat tuning, UI/rendering, tooling, assets, unrelated exploration/LLM changes.\n\nFiles you MAY edit:\n- ai/**\n- .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json\n\nFiles you MUST NOT edit:\n- All paths outside the MAY list above; report an exact Agent 05 handoff if the cause is in hero-owned gameplay code.\n\nAcceptance:\n- The exact Agent 12 scenario no longer reports repeated rapid inside/outside/state oscillation for its primary seed.\n- Ranger enters once, heals while stably resting, exits once, and resumes valid behavior.\n- If the root cause is entirely Agent 05-owned hero code, do not mask it in AI; report exact fields/transitions and leave a precise handoff for Agent 05.\n- Determinism and smoke gates pass.\n\nCommands (from repo root, PowerShell):\nRun the exact ranger-rest command recorded by Agent 12 for the primary seed.\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Root cause and transition evidence before/after\n- Commands run + exit codes\n- Agent log path + sprint/round entry written\n- Any Agent 05 follow-ups / risks\n- Validate your JSON log and run the exact orchestrator completion receipt command appended to this prompt.",
+            "05": "Task: Finish ranger-rest stabilization at the hero/gameplay layer if required, and make every monster hit approximately 20% harder from the current WK147 workspace baseline.\n\nScope:\n- In scope: read Agents 12 and 06 WK148 evidence; make the minimal owner-side hero/rest fix still required; inventory every monster/boss/special damage path; apply an approximately 1.20x effective damage increase exactly once; preserve difficulty composition and deterministic integer rounding.\n- Out of scope: monster HP/spawns/speed/cadence, hero or friendly-unit damage, UI/graphics, tooling, version/changelog edits.\n\nFiles you MAY edit:\n- game/entities/**\n- game/systems/**\n- config.py only for gameplay tuning, never version stamps\n- .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json\n\nFiles you MUST NOT edit:\n- All paths outside the MAY list above; record any cross-owner need as a handoff.\n\nAcceptance:\n- The ranger-rest scenario passes without weakening its flicker thresholds and preserves entry, healing, exit, and resumed behavior.\n- All attack-capable monster, boss, and special archetypes receive approximately +20% effective outgoing damage from their values at the start of WK148.\n- The increase applies exactly once; difficulty scaling remains correct; hero/friendly/environmental attacks are unchanged.\n- Record the complete archetype/path inventory and rounding rule in evidence for Agent 11.\n- Focused tests and the smoke gate pass, with expected assertion updates delegated to Agent 11 if they are QA-owned.\n\nCommands (from repo root, PowerShell):\nRun the exact ranger-rest command recorded by Agent 12 for the primary seed.\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Rest fix evidence, monster archetype/path inventory, and old/new effective damage values\n- Commands run + exit codes\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n- Validate your JSON log and run the exact orchestrator completion receipt command appended to this prompt.",
+            "11": "Task: Independently prove the ranger guild flicker is gone across multiple seeds and that every monster now deals approximately 20% more damage, iterating with the owners until all checks pass.\n\nScope:\n- In scope: review Agents 12/06/05 evidence and diffs; run the ranger trace for seeds 1, 3, and 7; add durable QA coverage without weakening thresholds; validate normal enter/heal/exit lifecycle; verify exhaustive monster/boss/special damage coverage; run screenshot capture and open/inspect the latest PNGs; run mandatory gates.\n- Out of scope: implementing gameplay/AI fixes, unrelated regressions, assets, version/changelog/commit/push.\n\nFiles you MAY edit:\n- tools/qa_smoke.py\n- tools/observe_sync.py\n- QA_TEST_PLAN.md\n- tests/** focused regression files\n- docs/screenshots/wk148_ranger_rest_stability/** generated evidence\n- .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json\n\nFiles you MUST NOT edit:\n- All paths outside the MAY list above.\n\nAcceptance:\n- Seeds 1, 3, and 7 each report zero rapid rest oscillation and zero rest-related teleport violations, with a valid enter/heal/exit lifecycle.\n- Durable regression coverage fails against the demonstrated pre-fix behavior and passes after the fix.\n- Coverage proves every current attack-capable monster/boss/special path receives approximately 1.20x current pre-WK148 damage exactly once, with deterministic rounding.\n- Capture ranger_guild_rest_stability, open/inspect the latest PNGs, and record filenames plus observations.\n- python tools/qa_smoke.py --quick exits 0. If any check fails, report the exact failing evidence and route a follow-up to the owning agent rather than signing off.\n\nCommands (from repo root, PowerShell):\nRun the exact ranger-rest command recorded by Agent 12 for seeds 1, 3, and 7.\npython tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability --size 1920x1080 --ticks 480\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Per-seed counters and lifecycle evidence\n- Monster archetype/path coverage with expected/actual damage\n- Screenshot filenames opened/inspected\n- Commands run + exit codes\n- Agent log path + sprint/round entry written\n- Any follow-ups / risks\n- Validate your JSON log and run the exact orchestrator completion receipt command appended to this prompt."
+          },
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "12"
+              ],
+              [
+                "06"
+              ],
+              [
+                "05"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "intelligence_by_agent": {
+              "12": "high",
+              "06": "high",
+              "05": "high",
+              "11": "high"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "07",
+              "08",
+              "09",
+              "10",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "Agent 12 is high because the temporal repro must distinguish real flicker from normal entry/exit; Agent 06 is high for ambiguous AI-state diagnosis; Agent 05 is high for cross-archetype damage-path completeness plus owner-side rest integration; Agent 11 is high for independent temporal/multi-seed validation and exhaustive balance coverage. Waves are sequential to preserve repro-before-fix evidence and avoid file collisions."
+          },
+          "automation": {
+            "mode": "auto_until_human_gate",
+            "runnable_agents": [
+              "12",
+              "06",
+              "05",
+              "11"
+            ],
+            "dependencies": [
+              {
+                "id": "repro",
+                "agents": [
+                  "12"
+                ],
+                "parallel": false
+              },
+              {
+                "id": "ai_fix",
+                "after": [
+                  "repro"
+                ],
+                "agents": [
+                  "06"
+                ],
+                "parallel": false
+              },
+              {
+                "id": "gameplay_balance",
+                "after": [
+                  "ai_fix"
+                ],
+                "agents": [
+                  "05"
+                ],
+                "parallel": false
+              },
+              {
+                "id": "qa",
+                "after": [
+                  "gameplay_balance"
+                ],
+                "agents": [
+                  "11"
+                ],
+                "parallel": false
+              }
+            ],
+            "human_gates": [
+              "manual_playtest",
+              "visual_approval",
+              "version_bump",
+              "commit",
+              "push"
+            ],
+            "success_signals": {
+              "required_log_entries": true,
+              "required_exit_codes": [
+                0
+              ],
+              "required_gates": [
+                "python tools/qa_smoke.py --quick"
+              ]
+            },
+            "failure_policy": {
+              "retry_limit": 0,
+              "on_failure": "stop_for_pm"
+            },
+            "model_policy": {
+              "required_model": "composer-2.5",
+              "allow_overrides": false
+            }
+          },
+          "pm_universal_prompt": "You are being activated for WK148 Ranger Rest Stability + Monster Damage through tools/ai_studio_orchestrator. Confirm your Agent number, then onboard by reading AGENTS.md, .cursor/rules/01-studio-onboarding.mdc, your role-specific onboarding file, .cursor/rules/06-workflow-sop.mdc, .cursor/rules/04-qa-gates.mdc, and .cursor/rules/10-orchestrator-logging-contract.mdc. Read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk148_ranger_rest_stability_monster_damage\"].rounds[\"r1_repro_fix_balance_qa\"], then follow pm_agent_prompts[YOUR_AGENT_NUMBER]. Preserve existing dirty WK142/WK147 work. Work only in your lane, run required tests/captures, inspect PNGs when assigned, write and validate your own exact sprint/round log entry, then run the tokenized completion command appended by the orchestrator. Do not version-bump, commit, or push.",
+          "commands_run": [
+            "rg --files .cursor/rules tools/ai_studio_orchestrator",
+            "git status --short --branch",
+            "python tools/roll_agent_logs.py --keep 7 --dry-run -> exit 0; 9 logs would roll",
+            "python tools/qa_smoke.py --quick -> timed out at 304 seconds before producing a final result"
+          ],
+          "evidence": [
+            "Jaimie's report identifies a several-times-per-second ranger position/visibility flicker at the Rangers Guild while resting.",
+            "The test contract records high-frequency position/state/inside-building samples and distinguishes normal one-time entry/exit from rapid oscillation.",
+            "The existing workspace was already dirty with approved WK142/WK147 work; prompts explicitly require preserving it."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Validate and dry-run the orchestrator round locally without auto-push.",
+            "Run the round locally in auto_until_human_gate mode so no commit or push occurs.",
+            "Review worker logs, focused evidence, latest PNGs, and final gate output before asking Jaimie for a manual playtest."
+          ]
+        },
+        "r2_final_qa_ready_for_playtest": {
+          "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+          "round_id": "r2_final_qa_ready_for_playtest",
+          "status": "ready_for_human_playtest",
+          "pm_status_summary": "WK148 implementation and automated QA are complete. The Rangers Guild rest flicker was objectively reproduced, fixed at the AI safety-contract mismatch, and eliminated across seeds 1/3/7 with stable visual evidence. All ten canonical monster archetypes plus Ashwing fire breath now deal approximately 20% more outgoing damage exactly once. Final smoke and focused coverage pass; only Jaimie manual game-feel approval remains.",
+          "what_i_changed": [
+            "Created the WK148 plan and ownership-correct staged PM assignments.",
+            "Coordinated Agent 12 repro, Agent 06 AI fix, Agent 05 balance implementation, and Agent 11 independent QA through the manual studio-agent fallback after the SDK launcher proved unavailable on this account.",
+            "Reviewed all four exact agent log entries, preserved before/after traces, inspected representative pre-fix and post-fix PNGs, reran the 36-test focused closeout, and reran the determinism guard.",
+            "Updated the WK148 plan to ready-for-playtest with final automated evidence."
+          ],
+          "files_changed_by_wk148": [
+            ".cursor/plans/wk148_ranger_rest_stability_monster_damage.plan.md",
+            ".cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json",
+            ".cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+            ".cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+            ".cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+            "ai/basic_ai.py",
+            "config.py",
+            "game/entities/enemy.py",
+            "game/systems/boss_encounter.py",
+            "tools/observe_sync.py",
+            "tools/screenshot_scenarios.py",
+            "tests/test_wk148_ranger_rest_monster_damage.py",
+            "tests/test_wk143_dragon_fire_telegraph.py",
+            "QA_TEST_PLAN.md",
+            "docs/screenshots/wk148_ranger_rest_stability/**"
+          ],
+          "commands_run": [
+            "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json -> expected exit 1 before fix",
+            "Agent 11 exact observer for seeds 1, 3, and 7 -> exit 0 each after fix",
+            "python tools/capture_screenshots.py --scenario ranger_guild_rest_stability --seed 3 --out docs/screenshots/wk148_ranger_rest_stability --size 1920x1080 --ticks 480 -> exit 0",
+            "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q -> PM rerun 36 passed",
+            "python tools/determinism_guard.py -> PM rerun PASS",
+            "Agent 11 broader focused batch -> 122 passed",
+            "Agent 11 authoritative python tools/qa_smoke.py --quick -> exit 0 in 1008.8s; 2068 passed, 5 skipped, 1 expected xfail; every profile exit 0; DONE PASS",
+            "python -m json.tool on Agent 05/06/11/12 logs -> exit 0",
+            "git diff --check -> exit 0"
+          ],
+          "evidence": [
+            "Pre-fix seed 3: 60 entries, 60 exits, 120 inside toggles, 120 one-tile rest snaps, peak 40 toggles/snaps per second, zero HP healed, rapid oscillation flag set.",
+            "Root cause: BasicAI.handle_resting ejected on persistent building is_damaged while rest admission/update allowed that same safe guild based on transient is_under_attack, producing a contradictory three-tick state loop.",
+            "Post-fix seeds 1/3/7: one entry and one exit, two normal toggles/snaps, peak one per second, +12 HP, zero rapid oscillation, zero teleport violations, then MOVING/patrol at 60/60 HP.",
+            "Preserved pre-fix screenshots repeat outside IDLE -> outside MOVING -> inside RESTING in every three-frame cycle; post-fix frames 03-09 are byte-identical RESTING/inside. Agent 11 and PM opened/inspected representative before/after PNGs.",
+            "Durable regression coverage contains 35 cases for the full ranger lifecycle, all ten monster archetypes across Easy/Normal/Hard, registry exhaustiveness, deterministic 6/5 round-half-up scaling, modifier ordering, Ashwing bypass damage, and unchanged friendly damage.",
+            "Normal old->new damage: goblin 14->17, wolf 6->7, skeleton 9->11, skeleton archer 6->7, spider 4->5, bandit 9->11, warchief 21->25, bandit lord 20->24, demon 30->36, dragon 39->47, Ashwing fire breath 24->29.",
+            "Hero, Guard, and Guardhouse damage remain 10, 8, and 12."
+          ],
+          "known_process_note": [
+            "The orchestrator README-style live invocation unexpectedly defaulted to cloud pre-flight, created commit 5fa67ee8 containing only .cursor planning/log-history changes, and pushed it to origin/main before failing because --cloud-repo-url was absent. This was immediately disclosed to Jaimie. No game code was included, and the published commit was not rewritten or reverted without authorization.",
+            "A second explicit --runtime local attempt failed because the SDK reports Cloud Agent is unavailable for free users. Work therefore continued through manual repository studio-agent fallback; no worker receipts were required or fabricated.",
+            "All WK148 production/test/tool changes remain uncommitted alongside pre-existing dirty WK142/WK147 work."
+          ],
+          "blockers": [],
+          "recommended_next_actions": [
+            "Jaimie: run python main.py --no-llm and play for 5-8 minutes.",
+            "Damage a ranger, let the ranger rest at a Rangers Guild that has ordinary chip damage but is not under active attack, and confirm the ranger enters once, remains hidden/stable while healing, exits once, and resumes activity without flicker.",
+            "Fight several regular monsters and at least one boss on Normal; confirm attacks feel roughly 20% more punishing without an obvious double-damage spike.",
+            "If playtest passes, ask Agent 01 explicitly if you want a WK148 save-state commit/push. No gameplay-code commit or push has been performed."
+          ]
+        }
+      }
+    },
+    "wk149_monster_damage_40pct": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk149_monster_damage_40pct.plan.md",
+        "title": "WK149 — Monster Damage 40% Across All Difficulties",
+        "status": "in_progress",
+        "requested_by": "Jaimie after WK148 playtest approval on 2026-07-10",
+        "notes": "Replace the WK148 1.20x multiplier with 1.40x total; do not stack to 1.68x. Preserve all dirty work. No version/changelog/commit/push."
+      },
+      "rounds": {
+        "r1_scale_and_qa": {
+          "sprint_id": "wk149_monster_damage_40pct",
+          "round_id": "r1_scale_and_qa",
+          "status": "assigned",
+          "pm_status_summary": "WK149 raises the existing global hostile monster damage multiplier from 1.20x to 1.40x across Easy, Normal, and Hard, followed by exhaustive matrix and full smoke validation.",
+          "pm_feature_requests": [
+            {
+              "id": "WK149-BALANCE-001",
+              "title": "All monsters deal 40% more damage than the pre-WK148 baseline on every difficulty",
+              "owner_agent": "05_GameplaySystemsDesigner",
+              "acceptance_test": [
+                "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q",
+                "python tools/qa_smoke.py --quick"
+              ],
+              "status": "assigned"
+            }
+          ],
+          "pm_integration_order": [
+            "Agent 05 changes the shared rational scale from 6/5 to 7/5 and records the full production matrix.",
+            "Agent 11 updates QA-owned expected values, independently verifies exhaustiveness/exactly-once delivery/friendly baselines, and runs final gates."
+          ],
+          "pm_next_actions_by_agent": {
+            "05": "Replace the current 1.20x total monster damage scale with 1.40x total across all difficulty levels, preserving exactly-once final-boundary delivery and deterministic round-half-up.",
+            "11": "Update durable expectations to 1.40x, independently validate all monster paths on Easy/Normal/Hard plus ranger/friendly regressions, and run the authoritative full smoke gate."
+          },
+          "pm_agent_prompts": {
+            "05": "Task: Raise the existing global monster outgoing-damage multiplier from 1.20x total to 1.40x total on Easy, Normal, and Hard.\n\nScope:\n- In scope: change the exact rational scale from 6/5 to 7/5; preserve deterministic round-half-up; verify the same exactly-once final outgoing boundaries cover all ten canonical archetypes, modifiers, ranged delivery, summons, bosses, and Ashwing fire breath; record the complete WK148-to-WK149 and pre-WK148-to-WK149 matrices.\n- Out of scope: stacking another 40% on top of 1.20x, HP/spawns/cadence/speed/abilities, difficulty multipliers, friendly damage, ranger behavior, tests owned by QA, UI/graphics/assets, version/changelog/git actions.\n\nFiles you MAY edit:\n- config.py only for MONSTER_DAMAGE_SCALE_* tuning\n- game/entities/enemy.py only if the generic rational rounding helper requires a minimal correctness adjustment\n- game/systems/boss_encounter.py only if the existing Ashwing shared-helper path requires a minimal adjustment\n- .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json\n\nFiles you MUST NOT edit:\n- All paths outside the MAY list; hand expected test baselines to Agent 11.\n\nAcceptance:\n- Total multiplier is 7/5, not 6/5 and not stacked 42/25.\n- All canonical hostile paths remain exactly-once after difficulty/modifier composition.\n- Friendly damage remains unchanged.\n- Ranger-rest regression remains green.\n- Focused production tests and determinism pass; record any QA-owned stale expectations precisely.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q\npython tools/determinism_guard.py\n\nReport back with:\n- Files touched\n- Complete damage matrices and rounding rule\n- Commands run + exit codes\n- Agent log path + sprint/round entry written and JSON validation\n- Follow-ups / risks\n\nOnboarding: read AGENTS.md, shared studio rules, your Agent 05 onboarding, this PM round, and the WK149 plan. Manual studio-agent fallback: do not run or invent an orchestrator receipt. Preserve dirty work; do not commit or push.",
+            "11": "Task: Independently verify the 1.40x total monster damage scale across all difficulty levels and close WK149 automated QA.\n\nScope:\n- In scope: read Agent 05 WK149 evidence/diff; update QA-owned expected matrices from 1.20x to 1.40x; verify all ten canonical archetypes on Easy/Normal/Hard, registry exhaustiveness, deterministic round-half-up, exactly-once delivery, modifier ordering, Ashwing, unchanged friendly damage, and ranger-rest regression; run determinism and authoritative full smoke.\n- Out of scope: production balance implementation, unrelated fixes, UI/graphics/assets, version/changelog/git actions.\n\nFiles you MAY edit:\n- tests/test_wk148_ranger_rest_monster_damage.py\n- tests/test_wk143_dragon_fire_telegraph.py if the expected Ashwing value changes\n- QA_TEST_PLAN.md\n- .cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json\n- docs/screenshots/wk148_ranger_rest_stability/agent11_wk149_qa_smoke_quick.txt generated gate evidence\n\nFiles you MUST NOT edit:\n- Production game, AI, config, UI, graphics, or other agent logs.\n\nAcceptance:\n- Focused coverage proves 7/5 total, not a stacked multiplier.\n- Every Easy/Normal/Hard matrix cell and Ashwing delivery matches deterministic round-half-up 1.40x.\n- Friendly and ranger-rest regressions remain green.\n- python tools/qa_smoke.py --quick exits 0 with attached output and DONE PASS.\n- Any failure is routed to Agent 05 rather than masked.\n\nCommands (from repo root, PowerShell):\npython -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q\npython tools/determinism_guard.py\npython tools/qa_smoke.py --quick\n\nReport back with:\n- Files touched\n- Full matrix and friendly/ranger evidence\n- Commands run + exit codes and attached smoke log\n- Agent log path + sprint/round entry written and JSON validation\n- Follow-ups / risks\n\nOnboarding: read AGENTS.md, shared studio rules, your Agent 11 onboarding, this PM round, and the WK149 plan. Manual studio-agent fallback: do not run or invent an orchestrator receipt. Preserve dirty work; do not commit or push."
+          },
+          "pm_send_list_minimal": {
+            "waves": [
+              [
+                "05"
+              ],
+              [
+                "11"
+              ]
+            ],
+            "intelligence_by_agent": {
+              "05": "medium",
+              "11": "medium"
+            },
+            "do_not_send": [
+              "02",
+              "03",
+              "04",
+              "06",
+              "07",
+              "08",
+              "09",
+              "10",
+              "12",
+              "13",
+              "14",
+              "15"
+            ],
+            "rationale": "Agent 05 is medium because the central exactly-once path already exists and only rational tuning plus production verification is needed. Agent 11 is medium because the exhaustive test structure exists but all difficulty matrices and the long final gate must be updated and verified independently."
+          },
+          "pm_universal_prompt": "You are being activated manually for WK149 Monster Damage 40% Across All Difficulties. Onboard as your assigned Agent number, read .cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json -> sprints[\"wk149_monster_damage_40pct\"].rounds[\"r1_scale_and_qa\"], then follow pm_agent_prompts[YOUR_AGENT_NUMBER]. Preserve existing dirty work, update and validate only your own log, run required gates, and do not commit/push or run an orchestrator receipt.",
+          "commands_run": [
+            "Jaimie playtest confirmed WK148 ranger-rest fix.",
+            "PM interpreted 40% as replacing 1.20x with 1.40x total, explicitly avoiding 1.68x stacking."
+          ],
+          "evidence": [
+            "WK148 established a single exactly-once final hostile outgoing boundary and exhaustive 10-archetype x 3-difficulty coverage, so WK149 is a bounded tuning follow-up."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Activate Agent 05 first, then Agent 11 after the complete matrix handoff.",
+            "Stop at Jaimie game-feel approval; no commit/push without explicit request."
+          ]
+        },
+        "r2_focused_qa_ready_for_playtest": {
+          "sprint_id": "wk149_monster_damage_40pct",
+          "round_id": "r2_focused_qa_ready_for_playtest",
+          "status": "ready_for_playtest_full_smoke_incomplete",
+          "pm_status_summary": "The requested total monster damage multiplier is now 1.40x across Easy, Normal, and Hard. Production and focused QA are green, including the updated initial-wave difficulty bands. The broad smoke run was intentionally stopped at about 55% after surfacing the two stale balance-band assertions; those isolated assertions were corrected and reran green, but the entire broad suite was not restarted.",
+          "what_i_changed": [
+            "Replaced the WK148 6/5 total hostile damage scale with 7/5, explicitly preventing an unintended 1.68x stacked result.",
+            "Updated durable QA matrices, Ashwing expectation, initial-wave intended difficulty bands, and QA plan through Agents 05 and 11.",
+            "Stopped the long broad gate after Jaimie challenged the excessive process and after its only observed failures were localized to stale intended-balance bands."
+          ],
+          "files_changed_by_wk149": [
+            ".cursor/plans/wk149_monster_damage_40pct.plan.md",
+            ".cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json",
+            ".cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json",
+            "config.py",
+            "game/entities/enemy.py",
+            "tests/test_wk148_ranger_rest_monster_damage.py",
+            "tests/test_wk143_dragon_fire_telegraph.py",
+            "tests/test_wk137_initial_wave_balance.py",
+            "QA_TEST_PLAN.md",
+            "docs/screenshots/wk148_ranger_rest_stability/agent11_wk149_qa_smoke_quick.txt"
+          ],
+          "commands_run": [
+            "Agent 05 live production matrix -> 30/30 Easy/Normal/Hard deliveries passed",
+            "python -m pytest tests/test_wk148_ranger_rest_monster_damage.py tests/test_wk143_dragon_fire_telegraph.py -q -> 36 passed",
+            "python -m pytest tests/test_wk137_initial_wave_balance.py -q -vv -> after QA band update 4 passed, 1 XPASS",
+            "python tools/determinism_guard.py -> PASS",
+            "python tools/qa_smoke.py --quick -> PM stopped at about 55%; no full PASS claimed"
+          ],
+          "evidence": [
+            "Normal damage now includes goblin 14->20, wolf 6->8, skeleton/bandit 9->13, warchief 21->29, bandit lord 20->28, demon 30->42, dragon 39->55, and Ashwing fire breath 24->34.",
+            "All 30 difficulty cells preserve pre-WK148 -> WK148 -> WK149 triples and assert current delivery is scale(pre-WK148), never scale(WK148).",
+            "Ranger rest remains one entry/full heal/one exit; Hero/Guard/Guardhouse remain 10/8/[12,12].",
+            "Updated initial-wave observed means: H10 3.6 deaths and H8 5.0 deaths; new QA bands intentionally reject a return to the easier WK147/WK148 survival profile."
+          ],
+          "blockers": [
+            "Repository policy's complete qa_smoke gate was not allowed to finish after the user objected to the disproportionate validation time. Focused coverage is green, but a full broad-suite PASS is not available for WK149."
+          ],
+          "recommended_next_actions": [
+            "Jaimie: playtest with python main.py --no-llm and judge the 1.40x damage feel on Normal, plus a short Easy/Hard encounter if useful.",
+            "Only if release-grade gate evidence is later desired, run python tools/qa_smoke.py --quick once without interruption; it takes roughly 17 minutes in this workspace.",
+            "No commit/push has been performed for WK149."
+          ]
+        }
+      }
     }
   }
 }

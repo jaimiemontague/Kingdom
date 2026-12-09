@@ -9,7 +9,6 @@ fails silently if files are missing or mixer is unavailable.
 """
 from __future__ import annotations
 
-import random
 from typing import TYPE_CHECKING, Dict, Optional
 
 import pygame
@@ -74,6 +73,7 @@ AMBIENT_COOLDOWN_MAX_S = 15.0
 
 # Maximum simultaneous enemy sounds playing at once (prevents wall of noise)
 MAX_SIMULTANEOUS_ENEMY_SOUNDS = 4
+ATTACK_GRUNT_COOLDOWN_MS = 400.0
 
 # Distance-based volume parameters (world pixel units)
 # At MAX_AUDIBLE_DISTANCE, sound is fully muted.
@@ -92,6 +92,7 @@ class EnemySoundManager:
         self._sound_cache: Dict[str, Optional[pygame.mixer.Sound]] = {}
         self._ambient_cooldowns: Dict[int, float] = {}  # enemy_id -> next_ambient_time_ms
         self._active_channels: list[pygame.mixer.Channel] = []
+        self._last_attack_grunt_ms = float("-inf")
         self._enabled = audio_system.enabled
         if self._enabled:
             self._load_enemy_sounds()
@@ -155,81 +156,90 @@ class EnemySoundManager:
         self, sound_key: str, action: str,
         enemy_x: float, enemy_y: float,
         camera_x: float, camera_y: float
-    ) -> None:
+    ) -> bool:
         """
         Play an enemy sound with distance attenuation and simultaneous cap.
         """
         if not self._enabled:
-            return
+            return False
 
         sound = self._sound_cache.get(sound_key)
         if sound is None:
-            return
+            return False
 
         # Check simultaneous cap
         if self._count_active() >= MAX_SIMULTANEOUS_ENEMY_SOUNDS:
-            return
+            return False
 
         # Distance-based volume
         dist_factor = self._distance_volume(
             enemy_x, enemy_y, camera_x, camera_y
         )
         if dist_factor <= 0.01:
-            return  # too far away to hear
+            return False  # too far away to hear
 
         base_vol = ENEMY_SOUND_VOLUMES.get(action, 0.7)
         master = self._audio._master_volume
         sfx = self._audio._sfx_volume
-        final_volume = base_vol * dist_factor * master * sfx
+        final_volume = (base_vol * dist_factor * master * sfx
+                        * self._audio._variation_rng.uniform(0.92, 1.08))
         final_volume = max(0.0, min(1.0, final_volume))
 
         try:
-            sound.set_volume(final_volume)
             channel = sound.play()
             if channel is not None:
+                channel.set_volume(final_volume)
                 self._active_channels.append(channel)
+                return True
         except Exception:
             pass
+        return False
 
     def on_enemy_attack(
         self, enemy_type: str,
         enemy_x: float, enemy_y: float,
         camera_x: float, camera_y: float
-    ) -> None:
+    ) -> bool:
         """
         Play attack sound for the given enemy type.
-        Called when a hero attacks an enemy or an enemy attacks a target.
+        Called only when an enemy's committed attack actually lands.
         """
         et = (enemy_type or "").lower().strip()
         sounds = ENEMY_SOUND_MAP.get(et)
         if not sounds:
-            return
+            return False
         sound_key = sounds.get("attack")
         if sound_key:
-            self._play_enemy_sound(
+            now = float(pygame.time.get_ticks())
+            if now - self._last_attack_grunt_ms < ATTACK_GRUNT_COOLDOWN_MS:
+                return False
+            self._last_attack_grunt_ms = now
+            return self._play_enemy_sound(
                 sound_key, "attack",
                 enemy_x, enemy_y, camera_x, camera_y
             )
+        return False
 
     def on_enemy_death(
         self, enemy_type: str,
         enemy_x: float, enemy_y: float,
         camera_x: float, camera_y: float
-    ) -> None:
+    ) -> bool:
         """
         Play death sound for the given enemy type.
-        Called when an enemy is killed.
+        Called only by universal actual enemy_died, never the reward event.
         """
         et = (enemy_type or "").lower().strip()
         sounds = ENEMY_SOUND_MAP.get(et)
         if not sounds:
-            return
+            return False
         sound_key = sounds.get("death")
         if sound_key:
-            self._play_enemy_sound(
+            return self._play_enemy_sound(
                 sound_key, "death",
                 enemy_x, enemy_y, camera_x, camera_y
             )
+        return False
 
     def update_ambient(
         self,
@@ -245,7 +255,7 @@ class EnemySoundManager:
 
         Args:
             enemies: list of enemy objects (must have .x, .y, .enemy_type, .is_alive)
-            now_ms: current sim time in milliseconds
+            now_ms: presentation wall clock in milliseconds
             camera_x: camera world X
             camera_y: camera world Y
         """
@@ -273,7 +283,9 @@ class EnemySoundManager:
                 continue
 
             # Set next cooldown (randomized)
-            cooldown_s = random.uniform(AMBIENT_COOLDOWN_MIN_S, AMBIENT_COOLDOWN_MAX_S)
+            cooldown_s = self._audio._variation_rng.uniform(
+                AMBIENT_COOLDOWN_MIN_S, AMBIENT_COOLDOWN_MAX_S
+            )
             self._ambient_cooldowns[eid] = now_ms + (cooldown_s * 1000.0)
 
             sound_key = sounds["ambient"]

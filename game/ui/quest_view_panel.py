@@ -28,6 +28,7 @@ from typing import Any
 import pygame
 
 from game.ui.theme import UITheme
+from game.ui.chat_panel import _wrap_text
 from game.ui.widgets import Button, TextLabel
 
 
@@ -108,6 +109,7 @@ class QuestViewPanel:
 
     def __init__(self, theme: UITheme) -> None:
         self.theme = theme
+        self._ledger_font = pygame.font.Font(None, 24)
         self._recall_btn = Button(
             rect=pygame.Rect(0, 0, 1, 1),
             text="Recall Hero",
@@ -464,6 +466,76 @@ class QuestViewPanel:
             return phases[0], 0
         return phases[0], 0
 
+    def _render_readable_chain_section(
+        self, surface: pygame.Surface, rect: pygame.Rect,
+        game_state: dict[str, Any], chains: Any,
+    ) -> tuple[list[str], int]:
+        """The modal's ledger uses its own column, with wrapped primary facts."""
+        y = rect.y
+        lines: list[str] = []
+        body = self._ledger_font
+        small = self.theme.font_body
+        text_w = max(1, rect.width - 16)
+        pygame.draw.rect(surface, (35, 38, 45), rect)
+        pygame.draw.rect(surface, (70, 70, 90), rect, 1)
+        y += 8
+
+        def draw(text: str, font: Any, color: tuple[int, int, int]) -> bool:
+            nonlocal y
+            wrapped = _wrap_text(font, text, text_w)
+            height = len(wrapped) * (font.get_height() + 3)
+            if y + height > rect.bottom:
+                return False
+            for line in wrapped:
+                TextLabel.render(surface, font, line, (rect.x + 8, y), color)
+                y += font.get_height() + 3
+            lines.append(text)
+            return True
+
+        draw("Adventure Ledger", body, (230, 210, 145))
+        y += 6
+        for index, chain in enumerate(chains):
+            phase, phase_index = self._chain_current_phase(chain)
+            phases = tuple(getattr(chain, "phases", ()) or ())
+            status_key = str(getattr(chain, "status", "") or "")
+            status = _CHAIN_STATUS_LABELS.get(status_key, status_key.title())
+            hero = self._hero_name_from_id(game_state, getattr(chain, "assigned_hero_id", None))
+            reward = self._chain_reward_gold(game_state, chain)
+            title = str(getattr(phase, "title", "") or "") if phase else ""
+            target = str(getattr(phase, "target_name", "") or "") if phase else ""
+            facts = self._chain_live_facts(game_state, chain)
+            if not draw(str(getattr(chain, "name", "") or "Quest Chain"), body, (240, 225, 175)):
+                break
+            draw(f"Status: {status} | Phase: {min(phase_index + 1, len(phases))}/{len(phases)}",
+                 small, (185, 195, 210))
+            if title and status_key in {"active", "offered"}:
+                draw(f"Current objective: {title}", body, (235, 235, 240))
+            draw(f"Hero: {hero or 'Unassigned'}", body, (195, 215, 235))
+            draw(f"Reward: ${reward}", body, (225, 200, 120))
+            if target:
+                draw(f"Target: {target}", small, (190, 210, 205))
+            if facts.get("boss_target_revealed") and facts.get("boss_target_name"):
+                draw(f"Boss: {facts['boss_target_name']}", small, (230, 185, 155))
+            y += 5
+            story = self._chain_story_line(chain, facts, target)
+            if story:
+                draw(story, small, (200, 205, 215))
+            for detail in self._ashwing_ledger_lines(game_state, chain, facts, title, target, status_key):
+                draw(detail, small, (200, 210, 205))
+            for step in phases:
+                step_status = str(getattr(step, "status", "") or "upcoming")
+                label = _PHASE_STATUS_LABELS.get(step_status, step_status.upper())
+                if not draw(f"{label} {getattr(step, 'title', '')}", small,
+                            _PHASE_STATUS_COLORS.get(step_status, (180, 180, 190))):
+                    break
+            if status_key in {"completed", "failed"}:
+                draw(f"Outcome: {status}", body, (220, 190, 140))
+            y += 10
+            if index < len(chains) - 1 and y + 120 > rect.bottom:
+                draw(f"+{len(chains) - index - 1} more adventures", small, (170, 180, 195))
+                break
+        return lines, y
+
     def _render_active_chain_section(
         self,
         surface: pygame.Surface,
@@ -473,6 +545,8 @@ class QuestViewPanel:
         chains = self._active_chain_snapshots_from(game_state)
         if not chains:
             return [], rect.y
+        if rect.width >= 350 and rect.height >= 140:
+            return self._render_readable_chain_section(surface, rect, game_state, chains)
 
         lines: list[str] = []
         x = int(rect.x)
@@ -505,8 +579,8 @@ class QuestViewPanel:
             story_line = self._chain_story_line(chain, live_facts, current_target)
             dragon_lines = self._ashwing_ledger_lines(game_state, chain, live_facts, current_title, current_target, status_key)
 
-            compact_title_font = pygame.font.Font(None, 14)
-            compact_font = pygame.font.Font(None, 11)
+            compact_title_font = self.theme.font_body
+            compact_font = self.theme.font_small
             title_h = compact_title_font.get_height()
             compact_h = compact_font.get_height()
             compact_gap = 0

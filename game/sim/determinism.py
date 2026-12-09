@@ -27,6 +27,11 @@ def set_sim_seed(seed: int) -> None:
     _GLOBAL_RNG = random.Random(_BASE_SEED)
 
 
+def get_sim_seed() -> int:
+    """Read the current normalized session seed without consuming randomness."""
+    return _BASE_SEED
+
+
 def _derive_seed(tag: str) -> int:
     # Use stable hashing (NEVER Python's built-in hash(), which is randomized per process).
     crc = zlib.crc32(tag.encode("utf-8")) & 0xFFFFFFFF
@@ -44,6 +49,16 @@ def get_rng(tag: Optional[str] = None) -> random.Random:
         return _GLOBAL_RNG
     return random.Random(_derive_seed(str(tag)))
 
+
+def clone_rng(source: random.Random) -> random.Random:
+    """Copy complete RNG state without draws, source mutation, or entropy.
+
+    Explicit seeding avoids Random's default seed(None) reconstruction path.
+    The copied state includes the cached Gaussian value, when present.
+    """
+    preview = random.Random(0)
+    preview.setstate(source.getstate())
+    return preview
 
 
 

@@ -171,6 +171,7 @@ class TopBar:
         return tuple(lines)
 
     def _render_boss_status_panel(self, surface: pygame.Surface, top_rect: pygame.Rect, game_state: dict) -> None:
+        self.boss_panel_rect = None
         lines = self._boss_status_lines(game_state)
         if not lines:
             return
@@ -193,6 +194,7 @@ class TopBar:
             panel_x = int(self.theme.margin)
 
         panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
+        self.boss_panel_rect = panel_rect
         pygame.draw.rect(surface, self.theme.panel_bg, panel_rect)
         pygame.draw.rect(surface, self._frame_outer, panel_rect, 2)
         inner = panel_rect.inflate(-4, -4)

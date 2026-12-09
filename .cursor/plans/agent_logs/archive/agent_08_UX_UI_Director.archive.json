@@ -5635,6 +5635,133 @@
           "notes": "DID NOT COMMIT, DID NOT run git. hero.accessory is a legacy dict (not ItemDef as briefed) - panel tolerates both shapes."
         }
       }
+    },
+    "wk133_quests_vertical_slice": {
+      "sprint_id": "wk133_quests_vertical_slice",
+      "round_id": "r1_kickoff",
+      "status": "done",
+      "task": "WK126-T9 (Wave 2): quest-create dialog (type -> target -> reward tier) opened from a selected Herald's Post + active-quest readout (quest_view_panel) + tests + headless screenshots.",
+      "what_i_changed": [
+        "game/ui/quest_create_panel.py (NEW): QuestCreatePanel centered modal modeled on BuildCatalogPanel (same panel_modal/button 9-slice chrome, header + X, click-outside cancels). Single-screen 3-step flow: (1) 4 quest-type pill buttons (raid_lair/slay_enemy_type/find_poi/explore_far); (2) target picker per type - raid: DISCOVERED lairs listed name+distance-in-tiles (is_lair, hp>0, center tile Visibility>=SEEN; missing fog reads as discovered so captures/tests never blank), slay: 5 huntable enemy types (goblin/wolf/skeleton/spider/bandit) + count stepper default QUEST_SLAY_DEFAULT_COUNT=5 clamp 1..25, find_poi: discovered non-depleted sim.pois (poi_def.display_name + distance), explore: 4 compass presets toward far map edges (8% margin tiles, charted/unexplored tag); (3) reward tiers Low/Med/High = QUEST_REWARD_LOW/MED/HIGH ($60/$140/$280) with cost shown, unaffordable tiers disabled + build-menu-style 'Need $X (have $Y)' feedback. Confirm calls THE Wave-1 engine action sim.create_quest(post.entity_id, type, target, reward, count) (escrow via economy.fund_quest; None -> feedback, modal stays open). Modal embeds the active-quest board (QuestViewPanel.render_active_quests). Sizes derived from surface (panel clamps to short windows); screen-space hit-rects; no RNG; sim mutation only via the explicit player Confirm.",
+        "game/ui/quest_view_panel.py: extended the wk14 ViewMode.QUEST placeholder with render_active_quests(surface, rect, game_state) -> list[str]: 'Active Quests' board, 2 lines per quest ('<Type> - <target>' / '$<reward> - Open|Accepted: <hero> (n/m)'), pixel-true truncation for narrow columns, '+N more' overflow line, 'No active quests.' empty state; returns rendered lines for headless assertions. quest_target_label() shared helper (slay '5x goblin', explore 'tile (x,y)', raid/poi display name). render() now shows the board in the old travelogue placeholder area and under the hero-None label.",
+        "game/ui/building_panel.py (the selection-wiring file): BuildingPanel owns self.quest_create_panel; herald_post card renders a 'Create Quest' button (royal-blue, hire-button pattern incl. G1 scroll-aware hit-rect + viewport gate; greyed no-hit-rect while under construction) with 'Fund a quest for heroes to take' sub-line; handle_click opens the modal with game_state (game_state['sim'] -> SimEngine); while the modal is open handle_click forwards EVERY click to it FIRST (before the panel bounds check) and always consumes - mouse.py reaches building_panel.handle_click for all clicks while a building is selected, so world clicks cannot leak through the modal (same semantics as the build catalog; click outside the modal cancels); update_hover forwards; deselect() closes a dangling modal; modal renders LAST in BuildingPanel.render (building_panel renders after HUD in render_coordinator -> modal on top, under pause menu).",
+        "game/input/keyboard.py: ESC closes the quest-create modal first (new top check in the esc branch, before chat/interior/pause-menu - modal gets ESC priority).",
+        "tools/screenshot_scenarios.py: NEW scenario wk133_quest_ui (registered in get_scenario): constructed herald_post + real GoblinCamp lair + hero, revealed world; 3 shots - selected-post card w/ Create Quest button, modal mid-flow (raid type + lair target + Med selected), modal w/ a funded slay quest on the Active Quests board (top-bar gold visibly debited 500->360)."
+      ],
+      "wiring_point": "game/ui/building_panel.py is the building-selection wiring file. Click routing relies on game/input/mouse.py's EXISTING building_panel.handle_click hook (no mouse.py edit): modal-first forwarding inside BuildingPanel.handle_click consumes all clicks while open. ESC needed the one allowed game/input/keyboard.py touch.",
+      "findings": [
+        "The wk14 ViewMode.QUEST right-column render path is DORMANT: MicroViewManager.render has no callers since the WK130 sidebar overhaul removed the right column (hud.py render sets _show_right_panel = False). The live, player-reachable surface for the active-quest board is therefore the quest-create modal (which embeds QuestViewPanel.render_active_quests); the QUEST-mode render was also extended so it is correct if ever re-wired.",
+        "Herald's Post placement factory (Agent 07) had already landed in the tree (BUILDING_DEFS herald_post, hotkey 9, visible in the build catalog capture); tests still construct the post directly via Building(gx,gy,'herald_post') per the kickoff note.",
+        "Known modal-chrome caveat (pre-existing semantics): HUD chrome rects (quit/command bar) are hit-tested before building_panel in mouse.py, so chrome clicks outside the centered modal still act - identical to the existing build-catalog modal. The tan squares visible in empty modal areas are the shared panel_modal.png 9-slice pattern (also present in ui_build_catalog captures), not a new artifact."
+      ],
+      "files_touched": [
+        "game/ui/quest_create_panel.py (new)",
+        "game/ui/quest_view_panel.py",
+        "game/ui/building_panel.py",
+        "game/input/keyboard.py",
+        "tools/screenshot_scenarios.py",
+        "tests/test_wk126_quest_create_panel.py (new)"
+      ],
+      "evidence": {
+        "tests": [
+          "python -m pytest tests/test_wk126_quest_create_panel.py -q -> 7 passed (open-on-selected-post; funded raid quest debits $140 + is_open + giver_id==post.entity_id; slay count stepper; over-budget blocked w/ 'Need $X (have $Y)' feedback + treasury untouched; real-keyboard ESC + Cancel + click-outside close clean + modal consumes stray clicks + deselect closes; quest_view_panel board lists open/accepted/(n/m) + empty state)",
+          "python -m pytest tests/test_wk126_quest_create_panel.py tests/test_wk130_sidebar_overhaul.py -q -> 22 passed",
+          "python -m pytest tests/test_wk62_hud_layout_ui_actions.py tests/test_wk100_hud_layout_orchestration.py tests/test_wk101_hud_hero_menu_layout.py tests/test_wk99_hud_left_layout.py tests/test_wk97_hud_panel_buttons.py tests/test_wk61_r10_sidebar_layout.py tests/test_wk61_r11_sidebar_main_solo_handle.py tests/test_wk68_building_buttons.py tests/test_wk68_hire_button.py -q -> 170 passed",
+          "python -m pytest tests/ -q -> see final report (full-suite sweep)"
+        ],
+        "capture": "python tools/capture_screenshots.py --scenario wk133_quest_ui --out docs/screenshots/wk133_quest_ui --size 1280x720 --ticks 0",
+        "screenshots": [
+          "docs/screenshots/wk133_quest_ui/wk133_herald_post_selected.png (herald card: title/HP/Create Quest/Demolish flush in the left column)",
+          "docs/screenshots/wk133_quest_ui/wk133_quest_create_panel.png (modal centered, no left-column clipping, selections gold-highlighted, Create Quest ($140) enabled)",
+          "docs/screenshots/wk133_quest_ui/wk133_quest_board_active.png (Active Quests: 'Slay Enemies - 5x goblin' / '$140 - Open'; gold 500->360 in top bar; disabled confirm restyled dark for contrast after first capture review)"
+        ]
+      },
+      "did_not_touch": "sim/, ai/, config.py, entities, graphics overlays (Agents 05/06/09 lanes), game/input/mouse.py, hud.py. DID NOT COMMIT, no git."
+    },
+    "wk135_inventory_ui": {
+      "sprint_id": "wk135_inventory_ui",
+      "round_id": "r1_kickoff",
+      "status": "done",
+      "task": "Sovereign feedback: WK131 items render only as text in the hero panel; no discoverable inventory UI. Built a real inventory window (equipment slot boxes + backpack grid + potions row, rarity-colored) opened via hero-panel Inventory button, watch-card Bag button, and hotkey I; documented before/after with the exact 1-hero/5-item repro scenario.",
+      "what_i_changed": [
+        "game/ui/inventory_panel.py (NEW): InventoryPanel centered modal modeled on quest_create_panel.py (the newer template: ModalPanel backdrop + 9-slice header chrome + close X + click-outside/ESC dismissal; chosen over build_catalog_panel which lacks the header/X pattern). Equipment section: 3 labeled 52px slot boxes (Weapon/Armor/Accessory) with item-initials marker, item name + key stats beside each ('Steel Sword / +10 ATK'), rarity-colored border+name (common gray-white / uncommon green / rare blue / legendary orange) resolved via game/content/items.py (ItemDef.rarity; legacy equip dicts via 'id' -> ITEMS, then find_by_name, fallback common). Empty slots dimmed ('Empty' box + 'None'). Backpack section: header 'Backpack n/cap' + exactly backpack_capacity slot boxes, filled = rarity border + name under the box, empty = dimmed em-dash boxes. Consumables row: drawn potion-flask marker + 'Potions n/max'. Footer hint: 'Heroes auto-equip upgrades and sell spare loot at shops.' + 'View only - heroes manage their own gear. I / ESC closes.' (indirect-control design: VIEW, not drag-drop). Panel 560x412, clamps to short windows (never hardcodes 1080p), on_resize clears the backdrop cache. Pure visual, no sim writes, no RNG.",
+        "game/ui/hero_panel.py: 'Inventory (I)' button (amber) directly below the Chat button - exact Chat pattern (raw rect + viewport-visibility flag + hover + screen-space hit rect); handle_click returns {'type':'open_inventory','hero':...}. Plus a right-aligned '(I) Inventory' affordance hint on the Gear section header line.",
+        "game/ui/hud.py: owns the panel (hud.inventory_panel), renders it last in HUD.render (topmost, with dead/deselected-hero auto-close guard), on_resize forwards, handle_click consumes ALL clicks while the modal is open (returns 'inventory_click'); watch-card Bag-button hit branch returns open_inventory for the pinned hero.",
+        "game/ui/hud_watch_card.py: small 'Bag' button next to the Chat button in the stats-row slack, drawn ONLY when it fits (cw=246: Chat ends ~x+195, Bag ~34px ends ~x+233 <= x+240) - card height + WATCH_CARD_* constants unchanged; _inventory_open_rect reset per frame in render_card_slot.",
+        "game/input/keyboard.py: ESC closes the inventory window first (before the quest modal); hotkey 'i' toggles it for the selected hero (guarded hasattr(hero,'backpack') so Guards/TaxCollector are no-ops). 'i' verified free: BUILD_HOTKEY_TO_TYPE = 1-9/t/u (WK114 deleted the old library 'I' hotkey).",
+        "game/input/mouse.py (small lane extension, reported): 2 routing branches - 'inventory_click' consumed (otherwise the click would fall through to world selection and clear the hero), and open_inventory dict -> c.hud.inventory_panel.open(hero). Mirrors the existing chat_band_open/start_conversation routing.",
+        "tools/screenshot_scenarios.py: scenario_wk135_inventory_ui - ONE warrior in an empty world (dynamic entities cleared in apply too, since capture ticks respawn enemies; show_perf off) with EXACTLY 5 items (equip steel_sword/chain_mail/hawk_signet via hero.equip + dagger/long_bow via add_to_backpack; potions=1 counter state for the consumables row). Shots: before hero panel + before pinned watch card, after inventory window at 1920x1080 AND 1024x576, hero panel with button, watch card with Bag. NOTE: 1024x576 shot kept LAST - capture_screenshots.py only reconfigures the surface when a shot size differs from the CLI size, so a non-CLI-size shot leaks its surface into later default-size shots (pre-existing runner quirk, worked around in-scenario).",
+        "tests/test_wk135_inventory_ui.py (NEW, 16 tests): rarity mapping (ItemDef + legacy dict id/name fallbacks), window renders 3 equip names+stats / Backpack 2/5 with 2 filled + 3 empty / Potions 1/5, empty hero (Empty x3, None x3, 0/5, 5 empty boxes), X/outside/ESC close, hotkey I toggle + free-of-build-hotkeys + no-hero no-op, hero-panel button hit (below Chat, Chat unchanged), HUD modal click consumption, watch-card Bag button render-in-card + WATCH_CARD_* constants pinned, bounds at 1024x576 and 1920x1080. pygame.font.Font is an immutable C type -> spy via _SpyFont wrapper on the panel's font attrs, not monkeypatching Font.render."
+      ],
+      "wiring_point": "HUD owns the modal (like building_panel owns quest_create_panel): hud.render tail renders it topmost; hud.handle_click top consumes while visible; mouse.py routes 'inventory_click'/open_inventory; keyboard.py ESC-first close + 'i' toggle.",
+      "findings": [
+        "Hotkey I is free (WK114 Round B removed the zombie building hotkeys G/E/V/Y/O/F/I/R); pinned by a test against BUILD_HOTKEY_TO_TYPE.",
+        "Watch-card decision: Bag button FITS in the existing stats-row slack next to Chat without growing the card - shipped (test asserts it stays inside the card rect and the WATCH_CARD_* constants are unchanged).",
+        "capture_screenshots.py size-switch quirk (compares shot size to CLI size, not current surface) documented in the scenario; the first re-capture run also OVERWROTE the original before PNGs - true before-state evidence preserved as wk135_BEFORE_hero_panel_crop.png / wk135_BEFORE_watch_card_crop.png (the wk135_before_*.png files regenerate with the new button present)."
+      ],
+      "files_touched": [
+        "game/ui/inventory_panel.py (new)",
+        "game/ui/hero_panel.py",
+        "game/ui/hud.py",
+        "game/ui/hud_watch_card.py",
+        "game/input/keyboard.py",
+        "game/input/mouse.py",
+        "tools/screenshot_scenarios.py",
+        "tests/test_wk135_inventory_ui.py (new)"
+      ],
+      "evidence": {
+        "capture_command": "python tools/capture_screenshots.py --scenario wk135_inventory_ui --out docs/screenshots/wk135_inventory --seed 3",
+        "screenshots": [
+          "docs/screenshots/wk135_inventory/wk135_BEFORE_hero_panel_crop.png",
+          "docs/screenshots/wk135_inventory/wk135_BEFORE_watch_card_crop.png",
+          "docs/screenshots/wk135_inventory/wk135_inventory_window_1920.png",
+          "docs/screenshots/wk135_inventory/wk135_inventory_window_1024.png",
+          "docs/screenshots/wk135_inventory/wk135_hero_panel_inventory_button_1920.png",
+          "docs/screenshots/wk135_inventory/wk135_watch_card_bag_button_1920.png"
+        ],
+        "gates": [
+          "python -m pytest tests/test_wk135_inventory_ui.py -q -> 16 passed",
+          "python -m pytest tests/test_wk135_inventory_ui.py tests/test_wk131_items_ui.py tests/test_wk130_sidebar_overhaul.py tests/test_wk126_quest_create_panel.py tests/test_wk62_hud_layout_ui_actions.py -q -> 68 passed",
+          "python -m pytest tests/ -q -> (full suite, see report)"
+        ],
+        "visual_verdict": "Window: equipment boxes aligned in 3 columns with rarity borders (Steel Sword/Chain Mail green-uncommon, Hawk Signet blue-rare), Backpack 2/5 with Dagger(white-common)/Long Bow(green) + 3 empty boxes, Potions 1/5 with red flask, footer hints readable; fits centered and unclipped at both 1024x576 and 1920x1080. Hero panel: Chat + Inventory (I) buttons stacked, flush left edges, '(I) Inventory' hint right-aligned on the Gear header. Watch card: Chat|Bag side-by-side inside the card, no growth."
+      },
+      "did_not_touch": [
+        "sim/",
+        "ai/",
+        "entities",
+        "game/graphics/",
+        "config.py",
+        "no commits, no git"
+      ]
+    },
+    "wk135_quickfix_stray_tan_squares": {
+      "sprint_id": "wk135_inventory_ui",
+      "round_id": "quickfix_stray_tan_squares",
+      "status": "done",
+      "task": "PM screenshot review: stray tan/beige placeholder squares floating inside BOTH the WK135 inventory window and the WK133 quest-create dialog. Find the shared source and remove the artifact; re-capture and verify.",
+      "root_cause": "NOT panel draw code and NOT a theme/helper rect fill. The shared modal texture assets/ui/kingdomsim_ui_cc0/panels/panel_modal.png (32x32) contains a 4x4 grid of single-pixel light-tan 'rivet/stud' decoration pixels (160,140,100) on the (130,108,78) interior fill. NineSlice.render (game/ui/widgets.py:299) scales the 16x16 center source region up to the full modal body (e.g. 544x604), so each 1px stud is stretched into a ~34px flat tan square - the 2x2 grid of center studs (src 12/18) became the floating squares; both modals use the same texture via ModalPanel(texture_path=panel_modal.png), which is why the artifact appeared identically in both. The studs were designed for pixel-crisp 32x32 use (asset README) and were never visible as intended under 9-slice center scaling.",
+      "fix": "Edited the texture at the true source: replaced all 16 stud pixels (160,140,100,255) in panel_modal.png with the interior fill color (130,108,78,255) via PIL. Zero code changes - game/ui/inventory_panel.py and game/ui/quest_create_panel.py draw no such squares (verified by full read); fixing the texture also cleans the other panel_modal consumers (build catalog, pause menu, building panel) consistently. panel_top.png/panel_bottom.png have the same studs (visible as small tan rects in the long-standing HUD top/bottom bars) but were left untouched - pre-existing approved chrome, outside this round's flagged scope.",
+      "files_touched": [
+        "assets/ui/kingdomsim_ui_cc0/panels/panel_modal.png (16 stud pixels -> interior fill color)",
+        "docs/screenshots/wk135_inventory/* (re-captured, crop_window.png regenerated)",
+        "docs/screenshots/wk133_quest_ui/* (re-captured)"
+      ],
+      "evidence": {
+        "captures": [
+          "python tools/capture_screenshots.py --scenario wk135_inventory_ui --out docs/screenshots/wk135_inventory --seed 3 (6 PNGs)",
+          "python tools/capture_screenshots.py --scenario wk133_quest_ui --out docs/screenshots/wk133_quest_ui --seed 3 (3 PNGs)"
+        ],
+        "screenshot_verdict": {
+          "wk135_inventory_window_1920.png": "PASS - modal body flat; no squares between equipment slots or on the consumables row (verified on a 640px crop; crop_window.png regenerated from this shot).",
+          "wk135_inventory_window_1024.png": "PASS - clean at 1024x576.",
+          "wk133_quest_create_panel.png": "PASS - target area and active-quests area clean (Raid Lair mid-flow).",
+          "wk133_quest_board_active.png": "PASS - active-quest board ('Slay Enemies - 5x goblin / $140 - Open') clean.",
+          "pixel_check": "exact-color scan: 0 stud-color pixels in any modal BODY; remaining (160,140,100) matches are confined to the header/button strips where button_normal.png legitimately uses that color as its top-light edge (intended button chrome)."
+        },
+        "gates": "python -m pytest tests/test_wk135_inventory_ui.py tests/test_wk126_quest_create_panel.py tests/test_wk131_items_ui.py -q -> 33 passed"
+      },
+      "did_not_touch": "game/ui code (no edits needed - artifact was texture-borne), panel_top/panel_bottom textures, sim/, tests. DID NOT COMMIT, no git."
     }
   }
 }

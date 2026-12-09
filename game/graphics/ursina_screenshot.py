@@ -135,13 +135,19 @@ def save_ursina_window_screenshot(base) -> str | None:
     filepath = build_screenshot_filepath()
 
     try:
-        # defaultFilename=False: namePrefix is the full path including extension
-        # defaultFilename=0: namePrefix is the full output path (see ShowBase.screenshot).
-        result = base.screenshot(namePrefix=filepath, defaultFilename=0)
+        from panda3d.core import Filename
+
+        # ShowBase wraps namePrefix in Filename, which expects Panda syntax
+        # (/c/Users/...), not a Windows drive path (C:\\Users\\...).
+        filename = Filename.fromOsSpecific(filepath)
+        result = base.screenshot(namePrefix=filename, defaultFilename=0)
         if result:
-            out = str(result)
-            print(f"[screenshot] Saved: {out}")
-            return out
+            out = os.path.abspath(Filename(result).toOsSpecific())
+            if os.path.isfile(out) and os.path.getsize(out) > 0:
+                print(f"[screenshot] Saved: {out}")
+                return out
+            print(f"[screenshot] Failed (file not written): {out}")
+            return None
         print(f"[screenshot] Failed (no path returned): {filepath}")
         return None
     except Exception as e:

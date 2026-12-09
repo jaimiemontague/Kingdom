@@ -227,7 +227,7 @@ def test_empty_gear_renders_defaults(panel, monkeypatch):
     assert "Bag: 0/5" in texts
     # no stray bag item lines under an empty bag
     bag_idx = texts.index("Bag: 0/5")
-    assert not texts[bag_idx + 1].startswith(" "), "empty bag must not render item lines"
+    assert not any(text.startswith(" ") for text in texts[bag_idx + 1:]), "empty bag must not render item lines"
 
 
 # ------------------------------------------------------------------

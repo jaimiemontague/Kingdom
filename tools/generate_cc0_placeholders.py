@@ -354,11 +354,16 @@ def _enemy_frames(enemy_type: str, state: str) -> list[pygame.Surface]:
         if st == "hurt":
             ov = pygame.Surface((32, 32), pygame.SRCALPHA)
             ov.fill((255, 60, 60, 55))
+            alpha = pygame.surfarray.array_alpha(s)
             s.blit(ov, (0, 0))
+            # Tint only the existing silhouette; never paint the empty canvas.
+            pygame.surfarray.pixels_alpha(s)[:] = alpha
         elif st == "dead":
             ov = pygame.Surface((32, 32), pygame.SRCALPHA)
             ov.fill((0, 0, 0, 110))
+            alpha = pygame.surfarray.array_alpha(s)
             s.blit(ov, (0, 0))
+            pygame.surfarray.pixels_alpha(s)[:] = alpha
             pygame.draw.line(s, (10, 10, 12), (10, 26), (24, 24), 2)
             
         frames.append(s)

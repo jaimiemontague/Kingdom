@@ -12,7 +12,7 @@ import pygame
 from config import COLOR_BLACK, MAX_ALIVE_ENEMIES
 from game.graphics.font_cache import get_font
 from game.presentation.frame_context import FrameContext
-from game.sim.timebase import now_ms as sim_now_ms
+from game.sim.timebase import get_time_multiplier, now_ms as sim_now_ms
 from game.systems import perf_stats
 
 if TYPE_CHECKING:
@@ -166,7 +166,7 @@ class EngineRenderCoordinator:
             if e.show_perf:
                 self.render_perf_overlay(e.screen)
 
-            if e.paused and not e.pause_menu.visible:
+            if (e.paused or get_time_multiplier() == 0.0) and not e.pause_menu.visible:
                 mc = getattr(e.hud, "memorial_card", None)
                 bio = getattr(e.hud, "building_interior_overlay", None)
                 modal = (mc is not None and getattr(mc, "visible", False)) or (

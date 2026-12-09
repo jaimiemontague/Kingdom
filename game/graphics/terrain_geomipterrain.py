@@ -115,6 +115,8 @@ def build_heightfield_image(
     gh: int,
     height_scale: float,
     img_size: int,
+    *,
+    rows_toward_negative_z: bool = False,
 ):
     """Build a grayscale ``PNMImage`` heightfield for GeoMipTerrain.
 
@@ -145,7 +147,7 @@ def build_heightfield_image(
     sy = float(gh - 1) / float(img_size - 1)
 
     for py in range(img_size):
-        fy = float(py) * sy
+        fy = float(img_size - 1 - py if rows_toward_negative_z else py) * sy
         for px in range(img_size):
             fx = float(px) * sx
             h = _bilinear_sample(hmap, gw, gh, fx, fy)
@@ -271,7 +273,8 @@ def build_geomip_terrain(
     # powers of 2 divide ``(img_size - 1)`` cleanly. Falls back to 513 for the
     # standard 250-tile map (501 source samples -> 513 pixels).
     img_size = _nearest_pow2_plus_one(max(gw, gh))
-    img = build_heightfield_image(hmap, gw, gh, height_scale, img_size)
+    img = build_heightfield_image(hmap, gw, gh, height_scale, img_size,
+                                  rows_toward_negative_z=True)
 
     # Build the terrain
     terrain = GeoMipTerrain("kingdom_geomip_terrain")
@@ -352,7 +355,9 @@ def build_geomip_terrain(
         root_np.set_hpr(0.0, -90.0, 0.0)
         # Translate the (X=0, Z=0) corner of the terrain to (0, 0, -world_d)
         # in Ursina world space (matches custom Mesh's min-Z corner).
-        root_np.set_pos(0.0, 0.0, -float(world_d))
+        # Image rows are flipped for GeoMip's bottom-up local Y convention.
+        # Authored row 0 is now local Y=0, hence world Z=0.
+        root_np.set_pos(0.0, 0.0, 0.0)
         root_np.reparent_to(wrap)
     except Exception:
         # If anything in the NodePath wiring fails we destroy the wrap and
@@ -404,10 +409,10 @@ def build_geomip_terrain(
             root_np.set_shader_input("texture_scale", Vec2(tex_repeats_x, tex_repeats_y))
             root_np.set_shader_input("texture_offset", Vec2(0.0, 0.0))
             # fog_uv: GeoMipTerrain auto UVs span [0, 1] across the heightfield
-            # already; the fog texture's row layout flips N/S so we negate Y
-            # and offset by 1.
-            root_np.set_shader_input("fog_uv_scale", Vec2(1.0, -1.0))
-            root_np.set_shader_input("fog_uv_offset", Vec2(0.0, 1.0))
+            # already. Native texture row zero is north after the fog buffer
+            # reversal and Ursina's PIL upload flip, matching local Y=0.
+            root_np.set_shader_input("fog_uv_scale", Vec2(1.0, 1.0))
+            root_np.set_shader_input("fog_uv_offset", Vec2(0.0, 0.0))
         except Exception:
             pass
     except Exception:

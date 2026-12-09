@@ -33,6 +33,9 @@ DEFAULT_SCAN_DIRS = [
     PROJECT_ROOT / "game" / "entities",
     PROJECT_ROOT / "game" / "systems",
     PROJECT_ROOT / "ai",
+    PROJECT_ROOT / "game" / "sim_engine.py",
+    PROJECT_ROOT / "game" / "engine_facades",
+    *sorted((PROJECT_ROOT / "game").glob("world*.py")),
 ]
 
 DEFAULT_EXCLUDE_DIRS = [
@@ -50,6 +53,10 @@ _RANDOM_ATTRS = {
     "shuffle",
     "seed",
     "randrange",
+    "choices",
+    "sample",
+    "gauss",
+    "Random",
 }
 
 _TIME_ATTRS_FORBIDDEN = {
@@ -119,7 +126,45 @@ def _attr_chain(node: ast.AST) -> list[str] | None:
 # Modules whose aliases we care about when normalizing attribute chains.
 # (We only rewrite the *root* of a chain through a module alias, plus direct
 # `from X import name` bindings for these modules.)
-_TRACKED_MODULES = {"pygame", "time", "datetime", "random"}
+_TRACKED_MODULES = {"pygame", "time", "datetime", "random", "uuid", "numpy"}
+
+# These two presentation operations live beside engine commands. Keep their
+# clocks, while still checking every other call in the same files/functions.
+_PRESENTATION_CLOCKS = {
+    ("game/engine_facades/render_coordinator.py", "EngineRenderCoordinator.render_perf_overlay",
+     ("pygame", "time", "get_ticks")),
+    ("game/engine_facades/camera_display.py", "EngineCameraDisplay.capture_screenshot",
+     ("datetime", "datetime", "now")),
+}
+
+
+def _presentation_clock_nodes(tree: ast.AST, file: Path, aliases: dict) -> set[int]:
+    try:
+        relative = file.resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()
+    except ValueError:
+        return set()
+    approved: set[int] = set()
+
+    class ClockVisitor(ast.NodeVisitor):
+        def __init__(self):
+            self.scope: list[str] = []
+
+        def visit_ClassDef(self, node):
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        visit_FunctionDef = visit_ClassDef
+        visit_AsyncFunctionDef = visit_ClassDef
+
+        def visit_Call(self, node):
+            chain = _normalize_chain(_attr_chain(node.func) or [], aliases)
+            if (relative, ".".join(self.scope), tuple(chain)) in _PRESENTATION_CLOCKS:
+                approved.add(id(node))
+            self.generic_visit(node)
+
+    ClockVisitor().visit(tree)
+    return approved
 
 
 def _build_alias_map(tree: ast.AST) -> dict[str, tuple[str, ...]]:
@@ -216,6 +261,7 @@ def scan_file(file_path: Path) -> list[dict]:
 
     findings: list[dict] = []
     aliases = _build_alias_map(tree)
+    presentation_clocks = _presentation_clock_nodes(tree, file_path, aliases)
 
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -225,6 +271,8 @@ def scan_file(file_path: Path) -> list[dict]:
         if not raw_chain:
             continue
         chain = _normalize_chain(raw_chain, aliases)
+        if id(node) in presentation_clocks:
+            continue
 
         # pygame.time.get_ticks()
         if chain == ["pygame", "time", "get_ticks"]:
@@ -275,6 +323,14 @@ def scan_file(file_path: Path) -> list[dict]:
             continue
 
         # hash(...)
+        if chain == ["uuid", "uuid4"] or chain[:2] == ["numpy", "random"]:
+            findings.append(_violation(
+                "global_rng", file_path, node,
+                "Use a stable simulation ID or game.sim.determinism.get_rng(...), not uuid4/NumPy RNG.",
+            ))
+            continue
+
+        # hash(...)
         if chain == ["hash"]:
             findings.append(
                 _violation(
@@ -295,7 +351,7 @@ def main() -> int:
         "--paths",
         nargs="*",
         default=[],
-        help="Optional paths to scan (files or dirs). Default scans game/entities, game/systems, ai.",
+        help="Optional paths to scan. Defaults include entities, systems, AI, sim_engine, world modules and engine facades.",
     )
     ap.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     ns = ap.parse_args()

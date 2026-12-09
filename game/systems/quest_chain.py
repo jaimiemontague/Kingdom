@@ -875,6 +875,15 @@ class QuestChainSystem(GameSystem):
             if chain.status not in _LIVE_CHAIN_STATUSES:
                 continue
 
+            # Ordinary offers have no assigned hero yet. Rescue/revenge offers retain
+            # their target-liveness checks below even while waiting for acceptance.
+            if chain.status == "offered" and chain.chain_type in {
+                RELIC_OF_THE_OLD_SHRINE.chain_type,
+                BLACKBANNERS_TOLL.chain_type,
+                ASHWINGS_HOARD.chain_type,
+            }:
+                continue
+
             definition = self.get_definition(chain.chain_type)
             if chain.current_phase_index >= len(definition.phases):
                 hero = _find_hero(ctx.heroes or [], chain.assigned_hero_id)

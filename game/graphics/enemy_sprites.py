@@ -21,6 +21,17 @@ class EnemySpriteSpec:
 _ASSET_FOLDER_ALIASES = {"goblin_warchief": "goblin"}
 
 
+def _tint_rgb_preserving_alpha(surface: pygame.Surface, rgba: tuple[int, int, int, int]) -> None:
+    """Tint cached sprite pixels without painting the transparent canvas."""
+    alpha = pygame.surfarray.array_alpha(surface)
+    overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+    overlay.fill(rgba)
+    surface.blit(overlay, (0, 0))
+    pixels = pygame.surfarray.pixels_alpha(surface)
+    pixels[:] = alpha
+    del pixels  # Release the surface lock before atlas blitting.
+
+
 class EnemySpriteLibrary:
     """
     Animated enemy sprites (pixel-art-first).
@@ -268,9 +279,7 @@ class EnemySpriteLibrary:
                     pygame.draw.circle(surf, flame_hi, (center_x + 15, center_y), 2)
 
                 if injured:
-                    overlay = pygame.Surface((s, s), pygame.SRCALPHA)
-                    overlay.fill((255, 40, 40, 50))
-                    surf.blit(overlay, (0, 0))
+                    _tint_rgb_preserving_alpha(surf, (255, 40, 40, 50))
 
             if action == "idle":
                 frames = []
@@ -338,9 +347,7 @@ class EnemySpriteLibrary:
                 injured=True,
                 grounded=True,
             )
-            overlay = pygame.Surface((s, s), pygame.SRCALPHA)
-            overlay.fill((0, 0, 0, 92))
-            surf.blit(overlay, (0, 0))
+            _tint_rgb_preserving_alpha(surf, (0, 0, 0, 92))
             frames.append(surf)
             return frames
 
@@ -383,9 +390,7 @@ class EnemySpriteLibrary:
             for i in range(4):
                 surf = mk()
                 draw_body(surf, bob=0.0, lean=(-1) ** i * 0.7, brighten=0.85)
-                overlay = pygame.Surface((s, s), pygame.SRCALPHA)
-                overlay.fill((255, 40, 40, 70))
-                surf.blit(overlay, (0, 0))
+                _tint_rgb_preserving_alpha(surf, (255, 40, 40, 70))
                 frames.append(surf)
             return frames
 
@@ -394,9 +399,7 @@ class EnemySpriteLibrary:
         surf = mk()
         draw_body(surf, bob=0.0, lean=0.0, brighten=0.65)
         # fade overlay
-        overlay = pygame.Surface((s, s), pygame.SRCALPHA)
-        overlay.fill((0, 0, 0, 90))
-        surf.blit(overlay, (0, 0))
+        _tint_rgb_preserving_alpha(surf, (0, 0, 0, 90))
         frames.append(surf)
         return frames
 

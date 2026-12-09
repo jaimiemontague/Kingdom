@@ -79,12 +79,13 @@ def _make_ai(monkeypatch) -> BasicAI:
     ai = BasicAI(llm_brain=None)
     ai._ai_rng = _FixedRNG()
     ai._debug_log = lambda *_a, **_k: None
-    ai.stuck_recovery_behavior._update_stuck_and_recover = lambda *_a, **_k: None
-    ai.defense_behavior.building_threatened = lambda *_a, **_k: False
-    ai.defense_behavior.defend_castle = lambda *_a, **_k: None
-    ai.defense_behavior.defend_economic_building_warrior = lambda *_a, **_k: False
-    ai.defense_behavior.defend_home_building = lambda *_a, **_k: None
-    ai.defense_behavior.defend_neutral_building_if_visible = lambda *_a, **_k: False
+    # These behaviors are shared modules; restore each stub after its test.
+    monkeypatch.setattr(ai.stuck_recovery_behavior, "_update_stuck_and_recover", lambda *_a, **_k: None)
+    monkeypatch.setattr(ai.defense_behavior, "building_threatened", lambda *_a, **_k: False)
+    monkeypatch.setattr(ai.defense_behavior, "defend_castle", lambda *_a, **_k: None)
+    monkeypatch.setattr(ai.defense_behavior, "defend_economic_building_warrior", lambda *_a, **_k: False)
+    monkeypatch.setattr(ai.defense_behavior, "defend_home_building", lambda *_a, **_k: None)
+    monkeypatch.setattr(ai.defense_behavior, "defend_neutral_building_if_visible", lambda *_a, **_k: False)
     monkeypatch.setattr(ai.hunger_behavior, "tick_meal_hunger", lambda *_a, **_k: False)
     monkeypatch.setattr(ai.llm_bridge_behavior, "should_consult_llm", lambda *_a, **_k: False)
     monkeypatch.setattr(task_router.quest_offer, "maybe_approach_quest_giver", lambda *_a, **_k: None)

@@ -227,7 +227,9 @@ def _hud_quick_fingerprint(surf: pygame.Surface) -> int:
     header/footer chrome (pin, recall) cannot fall entirely between sampled rows.
     """
     w, h = surf.get_size()
-    mv = memoryview(surf.get_view("1"))
+    # Offsets below are bytes. Pygame's view contains 4-byte pixel elements;
+    # without this cast the samples jump 32 rows and miss narrow text edits.
+    mv = memoryview(surf.get_view("1")).cast("B")
     row = w * 4
     acc = zlib.crc32(b"")
     rows: set[int] = set(range(0, h, 8))

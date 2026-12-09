@@ -46,7 +46,7 @@ from game.graphics.building_sprites import BuildingSpriteLibrary
 from game.graphics.enemy_sprites import EnemySpriteLibrary
 from game.graphics.hero_sprites import HeroSpriteLibrary, HeroSpriteSpec
 from game.graphics.terrain_texture_bridge import TerrainTextureBridge
-from game.graphics.ursina_sprite_unlit_shader import sprite_unlit_shader
+from game.graphics.ursina_sprite_unlit_shader import sprite_unlit_shader, unit_sprite_unlit_shader
 from game.graphics.vfx import get_projectile_billboard_surface
 from game.graphics.visual_specs import (
     HERO_SPEC, ENEMY_SPEC, PEASANT_SPEC, GUARD_SPEC, TAX_COLLECTOR_SPEC,
@@ -122,7 +122,7 @@ GUARD_SCALE_Y = 0.7 * _US
 
 # Ranged VFX billboards — smaller than unit sprites, readable in perspective.
 # 0.3 was large in playtest; 25% of that keeps arrows visible (snapshot + depth fix) without dominating the frame.
-PROJECTILE_BILLBOARD_SCALE = 0.075
+PROJECTILE_BILLBOARD_SCALE = 0.15
 # Vertical lift: match enemy sprite center (ENEMY_SCALE*0.5) so arrows aren't drawn under terrain.
 PROJECTILE_BILLBOARD_Y = ENEMY_SCALE * 0.5
 
@@ -266,6 +266,7 @@ from game.graphics.ursina_terrain_fog_collab import UrsinaTerrainFogCollab
 
 class UrsinaRenderer:
     def __init__(self, world):
+        self._combat_numbers_enabled = None
         self._world = world
 
         # Entity mappings: simulation object id() -> Ursina Entity
@@ -308,18 +309,22 @@ class UrsinaRenderer:
         self._terrain_visibility_revision_seen = -1
         self._terrain_visible_tiles_seen: set[tuple[int, int]] | None = None
 
-        # Status Text UI (2D overlay, not affected by world camera)
-        self.status_text = Text(
-            text="Kingdom Sim - Ursina Viewer",
-            position=(-0.85, 0.47),
-            scale=1.2,
-            color=color.black,
-            background=True,
-        )
+        # The shared HUD owns the player status bar. Keep the old native
+        # diagnostics opt-in so they cannot duplicate/overlap that bar.
+        self.status_text = None
+        if os.environ.get("KINGDOM_URSINA_DEBUG_STATUS", "").strip().lower() in ("1", "true", "yes"):
+            self.status_text = Text(
+                text="Kingdom Sim - Ursina Viewer",
+                position=(-0.85, 0.40),
+                scale=0.7,
+                color=color.white,
+                background=True,
+            )
         # Mythos S1 (`scene-entities-ignore`): renderer-managed Text (mutated via
         # .text writes only) — no update/input; skip it in ursina's entity walk.
         from game.graphics.ursina_scene_ignore import mark_scene_ignore as _mark_scene_ignore
-        _mark_scene_ignore(self.status_text)
+        if self.status_text is not None:
+            _mark_scene_ignore(self.status_text)
 
         # WK22 R3: per-sim-object billboard animation (wall clock). WK66: each entry
         # also tracks "last_seq" — the sim's anim_trigger_seq we last played — so a
@@ -328,8 +333,8 @@ class UrsinaRenderer:
         # WK68 R2 (Agent 09): renderer-owned movement-facing scratch, keyed by the
         # stable render entity_id (string). Replaces the old write-back of
         # ``_ks_facing`` / ``_ks_last_x`` onto the live sim entity (which the renderer
-        # no longer holds — it reads frozen DTOs). Value: {"facing": int, "last_x": float}.
-        self._unit_facing_state: dict[str, dict] = {}
+        # no longer holds — it reads frozen DTOs). Value: (facing, movement_anchor_x).
+        self._unit_facing_state: dict[str, tuple[int, float]] = {}
         # WK66 L2: renderer-owned record of POIs force-revealed by debug mode
         # (KINGDOM_DEBUG_SHOW_ALL_POIS), keyed by stable entity_id. Replaces the
         # old renderer writes of b.is_discovered / world.visibility = SEEN.
@@ -427,11 +432,22 @@ class UrsinaRenderer:
         base_clip_fn, tint_col, scale_xyz, pos_xyz, shader
     ) -> None:
         """Update a unit billboard using atlas UV coords instead of per-frame texture swap."""
+        if shader is sprite_unlit_shader:
+            shader = unit_sprite_unlit_shader
+        # Configure the generic billboard state before selecting the unit shader:
+        # that helper assigns its own shader and its UV defaults.
+        if not getattr(ent, "_ks_billboard_configured", False):
+            ent.billboard = True
+            UrsinaEntityRenderCollab.apply_pixel_billboard_settings(ent)
+            ent._ks_billboard_configured = True
         atlas = UnitAtlasBuilder.get()
         atlas_tex = atlas.get_ursina_texture()
 
         # Set atlas texture once (on first frame or if missing)
         if getattr(ent, "_ks_atlas_tex_set", False) is False:
+            # Apply shader defaults before atlas UV inputs; setting a new shader
+            # afterwards would reset texture_scale/offset to its generic defaults.
+            UrsinaEntityRenderCollab.set_shader_if_changed(ent, shader)
             ent.texture = atlas_tex
             ent.texture_scale = (FRAME_SIZE / ATLAS_SIZE, FRAME_SIZE / ATLAS_SIZE)
             ent._ks_atlas_tex_set = True
@@ -440,6 +456,11 @@ class UrsinaRenderer:
         # Advance the interpolation window on sim tick boundaries, not on
         # position change — otherwise stationary entities never converge
         # (prev stays stale and blend cycling causes visual oscillation).
+        relocation_seq = int(getattr(entity, "relocation_seq", 0))
+        if getattr(ent, "_ks_relocation_seq", relocation_seq) != relocation_seq:
+            ent._ks_prev_sim_pos = ent._ks_curr_sim_pos = pos_xyz
+            ent._ks_last_tick_id = self._frame_tick_id
+        ent._ks_relocation_seq = relocation_seq
         last_tick = getattr(ent, "_ks_last_tick_id", -1)
         if last_tick != self._frame_tick_id:
             ent._ks_prev_sim_pos = getattr(ent, "_ks_curr_sim_pos", pos_xyz)
@@ -464,6 +485,15 @@ class UrsinaRenderer:
                 prev_sim[2] + dz * t,
             )
 
+        from game.graphics.unit_ground_anchor import anchored_center, depth_foot_fraction
+        # Ursina's billboard=True uses a one-unit eye offset. Preserve that
+        # existing screen projection, but anchor depth to the real ground point.
+        depth_foot = (interp_pos[0], interp_pos[1] - float(scale_xyz[1]) * .5 + .025, interp_pos[2])
+        if getattr(ent, "_ks_depth_foot", None) != depth_foot:
+            ent.set_shader_input("unitFootWorld", depth_foot)
+            ent._ks_depth_foot = depth_foot
+        interp_pos = anchored_center(interp_pos, float(scale_xyz[1]), unit_type, class_key)
+
         if getattr(ent, "_ks_last_pos", None) != interp_pos:
             ent.position = interp_pos
             ent._ks_last_pos = interp_pos
@@ -473,6 +503,10 @@ class UrsinaRenderer:
             obj_id, entity, unit_type, class_key, base_clip_fn
         )
 
+        feedback = getattr(getattr(self, "_combat_vfx", None), "feedback", None)
+        flash = feedback.flash(str(obj_id)) if feedback else 0.0
+        ent.set_shader_input("hitFlash", flash)
+        ent.set_shader_input("spriteOpacity", float(getattr(ent, "_ks_entry_opacity", 1.0)))
         appearance_key = (clip_name, frame_idx, scale_xyz)
         if getattr(ent, '_ks_last_appearance_key', None) == appearance_key:
             return
@@ -496,12 +530,8 @@ class UrsinaRenderer:
             ent.color = target_color
             ent._ks_last_color = target_color
 
-        # Billboard + shader (one-time setup)
-        if not getattr(ent, "_ks_billboard_configured", False):
-            ent.billboard = True
-            UrsinaEntityRenderCollab.apply_pixel_billboard_settings(ent)
-            ent._ks_billboard_configured = True
         UrsinaEntityRenderCollab.set_shader_if_changed(ent, shader)
+        ent.set_shader_input("unitFootFraction", depth_foot_fraction(unit_type, class_key))
 
     # ------------------------------------------------------------------
     # Camera frustum culling helpers (WK59 perf: skip off-screen entities)
@@ -557,6 +587,13 @@ class UrsinaRenderer:
         # WK67 Move 4 / L6: these are presentation timing — read from ``frame``, not snapshot.
         self._frame_blend = float(getattr(frame, 'sim_blend_fraction', 0.0))
         self._frame_tick_id = int(getattr(frame, 'sim_tick_id', 0))
+        self._frame_paused = bool(getattr(frame, "paused", False))
+        selected = getattr(frame, "selected_hero", None)
+        selected_key = getattr(selected, "hero_id", None) or getattr(selected, "entity_id", None)
+        self._selected_unit_id = str(selected_key) if selected_key is not None else None
+
+        self._render_time_ms = float(getattr(frame, "render_time_ms", getattr(snapshot, "sim_time_ms", 0)))
+        self._projectile_extra_seconds = max(0.0, self._render_time_ms - float(getattr(snapshot, "sim_time_ms", 0))) / 1000.0
 
         # WK59 perf: cache visible tile rect for frustum culling this frame
         self._frame_visible_rect = self._get_visible_tile_rect()
@@ -588,6 +625,15 @@ class UrsinaRenderer:
         self._terrain_fog.ensure_grid_debug_overlay(world, getattr(snapshot, "building_dtos", ()))
         if _stage_profile: _rec("09_ensure_grid_debug_overlay", _t0); _t0 = time.perf_counter()
 
+        if not hasattr(self, "_combat_vfx"):
+            from game.graphics.instanced_vfx_renderer import InstancedVFXRenderer
+            self._combat_vfx = InstancedVFXRenderer()
+            choice = getattr(self, "_combat_numbers_enabled", None)
+            if choice is not None:
+                self._combat_vfx.set_options(numbers=choice)
+        self._combat_vfx.update(snapshot, frame, active_layer=self._camera_active_layer,
+                                building_entities=self._entities)
+
         # WK47 Wave 2b / Mythos S6: hardware-instanced units (snapshot → buffer
         # texture). DEFAULT ON (`inst-default-flip`): the WK123 C7 set_two_sided
         # fix solved the historical invisibility bug, and Mythos S6 closed the
@@ -605,6 +651,7 @@ class UrsinaRenderer:
                 self._instanced_unit_renderer = InstancedUnitRenderer()
             active_ids: set[int] = set()
             self._sync_snapshot_buildings(snapshot, world, active_ids)
+            self._sync_inside_building_presentation(snapshot, frame)
             # WK67 Wave 5: forward the sim tick so the instanced anim FSM uses the
             # SAME tick basis as the legacy path (deterministic captures under
             # DETERMINISTIC_SIM; wall-clock otherwise).
@@ -617,12 +664,19 @@ class UrsinaRenderer:
                 sim_blend=self._frame_blend,
                 active_layer=self._camera_active_layer,
                 in_view=self._entity_in_view,
+                paused=self._frame_paused,
+                selected_id=self._selected_unit_id,
+                feedback=self._combat_vfx.feedback,
+                render_time_ms=self._render_time_ms,
+                projectile_extra_seconds=self._projectile_extra_seconds,
+                inside_presentation=self._inside_presentation,
             )
             active_ids.update(unit_ids)
             # Mythos S4+S6 (`label-zoom-lod-pooled`): pooled name/gold Text labels
             # positioned on the instanced units; zoom-LOD culls them when zoomed
             # out (selected hero exempt). Bounded pool — C1-leak compliant.
             self._sync_instanced_unit_labels(frame)
+            self._sync_selected_hero_silhouette(snapshot)
             # Projectiles draw inside ``InstancedUnitRenderer`` (wk48); skip legacy Entities.
             # Bounty markers + rubble piles are Entity-based and independent of the
             # unit-draw path, so sync them here too (same calls/order as the legacy
@@ -639,6 +693,7 @@ class UrsinaRenderer:
 
         active_ids = set()
         self._sync_snapshot_buildings(snapshot, world, active_ids)
+        self._sync_inside_building_presentation(snapshot, frame)
         if _stage_profile: _rec("10_sync_snapshot_buildings", _t0); _t0 = time.perf_counter()
         self._sync_snapshot_heroes(snapshot, active_ids, HeroClass)
         if _stage_profile: _rec("12_sync_snapshot_heroes", _t0); _t0 = time.perf_counter()
@@ -650,6 +705,8 @@ class UrsinaRenderer:
         if _stage_profile: _rec("15_sync_snapshot_guards", _t0); _t0 = time.perf_counter()
         self._sync_snapshot_tax_collector(snapshot, active_ids)
         if _stage_profile: _rec("16_sync_snapshot_tax_collector", _t0); _t0 = time.perf_counter()
+        self._sync_unit_overlay_depth(snapshot)
+        self._sync_selected_hero_silhouette(snapshot)
         self._sync_snapshot_quest_givers(snapshot, active_ids)
         if _stage_profile: _rec("16b_sync_snapshot_quest_givers", _t0); _t0 = time.perf_counter()
         self._sync_snapshot_projectiles(snapshot, active_ids)
@@ -662,6 +719,63 @@ class UrsinaRenderer:
         if _stage_profile: _rec("18_update_debug_status_text", _t0); _t0 = time.perf_counter()
         self._destroy_removed_entities(active_ids)
         if _stage_profile: _rec("19_destroy_removed_entities", _t0)
+
+    def _sync_unit_overlay_depth(self, snapshot) -> None:
+        groups = (getattr(snapshot, "hero_dtos", ()), getattr(snapshot, "enemy_dtos", ()),
+                  getattr(snapshot, "peasant_dtos", ()), getattr(snapshot, "guard_dtos", ()),
+                  (getattr(snapshot, "tax_collector_dto", None),))
+        for group in groups:
+            for dto in group:
+                if dto is None: continue
+                ent = self._entities.get(dto.entity_id)
+                if ent is None: continue
+                for attr in ("_ks_hp_bg", "_ks_hp_fg", "_ks_name_label", "_ks_gold_label", "_ks_tc_gold"):
+                    child = getattr(ent, attr, None)
+                    if child is None: continue
+                    test = dto.entity_id != self._selected_unit_id and attr != "_ks_tc_gold"
+                    if getattr(child, "_ks_depth_test", None) != test:
+                        child.set_depth_test(test)
+                        child._ks_depth_test = test
+
+    def _sync_selected_hero_silhouette(self, snapshot) -> None:
+        from game.graphics.selected_hero_silhouette import SelectedHeroSilhouette
+        from game.graphics.combat_feedback import visible_at
+        if not hasattr(self, "_selected_silhouette"):
+            self._selected_silhouette = SelectedHeroSilhouette()
+        hero = next((h for h in getattr(snapshot, "hero_dtos", ())
+                     if h.entity_id == self._selected_unit_id), None)
+        visual = None
+        atlas = UnitAtlasBuilder.get()
+        if (hero is not None and hero.is_alive and not hero.is_inside_building
+                and self._entity_in_view(hero.x, hero.y)
+                and visible_at(snapshot.world, hero.x, hero.y, hero.layer, self._camera_active_layer)):
+            if self._instancing_enabled():
+                visual = self._instanced_unit_renderer.selected_visual
+            else:
+                ent = self._entities.get(hero.entity_id)
+                if ent is not None and ent.enabled:
+                    offset = ent.texture_offset
+                    uv = (float(offset[0]), 1.0-float(offset[1])-FRAME_SIZE/ATLAS_SIZE,
+                          FRAME_SIZE/ATLAS_SIZE, FRAME_SIZE/ATLAS_SIZE)
+                    if ent.scale_x < 0:
+                        uv = (uv[0]+uv[2],uv[1],-uv[2],uv[3])
+                    visual = (tuple(ent.position),float(ent.scale_y),uv)
+        self._selected_silhouette.sync(visual,atlas.get_ursina_texture())
+
+    def _sync_inside_building_presentation(self, snapshot, frame) -> None:
+        from game.graphics.inside_building_presentation import InsideBuildingPresentation
+        if not hasattr(self, "_inside_presentation"):
+            self._inside_presentation = InsideBuildingPresentation()
+        self._inside_presentation.update(snapshot, self._render_time_ms,
+            self._camera_active_layer, getattr(frame, "presentation_session_id", 0),
+            self._entities, self._selected_unit_id)
+
+    def set_combat_numbers_enabled(self, enabled: bool) -> None:
+        """Apply the session UI choice before or after native FX initialization."""
+        self._combat_numbers_enabled = bool(enabled)
+        effects = getattr(self, "_combat_vfx", None)
+        if effects is not None:
+            effects.set_options(numbers=self._combat_numbers_enabled)
 
     def _instancing_enabled(self) -> bool:
         """Latched instanced-unit-path gate (Mythos S6 `inst-default-flip`).
@@ -789,6 +903,8 @@ class UrsinaRenderer:
         return ursina_misc_props_sync.sync_snapshot_rubble(self, snapshot)
 
     def _update_debug_status_text(self, snapshot: "SimStateSnapshot") -> None:
+        if getattr(self, "status_text", None) is None:
+            return
         # WK68 R2 (Agent 09): counts from the frozen DTO tuples (same values as the live
         # tuples — equal length; hero alive-filter mirrors the live read).
         heroes_alive = len([h for h in getattr(snapshot, "hero_dtos", ()) if getattr(h, "is_alive", True)])
@@ -808,6 +924,9 @@ class UrsinaRenderer:
             # WK68 R2 (Agent 09): drop the entity_id-keyed facing scratch too (units only;
             # a no-op miss for building/projectile keys). Prevents unbounded growth.
             self._unit_facing_state.pop(obj_id, None)
+            policy = getattr(self, "_hp_bar_policy", None)
+            if policy is not None:
+                policy.forget(obj_id)
             ent = self._entities.pop(obj_id)
             # WK123 C1 leak fix: free the unit's detached overlay child nodes
             # (HP bar / name / gold / rest / tax-gold) BEFORE destroying the parent.

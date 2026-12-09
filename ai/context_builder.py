@@ -46,7 +46,7 @@ class ContextBuilder:
             valid = True
             if hasattr(b, "is_valid"):
                 try:
-                    valid = bool(b.is_valid(buildings))
+                    valid = bool(b.is_valid(buildings, enemies))
                 except Exception:
                     valid = True
 

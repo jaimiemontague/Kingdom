@@ -78,6 +78,7 @@ class BuilderPeasant(Peasant):
         self._chop_timer_s = 0.0
         self._harvest_timer_s = 0.0
         self._tree_growth_at_chop = 0.0
+        self._travel_route = None  # Active resource/home obstacle detour, never work state.
 
         # Minimal visual distinction until renderer support (Agent 03).
         self.color = (110, 220, 110)
@@ -91,7 +92,9 @@ class BuilderPeasant(Peasant):
     def spawn_from_castle(cls, *, castle, target_building) -> "BuilderPeasant":
         x = float(getattr(castle, "center_x", 0.0))
         y = float(getattr(castle, "center_y", 0.0))
-        return cls(x, y, castle=castle, target_building=target_building)
+        builder = cls(x, y, castle=castle, target_building=target_building)
+        builder._needs_departure_repair = True
+        return builder
 
     def _required_wood_for_target(self) -> int:
         bt = getattr(self.target_building, "building_type", "")
@@ -183,9 +186,58 @@ class BuilderPeasant(Peasant):
             return local
         return scan_bounds(0, 0, w - 1, h - 1)
 
+    def _clear_travel_route(self) -> None:
+        self._travel_route = None
+        self.path = []
+        self._path_goal = None
+        self._path_commit_until_ms = 0
+        self._next_replan_ms = 0
+
+    def _move_travel_towards(self, x, y, dt, game_state) -> bool:
+        """Keep legal direct steps; commit to bounded detours after an obstacle."""
+        from game.sim.timebase import now_ms
+        from game.systems.navigation import (
+            advance_along_path_to, get_pathfinding_budget,
+            is_legal_motion_segment, step_towards,
+        )
+        world, buildings = game_state.get("world"), game_state.get("buildings", [])
+        if world is None:
+            if self._travel_route is not None:
+                self._clear_travel_route()
+            return self.move_towards(x, y, dt)
+        # Only the actual home is an intentional terminal entry. Keep terrain
+        # and every other footprint checked, including overlapping buildings.
+        if self.phase == BuilderPeasantPhase.RETURN_TO_CASTLE and getattr(self.castle, "hp", 0) > 0:
+            buildings = [building for building in buildings if building is not self.castle]
+        now = int(now_ms())
+        destination = self.castle if self.phase == BuilderPeasantPhase.RETURN_TO_CASTLE else self._target_tree_tile
+        token = (world, self.phase, (x, y), destination, int(getattr(self, "_relocation_seq", 0)), now)
+        old = self._travel_route
+        if old is not None and (old[0] is not world or old[1:3] != token[1:3]
+                                or old[3] is not destination or old[4] != token[4] or now < old[5]):
+            self._clear_travel_route()
+        if self._travel_route is None:
+            # Peasant.move_towards intentionally snaps within3px, even at dt0.
+            candidate = (x, y) if self.distance_to(x, y) < 3 else step_towards(self.x, self.y, x, y, self.speed, dt)[:2]
+            if is_legal_motion_segment(world, buildings, (self.x, self.y), candidate):
+                return self.move_towards(x, y, dt)
+            self._clear_travel_route()  # A previous plot route is not this trip.
+        self._travel_route = token
+        had_path = bool(self.path)
+        budget = get_pathfinding_budget()
+        plans_before = budget._frame_plans
+        advance_along_path_to(self, world, buildings, x, y, dt, now, validate_step=True)
+        # A deferred, failed or rejected route is not arrival. Keep detour
+        # commitment so a safe direct step cannot undo progress next frame.
+        if (not self.path and self._path_goal is not None and not getattr(self, "_path_failed", False)
+                and (had_path or budget._frame_plans > plans_before)):
+            self._clear_travel_route()
+        return self.distance_to(x, y) < 3
+
     def update(self, dt: float, game_state: dict):  # noqa: ARG002 — keep signature consistent with Peasant
         if not self.is_alive:
             return
+        self._exterior_work_required = game_state.get("world") is not None
 
         if self.phase == BuilderPeasantPhase.DESPAWN:
             self.should_despawn = True
@@ -196,10 +248,31 @@ class BuilderPeasant(Peasant):
             self.phase = BuilderPeasantPhase.RETURN_TO_CASTLE
         elif getattr(self.target_building, "is_constructed", False):
             self.phase = BuilderPeasantPhase.RETURN_TO_CASTLE
+        if (getattr(self, "_needs_departure_repair", False) and game_state.get("world") is not None
+                and self.phase not in (BuilderPeasantPhase.RETURN_TO_CASTLE, BuilderPeasantPhase.DESPAWN)):
+            from game.sim.timebase import now_ms
+            from game.systems.navigation import repair_spawn_position
+            now = int(now_ms())
+            if now < int(getattr(self, "_departure_last_ms", 0)):
+                self._departure_retry_at_ms = 0
+            self._departure_last_ms = now
+            if now < int(getattr(self, "_departure_retry_at_ms", 0)):
+                return
+            if not repair_spawn_position(self, game_state["world"], game_state.get("buildings", []), self.castle):
+                self._departure_retry_at_ms = now + 250
+                return
+            self._needs_departure_repair = False
+            self._departure_retry_at_ms = 0
+        if self._travel_route is not None and self.phase not in (
+                BuilderPeasantPhase.MOVE_TO_TREE, BuilderPeasantPhase.RETURN_TO_CASTLE):
+            self._clear_travel_route()
 
         if self.phase == BuilderPeasantPhase.MOVE_TO_PLOT:
             tx, ty = float(self.target_building.center_x), float(self.target_building.center_y)
-            reached = self.move_towards(tx, ty, dt)
+            from game.systems.navigation import exterior_destination_for, move_exterior_towards
+            world, buildings = game_state.get("world"), game_state.get("buildings", [])
+            point = exterior_destination_for(self, world, buildings, self.target_building, (tx, ty))
+            reached = move_exterior_towards(self, world, buildings, point, dt, validate_step=True)
             self.state = PeasantState.MOVING
             if reached or self._adjacent_to_building(self.target_building):
                 # WK46 hotfix: if construction already started, resume building immediately.
@@ -273,7 +346,10 @@ class BuilderPeasant(Peasant):
                 self.phase = BuilderPeasantPhase.RETURN_TO_CASTLE
                 return
             px, py = float(self.target_building.center_x), float(self.target_building.center_y)
-            self.move_towards(px, py, dt)
+            from game.systems.navigation import exterior_destination_for, move_exterior_towards
+            world, buildings = game_state.get("world"), game_state.get("buildings", [])
+            point = exterior_destination_for(self, world, buildings, self.target_building, (px, py))
+            move_exterior_towards(self, world, buildings, point, dt, validate_step=True)
             self.state = PeasantState.MOVING
             return
 
@@ -287,9 +363,11 @@ class BuilderPeasant(Peasant):
                 self.phase = BuilderPeasantPhase.FIND_TREE
                 return
             wx, wy = self._tile_center_world(ttx, tty)
-            reached = self.move_towards(wx, wy, dt)
+            reached = self._move_travel_towards(wx, wy, dt, game_state)
             self.state = PeasantState.MOVING
             if reached or self.distance_to(wx, wy) <= TILE_SIZE * 1.2:
+                if self._travel_route is not None:
+                    self._clear_travel_route()
                 self._chop_timer_s = 0.0
                 self._harvest_timer_s = 0.0
                 # If FIND_TREE already supplied a growth value, keep it; otherwise sample now.
@@ -378,9 +456,11 @@ class BuilderPeasant(Peasant):
         if self.phase == BuilderPeasantPhase.RETURN_TO_CASTLE:
             cx = float(getattr(self.castle, "center_x", 0.0))
             cy = float(getattr(self.castle, "center_y", 0.0))
-            reached = self.move_towards(cx, cy, dt)
+            reached = self._move_travel_towards(cx, cy, dt, game_state)
             self.state = PeasantState.MOVING
             if reached or self.distance_to(cx, cy) <= TILE_SIZE * 1.5:
+                if self._travel_route is not None:
+                    self._clear_travel_route()
                 self.phase = BuilderPeasantPhase.DESPAWN
                 self.should_despawn = True
             return

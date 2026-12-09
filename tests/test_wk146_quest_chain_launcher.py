@@ -48,9 +48,11 @@ def test_constructed_herald_post_launches_all_player_chain_types_into_snapshots(
     blackbanner = sim.create_quest_chain(giver.giver_id, "blackbanners_toll")
     ashwing = sim.create_quest_chain(giver.giver_id, "ashwings_hoard")
 
-    assert relic is not None and relic.status == "active"
-    assert blackbanner is not None and blackbanner.status == "active"
-    assert ashwing is not None and ashwing.status == "active"
+    assert relic is not None and relic.status == "offered"
+    assert blackbanner is not None and blackbanner.status == "offered"
+    assert ashwing is not None and ashwing.status == "offered"
+    sim.quest_chain_system.update(sim._build_system_context(), 1 / 60)
+    assert all(chain.status == "offered" for chain in (relic, blackbanner, ashwing))
     assert _active_chain_types(sim) == {
         RELIC_OF_THE_OLD_SHRINE.chain_type,
         BLACKBANNERS_TOLL.chain_type,

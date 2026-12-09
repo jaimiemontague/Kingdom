@@ -106,6 +106,8 @@ def sim_xy_to_virtual_screen(
     *,
     virtual_w: int,
     virtual_h: int,
+    anchor_kind: str | None = None,
+    anchor_class: str = "",
 ) -> tuple[float, float] | None:
     """Project a sim entity position to virtual HUD pixels (same space as InputEvent.pos)."""
     from game.graphics.ursina_coords import sim_px_to_world_xz
@@ -131,6 +133,9 @@ def sim_xy_to_virtual_screen(
         return None
 
     try:
+        if anchor_kind is not None:
+            from game.graphics.unit_ground_anchor import anchored_center
+            wx, wy, wz = anchored_center((wx, wy, wz), billboard_y_offset * 2, anchor_kind, anchor_class)
         world_pt = Point3(wx, wy, wz)
         cam_pt = base.camera.getRelativePoint(base.render, world_pt)
         ndc = Point2()
@@ -178,12 +183,21 @@ def pick_unit_at_screen(
             return
         if int(getattr(ent, "hp", 1) or 0) <= 0:
             return
+        raw_class = getattr(ent, "hero_class", "warrior") if kind == "hero" else getattr(ent, "enemy_type", "goblin")
+        class_key = str(getattr(raw_class, "value", raw_class)).lower()
+        if kind not in ("hero", "enemy"):
+            class_key = "guard" if kind == "guard" else ("tax_collector" if kind == "tax_collector" else str(getattr(ent, "render_worker_type", "peasant")))
+        offset = yoffs[kind]
+        if kind == "enemy":
+            offset *= max(1., min(2., float(getattr(ent, "size", 18) or 18) / 18.))
         pt = sim_xy_to_virtual_screen(
             sim_x,
             sim_y,
-            yoffs[kind],
+            offset,
             virtual_w=virtual_w,
             virtual_h=virtual_h,
+            anchor_kind=kind if kind in ("hero", "enemy") else "worker",
+            anchor_class=class_key,
         )
         if pt is None:
             return
@@ -195,6 +209,8 @@ def pick_unit_at_screen(
             best = (kind, ent)
 
     for h in heroes:
+        if bool(getattr(h, "is_inside_building", False)) or getattr(h, "inside_building", None) is not None:
+            continue
         _consider("hero", h, float(getattr(h, "x", 0.0)), float(getattr(h, "y", 0.0)))
     for e in enemies:
         _consider("enemy", e, float(getattr(e, "x", 0.0)), float(getattr(e, "y", 0.0)))

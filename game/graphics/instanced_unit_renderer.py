@@ -32,6 +32,8 @@ bottom-up texture_offset math on top of the quad's top-down texcoords); see
 """
 from __future__ import annotations
 
+from game.graphics.unit_ground_anchor import anchored_center, depth_foot_fraction
+
 import os
 import struct
 from typing import TYPE_CHECKING, Sequence
@@ -42,6 +44,8 @@ from panda3d.core import GeomVertexFormat, GeomVertexWriter, NodePath, Texture
 from panda3d.core import TransparencyAttrib
 
 from game.graphics.animation import AnimationClip
+from game.graphics.combat_feedback import visible_at
+from game.graphics.projectile_presentation import projectile_pose, windup_frame
 from game.graphics.enemy_sprites import EnemySpriteLibrary
 from game.graphics.hero_sprites import HeroSpriteLibrary
 from game.graphics.worker_sprites import WorkerSpriteLibrary
@@ -56,8 +60,10 @@ from game.graphics.unit_atlas import FRAME_SIZE, UnitAtlasBuilder
 from game.graphics.ursina_coords import sim_px_to_world_xz
 from game.graphics.ursina_units_anim import (
     anim_clock_seconds,
+    facing_state_from_dto,
     _frame_index_for_clip,
 )
+from game.graphics.unit_health_bar_policy import UnitHealthBarPolicy
 from game.graphics.visual_specs import (
     ENEMY_SPEC,
     GUARD_SPEC,
@@ -116,7 +122,7 @@ GUARD_SCALE_X = 0.5 * _US
 GUARD_SCALE_Y = 0.7 * _US
 
 # Match ``ursina_renderer.PROJECTILE_*`` — instanced arrow billboards + shadow skip via negative scale.w.
-PROJECTILE_BILLBOARD_SCALE = 0.075
+PROJECTILE_BILLBOARD_SCALE = 0.15
 PROJECTILE_BILLBOARD_Y = ENEMY_SCALE * 0.5
 
 # World-space HP-bar dims per kind: the legacy parent-local spec dims
@@ -192,7 +198,7 @@ def _flip_uv_horizontal(uv: tuple[float, float, float, float]) -> tuple[float, f
 
 def _hero_base_clip_dto(dto: "UnitDTO") -> str:
     if dto.is_inside_building:
-        return "inside"
+        return "idle"
     if dto.state_name in ("MOVING", "RETREATING"):
         return "walk"
     return "idle"
@@ -239,6 +245,16 @@ def _tax_collector_base_clip_dto(dto: "UnitDTO") -> str:
     return "idle"
 
 
+
+def _set_instance_batch_count(node, count: int) -> None:
+    """Panda count0 disables instancing; hide geometry to avoid a stale singleton."""
+    node.set_instance_count(count)
+    if count > 0:
+        node.show()
+    else:
+        node.hide()
+
+
 class InstancedUnitRenderer:
     """Dual ``GeomNode`` draws with ``NodePath.set_instance_count(N)`` and float buffer textures.
 
@@ -264,7 +280,12 @@ class InstancedUnitRenderer:
         "_inside_ids",
         "_facing_by_id",
         "_frame_tick_id",
+        "_frame_paused",
+        "_combat_feedback",
+        "_render_time_ms",
+        "_hp_bar_policy",
         "label_sources",
+        "selected_visual",
         "_overflow_logged",
     )
 
@@ -285,6 +306,7 @@ class InstancedUnitRenderer:
         # rebuilt every update() from the SAME blended positions packed into the
         # instance buffer so labels never desync from sprites.
         self.label_sources: list = []
+        self.selected_visual = None
         self._overflow_logged = False
         # Mirror ``UrsinaRenderer._compute_anim_frame`` triggers + locomotion timing.
         # Wall-clock in normal play; sim-tick-derived under DETERMINISTIC_SIM (WK67 Wave 5).
@@ -312,6 +334,10 @@ class InstancedUnitRenderer:
         # WK67 Wave 5: the current frame's sim tick id (set in ``update``); the anim
         # clock derives from it under DETERMINISTIC_SIM so captures are byte-reproducible.
         self._frame_tick_id: int = 0
+        self._frame_paused = False
+        self._combat_feedback = None
+        self._render_time_ms = 0.0
+        self._hp_bar_policy = UnitHealthBarPolicy()
 
     def _ensure_initialized(self) -> None:
         if self._initialized:
@@ -396,8 +422,8 @@ class InstancedUnitRenderer:
         self._geom_node_inside.set_shader_input("instanceData", self._instance_buffer_inside)
         self._geom_node_inside.set_transparency(TransparencyAttrib.M_alpha)
         self._geom_node_inside.set_depth_write(False)
-        self._geom_node_inside.set_depth_test(False)
-        self._geom_node_inside.set_bin("fixed", 100)
+        self._geom_node_inside.set_depth_test(True)
+        self._geom_node_inside.set_bin("transparent", 1)
         # Same single-sided quad as the outside geom; must not be backface-culled.
         self._geom_node_inside.set_two_sided(True)
 
@@ -412,7 +438,7 @@ class InstancedUnitRenderer:
         self._hp_bar_geom_node.set_shader(bsh)
         self._hp_bar_geom_node.set_shader_input("instanceData", self._hp_bar_buffer)
         self._hp_bar_geom_node.set_depth_write(False)
-        self._hp_bar_geom_node.set_depth_test(False)
+        self._hp_bar_geom_node.set_depth_test(True)
         self._hp_bar_geom_node.set_bin("fixed", 110)
         # C7 invariant: camera-facing instanced quads MUST be two-sided or the
         # tilted RTS camera backface-culls them (the 5-failed-attempts bug).
@@ -458,29 +484,14 @@ class InstancedUnitRenderer:
 
         np = NodePath(node)
         np.reparent_to(scene)
-        np.set_instance_count(0)
+        _set_instance_batch_count(np, 0)
         return np, geom
 
     def _facing_for_dto(self, dto: "UnitDTO") -> int:
-        """Renderer-owned facing (1=right, -1=left) from the DTO x-delta.
-
-        Mirrors the movement branch of the old ``_unit_facing_direction`` and the
-        migrated pygame ``HeroRenderer`` facing exactly: sticky facing that flips
-        only when |Δx| > 0.01, ``last_x`` updated every call, default 1 on first
-        sight. The target-based branch of ``_unit_facing_direction`` is dropped on
-        purpose — the frozen DTO carries no live combat target, the same boundary
-        choice the pygame hero/enemy renderers already made.
-        """
-        cur_x = float(dto.x)
-        prev = self._facing_by_id.get(dto.entity_id)
-        if prev is None:
-            self._facing_by_id[dto.entity_id] = (1, cur_x)
-            return 1
-        facing, last_x = prev
-        if abs(cur_x - last_x) > 0.01:
-            facing = 1 if (cur_x - last_x) >= 0 else -1
-        self._facing_by_id[dto.entity_id] = (facing, cur_x)
-        return facing
+        """Use the same target-first facing and deadband as legacy billboards."""
+        state = facing_state_from_dto(dto, self._facing_by_id.get(dto.entity_id))
+        self._facing_by_id[dto.entity_id] = state
+        return state[0]
 
     def _resolve_unit_anim_clip_frame(
         self,
@@ -495,6 +506,16 @@ class InstancedUnitRenderer:
         ``dto.anim_trigger_seq``; ``base_clip_fn(dto)``), keyed on the stable string
         ``dto.entity_id`` — never ``id(obj)`` and never a live entity.
         """
+        pending = windup_frame(dto, clips, self._render_time_ms)
+        if pending is not None:
+            # Consume the start trigger while posing the windup; do not replay a
+            # second complete swing when the DTO clears at actual impact.
+            base = base_clip_fn(dto)
+            state = self._unit_anim_state.setdefault(dto.entity_id, {})
+            state.update(clip=base, base=base, oneshot=False,
+                         t0=anim_clock_seconds(self._frame_tick_id, paused=self._frame_paused),
+                         last_seq=int(dto.anim_trigger_seq or 0))
+            return pending
         obj_id = dto.entity_id
         # WK66 Move 1a: play one-shots when the sim's monotonic anim_trigger_seq
         # advances vs our renderer-owned last-seen value; never write the trigger
@@ -503,7 +524,7 @@ class InstancedUnitRenderer:
         trigger_seq = int(dto.anim_trigger_seq or 0)
         # WK67 Wave 5: wall-clock perf_counter in normal play; sim-tick-derived under
         # DETERMINISTIC_SIM (byte-reproducible captures). Same clock as the legacy path.
-        now = anim_clock_seconds(self._frame_tick_id)
+        now = anim_clock_seconds(self._frame_tick_id, paused=self._frame_paused)
         st = self._unit_anim_state.get(obj_id)
         last_seq = st.get("last_seq", -1) if st is not None else -1
         if trigger and trigger_seq != last_seq:
@@ -562,6 +583,7 @@ class InstancedUnitRenderer:
         wz: float,
         tick_id: int,
         blend: float,
+        relocation_seq: int = 0,
     ) -> tuple[float, float, float]:
         """Linear sim-tick interpolation — Mythos S6 ``inst-linear-interp``.
 
@@ -577,8 +599,8 @@ class InstancedUnitRenderer:
         """
         target = (wx, wy, wz)
         st = self._interp_pos_by_id.get(obj_id)
-        if st is None:
-            self._interp_pos_by_id[obj_id] = [target, target, tick_id]
+        if st is None or (st[3] if len(st) > 3 else 0) != relocation_seq:
+            self._interp_pos_by_id[obj_id] = [target, target, tick_id, relocation_seq]
             return target
         if st[2] != tick_id:
             st[0] = st[1]
@@ -602,6 +624,12 @@ class InstancedUnitRenderer:
         sim_blend: float = 0.0,
         active_layer: int = 0,
         in_view=None,
+        paused: bool = False,
+        selected_id: str | None = None,
+        feedback=None,
+        render_time_ms=0.0,
+        projectile_extra_seconds=0.0,
+        inside_presentation=None,
     ) -> set:
         """Pack snapshot units into outside + inside buffers; return active sim object ids for cleanup.
 
@@ -626,14 +654,19 @@ class InstancedUnitRenderer:
           culling of instances is not worth the bookkeeping).
         """
         self._frame_tick_id = int(frame_tick_id)
+        self._frame_paused = bool(paused)
+        self._combat_feedback = feedback
+        self._render_time_ms = float(render_time_ms)
         self._ensure_initialized()
         assert self._instance_buffer is not None
         assert self._instance_buffer_inside is not None
         assert self._hp_bar_buffer is not None
         assert self._geom is not None
 
+        self.selected_visual = None
         blend = float(sim_blend)
         tick = self._frame_tick_id
+        health_clock = anim_clock_seconds(tick, paused=self._frame_paused)
         active_layer = int(active_layer)
         # WK68 R2: ids are the DTOs' stable string entity_id (units); the legacy
         # projectile slice still keys on id(proj) (no projectile DTO yet — out of
@@ -656,7 +689,7 @@ class InstancedUnitRenderer:
         _stride = TEXELS_PER_INSTANCE * BYTES_PER_TEXEL
 
         def pack_outside(
-            vx: float, vy: float, vz: float, scale_x: float, uv, scale_y: float
+            vx: float, vy: float, vz: float, scale_x: float, uv, scale_y: float, flash=0.0, foot_lift=0.0
         ) -> None:
             nonlocal count_outside
             if count_outside >= MAX_INSTANCES:
@@ -666,12 +699,12 @@ class InstancedUnitRenderer:
             struct.pack_into("ffff", buf_out, offset, vx, vy, vz, scale_x)
             struct.pack_into("ffff", buf_out, offset + BYTES_PER_TEXEL, *uv)
             struct.pack_into(
-                "ffff", buf_out, offset + 2 * BYTES_PER_TEXEL, scale_y, 0.0, 0.0, 0.0
+                "ffff", buf_out, offset + 2 * BYTES_PER_TEXEL, scale_y, flash, 0.0, foot_lift
             )
             count_outside += 1
 
         def pack_inside(
-            vx: float, vy: float, vz: float, scale_x: float, uv, scale_y: float
+            vx: float, vy: float, vz: float, scale_x: float, uv, scale_y: float, opacity=1.0, foot_lift=0.0
         ) -> None:
             nonlocal count_inside
             if count_inside >= MAX_INSIDE_INSTANCES:
@@ -681,23 +714,20 @@ class InstancedUnitRenderer:
             struct.pack_into("ffff", buf_in, offset, vx, vy, vz, scale_x)
             struct.pack_into("ffff", buf_in, offset + BYTES_PER_TEXEL, *uv)
             struct.pack_into(
-                "ffff", buf_in, offset + 2 * BYTES_PER_TEXEL, scale_y, 0.0, 0.0, 0.0
+                "ffff", buf_in, offset + 2 * BYTES_PER_TEXEL, scale_y, 0.0, opacity, foot_lift
             )
             count_inside += 1
 
-        def pack_hp_bar(vx: float, vy: float, vz: float, hp, max_hp, kind: str) -> None:
-            """Mythos S6 `inst-hp-bars`: one bar instance per unit with hp > 0.
-
-            Gating byte-matches legacy ``sync_hp_bar``: spec.hp_bar_w > 0 (so no
-            tax-collector bar) and ``max_hp > 0 and hp > 0`` — legacy shows the
-            bar for ALL live units, full-health included (a full green bar).
-            """
+        def pack_hp_bar(vx: float, vy: float, vz: float, dto, kind: str) -> None:
+            """Pack only the bars selected by the shared render-only policy."""
             nonlocal count_bars
             dims = _HP_BAR_DIMS.get(kind)
             if dims is None:
                 return
-            hp_i = int(hp or 0)
-            max_i = int(max_hp or 1)
+            if not self._hp_bar_policy.visible(dto, health_clock, selected_id):
+                return
+            hp_i = int(dto.hp or 0)
+            max_i = int(dto.max_hp or 1)
             if hp_i <= 0 or max_i <= 0:
                 return
             if count_bars >= MAX_INSTANCES:
@@ -707,7 +737,7 @@ class InstancedUnitRenderer:
             offset = count_bars * HP_BAR_TEXELS_PER_INSTANCE * BYTES_PER_TEXEL
             struct.pack_into("ffff", buf_bar, offset, vx, vy, vz, ratio)
             struct.pack_into(
-                "ffff", buf_bar, offset + BYTES_PER_TEXEL, dims[0], dims[1], dims[2], 0.0
+                "ffff", buf_bar, offset + BYTES_PER_TEXEL, dims[0], dims[1], dims[2], float(dto.entity_id == selected_id)
             )
             count_bars += 1
 
@@ -765,9 +795,12 @@ class InstancedUnitRenderer:
                 self._interp_pos_by_id[obj_id] = [(wx, wy, wz), (wx, wy, wz), tick]
                 vx, vy, vz = wx, wy, wz
             else:
-                vx, vy, vz = self._interp_visual_position(obj_id, wx, wy, wz, tick, blend)
-            pack_outside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE)
-            pack_hp_bar(vx, vy, vz, h.hp, h.max_hp, "hero")
+                vx, vy, vz = self._interp_visual_position(obj_id, wx, wy, wz, tick, blend, int(getattr(h, "relocation_seq", 0)))
+            vx, vy, vz = anchored_center((vx, vy, vz), HERO_SCALE, "hero", hc_key)
+            pack_outside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE, feedback.flash(obj_id) if feedback else 0.0, max(0.0, HERO_SCALE * depth_foot_fraction("hero", hc_key)))
+            if obj_id == selected_id:
+                self.selected_visual = ((vx, vy, vz), HERO_SCALE, uv)
+            pack_hp_bar(vx, vy, vz, h, "hero")
             add_label_source("hero", h, (vx, vy, vz))
             active_ids.add(obj_id)
 
@@ -800,9 +833,10 @@ class InstancedUnitRenderer:
             # no allocation — this is the per-frame hot loop).
             e_scale = enemy_billboard_scale(e.size)
             wy = terrain_y + e_scale * 0.5
-            vx, vy, vz = self._interp_visual_position(obj_id, wx, wy, wz, tick, blend)
-            pack_outside(vx, vy, vz, e_scale, uv, e_scale)
-            pack_hp_bar(vx, vy, vz, e.hp, e.max_hp, "enemy")
+            vx, vy, vz = self._interp_visual_position(obj_id, wx, wy, wz, tick, blend, int(getattr(e, "relocation_seq", 0)))
+            vx, vy, vz = anchored_center((vx, vy, vz), e_scale, "enemy", et_key)
+            pack_outside(vx, vy, vz, e_scale, uv, e_scale, feedback.flash(obj_id) if feedback else 0.0, max(0.0, e_scale * depth_foot_fraction("enemy", et_key)))
+            pack_hp_bar(vx, vy, vz, e, "enemy")
             add_label_source("enemy", e, (vx, vy, vz))
             active_ids.add(obj_id)
 
@@ -824,13 +858,16 @@ class InstancedUnitRenderer:
                     p, clips_p, _peasant_base_clip_dto
                 )
                 uv = self._atlas_builder.lookup_uv("worker", wk, clip_name, frame_idx)
+                if self._facing_for_dto(p) < 0:
+                    uv = _flip_uv_horizontal(uv)
                 wx, wz = sim_px_to_world_xz(p.x, p.y)
                 terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
                 wy = terrain_y + PEASANT_SCALE_Y * 0.5
-                vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend)
+                vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend, int(getattr(p, "relocation_seq", 0)))
                 # Legacy non-uniform peasant scale (0.42 x 0.231 pre-_US).
-                pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y)
-                pack_hp_bar(vx, vy, vz, p.hp, p.max_hp, "peasant")
+                vx, vy, vz = anchored_center((vx, vy, vz), PEASANT_SCALE_Y, "worker", wk)
+                pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y, feedback.flash(oid) if feedback else 0.0, max(0.0, PEASANT_SCALE_Y * depth_foot_fraction("worker", wk)))
+                pack_hp_bar(vx, vy, vz, p, "peasant")
                 add_label_source("peasant", p, (vx, vy, vz))
                 active_ids.add(oid)
 
@@ -845,14 +882,17 @@ class InstancedUnitRenderer:
                     g, clips_g, _guard_base_clip_dto
                 )
                 uv = self._atlas_builder.lookup_uv("worker", "guard", clip_name, frame_idx)
+                if self._facing_for_dto(g) < 0:
+                    uv = _flip_uv_horizontal(uv)
                 wx, wz = sim_px_to_world_xz(g.x, g.y)
                 terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
                 wy = terrain_y + GUARD_SCALE_Y * 0.5
-                vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend)
+                vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend, int(getattr(g, "relocation_seq", 0)))
                 # Legacy non-uniform guard scale (0.5 x 0.7 pre-_US) — the old
                 # uniform 0.5 squashed guards short.
-                pack_outside(vx, vy, vz, GUARD_SCALE_X, uv, GUARD_SCALE_Y)
-                pack_hp_bar(vx, vy, vz, g.hp, g.max_hp, "guard")
+                vx, vy, vz = anchored_center((vx, vy, vz), GUARD_SCALE_Y, "worker", "guard")
+                pack_outside(vx, vy, vz, GUARD_SCALE_X, uv, GUARD_SCALE_Y, feedback.flash(oid) if feedback else 0.0, max(0.0, GUARD_SCALE_Y * depth_foot_fraction("worker", "guard")))
+                pack_hp_bar(vx, vy, vz, g, "guard")
                 add_label_source("guard", g, (vx, vy, vz))
                 active_ids.add(oid)
 
@@ -864,12 +904,15 @@ class InstancedUnitRenderer:
                     tc, clips_tc, _tax_collector_base_clip_dto
                 )
                 uv = self._atlas_builder.lookup_uv("worker", "tax_collector", clip_name, frame_idx)
+                if self._facing_for_dto(tc) < 0:
+                    uv = _flip_uv_horizontal(uv)
                 wx, wz = sim_px_to_world_xz(tc.x, tc.y)
                 terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
                 wy = terrain_y + PEASANT_SCALE_Y * 0.5
-                vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend)
+                vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend, int(getattr(tc, "relocation_seq", 0)))
                 # No HP bar (TAX_COLLECTOR_SPEC.hp_bar_w == 0 — legacy parity).
-                pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y)
+                vx, vy, vz = anchored_center((vx, vy, vz), PEASANT_SCALE_Y, "worker", "tax_collector")
+                pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y, feedback.flash(oid) if feedback else 0.0, max(0.0, PEASANT_SCALE_Y * depth_foot_fraction("worker", "tax_collector")))
                 add_label_source("tax_collector", tc, (vx, vy, vz))
                 active_ids.add(oid)
 
@@ -887,10 +930,15 @@ class InstancedUnitRenderer:
                 break
             pkind = str(getattr(proj, "kind", "arrow") or "arrow")
             uv_proj = uv_proj_by_kind.get(pkind, uv_proj_by_kind["arrow"])
-            wx, wz = sim_px_to_world_xz(proj.x, proj.y)
+            if float(getattr(proj, "to_x", proj.x)) < float(getattr(proj, "from_x", proj.x)):
+                uv_proj = _flip_uv_horizontal(uv_proj)
+            px, py, arc = projectile_pose(proj, projectile_extra_seconds)
+            if world is not None and not visible_at(world, px, py, int(getattr(proj, "layer", 0)), active_layer):
+                continue
+            wx, wz = sim_px_to_world_xz(px, py)
             terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
-            wy = terrain_y + PROJECTILE_BILLBOARD_Y
-            oid = id(proj)
+            wy = terrain_y + PROJECTILE_BILLBOARD_Y + arc
+            oid = ("projectile", getattr(proj, "projectile_id", 0) or id(proj))
             pack_outside(
                 wx, wy, wz, -PROJECTILE_BILLBOARD_SCALE, uv_proj, PROJECTILE_BILLBOARD_SCALE
             )
@@ -906,6 +954,11 @@ class InstancedUnitRenderer:
                 continue
             if count_inside >= MAX_INSIDE_INSTANCES:
                 break
+            self._inside_ids.add(h.entity_id)
+            active_ids.add(h.entity_id)
+            fade = inside_presentation.fades.get(h.entity_id) if inside_presentation is not None else None
+            if fade is None:
+                continue
             hc_key = str(h.hero_class or "warrior").lower()
             clips_h = HeroSpriteLibrary.clips_for(hc_key, size=FRAME_SIZE)
             obj_id = h.entity_id
@@ -933,26 +986,26 @@ class InstancedUnitRenderer:
             wx, wz = sim_px_to_world_xz(ax, ay)
             terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
             wy = terrain_y + HERO_SCALE * 0.5
+            if fade is not None:
+                wx, ground_y, wz = fade.position
+                wy = ground_y + HERO_SCALE * .5
             vx, vy, vz = wx, wy, wz
             self._interp_pos_by_id[obj_id] = [(vx, vy, vz), (vx, vy, vz), tick]
             self._inside_ids.add(obj_id)
-            pack_inside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE)
-            # Legacy shows HP bar + name/gold labels for inside heroes too (the
-            # hero sync loop does not skip them); bars draw at fixed,110 over
-            # the inside pass at fixed,100 — same stacking as legacy.
-            pack_hp_bar(vx, vy, vz, h.hp, h.max_hp, "hero")
-            add_label_source("hero", h, (vx, vy, vz))
-            active_ids.add(obj_id)
+            vx, vy, vz = anchored_center((vx, vy, vz), HERO_SCALE, "hero", hc_key)
+            pack_inside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE, fade.opacity if fade is not None else 1.0, max(0.0, HERO_SCALE * depth_foot_fraction("hero", hc_key)))
+            if inside_presentation is not None:
+                continue
 
         assert self._geom_node_outside is not None
         assert self._geom_node_inside is not None
         assert self._hp_bar_geom_node is not None
-        self._geom_node_outside.set_instance_count(count_outside)
-        self._geom_node_inside.set_instance_count(count_inside)
+        _set_instance_batch_count(self._geom_node_outside, count_outside)
+        _set_instance_batch_count(self._geom_node_inside, count_inside)
         # WK128: shadow geom only exists when KINGDOM_UNIT_SHADOWS=1.
         if self._shadow_geom_node is not None:
-            self._shadow_geom_node.set_instance_count(count_outside)
-        self._hp_bar_geom_node.set_instance_count(count_bars)
+            _set_instance_batch_count(self._shadow_geom_node, count_outside)
+        _set_instance_batch_count(self._hp_bar_geom_node, count_bars)
         self._instance_buffer.reload()
         self._instance_buffer_inside.reload()
         self._hp_bar_buffer.reload()
@@ -972,6 +1025,7 @@ class InstancedUnitRenderer:
         # WK129: drop inside-state for heroes that no longer render (death /
         # despawn while inside) so a recycled id can't trigger a bogus exit-snap.
         self._inside_ids.intersection_update(active_ids)
+        self._hp_bar_policy.prune(active_ids)
 
         return active_ids
 
@@ -1019,12 +1073,12 @@ class InstancedUnitRenderer:
         assert self._geom_node_outside is not None
         assert self._geom_node_inside is not None
         assert self._hp_bar_geom_node is not None
-        self._geom_node_outside.set_instance_count(n)
-        self._geom_node_inside.set_instance_count(0)
+        _set_instance_batch_count(self._geom_node_outside, n)
+        _set_instance_batch_count(self._geom_node_inside, 0)
         # WK128: shadow geom only exists when KINGDOM_UNIT_SHADOWS=1.
         if self._shadow_geom_node is not None:
-            self._shadow_geom_node.set_instance_count(n)
-        self._hp_bar_geom_node.set_instance_count(0)
+            _set_instance_batch_count(self._shadow_geom_node, n)
+        _set_instance_batch_count(self._hp_bar_geom_node, 0)
         self._instance_buffer.reload()
         self._instance_buffer_inside.reload()
         return n
@@ -1045,6 +1099,7 @@ class InstancedUnitRenderer:
         self._interp_pos_by_id.clear()
         self._inside_ids.clear()
         self._facing_by_id.clear()
+        self._hp_bar_policy.prune(set())
         self.label_sources = []
         if self._geom_node_outside is not None:
             self._geom_node_outside.remove_node()

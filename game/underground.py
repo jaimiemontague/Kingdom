@@ -8,6 +8,7 @@ stacking renderer (3D underground below Y=0) is designed but deferred.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from hashlib import sha256
 
 from game.sim.determinism import get_rng
 
@@ -112,16 +113,21 @@ class UndergroundArea:
         except ImportError:
             pnoise2 = None
 
+        # Keep native permutation indices in bounds (base=0). Stable, bounded
+        # coordinate offsets vary the visual floor without Python hash or RNG.
+        floor_seed = sha256(self.area_id.encode("utf-8")).digest()
+        noise_x = int.from_bytes(floor_seed[:2], "big") / 256.0
+        noise_z = int.from_bytes(floor_seed[2:4], "big") / 256.0
         self.floor_heightmap = []
         for gz in range(self.total_height):
             row = []
             for gx in range(self.total_width):
                 if pnoise2 is not None:
                     n = pnoise2(
-                        gx * UNDERGROUND_CAVE_NOISE_FREQ,
-                        gz * UNDERGROUND_CAVE_NOISE_FREQ,
+                        gx * UNDERGROUND_CAVE_NOISE_FREQ + noise_x,
+                        gz * UNDERGROUND_CAVE_NOISE_FREQ + noise_z,
                         octaves=2,
-                        base=hash(self.area_id) % 1000,
+                        base=0,
                     )
                     h = -UNDERGROUND_DEPTH + (n + 1.0) * 0.5 * UNDERGROUND_CAVE_NOISE_AMP
                 else:

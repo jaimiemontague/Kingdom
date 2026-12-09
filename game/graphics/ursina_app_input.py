@@ -11,7 +11,7 @@ from game.graphics.ursina_pick import pick_world_xz_on_floor_y0
 from game.graphics.ursina_renderer import SCALE
 from game.graphics.ursina_screenshot import save_ursina_window_screenshot
 from game.input_manager import InputEvent
-from game.ursina_input_manager import ursina_key_to_input_event
+from game.ursina_input_manager import ursina_key_to_input_event, ursina_text_to_input_event
 
 if TYPE_CHECKING:  # one-way edge: ursina_app imports THIS module (lazily in wrappers)
     from game.graphics.ursina_app import UrsinaApp  # noqa: F401
@@ -26,13 +26,47 @@ def _is_chat_active(owner: "UrsinaApp") -> bool:
 
 def _install_ursina_input_hook(owner: "UrsinaApp") -> None:
     app = owner
+    from game.graphics.ursina_input_debug import is_ursina_debug_input_enabled
+
+    app._text_input_trace_enabled = is_ursina_debug_input_enabled()
+    app._text_input_trace_count = 0
 
     def ursina_input(key: str) -> None:
         _handle_ursina_input(app, key)
 
+    def ursina_text_input(text: str) -> None:
+        # Ursina delivers characters (layout, shift, Unicode) separately from
+        # physical button names. Feed only active text fields, never hotkeys.
+        active = _is_chat_active(app)
+        event = ursina_text_to_input_event(text) if active else None
+        if event is not None:
+            app.input_manager.queue_event(event)
+        _trace_text_callback(app, "text", chars=len(str(text)), queued=event is not None)
+
     import __main__
 
     __main__.input = ursina_input
+    __main__.text_input = ursina_text_input
+    if app._text_input_trace_enabled:
+        print("URSINA_TEXT_TRACE hooks_installed input=1 text_input=1 limit=64; F8 probes H in active text field", flush=True)
+
+
+def _trace_text_callback(owner, source: str, *, chars: int, queued=None) -> None:
+    """Bounded opt-in ingress diagnostics; never log the text a player typed."""
+    if not getattr(owner, "_text_input_trace_enabled", False):
+        return
+    count = int(getattr(owner, "_text_input_trace_count", 0))
+    if count >= 64:
+        return
+    owner._text_input_trace_count = count + 1
+    from ursina import application
+
+    print(
+        f"URSINA_TEXT_TRACE source={source} chars={chars} "
+        f"active={int(_is_chat_active(owner))} "
+        f"app_paused={int(bool(application.paused))} queued={queued}",
+        flush=True,
+    )
 
 
 def _pixel_hits_opaque_ui(owner: "UrsinaApp", px: int, py: int) -> bool:
@@ -165,6 +199,19 @@ def _queue_pointer_motion_event(owner: "UrsinaApp") -> None:
 
 
 def _handle_ursina_input(owner: "UrsinaApp", key: str) -> None:
+    _trace_text_callback(owner, "button", chars=len(str(key)))
+    if (
+        str(key).lower() == "f8"
+        and getattr(owner, "_text_input_trace_enabled", False)
+        and _is_chat_active(owner)
+    ):
+        # Explicit diagnostic action: exercise Ursina's real keystroke method
+        # so OS injection can be distinguished from callback/queue/HUD bugs.
+        from ursina import application
+
+        application.base.text_input("H")
+        print("URSINA_TEXT_TRACE probe_dispatched chars=1", flush=True)
+        return
     # WK21: F12 — full Ursina window (3D + UI overlay) → docs/screenshots/
     if str(key).lower() == "f12":
         from ursina import application
@@ -221,4 +268,10 @@ def _handle_ursina_input(owner: "UrsinaApp", key: str) -> None:
     # WK22 SPRINT-BUG-004: forward keyboard / wheel to engine (was dropped by early return).
     evt = ursina_key_to_input_event(key)
     if evt is not None:
+        # Printable input belongs exclusively to the text callback while
+        # typing; otherwise a physical key plus its keystroke inserts twice.
+        if _is_chat_active(owner) and evt.type == "KEYDOWN" and (
+            evt.key == "space" or (evt.key and len(evt.key) == 1 and evt.key.isprintable())
+        ):
+            return
         owner.input_manager.queue_event(evt)

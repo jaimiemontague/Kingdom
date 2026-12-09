@@ -37,6 +37,7 @@ from game.entities.enemy import (
     DemonOverlord,
 )
 from game.sim.determinism import get_rng
+from game.sim.timebase import now_ms as sim_now_ms
 from game.systems.protocol import GameSystem, SystemContext
 from game.systems.spawner import spawn_stagger_cap
 
@@ -196,6 +197,7 @@ class WaveEventSystem(GameSystem):
         # few constructions per tick (cap 0 = legacy single-tick burst).
         self.stagger_cap: int = spawn_stagger_cap()
         self._pending_spawns: list[tuple] = []
+        self._pending_slot_reservation = None
         # WK137: scripted initial assault (fires once, before the scheduled table).
         self._initial_wave_done: bool = False
         self._initial_warning_emitted: bool = False
@@ -230,6 +232,7 @@ class WaveEventSystem(GameSystem):
                 "type": "wave_incoming",
                 "name": event_def.name,
                 "seconds": _wave_cfg.warning_seconds,
+                "deadline_ms": int(sim_now_ms() + max(0.0, target_minute * 60.0 - self.elapsed_sec) * 1000),
             })
 
         # Spawn the wave
@@ -281,6 +284,7 @@ class WaveEventSystem(GameSystem):
                 "type": "wave_incoming",
                 "name": _initial_cfg.name,
                 "seconds": _wave_cfg.warning_seconds,
+                "deadline_ms": int(sim_now_ms() + max(0.0, trigger - self.elapsed_sec) * 1000),
             })
         if self.elapsed_sec >= trigger and self._active_wave_def is None:
             event_def = WaveEventDef(
@@ -349,17 +353,33 @@ class WaveEventSystem(GameSystem):
 
     def _drain_pending_spawns(self, ctx: SystemContext) -> None:
         """WK128: construct and register at most ``stagger_cap`` queued enemies."""
+        from game.systems.spawner import resolve_enemy_birth_position
         cap = self.stagger_cap
-        batch = self._pending_spawns if cap <= 0 else self._pending_spawns[:cap]
-        self._pending_spawns = [] if cap <= 0 else self._pending_spawns[cap:]
-        for enemy_cls, wx, wy in batch:
-            enemy = enemy_cls(wx, wy)
+        limit = len(self._pending_spawns) if cap <= 0 else cap
+        emitted = 0
+        while self._pending_spawns and emitted < limit:
+            enemy_cls, wx, wy = self._pending_spawns[0]
+            point = resolve_enemy_birth_position(ctx.world, ctx.buildings, (wx, wy))
+            if point is None:
+                break  # No constructor, queue pop, slot trimming or completion.
+            if self._pending_slot_reservation is not None:
+                needed, wave_cap = self._pending_slot_reservation
+                self._reserve_wave_spawn_slots(ctx, needed, wave_cap)
+                alive_count = sum(bool(getattr(e, "is_alive", False)) for e in ctx.enemies)
+                remaining = max(0, wave_cap - alive_count)
+                self._pending_spawns = self._pending_spawns[:remaining]
+                self._pending_slot_reservation = None
+                if not self._pending_spawns:
+                    break
+            enemy = enemy_cls(*point)
             # Apply difficulty HP/damage multipliers to newly spawned wave enemies
             # WK72: scaling consolidated into DifficultySystem.apply_to_enemy
             if self.difficulty is not None:
                 self.difficulty.apply_to_enemy(enemy)
             ctx.enemies.append(enemy)
             self._active_wave_enemies.append(enemy)
+            self._pending_spawns.pop(0)
+            emitted += 1
 
     def _spawn_wave(self, event_def: WaveEventDef, ctx: SystemContext, *, advance_table: bool = True) -> None:
         """Plan and register enemies for a wave event (construction staggered)."""
@@ -437,11 +457,9 @@ class WaveEventSystem(GameSystem):
         # WK61-R11: reserve slots so themed compositions (e.g. Wolf Pack) are not dropped.
         wave_cap = int(MAX_ALIVE_ENEMIES * _wave_cfg.max_enemy_cap_overflow)
         needed = len(plan)
-        self._reserve_wave_spawn_slots(ctx, needed, wave_cap)
-        alive_count = len([e for e in ctx.enemies if getattr(e, "is_alive", False)])
-        remaining = max(0, wave_cap - alive_count)
-        if remaining < len(plan):
-            plan = plan[:remaining]
+        # Preserve the existing reservation policy, but only commit it once an
+        # actual first birth can proceed. A blocked wave must not trim live units.
+        self._pending_slot_reservation = (needed, wave_cap)
 
         self._active_wave_enemies = []
         self._active_wave_reward = event_def.reward_gold

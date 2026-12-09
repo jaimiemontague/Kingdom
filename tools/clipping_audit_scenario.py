@@ -279,7 +279,7 @@ def _disable_roster_drift(engine: Any) -> None:
     sim.tax_collector = None
     sim._worker_scale_shot_hold = True
     if hasattr(sim, "spawner"):
-        sim.spawner.spawn = lambda _dt: []
+        sim.spawner.spawn = lambda _dt, *, buildings=None: []
     if hasattr(sim, "lair_system"):
         sim.lair_system.lairs = []
         sim.lair_system.spawn_enemies = lambda _dt, _buildings: []

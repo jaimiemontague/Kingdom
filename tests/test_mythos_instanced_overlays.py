@@ -168,7 +168,9 @@ def _read_texels(tex, index: int, n_texels: int = 1):
 # ---------------------------------------------------------------------------
 # inst-hp-bars + inst-parity-gap-fixes + zero-Entity invariant
 # ---------------------------------------------------------------------------
-def test_instanced_update_packs_hp_bars_and_parity(ursina_app):
+def test_instanced_update_packs_hp_bars_and_parity(ursina_app, monkeypatch):
+    # W0 compact bars are covered separately; retain the original all-bar parity fixture.
+    monkeypatch.setenv("KINGDOM_SHOW_FULL_HEALTH_BARS", "1")
     from ursina import scene
 
     from game.graphics import instanced_unit_renderer as iur_mod
@@ -245,7 +247,9 @@ def test_instanced_update_packs_hp_bars_and_parity(ursina_app):
         (t0,) = _read_texels(r._instance_buffer, 0)
         assert t0[0] == pytest.approx(10.0, rel=1e-4)
         assert t0[2] == pytest.approx(-10.0, rel=1e-4)
-        assert t0[1] == pytest.approx(H + HERO_SCALE * 0.5, rel=1e-4), (
+        from game.graphics.unit_ground_anchor import foot_fraction
+        from ursina import camera
+        assert t0[1] == pytest.approx(H + camera.up.y * HERO_SCALE * foot_fraction("hero", "warrior") + .025, rel=1e-4), (
             "instance Y must sample get_terrain_height (units sit ON hills)"
         )
 

@@ -1,8 +1,8 @@
 """
 Ambient playback (WK79 extraction from audio_system.py).
 
-Pure-move: functions take the owning AudioSystem as `audio` (self.->audio.);
-behavior byte-identical to the prior AudioSystem methods.
+Functions take the owning AudioSystem as `audio`. Outdoor and interior loops
+use separate reserved channels, and decoded tracks live for the audio session.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import List, TYPE_CHECKING
 
 import pygame
 
-from game.audio import sfx_cache, mixer_volume
+from game.audio import sfx_cache, mixer_volume, stingers
 
 if TYPE_CHECKING:
     from game.audio.audio_system import AudioSystem
@@ -35,80 +35,136 @@ _INTERIOR_AMBIENT_MAP = {
 }
 
 
-def set_ambient(audio: "AudioSystem", track_name: str = "ambient_loop", volume: float = 0.4):
-    """
-    Play/loop an ambient track.
+def _load_track(audio: "AudioSystem", track_name: str):
+    """Decode once per audio session, including remembering absent optional tracks."""
+    if track_name not in audio._ambient_cache:
+        ambient_dir = sfx_cache._assets_dir() / "ambient"
+        track_file = ambient_dir / f"{track_name}.ogg"
+        if not track_file.is_file():
+            track_file = ambient_dir / f"{track_name}.wav"
+        sound = None
+        if track_file.is_file():
+            try:
+                sound = pygame.mixer.Sound(str(track_file))
+            except Exception:
+                pass
+        audio._ambient_cache[track_name] = sound
+    return audio._ambient_cache[track_name]
 
-    WK7: Master volume is applied automatically (master_volume * volume).
-    Volume changes are post-processing and do not affect simulation state.
 
-    Args:
-        track_name: Track filename (without extension), default "ambient_loop" for Build A
-        volume: Per-track volume 0.0 to 1.0, default 0.4 for Build A (will be multiplied by master volume)
-    """
-    if not audio.enabled:
-        return
-
-    # Stop current ambient if playing
-    stop_ambient(audio)
-
-    ambient_dir = sfx_cache._assets_dir() / "ambient"
-    # Try .ogg first, then .wav
-    track_file = ambient_dir / f"{track_name}.ogg"
-    if not track_file.exists():
-        track_file = ambient_dir / f"{track_name}.wav"
-
-    if not track_file.exists():
-        return
-
+def _channel_action(channel, action: str) -> bool:
+    if channel is None:
+        return False
     try:
-        audio._ambient_sound = pygame.mixer.Sound(str(track_file))
-        # Store base ambient volume (before master/music scaling)
+        getattr(channel, action)()
+        return True
+    except Exception:
+        return False
+
+
+def _channel_busy(channel) -> bool:
+    try:
+        return channel is not None and channel.get_busy()
+    except Exception:
+        return False
+
+
+def _start_track(audio: "AudioSystem", track_name: str, volume: float, channel_id: int):
+    sound = _load_track(audio, track_name)
+    if sound is None:
+        return
+    try:
+        channel = pygame.mixer.Channel(channel_id)
+        audio._ambient_sound = sound
+        audio._ambient_channel = channel
+        audio._ambient_track = track_name
         audio._ambient_base_volume = float(volume)
-        # Loop ambient (loops=-1 means infinite loop)
-        audio._ambient_channel = audio._ambient_sound.play(loops=-1)
-        # Apply master/music scaling after channel is created
+        mixer_volume._apply_ambient_volume(audio)
+        channel.play(sound, loops=-1)
+        # SDL may reset a channel's gain when playback starts.
         mixer_volume._apply_ambient_volume(audio)
     except Exception:
-        # Failed to load/play; no-op
         audio._ambient_sound = None
         audio._ambient_channel = None
-        audio._ambient_base_volume = 0.4  # Reset to default
+        audio._ambient_track = None
+
+
+def set_ambient(audio: "AudioSystem", track_name: str = "ambient_loop", volume: float = 0.4):
+    """Start an outdoor loop, reusing its decoded Sound on subsequent requests."""
+    if not audio.enabled:
+        return
+    if audio._ambient_track == track_name and not audio._in_interior:
+        channel = audio._ambient_channel
+        if _channel_busy(channel):
+            audio._ambient_base_volume = float(volume)
+            mixer_volume._apply_ambient_volume(audio)
+            return
+    stop_ambient(audio)
+    _start_track(audio, track_name, volume, 0)
 
 
 def stop_ambient(audio: "AudioSystem"):
-    """Stop ambient playback."""
+    """Stop active and suspended loops while retaining the decoded track cache."""
     if not audio.enabled:
         return
-
-    if audio._ambient_channel:
-        try:
-            audio._ambient_channel.stop()
-        except Exception:
-            pass
+    stingers.stop_all(audio)
+    channels = [audio._ambient_channel]
+    if audio._outdoor_ambient_state is not None:
+        channels.append(audio._outdoor_ambient_state[2])
+    for channel in channels:
+        _channel_action(channel, "stop")
     audio._ambient_channel = None
     audio._ambient_sound = None
+    audio._ambient_track = None
+    audio._outdoor_ambient_state = None
+    audio._in_interior = False
 
 
 def start_interior_ambient(audio: "AudioSystem", building_type: str) -> None:
-    """
-    Start interior ambient loop for the given building type (wk14).
-    If the track file does not exist, fails silently (non-authoritative).
-    """
+    """Suspend the outdoor loop at its current position; interiors use channel 1."""
     if not audio.enabled:
         return
+    stingers.stop_all(audio)
+    if not audio._in_interior:
+        audio._outdoor_ambient_state = (
+            audio._ambient_track, audio._ambient_sound, audio._ambient_channel,
+            audio._ambient_base_volume,
+        )
+        _channel_action(audio._ambient_channel, "pause")
+        audio._in_interior = True
+    elif audio._ambient_channel is not None:
+        _channel_action(audio._ambient_channel, "stop")
+    audio._ambient_sound = None
+    audio._ambient_channel = None
+    audio._ambient_track = None
     bt = (building_type or "").lower().strip()
-    track_name = _INTERIOR_AMBIENT_MAP.get(bt, "ambient_interior_default")
-    set_ambient(audio, track_name, volume=0.35)
+    _start_track(audio, _INTERIOR_AMBIENT_MAP.get(bt, "ambient_interior_default"), 0.35, 1)
 
 
 def stop_interior_ambient(audio: "AudioSystem") -> None:
-    """
-    Restore outdoor ambient loop after exiting interior view (wk14).
-    """
+    """Resume the same outdoor channel without a disk read, decode, or loop restart."""
     if not audio.enabled:
         return
-    set_ambient(audio, "ambient_loop", volume=0.4)
+    stingers.stop_all(audio)
+    if not audio._in_interior:
+        if audio._ambient_channel is None:
+            set_ambient(audio)
+        return
+    if audio._ambient_channel is not None:
+        _channel_action(audio._ambient_channel, "stop")
+    saved = audio._outdoor_ambient_state
+    audio._outdoor_ambient_state = None
+    audio._in_interior = False
+    if saved is not None and saved[2] is not None:
+        (audio._ambient_track, audio._ambient_sound, audio._ambient_channel,
+         audio._ambient_base_volume) = saved
+        mixer_volume._apply_ambient_volume(audio)
+        _channel_action(audio._ambient_channel, "unpause")
+    else:
+        audio._ambient_channel = None
+        audio._ambient_sound = None
+        audio._ambient_track = None
+        set_ambient(audio)
 
 
 def update_enemy_ambient(audio: "AudioSystem", enemies: List) -> None:

@@ -319,6 +319,13 @@ def watch_card_body_split(hud: "HUD", ch: int) -> tuple[int, int, int]:
     if ch <= WATCH_CARD_HEADER_H or not hud._watch_card_expanded:
         return (0, 0, 0)
     inner = ch - WATCH_CARD_HEADER_H
+    if hud._chat_visible and 80 <= inner < WATCH_CARD_MAP_H + WATCH_CARD_STATS_H + WATCH_CARD_CHAT_H:
+        # Short windows still need a usable input and transcript. The old
+        # map-first split consumed the entire card before allocating chat.
+        chat_h = min(WATCH_CARD_CHAT_H, max(64, inner // 2))
+        stats_h = WATCH_CARD_STATS_COMPACT_H if inner - chat_h >= WATCH_CARD_STATS_COMPACT_H + 16 else 0
+        map_h = min(WATCH_CARD_MAP_H, max(1, inner - chat_h - stats_h))
+        return map_h, stats_h, inner - map_h - stats_h
     map_h = min(WATCH_CARD_MAP_H, inner)
     inner -= map_h
     stats_cap = WATCH_CARD_STATS_H if hud._chat_visible else WATCH_CARD_STATS_COMPACT_H

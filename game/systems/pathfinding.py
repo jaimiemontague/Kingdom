@@ -9,8 +9,10 @@ from config import TILE_SIZE
 # Bounded path cache: key (start, goal) -> path. FIFO eviction.
 _PATH_CACHE: dict[tuple[tuple[int, int], tuple[int, int]], list] = {}
 _PATH_CACHE_MAX = 1024
+_PATH_CACHE_WORLD = None
 
-# Cached blocked tiles set — rebuilt only when building count/hp changes.
+# Lifecycle revision plus exact topology catches direct fixture/list mutations too.
+_BUILDINGS_REVISION = 0
 _BLOCKED_CACHE: set[tuple[int, int]] = set()
 _BLOCKED_CACHE_KEY: tuple = ()
 
@@ -18,30 +20,23 @@ _BLOCKED_CACHE_KEY: tuple = ()
 def _rebuild_blocked_cache(buildings: list) -> set[tuple[int, int]]:
     """Rebuild the blocked tiles set from buildings and cache it."""
     global _BLOCKED_CACHE, _BLOCKED_CACHE_KEY
-    if not buildings:
-        _BLOCKED_CACHE = set()
-        _BLOCKED_CACHE_KEY = ()
-        return _BLOCKED_CACHE
-
-    cache_key = (
-        len(buildings),
-        sum(1 for b in buildings if getattr(b, "is_constructed", True)),
+    topology = tuple(
+        (b.grid_x, b.grid_y, b.size[0], b.size[1], getattr(b, "is_constructed", True))
+        for b in (buildings or ())
+        if getattr(b, "size", None)
+        and getattr(b, "grid_x", None) is not None
+        and getattr(b, "grid_y", None) is not None
     )
-    if cache_key == _BLOCKED_CACHE_KEY and _BLOCKED_CACHE:
+    cache_key = (_BUILDINGS_REVISION, topology)
+    if cache_key == _BLOCKED_CACHE_KEY:
         return _BLOCKED_CACHE
 
     blocked: set[tuple[int, int]] = set()
-    for building in buildings:
-        size = getattr(building, "size", None)
-        if not size:
-            continue
-        gx = getattr(building, "grid_x", None)
-        gy = getattr(building, "grid_y", None)
-        if gx is None or gy is None:
-            continue
-        for dx in range(size[0]):
-            for dy in range(size[1]):
+    for gx, gy, width, height, _constructed in topology:
+        for dx in range(width):
+            for dy in range(height):
                 blocked.add((gx + dx, gy + dy))
+    _PATH_CACHE.clear()
     _BLOCKED_CACHE = blocked
     _BLOCKED_CACHE_KEY = cache_key
     return blocked
@@ -49,8 +44,10 @@ def _rebuild_blocked_cache(buildings: list) -> set[tuple[int, int]]:
 
 def invalidate_blocked_cache() -> None:
     """Call when buildings are added/removed/destroyed to force cache rebuild."""
-    global _BLOCKED_CACHE_KEY
+    global _BLOCKED_CACHE_KEY, _BUILDINGS_REVISION
+    _BUILDINGS_REVISION += 1
     _BLOCKED_CACHE_KEY = ()
+    _PATH_CACHE.clear()
 
 
 def heuristic(a: tuple, b: tuple) -> float:
@@ -81,13 +78,15 @@ def get_neighbors(pos: tuple, world) -> list:
     return neighbors
 
 
-def find_path(
+def _find_path_legacy(
     world,
     start: tuple,
     goal: tuple,
     buildings: list = None,
     *,
     max_expansions: int = 8000,
+    strict_building_corners: bool = False,
+    allow_partial: bool = False,
 ) -> tuple[list, int]:
     """
     Find a path from start to goal using A*.
@@ -106,8 +105,15 @@ def find_path(
     if start == goal:
         return [start], 0
 
-    # Use cached blocked tiles set (rebuilt only when buildings change).
-    blocked = _rebuild_blocked_cache(buildings) if buildings else set()
+    global _PATH_CACHE_WORLD
+    if world is not _PATH_CACHE_WORLD:
+        _PATH_CACHE.clear()
+        _PATH_CACHE_WORLD = world
+    blocked = _rebuild_blocked_cache(buildings)
+    partial_on_limit = False
+    if allow_partial and strict_building_corners:
+        from game.sim.placement import is_legal_tile
+        partial_on_limit = is_legal_tile(world, blocked, start) and is_legal_tile(world, blocked, goal)
 
     # Scale max_expansions by distance — short paths don't need 8000 nodes.
     dist = abs(start[0] - goal[0]) + abs(start[1] - goal[1])
@@ -130,7 +136,24 @@ def find_path(
                 continue
             break
 
-    cache_key = (start, goal)
+    # Goal remapping can select the tile we already occupy.
+    if start == goal:
+        return [start], 0
+
+    # Match the actual eight-way movement rules, including the legacy exception
+    # that an unwalkable/blocked start can step out. Reverse neighbors omit an
+    # unwalkable start, so check its actual forward ingress before rejecting.
+    direct_start_ingress = (
+        max(abs(start[0] - goal[0]), abs(start[1] - goal[1])) == 1
+        and goal in get_neighbors(start, world)
+    )
+    if not world.is_walkable(*goal) or not (
+        direct_start_ingress
+        or any(cell not in blocked for cell in get_neighbors(goal, world))
+    ):
+        return [], 0
+
+    cache_key = ("strict_corners", start, goal) if strict_building_corners else (start, goal)
     cached = _PATH_CACHE.get(cache_key)
     if cached is not None:
         # Validate cached path still valid (each cell walkable or goal; non-goal not blocked)
@@ -144,8 +167,21 @@ def find_path(
             if not world.is_walkable(cell[0], cell[1]):
                 valid = False
                 break
+        if valid and strict_building_corners:
+            # Tree growth can change an orthogonal tile without changing either
+            # diagonal endpoint or the world identity. Strict callers must not
+            # keep receiving an unsafe cached edge at zero expansions.
+            from game.sim.placement import is_legal_tile
+            for previous, cell in zip(cached, cached[1:]):
+                if previous[0] != cell[0] and previous[1] != cell[1]:
+                    if not (is_legal_tile(world, blocked, (previous[0], cell[1])) and
+                            is_legal_tile(world, blocked, (cell[0], previous[1]))):
+                        valid = False
+                        break
         if valid:
             return list(cached), 0
+        if strict_building_corners:
+            _PATH_CACHE.pop(cache_key, None)
 
     # A* algorithm
     open_set = []
@@ -154,6 +190,7 @@ def find_path(
     g_score = {start: 0}
     f_score = {start: heuristic(start, goal)}
     open_set_hash = {start}
+    best_prefix = (heuristic(start, goal), 0, start) if partial_on_limit else None
 
     expansions = 0
     while open_set:
@@ -162,6 +199,16 @@ def find_path(
         expansions += 1
         if max_expansions is not None and expansions >= int(max_expansions):
             # Safety valve: avoid pathological searches on large maps (prevents multi-hundred-ms A*).
+            if best_prefix is not None and best_prefix[2] != start:
+                # Only an opted-in strict caller may use already-explored
+                # progress. Never cache this prefix as a route to the goal.
+                current = best_prefix[2]
+                path = [current]
+                while current in came_from:
+                    current = came_from[current]
+                    path.append(current)
+                path.reverse()
+                return path, expansions
             return [], expansions
 
         if current == goal:
@@ -179,7 +226,15 @@ def find_path(
             _PATH_CACHE[cache_key] = path
             return path, expansions
 
+        if best_prefix is not None:
+            candidate = (heuristic(current, goal), g_score[current], current)
+            if candidate < best_prefix:
+                best_prefix = candidate
+
         for neighbor in get_neighbors(current, world):
+            if strict_building_corners and neighbor[0] != current[0] and neighbor[1] != current[1]:
+                if (neighbor[0], current[1]) in blocked or (current[0], neighbor[1]) in blocked:
+                    continue
             # Skip if blocked by building (unless it's the goal)
             if neighbor in blocked and neighbor != goal:
                 continue
@@ -367,3 +422,105 @@ class LayerPathfinder:
                     return area
         return None
 
+
+
+
+def blocked_tiles_for(buildings) -> set[tuple[int, int]]:
+    """Shared read-only view of the existing lifecycle/topology footprint cache."""
+    return _rebuild_blocked_cache(buildings)
+
+
+def _escape_footprint_tiles(start, buildings):
+    """Only the containing footprint may be crossed while escaping an old trap."""
+    containing, others = set(), set()
+    for building in buildings or ():
+        gx, gy = getattr(building, "grid_x", None), getattr(building, "grid_y", None)
+        size = getattr(building, "size", None)
+        if gx is None or gy is None or not size:
+            continue
+        cells = {(gx + x, gy + y) for x in range(size[0]) for y in range(size[1])}
+        (containing if start in cells else others).update(cells)
+    return containing - others
+
+
+def find_path_to_any(world, start, goals, buildings=None, *, max_expansions=1024):
+    """Bounded cardinal recovery/query search; never called for a successful route.
+
+    Cardinal recovery cannot cut building corners. It may leave the containing
+    footprint, but never crosses another footprint or nonwalkable terrain.
+    """
+    from game.sim.placement import is_legal_tile
+    blocked = blocked_tiles_for(buildings)
+    targets = tuple(dict.fromkeys(tile for tile in goals if is_legal_tile(world, blocked, tile)))
+    if not targets or max_expansions <= 0:
+        return [], 0
+    if start in targets:
+        return [start], 0
+    allowed = _escape_footprint_tiles(start, buildings) if start in blocked else set()
+    distance = lambda tile: min(heuristic(tile, goal) for goal in targets)
+    queue = [(distance(start), 0, start[1], start[0])]
+    costs, previous, closed = {start: 0}, {}, set()
+    expansions = 0
+    reached_goal = None
+    while queue and expansions < max_expansions:
+        _, cost, y, x = heapq.heappop(queue)
+        current = (x, y)
+        if current in closed:
+            continue
+        closed.add(current)
+        expansions += 1
+        if current in targets:
+            if reached_goal is None or targets.index(current) < targets.index(reached_goal):
+                reached_goal = current
+            if current == targets[0]:
+                break
+        for neighbor in ((x, y - 1), (x - 1, y), (x + 1, y), (x, y + 1)):
+            nx, ny = neighbor
+            if not (0 <= nx < world.width and 0 <= ny < world.height and world.is_walkable(nx, ny)):
+                continue
+            if neighbor in blocked and neighbor not in allowed:
+                continue
+            new_cost = cost + 1
+            if new_cost >= costs.get(neighbor, float("inf")):
+                continue
+            costs[neighbor] = new_cost
+            previous[neighbor] = current
+            heapq.heappush(queue, (new_cost + distance(neighbor), new_cost, ny, nx))
+    if reached_goal is None:
+        return [], expansions
+    result = [reached_goal]
+    while result[-1] in previous:
+        result.append(previous[result[-1]])
+    return list(reversed(result)), expansions
+
+
+def find_path(world, start, goal, buildings=None, *, max_expansions=8000, strict_building_corners=False,
+              allow_partial=False):
+    """Keep every successful legacy route; recover only an invalid failed endpoint."""
+    path, spent = _find_path_legacy(world, start, goal, buildings, max_expansions=max_expansions,
+                                   strict_building_corners=strict_building_corners, allow_partial=allow_partial)
+    if path:
+        return path, spent
+    blocked = blocked_tiles_for(buildings)
+    if start not in blocked and goal not in blocked and world.is_walkable(*goal):
+        return path, spent
+    distance = heuristic(start, goal)
+    limit = min(8000, max(800, distance * 12)) if max_expansions == 8000 else max_expansions
+    remaining = min(1024, max(0, int(limit if limit is not None else 8000) - spent))
+    if remaining <= 0:
+        return [], spent
+    from game.sim.placement import footprint_perimeter, is_legal_tile
+    goals = [goal]
+    if not is_legal_tile(world, blocked, goal):
+        goals = []
+        for building in buildings or ():
+            gx, gy = getattr(building, "grid_x", None), getattr(building, "grid_y", None)
+            size = getattr(building, "size", None)
+            if gx is not None and gy is not None and size and gx <= goal[0] < gx + size[0] and gy <= goal[1] < gy + size[1]:
+                goals.extend(footprint_perimeter((gx, gy, *size)))
+        if not goals:
+            goals = [(goal[0] + dx, goal[1] + dy) for radius in range(1, 5)
+                     for dy in range(-radius, radius + 1)
+                     for dx in range(-radius, radius + 1) if abs(dx) + abs(dy) == radius]
+    recovery, used = find_path_to_any(world, start, goals, buildings, max_expansions=remaining)
+    return recovery, spent + used

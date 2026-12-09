@@ -19,6 +19,7 @@ pixels, ~zero per-frame cost while the message list is unchanged.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import pygame
@@ -30,23 +31,68 @@ if TYPE_CHECKING:
     from game.ui.hud import HUD
 
 
+_KILL_MESSAGE = re.compile(r"^(.+) slew a (.+)! \(\+(\d+)g, \+(\d+)xp\)$")
+
+
 def add_message(hud: "HUD", text: str, color: tuple[int, int, int] = COLOR_WHITE) -> None:
-    hud.messages.append({"text": text, "color": color, "time": pygame.time.get_ticks()})
+    now = pygame.time.get_ticks()
+    kill = _KILL_MESSAGE.fullmatch(text)
+    if kill:
+        hero, enemy, gold, xp = kill.groups()
+        key = (hero, enemy)
+        for message in reversed(hud.messages):
+            if message.get("kill_key") == key and now - message["time"] < 2000:
+                message["count"] += 1
+                message["gold"] += int(gold)
+                message["xp"] += int(xp)
+                plural = "wolves" if enemy == "wolf" else enemy + ("es" if enemy.endswith("s") else "s")
+                message["text"] = (f"{hero} slew {message['count']} {plural}! "
+                                   f"(+{message['gold']}g, +{message['xp']}xp)")
+                message["time"] = now
+                return
+        entry = _append_message(hud, text, color, 1, hud.message_duration)
+        entry.update(kill_key=key, count=1, gold=int(gold), xp=int(xp))
+        return
+    # Keep the simulation's legacy message contract. The contextual lifecycle
+    # banner supersedes its generic failure line only when that consumer is bound.
+    if getattr(hud, "_lifecycle_event_bus", None) is not None and text == "A quest failed — the reward is forfeit.":
+        return
+    crisis = text.startswith("GAME OVER") or "low health" in text.lower()
+    add_priority_message(hud, text, color, 3 if crisis else 0,
+                         6000 if crisis else hud.message_duration)
+
+
+def _append_message(hud, text, color, priority, duration):
+    entry = {"text": text, "color": color, "time": pygame.time.get_ticks(),
+             "priority": priority, "duration": duration}
+    hud.messages.append(entry)
     if len(hud.messages) > 5:
-        hud.messages.pop(0)
+        # Equal-priority messages retain the old FIFO behavior.
+        lowest = min(range(len(hud.messages)), key=lambda i: hud.messages[i].get("priority", 0))
+        hud.messages.pop(lowest)
+    return entry
+
+
+def add_priority_message(hud, text, color, priority, duration):
+    now = pygame.time.get_ticks()
+    for message in hud.messages:
+        if message["text"] == text and now - message["time"] < 500:
+            message["priority"] = max(priority, message.get("priority", 0))
+            return
+    _append_message(hud, text, color, priority, duration)
 
 
 def update_messages(hud: "HUD") -> None:
     current_time = pygame.time.get_ticks()
-    hud.messages = [msg for msg in hud.messages if current_time - msg["time"] < hud.message_duration]
+    hud.messages = [msg for msg in hud.messages if current_time - msg["time"] < msg.get("duration", hud.message_duration)]
 
 
 def render_messages(hud: "HUD", surface: pygame.Surface, left_rect: pygame.Rect | None = None) -> None:
-    y_offset = hud.top_bar_height + 10
+    y_offset = hud.top_bar_height + 10 + getattr(hud, "_toast_banner_height", 0)
     x_offset = 10
     if left_rect and left_rect.width > 0:
         x_offset = left_rect.right + 10
-    for msg in hud.messages:
+    for msg in sorted(hud.messages, key=lambda message: -message.get("priority", 0)):
         color = msg["color"]
         if isinstance(color, (tuple, list)) and len(color) == 3:
             # Cached path (mythos hud-compose-trims): identical to font.render —

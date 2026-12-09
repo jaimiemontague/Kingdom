@@ -175,7 +175,20 @@
       "spider_ambient",
       "bandit_attack",
       "bandit_death",
-      "bandit_ambient"
+      "bandit_ambient",
+      "poi_discovered",
+      "building_under_attack_rumble",
+      "wave_horn",
+      "wave_cleared",
+      "boss_defeated",
+      "castle_destroyed",
+      "hero_heal",
+      "hero_hit",
+      "critical_hit",
+      "boss_intro",
+      "boss_phase",
+      "boss_telegraph",
+      "boss_impact"
     ],
     "ambient": [
       "ambient_loop"

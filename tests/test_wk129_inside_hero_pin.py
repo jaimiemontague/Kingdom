@@ -1,32 +1,7 @@
-"""WK129 BUG 2 — inside-building heroes rubberband under the instanced renderer.
+"""WK129 no-sweep regression, updated for W2's approved hidden-interior policy.
 
-LEGACY behavior (the pre-Mythos default path): a hero inside a building renders
-as a STATIONARY billboard pinned ON the building — the pygame hero renderer
-literally anchors at ``dto.inside_building_center`` (hero_renderer.py:142-150),
-and the sim teleports the hero's x/y to the building center on entry
-(hero_rest.start_resting_at_building / enter_building_briefly).
-
-The Mythos instanced renderer (now DEFAULT) fed inside heroes through the same
-``_interp_visual_position`` linear interpolator as outside units. The entry
-teleport (door -> building center, typically 1-3 world units, i.e. BELOW the
-3.0-unit snap threshold) was therefore LERPED across the building facade, and
-any in/out flap (brief shopping enters, under-attack rest ejects) lerped the
-sprite back and forth around the building = rubberbanding. Exit lerped FROM the
-stale building anchor.
-
-FIX (instanced_unit_renderer.py inside pass):
-* inside heroes are PINNED at the building anchor (``inside_building_center``
-  when carried, else the sim position — equal once inside) with the legacy Y
-  (terrain + half billboard height); NO interpolation;
-* the interp window is RESET to the anchor on every inside frame, and reset to
-  the new sim position on the first OUTSIDE frame after being inside, so both
-  transitions SNAP (no sweep onto / off the building).
-
-These tests feed the renderer an outside -> inside -> stays -> exit DTO
-sequence (multiple blend fractions per tick, like real frames) and assert the
-packed instance position is EXACTLY the anchor on every inside frame and snaps
-cleanly on exit. They FAIL on the pre-fix renderer (which packs interpolated
-sweep positions on the entry tick and lerps the exit).
+Inside bodies remain absent after the short door fade. First outside frame
+snaps to its legal exit; later ordinary movement still interpolates.
 """
 from __future__ import annotations
 
@@ -122,69 +97,29 @@ def _expected_world(px_xy, scale_half):
 
     wx, wz = sim_px_to_world_xz(*px_xy)
     ty = get_terrain_height(wx, wz) if is_initialized() else 0.0
-    return (wx, ty + HERO_SCALE * 0.5, wz)
+    from game.graphics.unit_ground_anchor import foot_fraction
+    from ursina import camera
+    lift=HERO_SCALE*foot_fraction('hero','ranger')
+    return (wx+camera.up.x*lift,ty+camera.up.y*lift+.025,wz+camera.up.z*lift)
 
 
-def test_inside_hero_pinned_at_building_anchor_no_rubberband(ursina_app):
+@pytest.mark.parametrize("center", [CENTER, None])
+def test_inside_hero_hidden_without_facade_sweep(ursina_app,center):
     from game.graphics.instanced_unit_renderer import InstancedUnitRenderer
-
-    r = InstancedUnitRenderer()
-
-    # Tick 1: outside at the door (seeds the interp window with the door pos).
-    for b in BLENDS:
-        r.update(_snap(_hero(*DOOR)), 1, sim_blend=b, active_layer=0)
-
-    expected_anchor = _expected_world(CENTER, 0.5)
-
-    # Ticks 2..6: inside, sim pos teleported to the guild center, DTO carries
-    # the building anchor. EVERY frame (including the entry tick at every
-    # blend fraction) must pack EXACTLY the anchor — no interpolation sweep.
-    inside_positions = []
-    for tick in range(2, 7):
-        for b in BLENDS:
-            r.update(
-                _snap(_hero(*CENTER, inside=True, center=CENTER, state="RESTING")),
-                tick,
-                sim_blend=b,
-                active_layer=0,
-            )
-            assert r._geom_node_inside.get_instance_count() == 1
-            assert r._geom_node_outside.get_instance_count() == 0
-            pos = _packed_pos(r._instance_buffer_inside)
-            inside_positions.append(pos)
-            assert pos == pytest.approx(expected_anchor, abs=1e-4), (
-                f"tick={tick} blend={b}: inside hero packed at {pos}, expected "
-                f"the building anchor {expected_anchor} — the inside pass is "
-                "interpolating (rubberband regression)"
-            )
-
-    # No oscillation across the whole inside window.
-    xs = [p[0] for p in inside_positions]
-    zs = [p[2] for p in inside_positions]
-    assert max(xs) - min(xs) < 1e-5 and max(zs) - min(zs) < 1e-5, (
-        "inside hero position oscillated across frames (rubberband)"
-    )
-
-
-def test_inside_hero_without_anchor_falls_back_to_sim_pos(ursina_app):
-    from game.graphics.instanced_unit_renderer import InstancedUnitRenderer
-
-    r = InstancedUnitRenderer()
-    expected = _expected_world(CENTER, 0.5)
-    for b in BLENDS:
-        r.update(_snap(_hero(*DOOR)), 1, sim_blend=b, active_layer=0)
-    for tick in (2, 3):
-        for b in BLENDS:
-            r.update(
-                _snap(_hero(*CENTER, inside=True, center=None)),
-                tick,
-                sim_blend=b,
-                active_layer=0,
-            )
-            pos = _packed_pos(r._instance_buffer_inside)
-            assert pos == pytest.approx(expected, abs=1e-4), (
-                "anchor-less inside hero must pin at its (teleported) sim pos"
-            )
+    r=InstancedUnitRenderer()
+    presentation=SimpleNamespace(fades={})
+    for blend in BLENDS:
+        r.update(_snap(_hero(*DOOR)),1,sim_blend=blend,active_layer=0,inside_presentation=presentation)
+    for tick in range(2,7):
+        for blend in BLENDS:
+            r.update(_snap(_hero(*CENTER,inside=True,center=center,state="RESTING")),
+                     tick,sim_blend=blend,active_layer=0,inside_presentation=presentation)
+            assert r._geom_node_inside.get_instance_count()==0
+            assert r._geom_node_inside.is_hidden()
+            assert r._geom_node_outside.get_instance_count()==0
+            assert r._hp_bar_geom_node.get_instance_count()==0
+            assert r.label_sources==[]
+    r.destroy()
 
 
 def test_exit_resnaps_cleanly_to_outside_position(ursina_app):
@@ -192,7 +127,7 @@ def test_exit_resnaps_cleanly_to_outside_position(ursina_app):
 
     r = InstancedUnitRenderer()
     for b in BLENDS:
-        r.update(_snap(_hero(*DOOR)), 1, sim_blend=b, active_layer=0)
+        r.update(_snap(_hero(*DOOR)), 1, sim_blend=b, active_layer=0, inside_presentation=SimpleNamespace(fades={}))
     for tick in (2, 3, 4):
         for b in BLENDS:
             r.update(
@@ -200,13 +135,14 @@ def test_exit_resnaps_cleanly_to_outside_position(ursina_app):
                 tick,
                 sim_blend=b,
                 active_layer=0,
+                inside_presentation=SimpleNamespace(fades={}),
             )
 
     # Tick 5: popped out (center + 1 tile). The very first outside frame must
     # pack EXACTLY the exit position — not a lerp from the building anchor.
     expected_exit = _expected_world(EXIT, 0.5)
     for b in BLENDS:
-        r.update(_snap(_hero(*EXIT)), 5, sim_blend=b, active_layer=0)
+        r.update(_snap(_hero(*EXIT)), 5, sim_blend=b, active_layer=0, inside_presentation=SimpleNamespace(fades={}))
         assert r._geom_node_outside.get_instance_count() == 1
         assert r._geom_node_inside.get_instance_count() == 0
         pos = _packed_pos(r._instance_buffer)
@@ -218,7 +154,7 @@ def test_exit_resnaps_cleanly_to_outside_position(ursina_app):
     # Subsequent ordinary OUTSIDE movement must still interpolate (the pin is
     # scoped to the inside transition; normal smoothing is unchanged).
     moved = (EXIT[0] + 16.0, EXIT[1])  # half a tile — interpolation regime
-    r.update(_snap(_hero(*moved)), 6, sim_blend=0.5, active_layer=0)
+    r.update(_snap(_hero(*moved)), 6, sim_blend=0.5, active_layer=0, inside_presentation=SimpleNamespace(fades={}))
     pos = _packed_pos(r._instance_buffer)
     lo = _expected_world(EXIT, 0.5)[0]
     hi = _expected_world(moved, 0.5)[0]

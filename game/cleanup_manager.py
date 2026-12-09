@@ -37,10 +37,9 @@ class CleanupManager:
 
         for building in destroyed:
             # WK18-BUG-002: Eject occupants to adjacent tile before removing building
-            occupants = getattr(building, "occupants", [])
-            for hero in list(occupants):
-                if hasattr(hero, "pop_out_of_building"):
-                    hero.pop_out_of_building()
+            from game.sim.relocation import prepare_building_exits, retry_destroyed_exits
+            pending_exits = prepare_building_exits(
+                getattr(building, "occupants", ()), engine.world, engine.buildings)
 
             # Capture building position/type for debris before removal
             building_x = getattr(building, "center_x", getattr(building, "x", 0.0))
@@ -57,6 +56,7 @@ class CleanupManager:
                 engine.buildings.remove(building)
             if getattr(building, "is_lair", False) and building in getattr(engine.lair_system, "lairs", []):
                 engine.lair_system.lairs.remove(building)
+            retry_destroyed_exits(pending_exits, building, engine.world, engine.buildings)
 
             # 2. Clear selection via presentation-layer SelectionState (WK63)
             building_eid = getattr(building, "entity_id", None)
@@ -137,6 +137,9 @@ class CleanupManager:
             building_h = getattr(building, "height", 0) or (getattr(building, "size", (1, 1))[1] * TILE_SIZE)
             destruction_events.append({
                 "type": GameEventType.BUILDING_DESTROYED.value,
+                "time_ms": int(getattr(self.engine, "_sim_now_ms", 0)),
+                "building_id": str(getattr(building, "entity_id", "")),
+                "layer": int(getattr(building, "layer", 0)),
                 "x": float(building_x),
                 "y": float(building_y),
                 "building_type": building_type,

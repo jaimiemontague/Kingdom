@@ -148,13 +148,23 @@ def _build_view(*, heroes: list[_Hero]) -> SimpleNamespace:
         target_hero_id=None,
         latest_telegraph="toll_banner",
     )
+    # Encounter snapshots resolve their authoritative layer through the live roster.
+    live_boss = SimpleNamespace(
+        entity_id=boss.boss_id,
+        boss_type=boss.boss_type,
+        name=boss.name,
+        is_alive=True,
+        layer=0,
+        x=boss.position[0],
+        y=boss.position[1],
+    )
 
     return SimpleNamespace(
         world=_World(),
         buildings=[],
         heroes=heroes,
         pois=[rescue_fortress, shrine],
-        enemies=[],
+        enemies=[live_boss],
         bounties=[],
         captured_heroes=(
             {

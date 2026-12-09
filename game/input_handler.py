@@ -47,6 +47,7 @@ class InputHandler:
         self.placement: "PlacementCommands" = commands
         self.menu: "MenuCommands" = commands
         self.state: "GameStateCommands" = commands
+        self.pending_bounty_reward: int | None = None
 
     def process_events(self):
         """Process input events."""
@@ -142,6 +143,16 @@ class InputHandler:
     def select_building_for_placement(self, building_type: str) -> bool:
         from game.input import placement
         return placement.select_building_for_placement(self, building_type)
+
+    def arm_bounty_placement(self, reward: int | None = None) -> None:
+        from game.input import placement
+        placement.arm_bounty_placement(self, reward)
+
+    def cancel_bounty_placement(self) -> bool:
+        if self.pending_bounty_reward is None:
+            return False
+        self.pending_bounty_reward = None
+        return True
 
     def handle_keydown(self, event):
         from game.input import keyboard

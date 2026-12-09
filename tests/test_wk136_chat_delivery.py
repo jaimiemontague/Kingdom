@@ -300,19 +300,25 @@ class _FakeCompletions:
         )
 
 
-def _provider_with_fake_client(model: str, fake: _FakeCompletions):
+def _provider_with_fake_client(model: str, fake: _FakeCompletions, monkeypatch):
     from types import SimpleNamespace
 
-    from ai.providers.openai_provider import OpenAIProvider
+    from ai.providers import openai_provider
 
-    p = OpenAIProvider(model=model)
-    p.client = SimpleNamespace(chat=SimpleNamespace(completions=fake))
-    return p
+    client = SimpleNamespace(chat=SimpleNamespace(completions=fake))
+    # Exercise the real request/availability code without reading credentials
+    # or constructing an SDK client. Both patches are restored after each test.
+    monkeypatch.setattr(openai_provider, "OPENAI_API_KEY", "offline-test-key")
+    monkeypatch.setattr(
+        openai_provider.OpenAIProvider, "_init_client",
+        lambda provider: setattr(provider, "client", client),
+    )
+    return openai_provider.OpenAIProvider(model=model)
 
 
-def test_gpt5_request_shape_minimal_effort_and_big_completion_budget():
+def test_gpt5_request_shape_minimal_effort_and_big_completion_budget(monkeypatch):
     fake = _FakeCompletions()
-    p = _provider_with_fake_client("gpt-5-nano", fake)
+    p = _provider_with_fake_client("gpt-5-nano", fake, monkeypatch)
     out = p.complete("sys", "user", timeout=30.0)
     assert out == "ok"
     call = fake.calls[0]
@@ -324,7 +330,7 @@ def test_gpt5_request_shape_minimal_effort_and_big_completion_budget():
     assert call["timeout"] == 30.0
 
 
-def test_gpt5_falls_back_to_low_effort_when_minimal_rejected():
+def test_gpt5_falls_back_to_low_effort_when_minimal_rejected(monkeypatch):
     class _RejectMinimal(_FakeCompletions):
         def create(self, **kwargs):
             self.calls.append(dict(kwargs))
@@ -337,24 +343,24 @@ def test_gpt5_falls_back_to_low_effort_when_minimal_rejected():
             )
 
     fake = _RejectMinimal()
-    p = _provider_with_fake_client("gpt-5-nano", fake)
+    p = _provider_with_fake_client("gpt-5-nano", fake, monkeypatch)
     assert p.complete("sys", "user", timeout=30.0) == "low-ok"
     efforts = [c.get("reasoning_effort") for c in fake.calls]
     assert efforts[0] == "minimal" and "low" in efforts[1:]
 
 
-def test_gpt5_drops_reasoning_effort_when_param_unsupported():
+def test_gpt5_drops_reasoning_effort_when_param_unsupported(monkeypatch):
     fake = _FakeCompletions(reject_params={"reasoning_effort"})
-    p = _provider_with_fake_client("gpt-5-mini", fake)
+    p = _provider_with_fake_client("gpt-5-mini", fake, monkeypatch)
     assert p.complete("sys", "user") == "ok"
     last = fake.calls[-1]
     assert "reasoning_effort" not in last
     assert last.get("max_completion_tokens", 0) >= 1500
 
 
-def test_non_gpt5_request_shape_unchanged():
+def test_non_gpt5_request_shape_unchanged(monkeypatch):
     fake = _FakeCompletions()
-    p = _provider_with_fake_client("gpt-4o-mini", fake)
+    p = _provider_with_fake_client("gpt-4o-mini", fake, monkeypatch)
     assert p.complete("sys", "user") == "ok"
     call = fake.calls[0]
     assert "reasoning_effort" not in call
@@ -362,8 +368,8 @@ def test_non_gpt5_request_shape_unchanged():
     assert "temperature" not in call
 
 
-def test_non_gpt5_max_tokens_legacy_fallback_kept():
+def test_non_gpt5_max_tokens_legacy_fallback_kept(monkeypatch):
     fake = _FakeCompletions(reject_params={"max_completion_tokens"})
-    p = _provider_with_fake_client("gpt-4o-mini", fake)
+    p = _provider_with_fake_client("gpt-4o-mini", fake, monkeypatch)
     assert p.complete("sys", "user") == "ok"
     assert "max_tokens" in fake.calls[-1]

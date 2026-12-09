@@ -4,7 +4,7 @@ This pin proves the WK68 R0 production change: the sim-owned per-build reset
 ``SimEngine._reset_global_sim_state()`` (game/sim_engine.py) makes two same-seed
 ``GameEngine`` builds **inside one process** produce byte-identical AI behavior,
 WITHOUT moving the WK67 keystone AI-decision digest
-``b73961340cd681e5c5d04d2735fe7e302fc23167433d7f566905597d8d148ded``.
+``41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907``.
 
 WHY THIS MATTERS (the leak it closes)
 -------------------------------------
@@ -50,7 +50,9 @@ import sys
 # The golden WK67 AI-decision digest. MUST stay byte-identical (the WK68 R0
 # per-build reset is a no-op on the first build in a fresh process, and the
 # `_AI_RNG` reseed mirrors the WK67 reference recipe `.seed(SIM_SEED)`).
-_AI_DECISION_DIGEST = "b73961340cd681e5c5d04d2735fe7e302fc23167433d7f566905597d8d148ded"
+# WK154: use the user-authorized geometry baseline, independently validated by
+# canonical replay/task traces. Both production-reset builds must still match.
+_AI_DECISION_DIGEST = "41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907"
 _AI_DIGEST_SEED = 3
 _D1_MARKER = "WK68_RESET_D1="
 _D2_MARKER = "WK68_RESET_D2="
@@ -142,7 +144,7 @@ def test_per_build_reset_preserves_wk67_digest():
 
     Tier-2 guardrail: the per-build reset (incl. the ``_AI_RNG`` reseed) is
     digest-preserving. The production reset mirrors the WK67 reference recipe
-    ``_AI_RNG.seed(SIM_SEED)``, so the keystone value ``b73961…`` is byte-identical.
+    ``_AI_RNG.seed(SIM_SEED)``, so the accepted keystone value is byte-identical.
     """
     d1, d2 = _two_build_digests_in_subprocess()
     assert d1 == _AI_DECISION_DIGEST, (

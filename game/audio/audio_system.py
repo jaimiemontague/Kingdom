@@ -13,10 +13,11 @@ and a 1-line delegating wrapper for every moved method so call sites are unchang
 """
 from __future__ import annotations
 
+import random
 from typing import Dict, List, Optional
 import pygame
 
-from game.audio.contract import AUDIO_EVENT_MAP, SOUND_COOLDOWNS_MS
+from game.audio.contract import AUDIO_EVENT_MAP, GENERIC_BOSS_EVENT_MAP, SOUND_COOLDOWNS_MS
 
 
 class AudioSystem:
@@ -34,12 +35,20 @@ class AudioSystem:
         self._ambient_channel: Optional[pygame.mixer.Channel] = None
         self._ambient_sound: Optional[pygame.mixer.Sound] = None
         self._ambient_base_volume: float = 0.4  # Base ambient volume (before master/music scaling)
+        self._ambient_cache: Dict[str, Optional[pygame.mixer.Sound]] = {}
+        self._ambient_track: Optional[str] = None
+        self._outdoor_ambient_state = None
+        self._in_interior = False
+        self._stingers = {}
+        self._ambient_duck_gain = 1.0
+        self._variation_rng = random.Random()  # Presentation-only, never consumes sim RNG.
+        self._enemy_sounds: Optional["EnemySoundManager"] = None
 
         # WK7/V1.3: Volume controls (UI-only, non-authoritative)
         # Range: 0.0 to 1.0 (0.0 = mute, 1.0 = full volume)
         # Default: 0.8 (80% per PM decision)
         self._master_volume: float = 0.8
-        self._music_volume: float = 0.0  # Ambient/music slider (multiplies master)
+        self._music_volume: float = 1.0  # 0.8 master * 0.4 bed = 0.32 effective.
         self._sfx_volume: float = 1.0    # SFX slider (multiplies master)
 
         # WK6 Mid-Sprint: Viewport and world context for visibility gating
@@ -56,7 +65,10 @@ class AudioSystem:
         # Initialize pygame.mixer safely
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=512)
+                pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+            pygame.mixer.set_num_channels(max(24, pygame.mixer.get_num_channels()))
+            # Sound.play() cannot steal ambient (0/1) or bounded stingers (2/3).
+            pygame.mixer.set_reserved(4)
         except Exception:
             # Mixer init failed; disable audio
             self.enabled = False
@@ -66,7 +78,6 @@ class AudioSystem:
         self._load_sfx()
 
         # WK61: Enemy-type-specific sound manager
-        self._enemy_sounds: Optional["EnemySoundManager"] = None
         try:
             from game.audio.enemy_sounds import EnemySoundManager
             self._enemy_sounds = EnemySoundManager(self)
@@ -194,49 +205,57 @@ class AudioSystem:
             return
 
         boss_type = str(event.get("boss_type", "") or "").lower().strip()
-        if event_type in {
-            "boss_encounter_started",
-            "boss_phase_changed",
-            "boss_ability_telegraphed",
-            "boss_ability_resolved",
-        } and boss_type != "dragon":
+        if event_type in GENERIC_BOSS_EVENT_MAP and boss_type != "dragon":
+            sound_key = GENERIC_BOSS_EVENT_MAP[event_type]
+        if event_type == "hero_attack" and event.get("crit", False):
+            sound_key = "critical_hit"  # Replace the ordinary hit; never double it.
+
+        # Preserve explored-ground audibility; the old 2D viewport gate is gone.
+        if not self._is_audible_world_event(event):
             return
 
-        # WK6 Mid-Sprint: Check visibility gating (viewport + fog-of-war)
-        if not self._is_audible_world_event(event):
-            return  # Event is off-screen or not visible - skip sound
+        # Actual deltas are authoritative; legacy hero fixtures without them
+        # retain their old cue. A cancelled enemy windup emits no landed event.
+        if event_type in {"enemy_attack_landed", "hero_attack"}:
+            if event.get("applied_damage", event.get("damage", 1)) <= 0:
+                return
+        if event_type == "hero_heal" and event.get("applied_heal", event.get("amount", 1)) <= 0:
+            return
+        if event_type == "enemy_attack_landed":
+            self._play_enemy_vocal(event, "attack")
+            if event.get("target_kind") != "hero":
+                return
 
         # Check cooldown
         cooldown_ms = SOUND_COOLDOWNS_MS.get(sound_key, 0)
-        last_play = self._cooldowns.get(sound_key, 0.0)
+        last_play = self._cooldowns.get(sound_key, float("-inf"))
         if (now_ms - last_play) < cooldown_ms:
             return  # Still on cooldown
 
-        # Play sound
-        self.play_sfx(sound_key, volume=1.0)
+        # Universal death owns its one vocal. Typed vocals replace the generic
+        # death cue when available; enemy_killed is a reward event and is silent.
+        if event_type != "enemy_died" or not self._play_enemy_vocal(event, "death"):
+            self.play_sfx(sound_key, volume=1.0)
         self._cooldowns[sound_key] = now_ms
 
-        # WK61: Dispatch enemy-type-specific sounds for combat events
-        if self._enemy_sounds is not None:
-            try:
-                ex = float(event.get("x", 0.0) or 0.0)
-                ey = float(event.get("y", 0.0) or 0.0)
-                cam_x = self._camera_x
-                cam_y = self._camera_y
-                if event_type == "hero_attack":
-                    enemy_type = event.get("target", "")
-                    if enemy_type:
-                        self._enemy_sounds.on_enemy_attack(
-                            enemy_type, ex, ey, cam_x, cam_y
-                        )
-                elif event_type == "enemy_killed":
-                    enemy_type = event.get("enemy", "")
-                    if enemy_type:
-                        self._enemy_sounds.on_enemy_death(
-                            enemy_type, ex, ey, cam_x, cam_y
-                        )
-            except Exception:
-                pass  # Never crash sim for audio
+    def _play_enemy_vocal(self, event: dict, action: str) -> bool:
+        if self._enemy_sounds is None:
+            return False
+        try:
+            callback = getattr(self._enemy_sounds, f"on_enemy_{action}")
+            return bool(callback(
+                event.get("enemy_type", ""),
+                float(event.get("from_x", event.get("x", 0.0)) or 0.0),
+                float(event.get("from_y", event.get("y", 0.0)) or 0.0),
+                self._camera_x, self._camera_y,
+            ))
+        except Exception:
+            return False
+
+    def update_presentation(self) -> None:
+        """Outer-frame hook: restore ducking through pause/speed zero/defeat."""
+        from game.audio import stingers
+        stingers.update(self)
 
     # --- Ambient playback (game/audio/ambient.py) -----------------------------
 

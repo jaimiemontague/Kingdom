@@ -9,133 +9,6 @@
     "Structure nests rounds inside sprints to keep history organized."
   ],
   "sprints": {
-    "wk133_quests_vertical_slice": {
-      "sprint_id": "wk133_quests_vertical_slice",
-      "round_id": "r1_kickoff",
-      "status": "done",
-      "task": "WK126-T9 (Wave 2): quest-create dialog (type -> target -> reward tier) opened from a selected Herald's Post + active-quest readout (quest_view_panel) + tests + headless screenshots.",
-      "what_i_changed": [
-        "game/ui/quest_create_panel.py (NEW): QuestCreatePanel centered modal modeled on BuildCatalogPanel (same panel_modal/button 9-slice chrome, header + X, click-outside cancels). Single-screen 3-step flow: (1) 4 quest-type pill buttons (raid_lair/slay_enemy_type/find_poi/explore_far); (2) target picker per type - raid: DISCOVERED lairs listed name+distance-in-tiles (is_lair, hp>0, center tile Visibility>=SEEN; missing fog reads as discovered so captures/tests never blank), slay: 5 huntable enemy types (goblin/wolf/skeleton/spider/bandit) + count stepper default QUEST_SLAY_DEFAULT_COUNT=5 clamp 1..25, find_poi: discovered non-depleted sim.pois (poi_def.display_name + distance), explore: 4 compass presets toward far map edges (8% margin tiles, charted/unexplored tag); (3) reward tiers Low/Med/High = QUEST_REWARD_LOW/MED/HIGH ($60/$140/$280) with cost shown, unaffordable tiers disabled + build-menu-style 'Need $X (have $Y)' feedback. Confirm calls THE Wave-1 engine action sim.create_quest(post.entity_id, type, target, reward, count) (escrow via economy.fund_quest; None -> feedback, modal stays open). Modal embeds the active-quest board (QuestViewPanel.render_active_quests). Sizes derived from surface (panel clamps to short windows); screen-space hit-rects; no RNG; sim mutation only via the explicit player Confirm.",
-        "game/ui/quest_view_panel.py: extended the wk14 ViewMode.QUEST placeholder with render_active_quests(surface, rect, game_state) -> list[str]: 'Active Quests' board, 2 lines per quest ('<Type> - <target>' / '$<reward> - Open|Accepted: <hero> (n/m)'), pixel-true truncation for narrow columns, '+N more' overflow line, 'No active quests.' empty state; returns rendered lines for headless assertions. quest_target_label() shared helper (slay '5x goblin', explore 'tile (x,y)', raid/poi display name). render() now shows the board in the old travelogue placeholder area and under the hero-None label.",
-        "game/ui/building_panel.py (the selection-wiring file): BuildingPanel owns self.quest_create_panel; herald_post card renders a 'Create Quest' button (royal-blue, hire-button pattern incl. G1 scroll-aware hit-rect + viewport gate; greyed no-hit-rect while under construction) with 'Fund a quest for heroes to take' sub-line; handle_click opens the modal with game_state (game_state['sim'] -> SimEngine); while the modal is open handle_click forwards EVERY click to it FIRST (before the panel bounds check) and always consumes - mouse.py reaches building_panel.handle_click for all clicks while a building is selected, so world clicks cannot leak through the modal (same semantics as the build catalog; click outside the modal cancels); update_hover forwards; deselect() closes a dangling modal; modal renders LAST in BuildingPanel.render (building_panel renders after HUD in render_coordinator -> modal on top, under pause menu).",
-        "game/input/keyboard.py: ESC closes the quest-create modal first (new top check in the esc branch, before chat/interior/pause-menu - modal gets ESC priority).",
-        "tools/screenshot_scenarios.py: NEW scenario wk133_quest_ui (registered in get_scenario): constructed herald_post + real GoblinCamp lair + hero, revealed world; 3 shots - selected-post card w/ Create Quest button, modal mid-flow (raid type + lair target + Med selected), modal w/ a funded slay quest on the Active Quests board (top-bar gold visibly debited 500->360)."
-      ],
-      "wiring_point": "game/ui/building_panel.py is the building-selection wiring file. Click routing relies on game/input/mouse.py's EXISTING building_panel.handle_click hook (no mouse.py edit): modal-first forwarding inside BuildingPanel.handle_click consumes all clicks while open. ESC needed the one allowed game/input/keyboard.py touch.",
-      "findings": [
-        "The wk14 ViewMode.QUEST right-column render path is DORMANT: MicroViewManager.render has no callers since the WK130 sidebar overhaul removed the right column (hud.py render sets _show_right_panel = False). The live, player-reachable surface for the active-quest board is therefore the quest-create modal (which embeds QuestViewPanel.render_active_quests); the QUEST-mode render was also extended so it is correct if ever re-wired.",
-        "Herald's Post placement factory (Agent 07) had already landed in the tree (BUILDING_DEFS herald_post, hotkey 9, visible in the build catalog capture); tests still construct the post directly via Building(gx,gy,'herald_post') per the kickoff note.",
-        "Known modal-chrome caveat (pre-existing semantics): HUD chrome rects (quit/command bar) are hit-tested before building_panel in mouse.py, so chrome clicks outside the centered modal still act - identical to the existing build-catalog modal. The tan squares visible in empty modal areas are the shared panel_modal.png 9-slice pattern (also present in ui_build_catalog captures), not a new artifact."
-      ],
-      "files_touched": [
-        "game/ui/quest_create_panel.py (new)",
-        "game/ui/quest_view_panel.py",
-        "game/ui/building_panel.py",
-        "game/input/keyboard.py",
-        "tools/screenshot_scenarios.py",
-        "tests/test_wk126_quest_create_panel.py (new)"
-      ],
-      "evidence": {
-        "tests": [
-          "python -m pytest tests/test_wk126_quest_create_panel.py -q -> 7 passed (open-on-selected-post; funded raid quest debits $140 + is_open + giver_id==post.entity_id; slay count stepper; over-budget blocked w/ 'Need $X (have $Y)' feedback + treasury untouched; real-keyboard ESC + Cancel + click-outside close clean + modal consumes stray clicks + deselect closes; quest_view_panel board lists open/accepted/(n/m) + empty state)",
-          "python -m pytest tests/test_wk126_quest_create_panel.py tests/test_wk130_sidebar_overhaul.py -q -> 22 passed",
-          "python -m pytest tests/test_wk62_hud_layout_ui_actions.py tests/test_wk100_hud_layout_orchestration.py tests/test_wk101_hud_hero_menu_layout.py tests/test_wk99_hud_left_layout.py tests/test_wk97_hud_panel_buttons.py tests/test_wk61_r10_sidebar_layout.py tests/test_wk61_r11_sidebar_main_solo_handle.py tests/test_wk68_building_buttons.py tests/test_wk68_hire_button.py -q -> 170 passed",
-          "python -m pytest tests/ -q -> see final report (full-suite sweep)"
-        ],
-        "capture": "python tools/capture_screenshots.py --scenario wk133_quest_ui --out docs/screenshots/wk133_quest_ui --size 1280x720 --ticks 0",
-        "screenshots": [
-          "docs/screenshots/wk133_quest_ui/wk133_herald_post_selected.png (herald card: title/HP/Create Quest/Demolish flush in the left column)",
-          "docs/screenshots/wk133_quest_ui/wk133_quest_create_panel.png (modal centered, no left-column clipping, selections gold-highlighted, Create Quest ($140) enabled)",
-          "docs/screenshots/wk133_quest_ui/wk133_quest_board_active.png (Active Quests: 'Slay Enemies - 5x goblin' / '$140 - Open'; gold 500->360 in top bar; disabled confirm restyled dark for contrast after first capture review)"
-        ]
-      },
-      "did_not_touch": "sim/, ai/, config.py, entities, graphics overlays (Agents 05/06/09 lanes), game/input/mouse.py, hud.py. DID NOT COMMIT, no git."
-    },
-    "wk135_inventory_ui": {
-      "sprint_id": "wk135_inventory_ui",
-      "round_id": "r1_kickoff",
-      "status": "done",
-      "task": "Sovereign feedback: WK131 items render only as text in the hero panel; no discoverable inventory UI. Built a real inventory window (equipment slot boxes + backpack grid + potions row, rarity-colored) opened via hero-panel Inventory button, watch-card Bag button, and hotkey I; documented before/after with the exact 1-hero/5-item repro scenario.",
-      "what_i_changed": [
-        "game/ui/inventory_panel.py (NEW): InventoryPanel centered modal modeled on quest_create_panel.py (the newer template: ModalPanel backdrop + 9-slice header chrome + close X + click-outside/ESC dismissal; chosen over build_catalog_panel which lacks the header/X pattern). Equipment section: 3 labeled 52px slot boxes (Weapon/Armor/Accessory) with item-initials marker, item name + key stats beside each ('Steel Sword / +10 ATK'), rarity-colored border+name (common gray-white / uncommon green / rare blue / legendary orange) resolved via game/content/items.py (ItemDef.rarity; legacy equip dicts via 'id' -> ITEMS, then find_by_name, fallback common). Empty slots dimmed ('Empty' box + 'None'). Backpack section: header 'Backpack n/cap' + exactly backpack_capacity slot boxes, filled = rarity border + name under the box, empty = dimmed em-dash boxes. Consumables row: drawn potion-flask marker + 'Potions n/max'. Footer hint: 'Heroes auto-equip upgrades and sell spare loot at shops.' + 'View only - heroes manage their own gear. I / ESC closes.' (indirect-control design: VIEW, not drag-drop). Panel 560x412, clamps to short windows (never hardcodes 1080p), on_resize clears the backdrop cache. Pure visual, no sim writes, no RNG.",
-        "game/ui/hero_panel.py: 'Inventory (I)' button (amber) directly below the Chat button - exact Chat pattern (raw rect + viewport-visibility flag + hover + screen-space hit rect); handle_click returns {'type':'open_inventory','hero':...}. Plus a right-aligned '(I) Inventory' affordance hint on the Gear section header line.",
-        "game/ui/hud.py: owns the panel (hud.inventory_panel), renders it last in HUD.render (topmost, with dead/deselected-hero auto-close guard), on_resize forwards, handle_click consumes ALL clicks while the modal is open (returns 'inventory_click'); watch-card Bag-button hit branch returns open_inventory for the pinned hero.",
-        "game/ui/hud_watch_card.py: small 'Bag' button next to the Chat button in the stats-row slack, drawn ONLY when it fits (cw=246: Chat ends ~x+195, Bag ~34px ends ~x+233 <= x+240) - card height + WATCH_CARD_* constants unchanged; _inventory_open_rect reset per frame in render_card_slot.",
-        "game/input/keyboard.py: ESC closes the inventory window first (before the quest modal); hotkey 'i' toggles it for the selected hero (guarded hasattr(hero,'backpack') so Guards/TaxCollector are no-ops). 'i' verified free: BUILD_HOTKEY_TO_TYPE = 1-9/t/u (WK114 deleted the old library 'I' hotkey).",
-        "game/input/mouse.py (small lane extension, reported): 2 routing branches - 'inventory_click' consumed (otherwise the click would fall through to world selection and clear the hero), and open_inventory dict -> c.hud.inventory_panel.open(hero). Mirrors the existing chat_band_open/start_conversation routing.",
-        "tools/screenshot_scenarios.py: scenario_wk135_inventory_ui - ONE warrior in an empty world (dynamic entities cleared in apply too, since capture ticks respawn enemies; show_perf off) with EXACTLY 5 items (equip steel_sword/chain_mail/hawk_signet via hero.equip + dagger/long_bow via add_to_backpack; potions=1 counter state for the consumables row). Shots: before hero panel + before pinned watch card, after inventory window at 1920x1080 AND 1024x576, hero panel with button, watch card with Bag. NOTE: 1024x576 shot kept LAST - capture_screenshots.py only reconfigures the surface when a shot size differs from the CLI size, so a non-CLI-size shot leaks its surface into later default-size shots (pre-existing runner quirk, worked around in-scenario).",
-        "tests/test_wk135_inventory_ui.py (NEW, 16 tests): rarity mapping (ItemDef + legacy dict id/name fallbacks), window renders 3 equip names+stats / Backpack 2/5 with 2 filled + 3 empty / Potions 1/5, empty hero (Empty x3, None x3, 0/5, 5 empty boxes), X/outside/ESC close, hotkey I toggle + free-of-build-hotkeys + no-hero no-op, hero-panel button hit (below Chat, Chat unchanged), HUD modal click consumption, watch-card Bag button render-in-card + WATCH_CARD_* constants pinned, bounds at 1024x576 and 1920x1080. pygame.font.Font is an immutable C type -> spy via _SpyFont wrapper on the panel's font attrs, not monkeypatching Font.render."
-      ],
-      "wiring_point": "HUD owns the modal (like building_panel owns quest_create_panel): hud.render tail renders it topmost; hud.handle_click top consumes while visible; mouse.py routes 'inventory_click'/open_inventory; keyboard.py ESC-first close + 'i' toggle.",
-      "findings": [
-        "Hotkey I is free (WK114 Round B removed the zombie building hotkeys G/E/V/Y/O/F/I/R); pinned by a test against BUILD_HOTKEY_TO_TYPE.",
-        "Watch-card decision: Bag button FITS in the existing stats-row slack next to Chat without growing the card - shipped (test asserts it stays inside the card rect and the WATCH_CARD_* constants are unchanged).",
-        "capture_screenshots.py size-switch quirk (compares shot size to CLI size, not current surface) documented in the scenario; the first re-capture run also OVERWROTE the original before PNGs - true before-state evidence preserved as wk135_BEFORE_hero_panel_crop.png / wk135_BEFORE_watch_card_crop.png (the wk135_before_*.png files regenerate with the new button present)."
-      ],
-      "files_touched": [
-        "game/ui/inventory_panel.py (new)",
-        "game/ui/hero_panel.py",
-        "game/ui/hud.py",
-        "game/ui/hud_watch_card.py",
-        "game/input/keyboard.py",
-        "game/input/mouse.py",
-        "tools/screenshot_scenarios.py",
-        "tests/test_wk135_inventory_ui.py (new)"
-      ],
-      "evidence": {
-        "capture_command": "python tools/capture_screenshots.py --scenario wk135_inventory_ui --out docs/screenshots/wk135_inventory --seed 3",
-        "screenshots": [
-          "docs/screenshots/wk135_inventory/wk135_BEFORE_hero_panel_crop.png",
-          "docs/screenshots/wk135_inventory/wk135_BEFORE_watch_card_crop.png",
-          "docs/screenshots/wk135_inventory/wk135_inventory_window_1920.png",
-          "docs/screenshots/wk135_inventory/wk135_inventory_window_1024.png",
-          "docs/screenshots/wk135_inventory/wk135_hero_panel_inventory_button_1920.png",
-          "docs/screenshots/wk135_inventory/wk135_watch_card_bag_button_1920.png"
-        ],
-        "gates": [
-          "python -m pytest tests/test_wk135_inventory_ui.py -q -> 16 passed",
-          "python -m pytest tests/test_wk135_inventory_ui.py tests/test_wk131_items_ui.py tests/test_wk130_sidebar_overhaul.py tests/test_wk126_quest_create_panel.py tests/test_wk62_hud_layout_ui_actions.py -q -> 68 passed",
-          "python -m pytest tests/ -q -> (full suite, see report)"
-        ],
-        "visual_verdict": "Window: equipment boxes aligned in 3 columns with rarity borders (Steel Sword/Chain Mail green-uncommon, Hawk Signet blue-rare), Backpack 2/5 with Dagger(white-common)/Long Bow(green) + 3 empty boxes, Potions 1/5 with red flask, footer hints readable; fits centered and unclipped at both 1024x576 and 1920x1080. Hero panel: Chat + Inventory (I) buttons stacked, flush left edges, '(I) Inventory' hint right-aligned on the Gear header. Watch card: Chat|Bag side-by-side inside the card, no growth."
-      },
-      "did_not_touch": [
-        "sim/",
-        "ai/",
-        "entities",
-        "game/graphics/",
-        "config.py",
-        "no commits, no git"
-      ]
-    },
-    "wk135_quickfix_stray_tan_squares": {
-      "sprint_id": "wk135_inventory_ui",
-      "round_id": "quickfix_stray_tan_squares",
-      "status": "done",
-      "task": "PM screenshot review: stray tan/beige placeholder squares floating inside BOTH the WK135 inventory window and the WK133 quest-create dialog. Find the shared source and remove the artifact; re-capture and verify.",
-      "root_cause": "NOT panel draw code and NOT a theme/helper rect fill. The shared modal texture assets/ui/kingdomsim_ui_cc0/panels/panel_modal.png (32x32) contains a 4x4 grid of single-pixel light-tan 'rivet/stud' decoration pixels (160,140,100) on the (130,108,78) interior fill. NineSlice.render (game/ui/widgets.py:299) scales the 16x16 center source region up to the full modal body (e.g. 544x604), so each 1px stud is stretched into a ~34px flat tan square - the 2x2 grid of center studs (src 12/18) became the floating squares; both modals use the same texture via ModalPanel(texture_path=panel_modal.png), which is why the artifact appeared identically in both. The studs were designed for pixel-crisp 32x32 use (asset README) and were never visible as intended under 9-slice center scaling.",
-      "fix": "Edited the texture at the true source: replaced all 16 stud pixels (160,140,100,255) in panel_modal.png with the interior fill color (130,108,78,255) via PIL. Zero code changes - game/ui/inventory_panel.py and game/ui/quest_create_panel.py draw no such squares (verified by full read); fixing the texture also cleans the other panel_modal consumers (build catalog, pause menu, building panel) consistently. panel_top.png/panel_bottom.png have the same studs (visible as small tan rects in the long-standing HUD top/bottom bars) but were left untouched - pre-existing approved chrome, outside this round's flagged scope.",
-      "files_touched": [
-        "assets/ui/kingdomsim_ui_cc0/panels/panel_modal.png (16 stud pixels -> interior fill color)",
-        "docs/screenshots/wk135_inventory/* (re-captured, crop_window.png regenerated)",
-        "docs/screenshots/wk133_quest_ui/* (re-captured)"
-      ],
-      "evidence": {
-        "captures": [
-          "python tools/capture_screenshots.py --scenario wk135_inventory_ui --out docs/screenshots/wk135_inventory --seed 3 (6 PNGs)",
-          "python tools/capture_screenshots.py --scenario wk133_quest_ui --out docs/screenshots/wk133_quest_ui --seed 3 (3 PNGs)"
-        ],
-        "screenshot_verdict": {
-          "wk135_inventory_window_1920.png": "PASS - modal body flat; no squares between equipment slots or on the consumables row (verified on a 640px crop; crop_window.png regenerated from this shot).",
-          "wk135_inventory_window_1024.png": "PASS - clean at 1024x576.",
-          "wk133_quest_create_panel.png": "PASS - target area and active-quests area clean (Raid Lair mid-flow).",
-          "wk133_quest_board_active.png": "PASS - active-quest board ('Slay Enemies - 5x goblin / $140 - Open') clean.",
-          "pixel_check": "exact-color scan: 0 stud-color pixels in any modal BODY; remaining (160,140,100) matches are confined to the header/button strips where button_normal.png legitimately uses that color as its top-light edge (intended button chrome)."
-        },
-        "gates": "python -m pytest tests/test_wk135_inventory_ui.py tests/test_wk126_quest_create_panel.py tests/test_wk131_items_ui.py -q -> 33 passed"
-      },
-      "did_not_touch": "game/ui code (no edits needed - artifact was texture-borne), panel_top/panel_bottom textures, sim/, tests. DID NOT COMMIT, no git."
-    },
     "wk138_adventure_ledger_foundation": {
       "sprint_meta": {
         "plan_ref": ".cursor/plans/wk138_adventure_ledger_foundation.plan.md",
@@ -550,6 +423,567 @@
           "follow_ups": [
             "Agent 12 should add a deterministic WK147 screenshot scenario that triggers invalid Go-To placement and captures the center-error overlay; ideally it can also capture the placed marker after Agent 09 styling lands.",
             "PM/QA should route the seven smoke failures to the owning agents before final sprint signoff."
+          ]
+        }
+      }
+    },
+    "evaluation_polish_20261024": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/evaluation_polish_20261024.plan.md",
+        "notes": "User-authorized current-build polish; Native Codex Agent08 lane."
+      },
+      "rounds": {
+        "r1_implementation": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r1_implementation",
+          "status": "validation_pending",
+          "prompt_text": "Implement EVAL-UI-05 chat click consumption and EVAL-UI-06 existing controls, hero intent/reason and quest readability. Preserve mechanics; no bounty placement changes. Native Codex owner workflow; full integrated gate delegated to Agent11.",
+          "files_touched": [
+            "game/ui/chat_panel.py",
+            "game/ui/command_bar.py",
+            "game/ui/hero_panel.py",
+            "game/ui/hud.py",
+            "game/ui/hud_layout.py",
+            "game/ui/hud_watch_card.py",
+            "game/ui/pause_menu.py",
+            "game/ui/quest_create_panel.py",
+            "game/ui/quest_view_panel.py",
+            "tests/test_evaluation_ui_polish.py",
+            "tests/test_wk131_items_ui.py"
+          ],
+          "what_i_changed": [
+            "ChatPanel returns chat_panel_click for input, transcript and padding; Agent03 separately integrated mouse consumption and regression tests. Header selection and End behavior preserved.",
+            "Controls/help/command bounty tooltip read live config costs. Camera key labels fit the existing two-column controls layout; new guidance exposes existing Inventory/Go-To shortcuts. Bounty hint moved above command row so it no longer paints over hero header.",
+            "Hero action and wrapped recorded decision appear above XP/equipment. Internal ID and career counters are debug-only; first-frame body clipping prevents overflow. Gear remains intact.",
+            "Create Quest uses adjacent readable Adventure Ledger column at supported sizes, with larger text, dark backdrop and wrapped objective plus separate participant/reward. Unselected target does not reserve six blank rows. Existing short-ledger fallback font raised from11 to16.",
+            "1024px command row now uses full bottom-row width because speed controls are above it; button hit geometry cache now includes origin. Existing actions preserved.",
+            "Short pinned watch cards reserve chat transcript/input before map/stat space, so pinned conversation remains usable at1024x576.",
+            "Added ten parameterized current-build UI regressions/captures; updated one empty-inventory assertion to remain valid after intent moved above gear without reducing its no-stray-item assertion."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_ui_polish.py tests/test_evaluation_chat_input.py tests/test_wk61_r9_hero_chat_readable_layout.py tests/test_wk138_quest_chain_ui.py tests/test_wk141_blackbanner_ui.py tests/test_wk142_rescue_ui.py tests/test_wk143_dragon_ui.py tests/test_hero_panel_profile_ui.py tests/test_wk103_hud_menu_scroll.py tests/test_wk131_items_ui.py tests/test_wk62_hud_layout_ui_actions.py tests/test_wk147_goto_ui.py tests/test_wk52_watch_card.py tests/test_wk98_hud_watch_geom.py tests/test_wk115_left_menu_polish.py tests/test_wk130_sidebar_overhaul.py -q --tb=short",
+              "exit_code": 0,
+              "result": "148 passed in 6.53s"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/capture_screenshots.py --scenario ui_panels --seed 3 --out docs/screenshots/evaluation_polish_agent08/ui_1920 --size 1920x1080 --ticks 120",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/evaluation_polish_agent08/quest_1920 --size 1920x1080 --ticks 120",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/capture_screenshots.py --scenario ui_panels --seed 3 --out docs/screenshots/evaluation_polish_agent08/ui_1024 --size 1024x576 --ticks 120",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/evaluation_polish_agent08/quest_1024 --size 1024x576 --ticks 120",
+              "exit_code": 0
+            },
+            {
+              "command": "git diff --check -- game/ui tests/test_evaluation_ui_polish.py tests/test_wk131_items_ui.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "targeted_tests": "148 passed; includes Agent03 input integration regression. Initial run caught empty-bag test positional assumption and two pinned fixture setup/compact-space problems; all corrected and rerun.",
+            "environment": "Process-local PYTHONPYCACHEPREFIX=local/evaluation_20261024/pycache, PYTHON_DOTENV_DISABLED=1, SDL_VIDEODRIVER=dummy, SDL_AUDIODRIVER=dummy. No credentials required.",
+            "screenshots_inspected": [
+              "docs/screenshots/evaluation_polish_agent08/fixtures/active_ledger_1024.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/active_ledger_1920.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/hero_intent_1024.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/hero_intent_1920.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/chat_pinned_1024.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/chat_unpinned_1024.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/controls_top_1920.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/controls_bottom_1024.png",
+              "docs/screenshots/evaluation_polish_agent08/ui_1920/ui_panels_hero.png",
+              "docs/screenshots/evaluation_polish_agent08/ui_1024/ui_panels_pinned_chat.png"
+            ],
+            "visual_verdict": "Clean focused captures show readable primary facts, nonoverlapping controls, bounded hero reason and visible compact chat input. Standard ui_panels deliberately enables perf overlay, which overlays lower rail; dedicated fixtures show uncluttered UI. Native3D validation remains PM-owned.",
+            "performance_guardrails": "No new simulation work, get_game_state calls, full-window uploads or entity-scaled per-frame loops. Ledger fonts created once; text uses existing TextLabel cache.",
+            "qa_smoke": "Pending integrated Agent11 python tools/qa_smoke.py --quick after all owner changes."
+          },
+          "discovered_tickets": [
+            {
+              "title": "Compact bottom commands overlap",
+              "repro": "Render1024x576 HUD: speed width reserved on a different row squeezes four labels into35px buttons.",
+              "expected": "All four labels and hotkeys fit and hit regions match.",
+              "actual": "Labels draw across adjacent buttons.",
+              "acceptance": "Each button at least110px at1024; screenshot labels readable; action tests unchanged.",
+              "resolution": "hud_layout uses remaining bottom width; evaluation regression and capture pass."
+            },
+            {
+              "title": "Compact pinned chat never allocates input",
+              "repro": "At1024x576 pin/select hero then open chat. Map-first card split spends available height before chat.",
+              "expected": "Visible transcript and text entry.",
+              "actual": "Chat gets zero height.",
+              "acceptance": "Pinned input rendered and click returns consume sentinel at both supported sizes.",
+              "resolution": "Reserve compact chat before map; targeted85-test watch-card pass and final148-test pass."
+            }
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Agent11: run integrated python tools/qa_smoke.py --quick; PM: verify actual Ursina via python main.py --provider mock and inspect live selection/chat/quest/controls.",
+            "PM: retain bounty semantics unless Jaimie approves fundamental placement-mode change; this patch only corrects guidance.",
+            "Agent03 input consumption landed and26 input tests passed separately; no outstanding integration dependency.",
+            "No assets/manifests changed; asset gate not triggered. No commit, push, release/version or SDK receipt."
+          ]
+        },
+        "r3_live_followup": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r3_live_followup",
+          "status": "validation_pending",
+          "prompt_text": "PM live3D screenshot showed Now: Idle conflicting with MOVING and goal:patrol. Make primary label truthful to current activity; keep recorded intent distinct. UI-only followup, no GUI launch; full gate rerun delegated to Agent11.",
+          "what_i_changed": [
+            "game/ui/hero_panel.py: prominent Activity derives from existing current_state; MOVING plus exact existing target label goal:patrol displays Patrolling. Other states render their literal readable labels. Existing intent is explicitly labeled Intent beneath the historical Last decision. Uses profile state/target when provided; live hero target uses existing compact_target_label contract. No invented plans or sim changes.",
+            "tests/test_evaluation_ui_polish.py: four regressions recreate MOVING/idle/goal:patrol at1920x1080 and1024x576, both with real profile snapshot and live-hero fallback; updated earlier UI expectations to distinguish activity/intent.",
+            "tests/test_hero_panel_profile_ui.py: state-precedence regression confirms stale patrol target cannot turn Fighting/Idle into Patrolling."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_ui_polish.py tests/test_hero_panel_profile_ui.py tests/test_wk61_r9_hero_chat_readable_layout.py tests/test_wk131_items_ui.py tests/test_wk115_left_menu_polish.py tests/test_wk130_sidebar_overhaul.py -q --tb=short",
+              "exit_code": 0,
+              "result": "50 passed in3.08s"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/capture_screenshots.py --scenario ui_panels --seed 3 --out docs/screenshots/evaluation_polish_agent08/activity_1920 --size 1920x1080 --ticks 120",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/capture_screenshots.py --scenario ui_panels --seed 3 --out docs/screenshots/evaluation_polish_agent08/activity_1024 --size 1024x576 --ticks 120",
+              "exit_code": 0
+            },
+            {
+              "command": "git diff --check -- game/ui/hero_panel.py tests/test_evaluation_ui_polish.py tests/test_hero_panel_profile_ui.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "repro": ".cursor/plans/evidence/evaluation_polish_20261024/live_chat_focus_kept_key_missing.png (PM live3D evidence)",
+            "inspected_pngs": [
+              "docs/screenshots/evaluation_polish_agent08/fixtures/hero_activity_patrol_1024.png",
+              "docs/screenshots/evaluation_polish_agent08/activity_1920/ui_panels_hero.png"
+            ],
+            "visual_verdict": "Activity: Patrolling prominent and Intent: Idle separately labeled; historical idle/moving decision stays accurately tagged Last decision; text fits rail at both supported sizes.",
+            "qa_gate": "Prior integrated2100+13 pass precedes this change; integrated rerun pending Agent11."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent11 rerun python tools/qa_smoke.py --quick after live followups. PM verify updated activity label in next python main.py --provider mock session. No GUI launched while PM holds live window."
+          ]
+        },
+        "r4_bounty_placement": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r4_bounty_placement",
+          "status": "validation_pending",
+          "prompt_text": "User explicitly approved EVAL-BOUNTY-10 placement mode. Add persistent authoritative-cost instructions, active bounty button, corrected help/controls. Agent03 owns pending state, actual input and spending; no sim/input/graphics edits in Agent08 lane.",
+          "files_touched": [
+            "game/ui/hud.py",
+            "game/ui/hud_left_layout.py",
+            "game/ui/command_bar.py",
+            "game/ui/pause_menu.py",
+            "tests/test_evaluation_ui_polish.py"
+          ],
+          "what_i_changed": [
+            "HUD reads confirmed placing_bounty(bool) and pending_bounty_reward(int|None) contract. While armed it displays Click map to place $N bounty | Esc cancels, cached by placement type/reward, independent of the90-second onboarding hint. Banner clears when mode ends and sits above speed controls outside selected-hero rail.",
+            "Bounty command has gold text/border and pressed texture while armed, even when mouse moves away. Tooltip reflects pending reward and states gold is spent only on placement, Escape cancels free, and Shift/Ctrl+B selects larger amounts.",
+            "Pause controls, F3 help and onboarding hint now describe choose-then-click-map flow rather than immediate cursor spending. Config low cost remains source of default pricing.",
+            "HUD stores screen-space _placing_banner_rect, classifies it as HUD chrome and returns placement_hint_click to avoid spending when the instruction itself is clicked. Agent03 confirmed consumption/action guard integration.",
+            "Added supported-size visual/regression coverage for persistent prompt, low/high reward refresh, active outline, cancel reset, instruction hit exclusion and controls wording. Prior actual activity/intent fix remains intact."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_ui_polish.py tests/test_wk147_goto_ui.py tests/test_wk62_hud_layout_ui_actions.py tests/test_hero_panel_profile_ui.py tests/test_wk99_hud_left_layout.py tests/test_wk100_hud_layout_orchestration.py tests/test_wk130_sidebar_overhaul.py -q --tb=short",
+              "exit_code": 0,
+              "result": "123 passed in4.59s; creates deterministic supported-size UI proof PNGs"
+            },
+            {
+              "command": "git diff --check -- game/ui/hud.py game/ui/hud_left_layout.py game/ui/command_bar.py game/ui/pause_menu.py tests/test_evaluation_ui_polish.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "environment": "Process-local cache redirect and PYTHON_DOTENV_DISABLED=1, SDL video/audio dummy. No native GUI launch while PM tests game.",
+            "inspected_pngs": [
+              "docs/screenshots/evaluation_polish_agent08/fixtures/bounty_armed_low_1024.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/bounty_armed_high_1920.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/controls_bottom_1024.png"
+            ],
+            "additional_generated_pngs": [
+              "docs/screenshots/evaluation_polish_agent08/fixtures/bounty_armed_low_1920.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/bounty_armed_high_1024.png"
+            ],
+            "visual_verdict": "Clear authoritative cost and Escape instruction; active gold Bounty outline visible away from mouse; banner does not overlap speed controls or hero rail at either size. Controls wrap without row/column collisions.",
+            "integration": "Agent03 owns pending state and consumes placement_hint_click; HUD predicate now includes current banner for renderer mapping and action-side UI exclusion.",
+            "performance": "Single cached banner regenerated only on placement/reward changes; existing text/texture cache paths preserved. No sim work, per-entity loops or full-window upload changes.",
+            "qa_gate": "Integrated python tools/qa_smoke.py --quick rerun delegated to Agent11 after all final source freezes."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM actual3D check: python main.py --provider mock; arm Bounty, confirm persistent cost instruction and active button, Escape cancelsfree, arm again and clickmap placesonce. Agent03 tests economy/position and modifier tiers.",
+            "Agent11 run final python tools/qa_smoke.py --quick after bounty/textinput ownersfreeze.",
+            "No assets/manifests changed; no version/commit/push or SDK receipt."
+          ]
+        },
+        "r5_chat_draft_visibility": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r5_chat_draft_visibility",
+          "status": "validation_pending",
+          "prompt_text": "Diagnose EVAL-INPUT-08 draft blank despite growing buffer and successful Enter. Minimal UI lane only; coordinate renderer owner, no native GUI launch while PM owns live testing.",
+          "files_touched": [
+            "tests/test_evaluation_chat_draft_ui.py"
+          ],
+          "what_i_changed": [
+            "Added six real HUD draft regressions: pinned/unpinned at 1920x1080, 1024x576 and the live 2048x1152 resolution. Exercise raw Unicode then generic key entry, pixel-visible H and Hh, backspace, retyping, Enter delivery and cleared draft, then response rendering.",
+            "Diagnosed the actual graphics root cause without speculative UI edits. CPU draft pixels are correct; _hud_quick_fingerprint slices a four-byte-item memoryview using byte offsets, sampling four-row blocks every 32 rows instead of one row every eight. Exact live resolution Hh edits are skipped.",
+            "Handed the confirmed source location, real HUD reproduction and byte-view cast recommendation to Agent09. UI production source remains unchanged; previous bounty and activity work preserved."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_evaluation_chat_draft_ui.py tests/test_evaluation_ui_polish.py tests/test_evaluation_chat_input.py -q --tb=short",
+              "exit_code": 0,
+              "result": "39 passed in 4.35s; generated draft and submitted transcript PNGs at all three sizes"
+            },
+            {
+              "command": "Headless diagnostic through actual game.graphics.ursina_app_ui_overlay._hud_quick_fingerprint with real HUD input surfaces",
+              "exit_code": 0,
+              "result": "CPU bytes changed for every case; actual fingerprint missed Hh at 2048x1152 both layouts, 1024x576 unpinned and 1920x1080 pinned. memoryview.itemsize == 4."
+            },
+            {
+              "command": "git diff --check -- tests/test_evaluation_chat_draft_ui.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "environment": "SDL dummy video/audio, process-local PYTHONPYCACHEPREFIX and PYTHON_DOTENV_DISABLED=1. No GUI launched.",
+            "inspected_pngs": [
+              "docs/screenshots/evaluation_polish_agent08/fixtures/chat_draft_unpinned_1024.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/chat_draft_pinned_1920.png",
+              "docs/screenshots/evaluation_polish_agent08/fixtures/chat_sent_unpinned_2048.png"
+            ],
+            "visual_verdict": "CPU captures visibly show Hh and cursor in both compact and full-size input layouts; submitted transcript shows Hh and Ready when you are response, with empty draft cursor.",
+            "integration": "Agent09 accepted ownership of the fingerprint byte-view fix and graphics regression; PM owns final native restart. Agent03 informed no additional input change is needed.",
+            "qa_gate": "Full python tools/qa_smoke.py --quick remains delegated to Agent11 after final graphics freeze.",
+            "fixture_limitations": "These PNGs are transparent SRCALPHA HUD-only overlays. PIL inspection confirmed the apparent solid hint strip is mostly RGBA(220,220,255,0), and the speed-label background RGBA(220,220,220,0): fully transparent RGB shown as solid by this preview. The test does not call the engine minimap compositor, and uses an object() profile stub, so blank minimap/default profile labels are fixture limitations. Native composite captures are authoritative for those areas."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent09 must validate typed draft surfaces now invalidate GPU upload and preserve unchanged-frame early return.",
+            "PM live check must confirm draft visible before Enter in unpinned and pinned chat after the renderer fix.",
+            "Agent11 reruns integrated full quick gate after final freeze. No assets/manifests, sim, input, or renderer files changed by Agent08 in this follow-up."
+          ]
+        },
+        "r6_inventory_gate_triage": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r6_inventory_gate_triage",
+          "status": "validation_pending",
+          "what_i_changed": [
+            "Read-only investigation; no production or test changes. Confirmed test_esc_closes_inventory_first supplies SimpleNamespace(commands=c) where keyboard handler now requires InputHandler.cancel_bounty_placement for Escape. Inventory close branch itself remains unchanged. Coordinated Agent11 ownership of fixture repair using the real InputHandler without weakening the existing close assertion."
+          ],
+          "commands_run": [
+            {
+              "command": "Read tests/test_wk135_inventory_ui.py and game/input/keyboard.py; inspect current hero-panel diff",
+              "exit_code": 0,
+              "result": "No concurrent pytest run during the active full gate."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "source_contract": "game/input/keyboard.py handle_keydown calls ih.cancel_bounty_placement before the existing inventory close-first branch; production InputHandler implements this method, bare test namespace does not.",
+            "coordination": "PM and Agent11 identified the same fixture-contract mismatch; Agent08 leaves fixture correction and focused verification to Agent11 after the current gate completes."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent11 confirm full traceback after current gate, update fixture using the real InputHandler, preserve inventory close assertion, run focused regression and complete another integrated gate."
+          ]
+        }
+      }
+    },
+    "wk152_entertainment_overhaul": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk152_entertainment_execution.plan.md"
+      },
+      "rounds": {
+        "r1_w0_owners": {
+          "sprint_id": "wk152_entertainment_overhaul",
+          "round_id": "r1_w0_owners",
+          "status": "validation_pending",
+          "task": "W0-D HUD: visible global lifecycle feedback, simulation-time wave warning, pause styling, readable controls/quest states, UI interaction sounds.",
+          "onboarding": [
+            "Read AGENTS.md and .cursor/rules; read PM prompt, execution plan, roadmap Round D, prior Agent08 log and relevant source/tests.",
+            "Local Codex owner fallback authorized by PM; not SDK-launched; no fabricated receipt. Source write gate released."
+          ],
+          "what_i_changed": [
+            "Added bounded global lifecycle consumers in game/ui/hud_notifications.py. All hero deaths/level-ups receive messages regardless of pin state; quest/chain/boss lifecycle uses cached names/context and prioritized banners. Failure text identifies quest, hero and reason. Global/pinned level-up notifications deduplicate.",
+            "game/ui/hud_messages.py coalesces same-hero same-enemy kills within two seconds, preserves crisis priority, caps messages, and suppresses redundant generic quest failure text when the contextual consumer is bound.",
+            "game/ui/hud_toasts.py uses simulation deadline_ms/state sim_now_ms for wave countdown/expiry, preserving pause and FAST behavior. Cached banners wrap and avoid help, quest tracker and boss panels; message/POI layers sit below them.",
+            "game/ui/speed_control.py accents the active speed button. Agent03 owns the coordinated PAUSED overlay condition; native evidence proves speed-bar pause with menu hidden.",
+            "game/ui/pin_alert_watcher.py and hud_panel_buttons.py replace unsupported emoji/arrow glyphs with readable wording. game/ui/hud.py, command_bar.py and pause_menu.py refresh build/Herald/Go-To/inventory/speed controls and hiring hints.",
+            "game/ui/quest_create_panel.py improves dark reward pill/disabled-text contrast and accurately reports offered chains awaiting a healthy hero. Updated the PM-approved no-hero WK126 fixture to OFFERED with waiting feedback, preserving modal/snapshot assertions; healthy ACTIVE behavior remains covered by Agent03 tests.",
+            "Added game/ui/ui_feedback.py and click/confirmation/error callsites in HUD, speed controls, pause menu and quest creation. Calls occur on actions, never render frames. Agent14 confirmed retained ui_click/ui_confirm contract and was notified about existing ui_error usage.",
+            "Minimal PM-approved cross-owner hook at game/engine.py:248 binds HUD event bus once in nonheadless setup before first flush. Real GameEngine regression covers this; Agent03 review requested.",
+            "Added tests/test_wk152_hud_feedback.py and scoped native capture fixture. Existing uncommitted UI polish, text input/upload and other agents source work preserved."
+          ],
+          "files_touched": [
+            "game/ui/ui_feedback.py",
+            "game/ui/hud_notifications.py",
+            "game/ui/hud_messages.py",
+            "game/ui/hud_toasts.py",
+            "game/ui/hud.py",
+            "game/ui/speed_control.py",
+            "game/ui/pin_alert_watcher.py",
+            "game/ui/hud_panel_buttons.py",
+            "game/ui/command_bar.py",
+            "game/ui/pause_menu.py",
+            "game/ui/quest_create_panel.py",
+            "game/ui/top_bar.py",
+            "game/engine.py (single coordinated HUD binding line)",
+            "tests/test_wk152_hud_feedback.py",
+            "tests/test_wk126_quest_create_panel.py (one approved stale fixture)",
+            ".cursor/plans/evidence/wk152_hud/capture_native.py",
+            "docs/screenshots/wk152_hud/**",
+            ".cursor/plans/agent_logs/agent_08_UX_UI_Director.json"
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_hud_feedback.py tests/test_wk94_hud_toasts.py tests/test_wk102_hud_messages.py tests/test_wk97_hud_panel_buttons.py tests/test_wk146_quest_chain_launcher.py tests/test_evaluation_ui_polish.py tests/test_wk126_quest_create_panel.py tests/test_wk52_event_plumbing.py -q --tb=short",
+              "exit_code": 0,
+              "result": "150 passed in 20.75s; process-local PYTHONPYCACHEPREFIX, PYTHON_DOTENV_DISABLED=1, dummy SDL video/audio."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q --tb=short",
+              "exit_code": 0,
+              "result": "10 passed in 8.23s; fixed digest constants unchanged."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/capture_screenshots.py --scenario quest_chain_launcher_ui --seed 3 --out docs/screenshots/wk152_hud/quest_1024 --size 1024x576 --ticks 120",
+              "exit_code": 0,
+              "result": "1 PNG, 0 fail; inspected."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk152_hud/capture_native.py",
+              "exit_code": null,
+              "result": "Completed and printed success manifest after fail-loud assertions. Final process exit receipt was consumed before context compaction; no numeric exit fabricated. Both screenshots present and all four bool checks true. Earlier fixture-only failures (constructor keyword, enum lookup, update argument) were corrected before final capture."
+            },
+            {
+              "command": "git diff --check -- game/ui game/engine.py tests/test_wk152_hud_feedback.py tests/test_wk126_quest_create_panel.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+              "exit_code": null,
+              "result": "Final integrated gate explicitly delegated to PM/Agent11 per execution contract to serialize shared outputs; pending."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+              "exit_code": 0,
+              "result": "Validated after writing this entry."
+            }
+          ],
+          "evidence": {
+            "focused_log": ".cursor/plans/evidence/wk152_hud_focused.log",
+            "digest_log": ".cursor/plans/evidence/wk152_hud_digest.log",
+            "standard_capture_log": ".cursor/plans/evidence/wk152_hud_quest_capture.log",
+            "native_capture_log": ".cursor/plans/evidence/wk152_hud_native.log",
+            "native_manifest": "docs/screenshots/wk152_hud/native/capture.json",
+            "screenshots_inspected": [
+              "docs/screenshots/wk152_hud/feedback_paused_1024.png",
+              "docs/screenshots/wk152_hud/help_1024.png",
+              "docs/screenshots/wk152_hud/help_1920.png",
+              "docs/screenshots/wk152_hud/quest_1024/quest_chain_launcher_ui.png",
+              "docs/screenshots/wk152_hud/native/speed_pause.png",
+              "docs/screenshots/wk152_hud/native/castle_defeat.png"
+            ],
+            "visual_verdict": "PASS after iteration. First 1024px help image exposed banner overlap; reserved help width and stacked messages below banner, then recaptured/inspected. Current 1024/1920px help/banner layout is readable. Quest reward/disabled contrast and glyph-safe feedback inspected. Actual Ursina native frames show PAUSED with speed-bar pause/menu hidden, frozen 10s warning, then one GAME OVER message and paused castle defeat.",
+            "native_checks": {
+              "speed_pause_menu_hidden": true,
+              "sim_clock_frozen": true,
+              "defeat_paused": true,
+              "single_defeat_message": true
+            },
+            "capture_distinction": "Offscreen pygame fixture images establish UI layout only. native/speed_pause.png and native/castle_defeat.png are actual Ursina world captures.",
+            "assets": "No asset/manifest edits in Agent08 scope; asset validation not applicable."
+          },
+          "blockers": [
+            "Final integrated qa_smoke --quick and remaining W0 integration evidence pending PM/Agent11 confirmation; no complete claim."
+          ],
+          "follow_ups": [
+            "Agent03 review minimal engine.py HUD binding callsite.",
+            "Agent14 retains ui_click/ui_confirm/ui_error mappings and owns audio audibility/asset gate.",
+            "PM/Agent11 send integrated gate result before Agent08 status moves from validation_pending. GPU lane released to PM/Agent12.",
+            "No git actions, version bumps or orchestrator completion receipts performed."
+          ]
+        },
+        "r3_notification_qa_fix": {
+          "sprint_id": "wk152_entertainment_overhaul",
+          "round_id": "r3_notification_qa_fix",
+          "status": "validation_pending",
+          "task": "Prevent unseen critical quest failure banners from expiring behind paused or slow simulation-time wave warnings.",
+          "what_i_changed": [
+            "game/ui/hud_notifications.py: retained unseen priority 3 lifecycle notices regardless of wall-clock queue age. Ordinary notices retain the existing 20-second stale limit. Displayed notices still expire normally after their full 5500ms lifetime, which begins only when shown. Existing priority order and four-entry queue limit unchanged.",
+            "tests/test_wk152_hud_feedback.py: added four regressions covering quest/chain failure during paused and 0.25x wave warnings. They render the warning after 30 wall seconds, advance simulation past the warning, assert exact contextual rendered text and no generic duplicate, verify a second displayed frame, then verify normal expiry.",
+            "Generated and inspected two 1024px offscreen HUD fixture images confirming a single legible failure banner after pause/slow warning. No world-render changes; no native capture required for this timing-only correction."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_hud_feedback.py -k unseen_quest_failure -q --tb=short (before production fix)",
+              "exit_code": 1,
+              "result": "Expected reproduction: 4 failed, 13 deselected in 0.83s. All four lacked the contextual rendered failure."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_hud_feedback.py -k unseen_quest_failure -q --tb=short (after production fix)",
+              "exit_code": 0,
+              "result": "4 passed, 13 deselected in 0.71s."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_hud_feedback.py -k \"not engine and not feedback_layout_capture\" -q --tb=short",
+              "exit_code": 0,
+              "result": "14 passed, 3 deselected in 1.70s. Includes notifications, binding/rebinding, pin dedupe, bounded priority/coalescing, wave timing, and action sounds. Tiny isolated suite only while PM native stress owns CPU/GPU lane."
+            },
+            {
+              "command": "git diff --check -- game/ui/hud_notifications.py tests/test_wk152_hud_feedback.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+              "exit_code": null,
+              "result": "Final integrated gate explicitly delegated to PM/Agent11; no competing full run."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "before_log": ".cursor/plans/evidence/wk152_hud_r3_before.log",
+            "after_log": ".cursor/plans/evidence/wk152_hud_r3_after.log",
+            "focused_log": ".cursor/plans/evidence/wk152_hud_r3_regressions.log",
+            "screenshots_inspected": [
+              "docs/screenshots/wk152_hud/failure_after_pause_1024.png",
+              "docs/screenshots/wk152_hud/failure_after_slow_1024.png"
+            ],
+            "visual_verdict": "PASS. Both images display exactly one contextual failure naming Find a Landmark, Cora, and the destroyed Herald's Post. Banner is readable and within viewport; generic failure line absent.",
+            "coordination": "QA11 confirmed exact pause/slow repro and priority3 retention approach. PM heavy-test/GPU hold honored; only tiny isolated offscreen regressions run."
+          },
+          "blockers": [
+            "Integrated qa_smoke confirmation pending PM/Agent11."
+          ],
+          "follow_ups": [
+            "Source frozen for integrated QA. No other owner source edits, assets, version changes, git actions or SDK receipt."
+          ]
+        }
+      }
+    },
+    "wk153_combat_reads": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk153_combat_reads_execution.plan.md"
+      },
+      "rounds": {
+        "r1_w1_owners": {
+          "sprint_id": "wk153_combat_reads",
+          "round_id": "r1_w1_owners",
+          "status": "validation_pending",
+          "task": "Add the player-facing damage-number toggle to the existing Graphics settings flow.",
+          "onboarding": [
+            "Read current WK153 execution plan, PM hub assignment, own log and existing settings conventions before editing.",
+            "Local Codex fallback; no SDK receipt. Full final quick QA delegated to PM/Agent11."
+          ],
+          "what_i_changed": [
+            "game/ui/pause_menu.py: existing Graphics page now has Damage numbers: On/Off button with damage/healing/gold hint. Reads engine preference each render, uses existing button and click-sound conventions, retains session choice through reopen/resize, leaves display-mode controls unchanged.",
+            "game/engine.py: PM explicitly authorized minimal cross-owner presentation seam. Initial-only KINGDOM_COMBAT_NUMBERS default, session combat_numbers_enabled bool, set_combat_numbers_enabled(bool), bind_combat_numbers_callback(callback) applying current preference immediately. No sim or snapshot changes. Agent03 owner review requested.",
+            "Agent09 separately owns UrsinaApp registration and both renderer creation/prewarm hooks to _combat_vfx.set_options(numbers=bool); no graphics source edited by Agent08.",
+            "tests/test_wk153_damage_number_setting.py: eight regressions/captures covering both startup states, click sound, menu reopen/resize, display-mode separation, actual menu->GameEngine->InstancedVFXRenderer callback, live number clearing, disabled event watermark and HP baseline, no old-event/DTO backlog on re-enable, future hit resumption, other effects preserved.",
+            "Scoped native settings harness prepared at .cursor/plans/evidence/wk153_hud/capture_native.py for both native paths; uses synthetic frozen presentation events to isolate setting behavior, never balance evidence."
+          ],
+          "files_touched": [
+            "game/ui/pause_menu.py",
+            "game/engine.py (PM-authorized minimal preference/callback seam)",
+            "tests/test_wk153_damage_number_setting.py",
+            ".cursor/plans/evidence/wk153_hud/capture_native.py",
+            "docs/screenshots/wk153_hud/settings/**",
+            ".cursor/plans/agent_logs/agent_08_UX_UI_Director.json"
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk153_damage_number_setting.py -q --tb=short",
+              "exit_code": 0,
+              "result": "8 passed in 1.66s; .cursor/plans/evidence/wk153_hud/focused.log"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk153_damage_number_setting.py tests/test_wk153_engine.py tests/test_wk153_combat_feedback.py tests/test_wk152_hud_feedback.py tests/test_evaluation_ui_polish.py tests/test_wk67_ai_boundary.py -q --tb=short",
+              "exit_code": 0,
+              "result": "94 passed in 15.56s. Process-local PYTHON_DOTENV_DISABLED=1, PYTHONPYCACHEPREFIX=LOCALAPPDATA/Kingdom/pycache, dummy SDL video/audio."
+            },
+            {
+              "command": "git diff --check -- game/ui/pause_menu.py game/engine.py tests/test_wk153_damage_number_setting.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m py_compile .cursor/plans/evidence/wk153_hud/capture_native.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick",
+              "exit_code": null,
+              "result": "Integrated final gate delegated to PM/Agent11; no competing full gate."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_08_UX_UI_Director.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "focused_log": ".cursor/plans/evidence/wk153_hud/focused.log",
+            "combined_log": ".cursor/plans/evidence/wk153_hud/combined.log",
+            "screenshots_inspected": [
+              "docs/screenshots/wk153_hud/settings/numbers_on_1024.png",
+              "docs/screenshots/wk153_hud/settings/numbers_off_1920.png"
+            ],
+            "ui_verdict": "PASS: On/Off text legible, button and hint within modal, distinct from existing display options at 1024x576 and 1920x1080.",
+            "native_verdict": "Pending coordinated GPU lane; no native claim yet.",
+            "engine_review_anchors": "game/engine.py:115-119 and :653-663",
+            "assets": "No asset/manifest edits.",
+            "native_handoff": {
+              "commands": [
+                ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_hud/capture_native.py --renderer instanced --out docs/screenshots/wk153_hud/native_instanced",
+                ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_hud/capture_native.py --renderer legacy --out docs/screenshots/wk153_hud/native_legacy"
+              ],
+              "process_environment": "PYTHON_DOTENV_DISABLED=1; PYTHONPYCACHEPREFIX=Join-Path $env:LOCALAPPDATA 'Kingdom\\pycache'; do not set SDL_VIDEODRIVER=dummy for native runs.",
+              "expected": "Each run exits0 with six PNGs and capture.json. Shots: world_on, settings_on, settings_off, world_off, reenabled_no_backlog, reenabled_future_hit. Four required true checks: off_clears_existing_numbers, off_consumes_events_and_hp_baseline, on_overrides_environment_without_backlog, future_numbers_resume_other_effects_remain. Initial numbers>0; off and reenabled-no-backlog numbers0; future exactly one amount9; ghost remains throughout. Existing native callback is used, never direct production consumer toggle in fixture.",
+              "owner": "PM requested slot yield; root will run both paths after09 GPU release, or reactivate08 for fixture fixes."
+            }
+          },
+          "blockers": [
+            "Native proof delegated to root pending Agent09 GPU-lane release.",
+            "Integrated final QA and Agent03 engine seam review pending."
+          ],
+          "follow_ups": [
+            "Root run/inspect both prepared native commands above once09 releases GPU; reactivate08 if fixture needs repair.",
+            "Agent03 review engine preference/callback seam before completion.",
+            "No persistent settings framework added: session lifetime matches current display/audio conventions.",
+            "No git/version/provider operations or SDK receipt."
           ]
         }
       }

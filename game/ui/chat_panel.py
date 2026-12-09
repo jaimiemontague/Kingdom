@@ -560,7 +560,9 @@ class ChatPanel:
             return {"type": "select_hero", "hero": self.hero_target}
         if self._end_button_rect and self._end_button_rect.collidepoint(mouse_pos):
             return "end_conversation"
-        return None
+        # Input, transcript, and padding belong to this panel too. Letting a
+        # blank panel click fall through selects the world behind the chat.
+        return "chat_panel_click"
 
     def handle_keydown(self, event: pygame.event.Event) -> str | None:
         if not self.is_active():

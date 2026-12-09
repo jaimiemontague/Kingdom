@@ -43,6 +43,15 @@ For each pack:
   - `assets/sprites/enemies/<goblin|wolf|skeleton>/{idle,walk,attack,hurt,dead}/frame_###.png`
   - `assets/sprites/buildings/<building_type>/{built,construction,damaged}/frame_###.png`
 
+### Pack: Kingdom original CC0 placeholder sprites (spider)
+- **Author / publisher**: Kingdom Sim project
+- **License**: CC0, as declared by the original generator
+- **Source**: `tools/generate_cc0_placeholders.py::_enemy_frames`
+- **Modifications**: W1 regenerated only four spider hurt frames and one dead frame to preserve the original transparent silhouette during tinting. Existing RGB pixels, opaque artwork and death-line detail are unchanged.
+- **Used for**: spider enemy hurt/death feedback
+- **File locations**:
+  - `assets/sprites/enemies/spider/{hurt,dead}/frame_###.png`
+
 ---
 
 ## Steam patch notes “Credits / Attribution” bullets (copy/paste)
@@ -144,7 +153,8 @@ Use this exact bullet structure (one bullet per pack):
 - **Used for**: hero and enemy unit sprites
 - **File locations**:
   - `assets/sprites/vendor/tiny_rpg_pack_v1_03/`
-  - `assets/sprites/heroes/<warrior|ranger|rogue|wizard|cleric>/{idle,walk,attack,hurt,inside}/frame_###.png`
+  - `assets/sprites/heroes/<warrior|ranger|rogue|wizard|cleric>/{idle,walk,attack,hurt,inside,dead}/frame_###.png`
+  - W1 death clips: Knight, Archer (ranger/rogue), Wizard and Priest death strips; exported with the existing native48px canvas and rogue recolor, preserving all existing actions.
   - `assets/sprites/enemies/<bandit|goblin|skeleton|skeleton_archer>/{idle,walk,attack,hurt,dead}/frame_###.png`
 
 ---
@@ -223,7 +233,9 @@ Use this exact bullet structure (one bullet per pack):
   - `assets/audio/sfx/dragon_phase.ogg` (WK143: from `gong_02.ogg`)
   - `assets/audio/sfx/dragon_fire_telegraph.ogg` (WK143: from `machine_03.ogg`)
   - `assets/audio/sfx/dragon_fire_impact.ogg` (WK143: from `explosion.ogg`)
-  - `assets/audio/sfx/purchase.ogg`
+  - `assets/audio/sfx/purchase.ogg` (WK152: from `key_open_02.ogg`, trimmed to 0.33s, faded and gain-scaled; distinct from lair celebration)
+  - `assets/audio/sfx/poi_discovered.ogg` (WK152: from `bell_03.ogg`, trimmed to 1.2s, faded and gain-scaled)
+  - `assets/audio/sfx/building_under_attack_rumble.ogg` (WK152: from `slam_03.ogg`, trimmed to 0.55s, low-pass filtered, faded and gain-scaled)
   - `assets/audio/sfx/goblin_attack.ogg` (WK61: from hit_03.ogg)
   - `assets/audio/sfx/goblin_death.ogg` (WK61: from other_01.ogg)
   - `assets/audio/sfx/goblin_ambient.ogg` (WK61: from noise_02.ogg)
@@ -240,15 +252,22 @@ Use this exact bullet structure (one bullet per pack):
   - `assets/audio/sfx/bandit_death.ogg` (WK61: from other_03.ogg)
   - `assets/audio/sfx/bandit_ambient.ogg` (WK61: from other_04.ogg)
 
+### Pack: Kingdom Sim WK153 original combat cues
+- **Author / publisher**: Original procedural audio authored for Kingdom Sim by the Codex Agent14 session, 2026-10-31.
+- **License**: CC0 1.0 Universal (see `assets/audio/third_party/kingdom_wk153/LICENSE_CC0-1.0.txt`).
+- **Source**: Complete retained synthesis recipe `assets/audio/third_party/kingdom_wk153/generate.py`; no third-party samples, recordings, melodies or soundfonts.
+- **Modifications**: Original harmonic horns, bell envelopes and deterministic local-noise transients, normalized to 0.65 PCM peak, encoded from signed 16-bit 44.1kHz stereo PCM as Vorbis quality 4. The game ships only the OGG playback path; ffmpeg is an authoring tool, not a new runtime dependency.
+- **Used for / file locations**: `assets/audio/sfx/wave_horn.ogg`, `wave_cleared.ogg`, `boss_defeated.ogg`, `castle_destroyed.ogg`, `hero_heal.ogg`, `hero_hit.ogg`, `critical_hit.ogg`, `boss_intro.ogg`, `boss_phase.ogg`, `boss_telegraph.ogg`, `boss_impact.ogg` (all in the same SFX directory).
+
 ### Pack: Freesound.org CC0 Ambient Loops
 - **Author / publisher**: neartheatmoshphere (Freesound.org user)
 - **License**: CC0 1.0 Universal
 - **Source**: `https://freesound.org/people/neartheatmoshphere/sounds/676787/` ("Blinking Forest Acoustic")
 - **Retrieved**: 2026-01-27
-- **Modifications**: Renamed to `ambient_loop.wav`; normalized volume (0.4 baseline)
+- **Modifications**: WK152 runtime copy re-encoded as stereo 44.1kHz Vorbis OGG (quality 4), with 16-bit PCM input conversion; source recording retained under `.cursor/human_provided/game_ambient_loop/`. SDL mixes to signed 16-bit PCM. Track duration preserved (69.818s); per-track gain remains 0.4.
 - **Used for**: Background ambient atmosphere (single neutral loop for Build A)
 - **File locations**:
-  - `assets/audio/ambient/ambient_loop.wav`
+  - `assets/audio/ambient/ambient_loop.ogg`
 
 ### Pack: Legacy Vania NPC v7 (Itch.io — purchased license)
 - **Author / publisher**: Adrien Combecau (DidiGameboy) — `https://didigameboy.itch.io`
@@ -265,5 +284,5 @@ Use this exact bullet structure (one bullet per pack):
 
 ### wk14: Interior ambient and building-under-attack (optional)
 
-Interior ambient loops (per building type) and the building-under-attack rumble SFX are **optional**. When CC0 assets are added, they will be listed here with pack, license, and file locations. Until then, the game runs without these files (fail silently). Required filenames: see `game/audio/EVENT_CONTRACT.md` (Interior ambient + Interior building-under-attack sections).
+Per-building interior loops remain optional; entering an interior pauses the cached outdoor channel and exiting resumes it. WK152 supplies the building-under-attack rumble from the existing OpenGameArt CC0 pack (see mapping above). Required filenames and gain/cooldown behavior are in `game/audio/EVENT_CONTRACT.md`.
 

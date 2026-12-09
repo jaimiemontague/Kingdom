@@ -236,8 +236,13 @@ class Building:
         Increases HP by (percent_per_sec * max_hp) per second until full.
         Returns True if building is now fully repaired/constructed.
         """
+        # Import after entity registry initialization (systems also imports lairs).
+        from game.systems.pathfinding import invalidate_blocked_cache
+
         if self.hp >= self.max_hp:
             self.hp = self.max_hp
+            if not self.is_constructed:
+                invalidate_blocked_cache()
             self.is_constructed = True
             return True
 
@@ -250,6 +255,8 @@ class Building:
 
         if self.hp >= self.max_hp:
             self.hp = self.max_hp
+            if not self.is_constructed:
+                invalidate_blocked_cache()
             self.is_constructed = True
             return True
 

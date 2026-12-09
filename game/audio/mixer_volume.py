@@ -21,8 +21,9 @@ def _apply_ambient_volume(audio: "AudioSystem"):
     if audio._ambient_sound is None or audio._ambient_channel is None:
         return
     try:
-        final_volume = audio._ambient_base_volume * audio._master_volume * audio._music_volume
-        audio._ambient_sound.set_volume(max(0.0, min(1.0, final_volume)))
+        final_volume = (audio._ambient_base_volume * audio._master_volume
+                        * audio._music_volume * audio._ambient_duck_gain)
+        audio._ambient_channel.set_volume(max(0.0, min(1.0, final_volume)))
     except Exception:
         # Failed to update; no-op (audio should never crash sim)
         pass
@@ -44,6 +45,7 @@ def set_master_volume(audio: "AudioSystem", volume_0_to_1: float):
 
     # Update ambient volume if playing
     _apply_ambient_volume(audio)
+    audio.update_presentation()
 
 
 def get_master_volume(audio: "AudioSystem") -> float:
@@ -85,6 +87,7 @@ def set_sfx_volume(audio: "AudioSystem", volume_0_to_1: float):
                        UI should convert 0-100% slider to 0.0-1.0 range
     """
     audio._sfx_volume = max(0.0, min(1.0, float(volume_0_to_1)))
+    audio.update_presentation()
 
 
 def get_sfx_volume(audio: "AudioSystem") -> float:

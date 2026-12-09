@@ -139,6 +139,9 @@ def _apply_camera(
     cam_z = focus_z - math.cos(yaw) * horizontal
     camera.position = Vec3(cam_x, focus_y + height, cam_z)
     camera.look_at(Vec3(focus_x, focus_y, focus_z))
+    # The audit disables EditorCamera.update, which normally enforces this policy.
+    # look_at alone carries prior roll into later poses and can invert billboards.
+    camera.world_rotation_z = 0
     return {
         "focus_sim_x": round(sim_x, 3),
         "focus_sim_y": round(sim_y, 3),
@@ -382,7 +385,8 @@ def _install_audit_ground_pruning() -> None:
                 world_w=world_width,
                 world_h=world_height,
                 world_origin_x=0.0,
-                world_origin_z=-world_height,
+                world_origin_z=0.0,
+                rows_toward_negative_z=True,
             )
         owner._build_terrain_ground_mesh(
             root, world, width, height, tile_size, world_width, world_height, has_heightmap

@@ -40,6 +40,12 @@ def _run_determinism_guard(*, title: str) -> int:
 
 def _run_profile(args_list: list[str], *, title: str) -> int:
     env = os.environ.copy()
+    seed_parser = argparse.ArgumentParser(add_help=False)
+    seed_parser.add_argument("--seed", type=int, default=3)
+    seed_args, _ = seed_parser.parse_known_args(args_list)
+    # Config and module-level RNG streams bind at import, before observe.main().
+    env["DETERMINISTIC_SIM"] = "1"
+    env["SIM_SEED"] = str(seed_args.seed)
     # Extra safety for headless environments (Windows + CI runners).
     env.setdefault("SDL_VIDEODRIVER", "dummy")
     env.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -53,7 +59,7 @@ def _run_profile(args_list: list[str], *, title: str) -> int:
 
 
 def _run_pytest(*, title: str) -> int:
-    cmd = [sys.executable, "-m", "pytest", str(TESTS_DIR)]
+    cmd = [sys.executable, "-m", "pytest", str(TESTS_DIR), "-rs"]
     print(f"\n[qa_smoke] === {title} ===")
     print("[qa_smoke] cmd:", " ".join(cmd))
     completed = subprocess.run(cmd, cwd=str(PROJECT_ROOT))

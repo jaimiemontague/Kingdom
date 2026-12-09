@@ -147,10 +147,9 @@ def _build_terrain_ground_mesh(
 
     for gz in range(gh):
         for gx in range(gw):
-            # World position: X = gx * dx_world, Z = -(gh-1-gz) * dz_world
-            # Grid row 0 is sim-row 0 (top of map) which is the most-negative Z
+            # Authored row gz is sim Y, whose world Z is negative (B17).
             wx = gx * dx_world
-            wz = -(gh - 1 - gz) * dz_world
+            wz = -gz * dz_world
             wy = hmap[gz][gx]
             verts.append((wx, wy, wz))
 
@@ -179,10 +178,10 @@ def _build_terrain_ground_mesh(
             sx = (gx1 - gx0) * dx_world
             sz = (gz1 - gz0) * dz_world
             # Normal = cross(tangent_x, tangent_z)
-            # tangent_x = (sx, hR-hL, 0), tangent_z = (0, hU-hD, sz)
+            # Row tangent points toward negative Z: (0, hU-hD, -sz).
             nx = -(hR - hL) * sz
             ny = sx * sz
-            nz = -(hU - hD) * sx
+            nz = (hU - hD) * sx
             ln = _math.sqrt(nx * nx + ny * ny + nz * nz)
             if ln > 1e-8:
                 nx /= ln
@@ -201,9 +200,9 @@ def _build_terrain_ground_mesh(
             i01 = (gz + 1) * gw + gx
             i11 = (gz + 1) * gw + gx + 1
             # Triangle 1
-            triangles.extend([i00, i01, i10])
+            triangles.extend([i00, i10, i01])
             # Triangle 2
-            triangles.extend([i10, i01, i11])
+            triangles.extend([i10, i11, i01])
 
     terrain_mesh = Mesh(
         vertices=verts,
@@ -226,11 +225,13 @@ def _build_terrain_ground_mesh(
 
     # WK53 R3: Set fog UV transform so the shader can derive fog-of-war UVs from
     # the tiled grass UVs. fog_uv = grass_uv * fog_uv_scale + fog_uv_offset maps
-    # tiled UVs back to [0,1] across the full map extent, with N/S flip.
+    # tiled UVs back to [0,1] across the full map extent. write_fog_rgba
+    # reverses rows and Ursina's PIL upload flips them again: native texture
+    # row zero is authored north, just like this mesh's row-zero UV.
     fog_uv_sx = tiles_per_repeat / float(tw) if tw > 0 else 1.0
-    fog_uv_sy = -tiles_per_repeat / float(th) if th > 0 else -1.0
+    fog_uv_sy = tiles_per_repeat / float(th) if th > 0 else 1.0
     ground_ent.set_shader_input("fog_uv_scale", Vec2(fog_uv_sx, fog_uv_sy))
-    ground_ent.set_shader_input("fog_uv_offset", Vec2(0.0, 1.0))
+    ground_ent.set_shader_input("fog_uv_offset", Vec2(0.0, 0.0))
 
     # Store reference so ensure_fog_overlay can upload the fog texture to this entity.
     owner._r._terrain_ground_entity = ground_ent

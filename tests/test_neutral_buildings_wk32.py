@@ -43,6 +43,10 @@ def test_neutral_autospawn_pairwise_min_chebyshev_ge2_vs_castle_and_each_other()
     """WK32 revised 2026-04-18: long-run NeutralBuildingSystem spawns respect >=1-tile gap."""
     set_sim_seed(12345)
     world = MagicMock()
+    # Numeric map bounds are required by the real builder placement contract.
+    world.width = 250
+    world.height = 250
+    world.is_walkable = lambda gx, gy: True  # noqa: ARG005 — open meadow
     world.is_buildable = lambda gx, gy, w, h: True  # noqa: ARG005 — open meadow
 
     nbs = NeutralBuildingSystem(world)

@@ -130,7 +130,7 @@ def test_skeleton_archer_kites_away_when_too_close(monkeypatch) -> None:
     archer.attack_cooldown = 500  # avoid immediate attack branch
     start_x = archer.x
 
-    archer.update(dt=0.1, heroes=[], peasants=[], buildings=[], guards=[], world=None)
+    archer.update(dt=0.1, heroes=[target], peasants=[], buildings=[], guards=[], world=None)
 
     assert archer.state == EnemyState.MOVING
     assert archer._kite_attempts == 1

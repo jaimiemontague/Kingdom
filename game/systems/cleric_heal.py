@@ -31,6 +31,7 @@ from config import (
 from game.events import GameEventType
 from game.sim.timebase import now_ms as sim_now_ms
 from game.systems.protocol import GameSystem, SystemContext
+from game.entities.combat_feedback import combat_id
 
 
 class ClericHealSystem(GameSystem):
@@ -68,6 +69,8 @@ class ClericHealSystem(GameSystem):
                     continue
                 if not getattr(ally, "is_alive", False):
                     continue
+                if int(getattr(ally, "layer", 0)) != int(getattr(cleric, "layer", 0)):
+                    continue
                 if float(getattr(ally, "health_percent", 1.0)) >= float(CLERIC_HEAL_MIN_TARGET_PCT):
                     continue
                 dist = cleric.distance_to(ally.x, ally.y)
@@ -82,11 +85,20 @@ class ClericHealSystem(GameSystem):
             if best is None:
                 continue
 
+            hp_before = int(best.hp)
             best.heal(int(CLERIC_HEAL_AMOUNT))
+            applied_heal = max(0, int(best.hp) - hp_before)
+            cleric._heal_seq = int(getattr(cleric, "_heal_seq", 0)) + 1
             cleric._heal_cooldown_until_ms = now + int(CLERIC_HEAL_COOLDOWN_MS)
             emit_event(
                 {
                     "type": GameEventType.HERO_HEAL.value,
+                    "time_ms": now,
+                    "healer_id": combat_id(cleric),
+                    "target_id": combat_id(best),
+                    "attack_seq": cleric._heal_seq,
+                    "applied_heal": applied_heal,
+                    "layer": int(getattr(best, "layer", 0)),
                     "x": best.x,
                     "y": best.y,
                     "from_x": cleric.x,

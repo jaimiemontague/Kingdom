@@ -235,11 +235,12 @@ def test_close_button_and_outside_click_close(pygame_headless):
 def test_esc_closes_inventory_first(pygame_headless):
     """ESC keyboard path: the inventory window closes before anything else."""
     from game.input.keyboard import handle_keydown
+    from game.input_handler import InputHandler
 
     hud = SimpleNamespace(inventory_panel=InventoryPanel(1920, 1080), _chat_panel=None)
     hud.inventory_panel.open(_hero_with_5_items())
     c = SimpleNamespace(hud=hud, _command_mode=False)
-    ih = SimpleNamespace(commands=c)
+    ih = InputHandler(c)
     handle_keydown(ih, SimpleNamespace(key="esc", raw_event=None))
     assert not hud.inventory_panel.visible
 

@@ -5,7 +5,8 @@
 This document defines the contract between simulation events and audio file naming.
 Uses flat contract keys for simplicity.
 
-**WK6 Mid-Sprint**: Visibility-gated audio - world SFX only play if event is on-screen and `Visibility.VISIBLE`.
+World SFX retain the explored-ground audibility policy: `UNSEEN` is muted,
+`SEEN` and `VISIBLE` are audible. See the visibility section below.
 
 ## Event Types → Sound Keys
 
@@ -20,15 +21,18 @@ Uses flat contract keys for simplicity.
 
 | Event Type | Sound Key | File Path | Position Field | Notes |
 |------------|-----------|-----------|----------------|-------|
-| `hero_attack` | `melee_hit` | `assets/audio/sfx/melee_hit.wav` or `.ogg` | `x`, `y` | Melee attack impact sound |
+| `hero_attack` | `melee_hit` or `critical_hit` | `assets/audio/sfx/{key}.ogg` | `x`, `y` | Crit replaces the ordinary hit; zero actual HP loss is silent |
 | `ranged_projectile` | `bow_release` | `assets/audio/sfx/bow_release.wav` or `.ogg` | `from_x`, `from_y` (or `to_x`, `to_y`) | Bow/arrow release sound (all ranged projectiles) |
-| `enemy_killed` | `enemy_death` | `assets/audio/sfx/enemy_death.wav` or `.ogg` | `x`, `y` | Enemy death sound |
+| `enemy_died` | typed death vocal, else `enemy_death` | `assets/audio/sfx/{key}.ogg` | `x`, `y` | Universal actual death; `enemy_killed` reward events are silent |
+| `enemy_attack_landed` | `hero_hit` | `assets/audio/sfx/hero_hit.ogg` | `x`, `y` | Only positive `applied_damage` on `target_kind=hero`; actual enemy attacks also own the typed attack vocal |
+| `hero_heal` | `hero_heal` | `assets/audio/sfx/hero_heal.ogg` | `x`, `y` | Positive `applied_heal` only; nominal amount is legacy fallback |
 | `lair_cleared` | `lair_cleared` | `assets/audio/sfx/lair_cleared.wav` or `.ogg` | (from lair_obj) | Lair cleared sound |
 
 ### Boss Encounter Events
 
 Ashwing uses the existing boss lifecycle events with dragon-specific cue files.
-These cues play only when `boss_type == "dragon"`; other boss types stay silent.
+These cues play only when `boss_type == "dragon"`; other boss types use dedicated
+`boss_intro`, `boss_phase`, `boss_telegraph` and `boss_impact` cues respectively.
 Boss events may provide a `position` tuple, which the audio gate treats as the world coordinate for visibility checks.
 
 | Event Type | Sound Key | File Path | Notes |
@@ -69,7 +73,7 @@ Boss events may provide a `position` tuple, which the audio gate treats as the w
 
 ### wk14: Interior ambient (optional)
 
-When the player enters interior view, `AudioSystem.start_interior_ambient(building_type)` is called. When they exit, `AudioSystem.stop_interior_ambient()` restores outdoor ambient. Track names are chosen by building type; if a file is missing, playback fails silently.
+When the player enters interior view, `AudioSystem.start_interior_ambient(building_type)` is called. When they exit, `AudioSystem.stop_interior_ambient()` restores outdoor ambient. Track names are chosen by building type. The outdoor loop is paused on its reserved channel (0); an optional interior loop uses reserved channel 1. Missing optional tracks are remembered as absent for the audio session. Exiting resumes the same outdoor channel without restarting or decoding; no replacement interior loop is invented.
 
 | Building type(s) | Track name | File (optional) |
 |------------------|------------|-----------------|
@@ -86,13 +90,17 @@ Volume for interior ambients: 0.35 (slightly below outdoor 0.4). All must be CC0
 
 | Event Type | Sound Key | File Path | Notes |
 |------------|-----------|-----------|-------|
-| `interior_building_under_attack` | `building_under_attack_rumble` | `assets/audio/sfx/building_under_attack_rumble.ogg` or `.wav` | Emitted when player is in interior view and the viewed building is under attack. Throttled to once per 3s (sim time). Optional; no crash if file missing. |
+| `interior_building_under_attack` | `building_under_attack_rumble` | `assets/audio/sfx/building_under_attack_rumble.ogg` or `.wav` | Emitted when player is in interior view and the viewed building is under attack. Producer throttled to once per 3s (sim time), with a separate 3s presentation cooldown. CC0 rumble supplied in WK152. |
 
 ## WK61: Enemy-Type-Specific Sounds
 
-Each enemy type has distinct attack, death, and ambient sounds. These are managed by `EnemySoundManager` in `game/audio/enemy_sounds.py` and do NOT use the standard `AUDIO_EVENT_MAP` pipeline -- they are triggered by `AudioSystem._emit_single_event()` inspecting the `target` / `enemy` fields on `hero_attack` and `enemy_killed` events.
+Each enemy type has distinct attack, death, and ambient sounds, managed by
+`EnemySoundManager` in `game/audio/enemy_sounds.py`. WK153 routes typed vocals
+from `enemy_type` on `enemy_attack_landed` and universal `enemy_died`. Hero
+attacks never trigger enemy attack vocals. Death vocals replace the generic
+death sound when available; reward events never replay them.
 
-### Enemy Attack Sounds (triggered on `hero_attack` events)
+### Enemy Attack Sounds (triggered on actual `enemy_attack_landed` events)
 
 | Enemy Type | Sound Key | File Path | Volume | Notes |
 |------------|-----------|-----------|--------|-------|
@@ -103,7 +111,7 @@ Each enemy type has distinct attack, death, and ambient sounds. These are manage
 | Spider | `spider_attack` | `assets/audio/sfx/spider_attack.ogg` | 0.80 | Loud hiss / screech |
 | Bandit | `bandit_attack` | `assets/audio/sfx/bandit_attack.ogg` | 0.80 | Shout / war cry |
 
-### Enemy Death Sounds (triggered on `enemy_killed` events)
+### Enemy Death Sounds (triggered on universal `enemy_died` events)
 
 | Enemy Type | Sound Key | File Path | Volume | Notes |
 |------------|-----------|-----------|--------|-------|
@@ -157,9 +165,7 @@ Default cooldowns (Build A):
 
 ## Visibility Gating (WK6 Mid-Sprint)
 
-**Audibility Rule**: World SFX only play if:
-1. Event position is within camera viewport (with 50px margin)
-2. Event's grid tile is `Visibility.VISIBLE` (not `SEEN` or `UNSEEN`)
+**Current audibility rule**: World events on `Visibility.UNSEEN` tiles are muted. Explored (`SEEN`) and visible tiles play. The old 2D viewport check was removed because it incorrectly rejected sounds under the Ursina camera; WK152 preserves that policy. Enemy vocalizations also retain their distance falloff.
 
 **UI Events**: Always audible (not gated by visibility)
 
@@ -221,12 +227,12 @@ Validate that audio files match this flat structure in `tools/validate_assets.py
 
 **Effective volume formulas**:
 - **SFX**: `final = master * sfx * per_sound_volume`
-- **Music/Ambient**: `final = master * music * ambient_base_volume`
+- **Music/Ambient**: `final = master * music * ambient_base_volume * duck_gain`
 
 **Behavior**:
 - Volume changes are immediate (no restart required)
 - Volume is post-processing (applied at playback time, not during event emission)
-- Volume does not bypass visibility gating (world SFX still requires on-screen + Visibility.VISIBLE)
+- Volume does not bypass the existing fog gate described above
 - UI sounds are exempt from fog gating but still respect master and SFX volumes
 - **Persistence**: In-memory for Build A (per PM decision); file persistence may be Build B
 - **Non-authoritative**: Volume settings are UI-only state; never affect simulation state or determinism
@@ -247,3 +253,65 @@ Ensure all sound-worthy events include position fields:
 - Display 0-100% in UI (convert: `ui_value = api_value * 100`, `api_value = ui_value / 100`)
 - Default slider position: 80% (0.8 in API)
 - Volume changes are immediate (no apply button needed)
+
+
+## WK152: cached ambience and event feedback
+
+- Runtime ambient is `assets/audio/ambient/ambient_loop.ogg`: stereo 44.1kHz Vorbis, decoded once per AudioSystem session to the mixer PCM format. The 40 MB packaged WAV is replaced; the CC0 source recording is retained in the source pack.
+- Mixer initialization requests 44.1kHz, signed 16-bit stereo, at least 24 channels. Channels 0 and 1 are reserved for outdoor/interior loops; WK153 reserves 2 and 3 for stingers, leaving at least 20 ordinary one-shot channels. Existing initialized mixers are preserved.
+- Defaults are master 0.8, music 1.0, SFX 1.0. Outdoor effective gain is **0.8 × 1.0 × 0.4 = 0.32**. Master/music mute changes are applied before a paused outdoor channel resumes.
+- Per-key SFX gains live in `SOUND_VOLUMES`; caller gain multiplies them, then master/SFX and presentation-only ±8% gain jitter. Channel-local gain avoids changing an overlapping copy of the same Sound.
+- Enemy attack grunts have a separate 400ms wall-clock cooldown; hit effects retain their own 100ms cooldown. Audio uses a private presentation RNG and never draws from simulation/global RNG state.
+- UI call sites use `play_sfx("ui_click")`, `play_sfx("ui_confirm")` and `play_sfx("ui_error")`; no rendering-time sounds.
+
+| Event | Current sound key | Purpose |
+|---|---|---|
+| `hero_died` | `ui_error` | Global loss feedback |
+| `hero_level_up` | `ui_confirm` | Level feedback |
+| `quest_completed` | `bounty_claimed` | Quest reward |
+| `quest_chain_completed` | `lair_cleared` | Chain celebration |
+| `quest_failed`, `quest_chain_failed` | `ui_error` | Failure feedback |
+| `wave_incoming` | `wave_horn` | Incoming warning |
+| `wave_cleared` | `wave_cleared` | Short fanfare |
+| `boss_defeated` | `boss_defeated` | Longer victory resolution |
+| `castle_destroyed` | `castle_destroyed` | Descending loss motif |
+| Non-dragon `boss_ability_telegraphed` | `boss_telegraph` | Generic boss warning |
+| `poi_discovered` | `poi_discovered` | Short discovery bell |
+
+Dragon roar/phase/fire cues stay distinct. Event-bus cooldowns are wall-clock
+based, allow the first event at time zero, and continue working while simulation
+is paused.
+
+## WK153: stingers, actual combat events and duck release
+
+Audio remains a direct EventBus subscriber. Cosmetic ring overflow, projectile
+expiry, repeated rendering, culling and fog/layer transitions never manufacture
+audio events. The engine calls `update_presentation()` once per outer tick,
+including pause and speed zero. Sound cooldowns and duck release use pygame wall
+ticks, never the simulation clock.
+
+Wave, outcome and boss lifecycle cues use two reserved channels (2/3), bounded
+by priority. A higher priority cue replaces the lowest occupied priority; equal
+or lower priority cues are dropped when both slots are occupied. Castle loss
+has highest priority, then boss defeat, boss tells, phase/intro and waves. No
+unbounded queue is created and ordinary combat/UI voices cannot steal stingers.
+
+While at least one audible stinger actually plays, ambient gain is multiplied
+by `10**(-6/20)` (about 0.5012), exactly once. The default outdoor gain changes
+from 0.32 to about 0.1604, not repeatedly by 0.5 per overlapping cue. Completion,
+playback failure or device loss restores the live master/music mix; a real-time
+duration+100ms safety bound also releases stalled channels. Master/SFX mute
+immediately mutes active stingers and removes their duck, while music mute stays
+zero throughout. Interior entry/exit cancels active stingers and clears ducking
+before the cached ambient channel is paused/resumed. No ambient re-decode occurs.
+
+Short hero-hit, heal and crit cues use ordinary channels and never duck. Attack
+grunts keep their separate 400ms cap. A crit replaces the ordinary hero hit cue;
+an enemy attack grunt may intentionally accompany its hero-impact transient.
+Typed death audio replaces the generic cue, under the existing 200ms death-cue
+cooldown, so dense swarms remain bounded rather than playing every death at once.
+
+New cues are original procedural CC0 audio, with the complete retained recipe
+and provenance under `assets/audio/third_party/kingdom_wk153/`. Their mix levels
+and cooldowns are canonical in `contract.py`. Device playback/gain/cache checks
+verify mechanics; they are not a subjective listening approval.

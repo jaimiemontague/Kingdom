@@ -21,6 +21,7 @@ from game.systems.navigation import best_adjacent_tile
 from ai.behaviors.movement import route_to_building
 from ai.behaviors.poi_awareness import score_poi_for_personality
 from ai.behaviors.view_compat import as_ai_view
+from ai.behaviors.targeting import same_layer
 
 
 _AMBIENT_MEMORY: dict[str, dict[str, Any]] = {}
@@ -313,8 +314,16 @@ def build_daily_life_candidates(ai: Any, hero: Any, view: Any, *, now_ms: int | 
     buildings = list(getattr(view, "buildings", ()) or ())
     heroes = list(getattr(view, "heroes", ()) or ())
     pois = list(getattr(view, "pois", ()) or ())
-    enemies = [e for e in (getattr(view, "enemies", ()) or ()) if getattr(e, "is_alive", False)]
+    enemies = [e for e in (getattr(view, "enemies", ()) or ())
+               if getattr(e, "is_alive", False) and same_layer(hero, e)]
     boss_encounters = list(getattr(view, "boss_encounters", ()) or ())
+    if boss_encounters:
+        # Snapshots omit layer; boss_id is the live enemy entity_id contract.
+        # Resolve through the allowed view rather than treating a snapshot as
+        # a surface entity. Keep snapshot order and scoring unchanged.
+        legal_boss_ids = {str(getattr(e, "entity_id", "")) for e in enemies}
+        boss_encounters = [b for b in boss_encounters
+                           if str(getattr(b, "boss_id", "")) in legal_boss_ids]
     world = getattr(view, "world", None)
     castle = getattr(view, "castle", None)
     home = getattr(hero, "home_building", None)
@@ -1082,6 +1091,10 @@ def _reapply_ambient_target(ai: Any, hero: Any, view: Any, mem: dict[str, Any], 
     primitive = str(mem.get("active_primitive", "") or "")
     if not motive or not isinstance(target_xy, (tuple, list)) or len(target_xy) != 2:
         return False
+    if motive in {"monster_patrol", "revenge_hero"} and target_ref is not None:
+        if hasattr(target_ref, "enemy_type") or getattr(target_ref, "is_lair", False):
+            if not same_layer(hero, target_ref):
+                return False
     if motive == "revenge_hero" and target_ref is not None and not getattr(target_ref, "is_alive", False):
         return False
     if primitive in {"going_home", "rest_inn", "get_drink", "patrol"} and target_ref is not None:
@@ -1365,7 +1378,7 @@ def _pick_monster_patrol_target(
         score = 20.0 + max(0.0, 16.0 - abs(dist - 8.0))
         scored.append((score, _entity_key("enemy", enemy), enemy))
     for building in buildings:
-        if not getattr(building, "is_lair", False):
+        if not getattr(building, "is_lair", False) or not same_layer(hero, building):
             continue
         if int(getattr(building, "hp", 0) or 0) <= 0:
             continue

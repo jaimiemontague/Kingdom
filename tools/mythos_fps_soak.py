@@ -38,10 +38,11 @@ Differences from wk123 (the Mythos spec):
      ``getattr`` with 0.0 defaults — never raises into the tick loop. Values are from
      the LAST COMPLETED frame (our tick wrapper runs before this frame's rend/hud
      stages execute).
-  4. End-of-run ``[mythos-verdict]`` block: the harness parses its own CSV after the
-     subprocess exits and prints window row count, shots taken, window avg/p50/p10/min
-     fps_ema, the hard gate PASS/FAIL (EVERY window row fps_ema > 30) and a softer
-     p10>30 summary. Informational only — the process exit code stays the game's rc.
+  4. End-of-run ``[mythos-verdict]`` block: sampled EMA window p10 must exceed
+     40 FPS AND the game's separately labeled raw per-frame window p10 must be
+     at least 40. The simulation must advance, the protected fixture castle must
+     stay alive without pause, and sampled W1 resources must stay bounded.
+     Missing, invalid or incomplete evidence exits nonzero.
   5. ``--spawn-hitch-test`` (off by default): after a 60s warmup, force-spawn ONE
      warrior every 20s (the ``wk123_scenario`` guild + ``_spawn_warriors`` path that
      ``topup_heroes`` uses) and log
@@ -50,16 +51,26 @@ Differences from wk123 (the Mythos spec):
      ``tmp/mythos/hitch_<combo>.csv`` (spawn_ts, max_dt_pre_ms, max_dt_post_ms,
      frames_over_80ms_post). NOTE: in this mode the periodic HERO top-up is disabled
      (the enemy top-up stays) so the controlled 20s spawns are the only hero-spawn
-     source — otherwise the every-40-frames re-pin churn would pollute the +/-2s halos.
+     source — otherwise the periodic re-pin churn would pollute the +/-2s halos.
      A spawn within the final 2s of the run may be dropped (its post-halo never closes).
   6. Outputs under ``tmp/mythos/`` (logs + CSVs + generated patch) and
      ``docs/screenshots/mythos_soak/`` (shots). Runner: ``.mythos_soak_runner_<combo>.py``
      at the repo root (same pattern as wk123).
   7. ``--label <suffix>`` is appended to every output filename (CSV/log/patch/runner/
      shot dir) so repeat runs don't clobber, e.g. ``soak_out_fast_windowed_r2.csv``.
+  8. W1: explicit living targets include starters; refill deficits after each
+     500 simulation ms, hooked to authoritative SimEngine.update rather than
+     rendered frames. Natural population surplus is retained. ``--seed`` pins
+     child RNG configuration before imports; normal shipped sim steps and FAST
+     multiplier are preserved (experimental FAST_DT_SCALING remains off).
 
 CSV columns: wall_ts, fps_ema, dt_ms, tick, rend, hudR, hudU, E, B, scene_entities,
-             heroes, alive_heroes, shot.
+             heroes, alive_heroes, shot, live/castle state, living targets/surplus,
+             active/POI/lair building counts, resource_diagnostics JSON.
+ ``B`` is total buildings; active buildings exclude POIs/lairs. Resources are
+ sampled at the existing CSV cadence, never on every frame. Trace hashes cover
+ refill schedule/counts, not the entire simulation digest. W0 values are historical
+ references only: correcting starter counts/cadence changes that fixture.
 
 Usage (the MAIN session — with a GPU — actually runs these; this file only builds, and
 the headless validation only checks the generated artifacts, NOT the live GPU loop):
@@ -86,7 +97,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
+import json
+import math
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -96,7 +111,109 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TMP_DIR = PROJECT_ROOT / "tmp" / "mythos"
 SHOT_ROOT = PROJECT_ROOT / "docs" / "screenshots" / "mythos_soak"
 
-FPS_GATE = 30.0  # the hard gate: every acceptance-window row must have fps_ema > 30
+FPS_GATE = 40.0  # sampled EMA window p10; raw per-frame window probe is reported separately
+
+
+def living_count(units):
+    return sum(bool(getattr(unit, "is_alive", False)) for unit in units)
+
+
+def build_stress_scenario(engine, scn, *, heroes=24, buildings=24, enemies=80):
+    """Fill explicit living targets, including starters; never delete units to fit."""
+    initial_h, initial_e = living_count(engine.heroes), living_count(engine.enemies)
+    if initial_h > heroes or initial_e > enemies:
+        raise RuntimeError("Initial population exceeds stress targets; refusing to trim workload")
+    scn._prewarm_building_prefabs()
+    scn.spawn_heroes(engine, heroes - initial_h)
+    scn.add_buildings(engine, buildings)
+    scn.force_spawn_enemies(engine, enemies - initial_e)
+    if living_count(engine.heroes) != heroes or living_count(engine.enemies) != enemies:
+        raise RuntimeError("Stress fixture could not establish requested living populations")
+    if scn._active_building_count(engine) < buildings:
+        raise RuntimeError("Stress fixture could not establish requested active buildings")
+    return scn.scenario_counts(engine)
+
+
+def install_stress_replenishment(engine, scn, *, hero_target=24, enemy_target=80,
+                                 interval_ms=500, replenish_heroes=True):
+    """Replenish after authoritative sim steps, independent of render batching.
+
+    500 sim-ms is ten normal 50ms sim steps. Natural game spawns may exceed the
+    target; they are never removed. Counts are exact after deficit refills.
+    """
+    if interval_ms <= 0:
+        raise ValueError("Replenishment interval must be positive")
+    sim = engine.sim
+    original_update = sim.update
+    previous_ms = int(sim._sim_now_ms)
+    next_ms = previous_ms + interval_ms
+    trace = hashlib.sha256()
+    state = {"steps": 0, "refills": 0, "last_refill_sim_ms": previous_ms,
+             "heroes_spawned": 0, "enemies_spawned": 0, "trace_sha256": trace.hexdigest()}
+    engine._mythos_replenishment = state
+
+    def update(*args, **kwargs):
+        nonlocal next_ms, previous_ms
+        result = original_update(*args, **kwargs)
+        sim_ms = int(sim._sim_now_ms)
+        if sim_ms < previous_ms:
+            raise RuntimeError("Stress simulation clock reset during measurement")
+        if sim_ms == previous_ms:
+            return result
+        previous_ms = sim_ms
+        state["steps"] += 1
+        if sim_ms >= next_ms:
+            next_ms += ((sim_ms - next_ms) // interval_ms + 1) * interval_ms
+            added_e = scn.force_spawn_enemies(engine, max(0, enemy_target - living_count(engine.enemies)))
+            added_h = scn.topup_heroes(engine, target=hero_target) if replenish_heroes else 0
+            state["refills"] += 1
+            state["last_refill_sim_ms"] = sim_ms
+            state["enemies_spawned"] += added_e
+            state["heroes_spawned"] += added_h
+            trace.update(f"{sim_ms}:{living_count(engine.heroes)}:{living_count(engine.enemies)}:{added_h}:{added_e};".encode())
+            state["trace_sha256"] = trace.hexdigest()
+        return result
+
+    sim.update = update
+    return state
+
+
+def sample_stress_diagnostics(app, engine):
+    """Bounded-cost read-only W1 snapshot, sampled only on the CSV cadence."""
+    from tools import wk123_scenario as scn
+    renderer = getattr(getattr(app, "renderer", None), "_combat_vfx", None)
+    legacy = getattr(engine, "vfx_system", None)
+    return {
+        "sim_step_ms": float(engine._FIXED_SIM_DT) * 1000.0,
+        "active_buildings": scn._active_building_count(engine),
+        "poi_buildings": sum(scn._is_poi(b) for b in engine.buildings),
+        "lair_buildings": sum(not scn._is_poi(b) and bool(getattr(b, "is_lair", False)
+                            or getattr(b, "has_stash_gold", False)) for b in engine.buildings),
+        "replenishment": dict(engine._mythos_replenishment),
+        "renderer": dict(renderer.presentation_diagnostics()) if renderer else None,
+        "legacy_vfx": dict(legacy.presentation_diagnostics()) if legacy else None,
+        "ring_retention_evictions": int(getattr(getattr(engine, "_combat_presentation", None),
+                                               "retention_evictions", 0)),
+    }
+
+
+def protect_stress_castle(engine):
+    """Keep this workload alive without changing the real castle damage method."""
+    castle = next((b for b in engine.buildings
+                   if str(getattr(getattr(b, "building_type", None), "value", "")) == "castle"), None)
+    if castle is None:
+        raise RuntimeError("Stress fixture requires a castle")
+    original_damage = castle.take_damage
+
+    def protected_damage(amount):
+        # Preserve damage timestamps and repair work; suppress only terminal loss.
+        original_damage(amount)
+        castle.hp = max(1, castle.hp)
+        return False
+
+    castle.take_damage = protected_damage
+    engine._mythos_protected_castle = castle
+    return castle
 
 # ---------------------------------------------------------------------------
 # The generated capture patch (string). Loaded by the runner BEFORE main.py so
@@ -110,6 +227,7 @@ from __future__ import annotations
 import os
 import time as _wall
 import csv as _csv
+import json as _json
 
 import config
 
@@ -137,6 +255,9 @@ _HITCH_OVER_MS = 80.0      # "frames_over_80ms_post" threshold
 _CSV_COLS = [
     "wall_ts", "fps_ema", "dt_ms", "tick", "rend", "hudR", "hudU",
     "E", "B", "scene_entities", "heroes", "alive_heroes", "shot",
+    "sim_ms", "paused", "castle_protected", "castle_hp",
+    "hero_target", "enemy_target", "active_buildings", "poi_buildings", "lair_buildings",
+    "hero_surplus", "enemy_surplus", "resource_diagnostics",
 ]
 _HITCH_COLS = ["spawn_ts", "max_dt_pre_ms", "max_dt_post_ms", "frames_over_80ms_post"]
 
@@ -145,7 +266,6 @@ def _lock_speed():
     import game.sim.timebase as tb
     if _SPEED_MODE == "fast":
         tb.set_time_multiplier(1.0)
-        tb.set_time_multiplier = lambda m: None  # pin past any engine reset
     else:  # normal
         tb.set_time_multiplier(0.5)
 
@@ -268,6 +388,13 @@ def _write_row(app, engine, wall_ts, dt, writer, fh, shot_flag):
     fps_ema = float(getattr(engine, "_ursina_window_fps_ema", 0.0) or 0.0)
     dt_ms = float(dt or 0.0) * 1000.0
     stages = _stage_ms(app)
+    from game.sim.timebase import now_ms, get_time_multiplier
+    sim_ms = int(now_ms())
+    paused = bool(getattr(engine, "paused", False)) or get_time_multiplier() <= 0
+    protected = getattr(engine, "_mythos_protected_castle", None)
+    castle_hp = int(getattr(protected, "hp", 0))
+    from tools.mythos_fps_soak import sample_stress_diagnostics
+    diagnostics = sample_stress_diagnostics(app, engine)
     try:
         E = len([e for e in getattr(engine, "enemies", []) if getattr(e, "is_alive", True)])
     except Exception:
@@ -283,6 +410,11 @@ def _write_row(app, engine, wall_ts, dt, writer, fh, shot_flag):
         f"{{stages['tick']:.2f}}", f"{{stages['rend']:.2f}}",
         f"{{stages['hudR']:.2f}}", f"{{stages['hudU']:.2f}}",
         E, B, scene_entities, H, alive_h, 1 if shot_flag else 0,
+        sim_ms, int(paused), int(protected is not None), castle_hp,
+        _HEROES, _ENEMIES, diagnostics["active_buildings"],
+        diagnostics["poi_buildings"], diagnostics["lair_buildings"],
+        max(0, alive_h - _HEROES), max(0, E - _ENEMIES),
+        _json.dumps(diagnostics, separators=(",", ":")),
     ]
     if writer is not None:
         try:
@@ -296,7 +428,8 @@ def _write_row(app, engine, wall_ts, dt, writer, fh, shot_flag):
         f"tick={{stages['tick']:.1f}} rend={{stages['rend']:.1f}} "
         f"hudR={{stages['hudR']:.1f}} hudU={{stages['hudU']:.1f}} "
         f"E={{E}} B={{B}} ents={{scene_entities}} heroes={{H}} alive_h={{alive_h}} "
-        f"shot={{1 if shot_flag else 0}}",
+        f"shot={{1 if shot_flag else 0}} sim_ms={{sim_ms}} paused={{int(paused)}} "
+        f"castle_protected={{int(protected is not None)}} castle_hp={{castle_hp}}",
         flush=True,
     )
 
@@ -304,6 +437,9 @@ def _write_row(app, engine, wall_ts, dt, writer, fh, shot_flag):
 def apply_patch():
     from game.graphics import ursina_app as ua
     from tools import wk123_scenario as scn
+    from tools.mythos_fps_soak import (
+        protect_stress_castle, build_stress_scenario, install_stress_replenishment,
+    )
 
     orig_init = ua.UrsinaApp.__init__
 
@@ -312,9 +448,13 @@ def apply_patch():
         app = self
         engine = self.engine
 
-        counts = scn.build_heavy_scenario(
-            engine, heroes=_HEROES, buildings_target=_BUILDINGS, enemies=_ENEMIES
+        counts = build_stress_scenario(
+            engine, scn, heroes=_HEROES, buildings=_BUILDINGS, enemies=_ENEMIES
         )
+        protect_stress_castle(engine)
+        install_stress_replenishment(engine, scn, hero_target=_HEROES,
+                                     enemy_target=_ENEMIES, replenish_heroes=not _HITCH)
+        print("[mythos-soak] stress-only castle protection enabled", flush=True)
         _lock_speed()
         _set_zoom(engine)
         _maximize_window()
@@ -322,6 +462,8 @@ def apply_patch():
             "[mythos-soak] scenario READY: "
             f"heroes={{counts['heroes']}} buildings={{counts['buildings']}} "
             f"enemies={{counts['enemies']}} (alive={{counts['enemies_alive']}}) "
+            f"active_buildings={{scn._active_building_count(engine)}} "
+            f"seed={{config.SIM_SEED}} sim_step_ms={{engine._FIXED_SIM_DT * 1000:g}} refill_sim_ms=500 "
             f"| zoom={{_ZOOM_MODE}}({{engine.zoom:.3f}}) speed={{_SPEED_MODE}} "
             f"window={{_WINDOW_MODE}} hitch={{_HITCH}}",
             flush=True,
@@ -386,14 +528,7 @@ def apply_patch():
                 while buf and buf[0][0] < cutoff:
                     buf.pop(0)
 
-            # Keep the swarm pinned (measure time, not attrition). In hitch mode the
-            # periodic HERO top-up is disabled so the controlled 20s spawns are the
-            # only hero-spawn source (re-pin churn would pollute the halos).
-            if f % 40 == 0:
-                scn.topup_enemies(engine)
-                if not _HITCH:
-                    scn.topup_heroes(engine, target=_HEROES)
-
+            # Replenishment is attached to sim.update, never this render-rate hook.
             # Spawn-hitch mode: one forced warrior every 20s after the 60s warmup.
             if _HITCH and elapsed >= state["next_spawn_wall"]:
                 state["next_spawn_wall"] += _HITCH_EVERY_S
@@ -546,48 +681,131 @@ def _pctl(sorted_vals: list[float], frac: float) -> float:
     return sorted_vals[idx]
 
 
-def compute_verdict(csv_path: Path | str, window_start_min: float,
-                    window_end_min: float, gate_fps: float = FPS_GATE) -> dict:
-    """Parse the soak CSV and compute the acceptance-window verdict.
+def raw_frame_verdict(log_text: str | None, start_sec: float, end_sec: float,
+                      gate_fps: float = FPS_GATE) -> dict:
+    """Require the individual-frame probe for this exact acceptance window."""
+    for match in re.finditer(r"\[fps-probe-window ([\d.]+):([\d.]+)\]([^\r\n]*)", log_text or ""):
+        if (float(match[1]), float(match[2])) != (start_sec, end_sec):
+            continue
+        fields = dict(re.findall(r"(\w+)=([^\s]+)", match[3]))
+        try:
+            value, count = float(fields["p10_fps"]), int(fields["frames"])
+            if not math.isfinite(value) or value <= 0 or count <= 0:
+                raise ValueError("invalid raw frame data")
+        except (KeyError, ValueError):
+            return {"pass": False, "p10": None, "frames": 0, "error": "Invalid raw per-frame window probe"}
+        return {"pass": value >= gate_fps, "p10": value, "frames": count,
+                "error": None if value >= gate_fps else "Raw per-frame window p10 below gate"}
+    return {"pass": False, "p10": None, "frames": 0, "error": "Missing raw per-frame probe for requested window"}
 
-    Returns a dict: window_rows, shots_flagged, avg, p50, p10, min, gate_pass
-    (EVERY window row fps_ema > gate_fps), soft_pass (p10 > gate_fps).
-    Empty/missing window data -> rows=0 and both verdicts False.
+
+def resource_sample_errors(diagnostics):
+    """Check accepted W1 caps; ring retention is reported, not treated as loss."""
+    errors = []
+    try:
+        renderer, legacy = diagnostics["renderer"], diagnostics["legacy_vfx"]
+        caps = {"particles_live": 2048, "particle_slots": 2048,
+                "particle_births_this_frame": 96, "ghosts_live": 24, "numbers_live": 40,
+                "decals_live": 16, "gpu_nodes": 19, "tracked_units": 2048,
+                "building_emitters": 256, "building_roof_cache": 256}
+        for key, cap in caps.items():
+            if not 0 <= int(renderer[key]) <= cap:
+                errors.append(f"W1 resource cap exceeded: {key}")
+        if int(renderer["missed_event_sequences"]) != 0:
+            errors.append("Renderer missed presentation event sequences")
+        for key, cap_key in (("projectiles_live", "projectile_capacity"),
+                             ("impact_outbox_size", "impact_outbox_capacity")):
+            if not 0 <= int(legacy[key]) <= int(legacy[cap_key]):
+                errors.append(f"W1 resource cap exceeded: {key}")
+        if int(legacy["pygame_particles_live"]) != 0:
+            errors.append("Invisible pygame particles active in Ursina")
+    except (KeyError, TypeError, ValueError):
+        errors.append("Missing or invalid W1 resource diagnostics")
+    return errors
+
+
+def compute_verdict(csv_path: Path | str, window_start_min: float,
+                    window_end_min: float, gate_fps: float = FPS_GATE, *,
+                    raw_probe_log: str | None = None, require_resources: bool = False) -> dict:
+    """Validate sampled EMA FPS and a live workload throughout the requested window.
+
+    Historical CSVs without simulation-state columns remain readable but cannot
+    pass the live-workload gate. EMA and individual-frame FPS are separate gates.
     """
-    lo = float(window_start_min) * 60.0
-    hi = float(window_end_min) * 60.0
-    fps_vals: list[float] = []
-    shots = 0
+    lo, hi = float(window_start_min) * 60.0, float(window_end_min) * 60.0
+    rows: list[dict] = []
+    errors: list[str] = []
     with open(csv_path, newline="", encoding="utf-8") as fh:
         for rec in csv.DictReader(fh):
             try:
-                t = float(rec.get("wall_ts", ""))
-                fps = float(rec.get("fps_ema", ""))
-            except (TypeError, ValueError):
-                continue
-            if lo <= t <= hi:
-                fps_vals.append(fps)
-                if str(rec.get("shot", "0")).strip() == "1":
-                    shots += 1
-    fps_sorted = sorted(fps_vals)
-    n = len(fps_sorted)
+                timestamp = float(rec["wall_ts"])
+                if not math.isfinite(timestamp):
+                    raise ValueError("non-finite timestamp")
+                if not lo <= timestamp <= hi:
+                    continue
+                fps = float(rec["fps_ema"])
+                if not math.isfinite(fps) or fps <= 0:
+                    raise ValueError("invalid fps_ema")
+                rows.append({"time": timestamp, "fps": fps, "record": rec})
+            except (KeyError, TypeError, ValueError) as exc:
+                errors.append(f"Invalid CSV sample: {exc}")
+    previous_sim = None
+    resource_errors = []
+    for row in rows:
+        rec = row["record"]
+        try:
+            sim_ms = int(rec["sim_ms"])
+            if int(rec["paused"]) != 0:
+                errors.append("Simulation paused during sampling")
+            if int(rec["castle_protected"]) != 1 or int(rec["castle_hp"]) <= 0:
+                errors.append("Stress castle was not protected and alive")
+            if previous_sim is not None and sim_ms <= previous_sim:
+                errors.append("Simulation clock did not advance between samples")
+            previous_sim = sim_ms
+        except (KeyError, TypeError, ValueError):
+            errors.append("Missing or invalid live simulation evidence")
+        if require_resources:
+            try:
+                resource_errors.extend(resource_sample_errors(json.loads(rec["resource_diagnostics"])))
+            except (KeyError, ValueError, TypeError):
+                resource_errors.append("Missing or invalid W1 resource diagnostics")
+    coverage = (len(rows) >= 2 and rows[0]["time"] <= lo + 5.0
+                and rows[-1]["time"] >= hi - 5.0
+                and all(0 < b["time"] - a["time"] <= 5.0 for a, b in zip(rows, rows[1:])))
+    if not coverage:
+        errors.append("Incomplete acceptance-window coverage")
+    fps_sorted = sorted(row["fps"] for row in rows)
+    count = len(fps_sorted)
+    fps_pass = bool(count) and _pctl(fps_sorted, 0.10) > gate_fps
+    live_pass = not errors
+    raw = raw_frame_verdict(raw_probe_log, lo, hi, gate_fps)
+    if raw["error"]:
+        errors.append(raw["error"])
+    errors.extend(resource_errors)
     return {
-        "window_rows": n,
-        "shots_flagged": shots,
-        "avg": (sum(fps_sorted) / n) if n else 0.0,
-        "p50": _pctl(fps_sorted, 0.50),
-        "p10": _pctl(fps_sorted, 0.10),
-        "min": fps_sorted[0] if n else 0.0,
-        "gate_pass": bool(n) and all(v > gate_fps for v in fps_sorted),
-        "soft_pass": bool(n) and _pctl(fps_sorted, 0.10) > gate_fps,
+        "window_rows": count,
+        "shots_flagged": sum(str(r["record"].get("shot", "0")) == "1" for r in rows),
+        "avg": sum(fps_sorted) / count if count else 0.0,
+        "p50": _pctl(fps_sorted, 0.50), "p10": _pctl(fps_sorted, 0.10),
+        "min": fps_sorted[0] if count else 0.0,
+        "metric": "sampled_fps_ema", "fps_pass": fps_pass,
+        "live_pass": live_pass, "coverage_pass": coverage,
+        "raw_frame_p10": raw["p10"], "raw_frame_count": raw["frames"],
+        "raw_frame_pass": raw["pass"],
+        "resource_pass": not resource_errors if require_resources else None,
+        "gate_pass": fps_pass and live_pass and raw["pass"] and not resource_errors,
+        "soft_pass": fps_pass,
+        "errors": sorted(set(errors)),
     }
 
 
 def print_verdict(csv_path: Path, window_start_min: float, window_end_min: float,
-                  shot_dir: Path | None = None) -> dict | None:
-    """Print the [mythos-verdict] block. Informational only — never raises."""
+                  shot_dir: Path | None = None, *, raw_probe_log: str | None = None,
+                  require_resources: bool = False) -> dict | None:
+    """Print the gate evidence without throwing on malformed CSV artifacts."""
     try:
-        v = compute_verdict(csv_path, window_start_min, window_end_min)
+        v = compute_verdict(csv_path, window_start_min, window_end_min,
+                            raw_probe_log=raw_probe_log, require_resources=require_resources)
     except Exception as exc:
         print(f"[mythos-verdict] FAILED to parse {csv_path}: {exc}")
         return None
@@ -605,10 +823,15 @@ def print_verdict(csv_path: Path, window_start_min: float, window_end_min: float
         return v
     print(f"[mythos-verdict] window fps_ema: avg={v['avg']:.1f} p50={v['p50']:.1f} "
           f"p10={v['p10']:.1f} min={v['min']:.1f}")
-    print(f"[mythos-verdict] gate (ALL window rows fps_ema>{FPS_GATE:g}): "
-          f"{'PASS' if v['gate_pass'] else 'FAIL'}")
-    print(f"[mythos-verdict] soft (p10>{FPS_GATE:g}): "
-          f"{'PASS' if v['soft_pass'] else 'FAIL'}")
+    print(f"[mythos-verdict] sampled EMA p10>{FPS_GATE:g}: {'PASS' if v['fps_pass'] else 'FAIL'}")
+    print(f"[mythos-verdict] raw per-frame p10={v['raw_frame_p10']} frames={v['raw_frame_count']} "
+          f">={FPS_GATE:g}: {'PASS' if v['raw_frame_pass'] else 'FAIL'}")
+    print(f"[mythos-verdict] live workload: {'PASS' if v['live_pass'] else 'FAIL'}")
+    if require_resources:
+        print(f"[mythos-verdict] sampled W1 resource bounds: {'PASS' if v['resource_pass'] else 'FAIL'}")
+    for error in v["errors"]:
+        print(f"[mythos-verdict] {error}")
+    print(f"[mythos-verdict] gate: {'PASS' if v['gate_pass'] else 'FAIL'}")
     return v
 
 
@@ -641,6 +864,8 @@ def main() -> int:
     ap.add_argument("--zoom", choices=["out", "normal"], default="out")
     ap.add_argument("--speed", choices=["normal", "fast"], default="fast")
     ap.add_argument("--window", choices=["windowed", "maximized"], default="maximized")
+    ap.add_argument("--seed", type=int, default=3,
+                    help="Deterministic fixture seed, configured before child imports (default 3).")
     ap.add_argument("--minutes", type=float, default=20.5,
                     help="Soak duration; maps to KINGDOM_URSINA_AUTO_EXIT_SEC = minutes*60.")
     ap.add_argument("--window-start", type=float, default=15.0,
@@ -666,7 +891,15 @@ def main() -> int:
                          "clobber (e.g. --label r2 -> soak_out_fast_windowed_r2.csv).")
     ap.add_argument("--dry-run", action="store_true",
                     help="Write the patch + runner and print the command, but do not launch.")
+    ap.add_argument("--stress-smoke", action="store_true",
+                    help="3-minute FAST/out/24-hero/24-building/80-enemy smoke; samples minutes 1-3.")
     ns = ap.parse_args()
+    if ns.stress_smoke:
+        ns.zoom, ns.speed = "out", "fast"
+        ns.heroes, ns.buildings, ns.enemies = 24, 24, 80
+        ns.minutes, ns.window_start, ns.window_end, ns.shot_interval_sec = 3.0, 1.0, 3.0, 30.0
+    if not (0 <= ns.window_start < ns.window_end <= ns.minutes) or ns.shot_interval_sec <= 0:
+        ap.error("Require 0 <= window-start < window-end <= minutes and positive shot cadence")
 
     TMP_DIR.mkdir(parents=True, exist_ok=True)
     SHOT_ROOT.mkdir(parents=True, exist_ok=True)
@@ -694,10 +927,15 @@ def main() -> int:
     runner_path.write_text(build_runner_source(patch_path), encoding="utf-8")
 
     env = os.environ.copy()
+    env["PYTHONHASHSEED"] = "0"
+    env["DETERMINISTIC_SIM"] = "1"
+    env["SIM_SEED"] = str(ns.seed)
+    env["KINGDOM_FAST_DT_SCALING"] = "0"  # identical 50ms sim steps for both runs
     env["KINGDOM_URSINA_AUTO_EXIT_SEC"] = str(float(ns.minutes) * 60.0)
     env["KINGDOM_FPS_SLOWLOG"] = "1"
     env["KINGDOM_URSINA_FPS_PROBE"] = "1"
     env["KINGDOM_URSINA_FPS_PROBE_WARMUP_SEC"] = str(ns.fps_warmup_sec)
+    env["KINGDOM_URSINA_FPS_WINDOW_SEC"] = f"{ns.window_start * 60.0:g}:{ns.window_end * 60.0:g}"
     # Final-frame capture at the auto-exit deadline, next to the burst shots.
     env["KINGDOM_URSINA_AUTO_SCREENSHOT_PATH"] = str(shot_dir / "exit.png")
     env.setdefault("PYTHONUNBUFFERED", "1")
@@ -707,6 +945,9 @@ def main() -> int:
           f"window={ns.window_start}..{ns.window_end}min shot_every={ns.shot_interval_sec}s "
           f"heroes={ns.heroes} buildings={ns.buildings} enemies={ns.enemies} "
           f"hitch={ns.spawn_hitch_test}")
+    print(f"[mythos-soak] seed={ns.seed} deterministic=1 fast_dt_scaling=0 refill_sim_ms=500 "
+          f"vfx={env.get('KINGDOM_COMBAT_VFX', '1')} numbers={env.get('KINGDOM_COMBAT_NUMBERS', '1')} "
+          f"vsync={env.get('KINGDOM_VSYNC', '0')} fps_cap={env.get('KINGDOM_FPS_CAP', '60')}")
     print(f"[mythos-soak] patch  : {patch_path}")
     print(f"[mythos-soak] runner : {runner_path}")
     print(f"[mythos-soak] log    : {log_path}")
@@ -737,15 +978,17 @@ def main() -> int:
         rc = proc.wait()
 
     print(f"[mythos-soak] done rc={rc}. log={log_path} csv={csv_path}")
-    # Informational verdict (never changes rc).
+    verdict = None
+    probe_log = log_path.read_text(encoding="utf-8", errors="replace")
     if csv_path.is_file():
-        print_verdict(csv_path, ns.window_start, ns.window_end, shot_dir=shot_dir)
+        verdict = print_verdict(csv_path, ns.window_start, ns.window_end, shot_dir=shot_dir,
+                                raw_probe_log=probe_log, require_resources=True)
     else:
         print(f"[mythos-verdict] no CSV written at {csv_path} (run died before frame 1?)")
     if ns.spawn_hitch_test:
         print_hitch_summary(hitch_csv_path)
     # Leave the runner/patch on disk for forensics; they are regenerated each run.
-    return int(rc)
+    return int(rc) if rc else (0 if verdict and verdict["gate_pass"] else 1)
 
 
 if __name__ == "__main__":

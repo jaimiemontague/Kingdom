@@ -69,6 +69,24 @@ def spawn_stagger_cap() -> int:
     return _DEFAULT_STAGGER_CAP
 
 
+def resolve_enemy_birth_position(world, buildings, point):
+    """Preserve legal planned floats; repair invalid births without RNG or IDs."""
+    if world is None or buildings is None:
+        # Preserve the optional standalone schedule-only contract. Actual engine
+        # and protocol callers always supply the live list (including empty).
+        return point
+    from game.sim.placement import is_legal_point, nearest_legal_tile
+    from game.systems.pathfinding import blocked_tiles_for
+    blocked = blocked_tiles_for(buildings)
+    if is_legal_point(world, blocked, point):
+        return point
+    origin = (int(point[0] // TILE_SIZE), int(point[1] // TILE_SIZE))
+    tile = nearest_legal_tile(world, blocked, origin, max_radius=16)
+    if tile is None:
+        return None
+    return (tile[0] * TILE_SIZE + TILE_SIZE / 2, tile[1] * TILE_SIZE + TILE_SIZE / 2)
+
+
 class EnemySpawner(GameSystem):
     """Manages enemy wave spawning."""
 
@@ -120,12 +138,16 @@ class EnemySpawner(GameSystem):
         
         return world_x, world_y
 
-    def _get_first_wave_spawn_position(self) -> tuple:
+    def _get_first_wave_spawn_position(self, buildings=None) -> tuple | None:
         """
         Deterministic spawn position near the map center (castle) so Wave 1 is visible quickly.
         """
         cx = MAP_WIDTH // 2
         cy = MAP_HEIGHT // 2
+        if buildings is not None:
+            from game.sim.placement import is_legal_tile, nearest_legal_tile
+            from game.systems.pathfinding import blocked_tiles_for
+            blocked = blocked_tiles_for(buildings)
 
         candidates = [
             (0, -10),
@@ -141,16 +163,27 @@ class EnemySpawner(GameSystem):
             gy = cy + dy
             if gx < 1 or gx >= MAP_WIDTH - 1 or gy < 1 or gy >= MAP_HEIGHT - 1:
                 continue
-            if hasattr(self.world, "is_walkable") and not self.world.is_walkable(gx, gy):
+            if buildings is not None:
+                if not is_legal_tile(self.world, blocked, (gx, gy)):
+                    continue
+            elif hasattr(self.world, "is_walkable") and not self.world.is_walkable(gx, gy):
                 continue
             return (gx * TILE_SIZE + TILE_SIZE // 2, gy * TILE_SIZE + TILE_SIZE // 2)
 
-        # Fallback: center tile.
+        if buildings is not None:
+            # A blocked center must not entomb the first actor. This bounded,
+            # stable search consumes no RNG; no-space is a deferred spawn.
+            tile = nearest_legal_tile(self.world, blocked, (cx, cy), max_radius=16)
+            if tile is None:
+                return None
+            return (tile[0] * TILE_SIZE + TILE_SIZE // 2, tile[1] * TILE_SIZE + TILE_SIZE // 2)
+
+        # Preserve standalone legacy callers that supply no geometry context.
         return (cx * TILE_SIZE + TILE_SIZE // 2, cy * TILE_SIZE + TILE_SIZE // 2)
     
     def update(self, ctx: SystemContext, dt: float) -> None:
         """Protocol update hook that appends spawned enemies to the shared context."""
-        spawned = self.spawn(dt)
+        spawned = self.spawn(dt, buildings=ctx.buildings)
         if spawned:
             ctx.enemies.extend(spawned)
 
@@ -168,7 +201,7 @@ class EnemySpawner(GameSystem):
             bag.extend([cls] * w)
         return self.rng.choice(bag)
 
-    def spawn(self, dt: float) -> list:
+    def spawn(self, dt: float, *, buildings=None) -> list:
         """
         Update spawner and return list of newly spawned enemies.
         """
@@ -191,6 +224,13 @@ class EnemySpawner(GameSystem):
         effective_interval = current_interval * interval_mult
 
         if self.spawn_timer >= effective_interval:
+            first_position = None
+            if not self._spawned_first_wave_archer:
+                first_position = self._get_first_wave_spawn_position(buildings=buildings)
+                if first_position is None:
+                    # Retain the due wave without drawing/constructing or consuming
+                    # any first-wave identity, count or pending queue entry.
+                    return []
             self.spawn_timer = 0
 
             # WK60: apply difficulty multiplier to enemies per wave
@@ -202,7 +242,7 @@ class EnemySpawner(GameSystem):
             # wave composition are identical to the legacy single-tick burst).
             for _ in range(epw):
                 if not self._spawned_first_wave_archer:
-                    x, y = self._get_first_wave_spawn_position()
+                    x, y = first_position
                     enemy_cls = SkeletonArcher
                     self._spawned_first_wave_archer = True
                 else:
@@ -218,24 +258,27 @@ class EnemySpawner(GameSystem):
                 self.wave_number += 1
                 # WK60: raised cap from 4 to 6
                 self.enemies_per_wave = min(6, 1 + (self.wave_number // 3))
-                # WK60: faster interval reduction (-500 from -250), lower floor (15000 from 21000)
-                self.spawn_interval = max(15000, self.spawn_interval - 500)
+                # The floor must be below the opening interval so escalation speeds up.
+                self.spawn_interval = max(8000, self.spawn_interval - 500)
 
         # WK128: release queued spawns, at most ``stagger_cap`` constructions per tick
         # (cap 0 = burst mode: construct everything queued this tick).
         if not self._pending_spawns:
             return []
         cap = self.stagger_cap
-        batch = self._pending_spawns if cap <= 0 else self._pending_spawns[:cap]
-        self._pending_spawns = [] if cap <= 0 else self._pending_spawns[cap:]
-
+        limit = len(self._pending_spawns) if cap <= 0 else cap
         new_enemies = []
-        for enemy_cls, x, y in batch:
-            enemy = enemy_cls(x, y)
+        while self._pending_spawns and len(new_enemies) < limit:
+            enemy_cls, x, y = self._pending_spawns[0]
+            point = resolve_enemy_birth_position(self.world, buildings, (x, y))
+            if point is None:
+                break  # Keep this immutable plan and its successors in order.
+            enemy = enemy_cls(*point)
             # WK60: apply difficulty multipliers to enemy stats on spawn
             # WK72: scaling consolidated into DifficultySystem.apply_to_enemy
             if self.difficulty is not None:
                 self.difficulty.apply_to_enemy(enemy)
+            self._pending_spawns.pop(0)
             new_enemies.append(enemy)
 
         return new_enemies

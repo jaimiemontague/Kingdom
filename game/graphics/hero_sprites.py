@@ -55,6 +55,7 @@ class HeroSpriteLibrary:
             "walk": dict(frame_time=0.10, loop=True),
             "attack": dict(frame_time=0.07, loop=False),
             "hurt": dict(frame_time=0.06, loop=False),
+            "dead": dict(frame_time=0.10, loop=False),
             "inside": dict(frame_time=0.12, loop=True),
         }
 
@@ -213,6 +214,19 @@ class HeroSpriteLibrary:
                     end_x, end_y = bx + 10, by - 12 + int(28 * t)
                     pygame.draw.line(surf, (220, 220, 225), (bx - 2, by - 4), (end_x, end_y), 3)
                     pygame.draw.circle(surf, (255, 200, 50), (end_x, end_y), 3)
+                frames.append(surf)
+            return frames
+
+        if action == "dead":
+            # Readable fallback for missing/modded art; shipped heroes use the
+            # existing Tiny RPG death strips exported on native48px canvases.
+            upright = mk_surface()
+            draw_pixel_hero(upright, t=0.0, st="idle")
+            frames = []
+            for angle in (0, 30, 60, 90):
+                rotated = pygame.transform.rotate(upright, angle)
+                surf = mk_surface()
+                surf.blit(rotated, ((s - rotated.get_width()) // 2, (s - rotated.get_height()) // 2))
                 frames.append(surf)
             return frames
 

@@ -2,6 +2,7 @@
 Ursina-specific implementation of the InputManager interface.
 Translates Ursina's input state (held_keys, mouse) into our generic InputEvent paradigm.
 """
+import pygame
 from ursina import held_keys, mouse, window
 from game.input_manager import InputManager, InputEvent
 
@@ -62,6 +63,22 @@ def ursina_key_to_input_event(key: str) -> InputEvent | None:
         if ks.isprintable():
             return InputEvent(type='KEYDOWN', key=ks)
     return None
+
+
+def ursina_text_to_input_event(text: str) -> InputEvent | None:
+    """Bridge one Ursina text character through the existing SDL text route.
+
+    Text callbacks preserve layout, case, and Unicode; raw key names cannot.
+    Control keys still travel through ``ursina_key_to_input_event``.
+    """
+    if not isinstance(text, str) or len(text) != 1 or not text.isprintable():
+        return None
+    return InputEvent(
+        type='KEYDOWN',
+        key='',
+        raw_event=pygame.event.Event(pygame.KEYDOWN, key=pygame.K_UNKNOWN, unicode=text),
+    )
+
 
 class UrsinaInputManager(InputManager):
     def __init__(self, virtual_screen_size: tuple[int, int] = _DEFAULT_VIRTUAL_SCREEN):

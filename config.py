@@ -320,6 +320,9 @@ GOTO_FLAG_HOTKEY = "n"
 # Lair settings (release tuning)
 # (~2/3 reduction from 6 -> 2)
 LAIR_INITIAL_COUNT = 5   # WK60: raised from 4 for more early pressure
+LAIR_OPENING_DORMANT_SECONDS = 75.0
+LAIR_OPENING_RAMP_END_SECONDS = 360.0
+LAIR_OPENING_INITIAL_RATE = 0.5
 LAIR_MIN_DISTANCE_FROM_CASTLE_TILES = 15  # WK60: reduced from 18 (lairs feel closer, more threatening)
 LAIR_STASH_GROWTH_PER_SPAWN = 8
 ROGUE_LAIR_GOLD_THRESHOLD = 100

@@ -30,6 +30,7 @@ class TaxCollector:
         self.home_y = castle.center_y
         
         self.state = CollectorState.WAITING
+        self._needs_departure_repair = True
         self.target_guild = None
         self.guilds_to_visit = []
         
@@ -132,6 +133,11 @@ class TaxCollector:
 
         elif self.state == CollectorState.MOVING_TO_GUILD:
             if self.target_guild:
+                if world is not None and self._needs_departure_repair:
+                    from game.systems.navigation import repair_spawn_position
+                    if not repair_spawn_position(self, world, buildings, self.castle):
+                        return
+                    self._needs_departure_repair = False
                 tx, ty = self.target_guild.center_x, self.target_guild.center_y
                 reached = False
                 if world is not None:
@@ -145,18 +151,19 @@ class TaxCollector:
                         self._path_goal = None
                     goal_key = (int(tx), int(ty))
                     if (not self.path) or (getattr(self, "_path_goal", None) != goal_key):
-                        _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty)
+                        _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty, strict_building_corners=True)
                         if _new_path is not None:
                             self.path = _new_path
                             self._path_goal = goal_key
                         # else: deferred -- keep existing path, retry next frame
                     if self.path:
-                        follow_path(self, dt)
+                        follow_path(self, dt, world=world, buildings=buildings, validate_step=True)
                         reached = self.distance_to(tx, ty) < 5
                     else:
                         # If pathfinder can't solve from current tile (e.g. starting inside castle footprint),
                         # still move directly toward the target to break out of deadlock.
-                        reached = self.move_towards(tx, ty, dt)
+                        from game.systems.navigation import safe_exterior_step
+                        reached = safe_exterior_step(self, world, buildings, (tx, ty), dt)
                 else:
                     reached = self.move_towards(tx, ty, dt)
                 if reached:
@@ -200,16 +207,17 @@ class TaxCollector:
                     self._path_goal = None
                 goal_key = (int(tx), int(ty))
                 if (not self.path) or (getattr(self, "_path_goal", None) != goal_key):
-                    _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty)
+                    _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty, strict_building_corners=True)
                     if _new_path is not None:
                         self.path = _new_path
                         self._path_goal = goal_key
                     # else: deferred -- keep existing path, retry next frame
                 if self.path:
-                    follow_path(self, dt)
+                    follow_path(self, dt, world=world, buildings=buildings, validate_step=True)
                     reached = self.distance_to(tx, ty) < 5
                 else:
-                    reached = self.move_towards(tx, ty, dt)
+                    from game.systems.navigation import safe_exterior_step
+                    reached = safe_exterior_step(self, world, buildings, (tx, ty), dt)
             else:
                 reached = self.move_towards(tx, ty, dt)
             if reached:

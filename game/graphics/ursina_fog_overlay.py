@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pygame
 import config
 from ursina import Entity, Vec2, color
@@ -32,6 +33,20 @@ if TYPE_CHECKING:
     from game.graphics.ursina_terrain_fog_collab import UrsinaTerrainFogCollab
 
 FOG_TEX_BRIDGE_KEY = "kingdom_ursina_fog_overlay"
+
+
+def write_fog_rgba(buf: bytearray, visibility, width: int, height: int, seen_alpha: int) -> None:
+    """Fill the reusable RGBA buffer, byte-identical to the former tile loop.
+
+    Texture row zero is map-south because sim Y maps to negative world Z.
+    Unknown visibility values retain opaque charcoal, as the old lookup did.
+    NumPy performs the two masks in bulk; no Python work per tile on fog changes.
+    """
+    pixels = np.frombuffer(buf, dtype=np.uint8).reshape(height, width, 4)
+    rows = np.asarray(visibility, dtype=np.int16)[::-1]
+    pixels[:] = (51, 51, 58, 255)
+    pixels[rows == int(Visibility.SEEN)] = (51, 51, 58, max(0, min(255, seen_alpha)))
+    pixels[rows == int(Visibility.VISIBLE)] = (0, 0, 0, 0)
 
 
 def ensure_fog_overlay(owner, world, fog_revision: int) -> None:
@@ -79,41 +94,11 @@ def ensure_fog_overlay(owner, world, fog_revision: int) -> None:
     if owner._r._fog_tile_buf is None or len(owner._r._fog_tile_buf) != need:
         owner._r._fog_tile_buf = bytearray(need)
     buf = owner._r._fog_tile_buf
-    # WK53 R1: UNSEEN fog is dark charcoal mist instead of black — (0.2, 0.2, 0.23) * 255.
-    # Dark enough to clearly hide unexplored territory, but reads as mist not void.
-    _unseen_r, _unseen_g, _unseen_b = 51, 51, 58  # ~(0.2, 0.2, 0.23)
-    row_unseen = bytes((_unseen_r, _unseen_g, _unseen_b, 0xFF)) * tw
-    for ty in range(th):
-        buf[ty * tw * 4 : (ty + 1) * tw * 4] = row_unseen
-    vis_b = b"\x00\x00\x00\x00"
-    # WK53 R1: SEEN overlay uses the same charcoal mist as UNSEEN but at lower alpha
-    # so explored-but-not-visible areas are tinted, not fully hidden.
-    _seen_r, _seen_g, _seen_b = 51, 51, 58  # same as UNSEEN — (0.2, 0.2, 0.23)
     try:
         seen_a = int(getattr(config, "URSINA_FOG_SEEN_ALPHA", 0x80))
-    except Exception:
+    except (TypeError, ValueError):
         seen_a = 0x80
-    seen_a = max(0, min(255, int(seen_a)))
-    seen_b = bytes((_seen_r, _seen_g, _seen_b, seen_a))
-    # WK23 FIX: write rows in REVERSE sim-Y order so the texture's row-0
-    # corresponds to map-south (sim_py == th*ts).  sim_px_to_world_xz negates
-    # the Y axis (world_z = -py/SCALE), so map-south ends at world_z=0 (the
-    # +Z edge of the quad after rotation_x=90°).  Without this reversal the
-    # fog is mirrored North↔South and the lit circle tracks the wrong half of
-    # the map relative to where heroes actually stand.
-    # WK59 perf: pre-build lookup table to avoid per-tile branching in Python.
-    _VIS_VAL = int(Visibility.VISIBLE)
-    _SEEN_VAL = int(Visibility.SEEN)
-    _pixel_lut = {_VIS_VAL: vis_b, _SEEN_VAL: seen_b}
-    for ty in range(th):
-        row = world.visibility[ty]
-        buf_row = th - 1 - ty
-        base = buf_row * tw * 4
-        for tx in range(tw):
-            px = _pixel_lut.get(row[tx])
-            if px is not None:
-                o = base + tx * 4
-                buf[o : o + 4] = px
+    write_fog_rgba(buf, world.visibility, tw, th, seen_a)
 
     surf = pygame.image.frombuffer(buf, (tw, th), "RGBA")
     owner._r._fog_full_surf = surf

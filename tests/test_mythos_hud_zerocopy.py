@@ -271,7 +271,7 @@ def test_refresh_zero_copy_full_mode_end_to_end(_stub_camera, monkeypatch) -> No
     assert calls["full"] == 1, "fingerprint early-out did not fire on unchanged frame"
 
     # Changed frame: full memcpy again, byte-identical to legacy.
-    _set_rows(surf, (10, 11), color=(200, 150, 100, 50))
+    _set_rows(surf, (8, 9), color=(200, 150, 100, 50))
     ui_overlay._refresh_ui_overlay_texture(owner)
     assert calls["full"] == 2
     assert _owner_tex_bytes(owner) == _legacy_texture_bytes(surf)
@@ -285,10 +285,8 @@ def test_refresh_zero_copy_band_mode_end_to_end(_stub_camera, monkeypatch) -> No
     ui_overlay._refresh_ui_overlay_texture(owner)  # creation frame (full write)
     assert _owner_tex_bytes(owner) == _legacy_texture_bytes(surf)
 
-    # NOTE: rows are chosen inside the quick-fingerprint's sampled coverage for
-    # this 64x80 geometry (the fingerprint slices a 4-byte-pixel memoryview, so
-    # its samples cover 4-row blocks every 32 rows: 0-11, 32-35, 64-67). Two
-    # separated runs => the dirty-band path, both visible to the fingerprint.
+    # Two separated runs include rows sampled by the every-eighth-row
+    # fingerprint, then exercise the dirty-band path after invalidation.
     _set_rows(surf, (32, 33, 34), color=(120, 30, 60, 200))
     _set_rows(surf, (64, 65, 66), color=(10, 220, 90, 128))
     ui_overlay._refresh_ui_overlay_texture(owner)  # band frame

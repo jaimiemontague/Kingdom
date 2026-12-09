@@ -390,6 +390,7 @@ def _set_objective_for_quest(ai: Any, hero: Any, quest: Any, view: Any) -> None:
     """Point the hero at the quest objective per type (plan T6 mapping)."""
     now = int(sim_now_ms())
     qtype = str(getattr(quest, "quest_type", "") or "")
+    hero._accepted_quest_trip = None
 
     if qtype == "raid_lair":
         lair = quest.target
@@ -412,6 +413,7 @@ def _set_objective_for_quest(ai: Any, hero: Any, quest: Any, view: Any) -> None:
         gx, gy = quest.get_goal_position()
         hero.set_target_position(float(gx), float(gy))
         hero.target = {"type": "visit_poi", "poi": quest.target}
+        hero._accepted_quest_trip = (quest.quest_id, hero.target)
         hero.state = HeroState.MOVING
         return
 
@@ -419,6 +421,7 @@ def _set_objective_for_quest(ai: Any, hero: Any, quest: Any, view: Any) -> None:
         gx, gy = quest.get_goal_position()
         hero.set_target_position(float(gx), float(gy))
         hero.target = {"type": "explore_frontier"}
+        hero._accepted_quest_trip = (quest.quest_id, hero.target)
         # Long commit so the hero actually travels there (WK124 re-roam const).
         hero._frontier_commit_until_ms = now + int(RANGER_REROAM_COMMIT_MS)
         hero.state = HeroState.MOVING

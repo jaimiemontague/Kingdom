@@ -25,7 +25,18 @@ cannot accidentally mutate simulation state.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
+
+
+@dataclass(frozen=True)
+class PresentationEvent:
+    """Immutable presentation copy; never a live sim event or entity."""
+
+    seq: int
+    type: str
+    time_ms: int
+    visible_at_emit: bool
+    payload: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -55,6 +66,7 @@ class RenderSnapshot:
     pois: tuple = ()  # WK54: POI subset for renderer discovery checks
     log_stacks: tuple = ()
     fog_revision: int = 0
+    sim_time_ms: int = 0
 
     # --- Economy / game state ---
     gold: int = 0
@@ -137,6 +149,9 @@ class PresentationFrameState:
     # --- Interpolation (R4: blend fraction + tick counter for smooth rendering) ---
     sim_blend_fraction: float = 0.0
     sim_tick_id: int = 0
+    render_time_ms: float = 0.0
+    presentation_session_id: int = 0
+    presentation_events: tuple[PresentationEvent, ...] = ()
 
     # --- Selection (for UI highlights in 3D) ---
     selected_hero: Any = None

@@ -91,6 +91,10 @@ class EngineCameraDisplay:
         e.camera_x = castle.center_x - win_w // 2
         e.camera_y = castle.center_y - win_h // 2
         self.clamp_camera()
+        recenter = getattr(e, "_ursina_recenter_fn", None)
+        if callable(recenter):
+            recenter(float(castle.center_x), float(castle.center_y))
+            e._ursina_hud_force_upload = True
 
     def capture_screenshot(self):
         e = self._e

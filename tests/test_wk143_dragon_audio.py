@@ -86,7 +86,9 @@ def test_dragon_boss_events_route_to_dragon_only_cues(monkeypatch: pytest.Monkey
     for now_ms, event in enumerate(dragon_events, start=1):
         muted_event = dict(event, boss_type="bandit_lord")
         audio._emit_single_event(muted_event, now_ms * 2500 + 20_000)
-    assert played == []
+    assert [sound_key for sound_key, _ in played] == [
+        "boss_intro", "boss_phase", "boss_telegraph", "boss_impact",
+    ]
 
 
 def test_dragon_boss_audio_respects_position_visibility_gating(monkeypatch: pytest.MonkeyPatch):

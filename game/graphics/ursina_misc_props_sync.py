@@ -3,9 +3,9 @@
 WK90, Round B-7. Pure-move of the three isolated "misc prop" per-frame sync
 methods out of ``game/graphics/ursina_renderer.py``:
 
-* ``sync_snapshot_projectiles`` — VFX arrow billboards (was ``_sync_snapshot_projectiles``)
-* ``sync_snapshot_bounties``    — 3D bounty flag assemblies (was ``_sync_snapshot_bounties``)
-* ``sync_snapshot_rubble``      — destroyed-building rubble rocks (was ``_sync_snapshot_rubble``)
+* ``sync_snapshot_projectiles`` â€” VFX arrow billboards (was ``_sync_snapshot_projectiles``)
+* ``sync_snapshot_bounties``    â€” 3D bounty flag assemblies (was ``_sync_snapshot_bounties``)
+* ``sync_snapshot_rubble``      â€” destroyed-building rubble rocks (was ``_sync_snapshot_rubble``)
 
 Each function takes the ``UrsinaRenderer`` instance as ``r`` and reads/writes its
 state (``r._projectile_tex``, ``r._entity_render``, ``r._bounty_entities``,
@@ -23,6 +23,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import config
+from game.graphics.combat_feedback import visible_at
+from game.graphics.projectile_presentation import projectile_pose
 from ursina import Entity, Vec3, color, Text, scene
 from ursina.shaders import unlit_shader
 
@@ -42,13 +44,13 @@ if TYPE_CHECKING:
     from game.graphics.ursina_renderer import UrsinaRenderer
     from game.sim.snapshot import SimStateSnapshot
 
-# Projectile billboard constants — recomputed here identically to the
+# Projectile billboard constants â€” recomputed here identically to the
 # ursina_renderer module-level values (config-derived, no renderer import needed).
 _US = float(getattr(config, "UNIT_SPRITE_PIXELS", config.TILE_SIZE)) / float(config.TILE_SIZE)
 ENEMY_SCALE = 0.5 * _US
-# Ranged VFX billboards — smaller than unit sprites, readable in perspective.
+# Ranged VFX billboards â€” smaller than unit sprites, readable in perspective.
 # 0.3 was large in playtest; 25% of that keeps arrows visible (snapshot + depth fix) without dominating the frame.
-PROJECTILE_BILLBOARD_SCALE = 0.075
+PROJECTILE_BILLBOARD_SCALE = 0.15
 # Vertical lift: match enemy sprite center (ENEMY_SCALE*0.5) so arrows aren't drawn under terrain.
 PROJECTILE_BILLBOARD_Y = ENEMY_SCALE * 0.5
 
@@ -113,7 +115,7 @@ def _apply_bounty_marker_style(
 
 
 def sync_snapshot_projectiles(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", active_ids: set) -> None:
-    # Projectiles — VFX billboards. Arrows (WK5) plus WK124 magic (wizard spell)
+    # Projectiles â€” VFX billboards. Arrows (WK5) plus WK124 magic (wizard spell)
     # and heal (cleric) orbs. Each texture is generated ONCE and cached on the
     # renderer (FPS guardrail: no per-frame surface/texture regeneration).
     if r._projectile_tex is None:
@@ -133,6 +135,10 @@ def sync_snapshot_projectiles(r: "UrsinaRenderer", snapshot: "SimStateSnapshot",
         )
     ptex = r._projectile_tex
     for proj in getattr(snapshot, "vfx_projectiles", ()) or ():
+        px, py, arc = projectile_pose(proj, getattr(r, "_projectile_extra_seconds", 0.0))
+        world = getattr(snapshot, "world", None)
+        if world is not None and not visible_at(world, px, py, int(getattr(proj, "layer", 0)), getattr(r, "_camera_active_layer", 0)):
+            continue
         # Pick the billboard texture by projectile kind ("arrow" default).
         pkind = getattr(proj, "kind", "arrow")
         if pkind == "magic":
@@ -142,8 +148,10 @@ def sync_snapshot_projectiles(r: "UrsinaRenderer", snapshot: "SimStateSnapshot",
         else:
             tex = ptex
         s = PROJECTILE_BILLBOARD_SCALE
+        facing = -1 if float(getattr(proj, "to_x", proj.x)) < float(getattr(proj, "from_x", proj.x)) else 1
         ent, obj_id = r._entity_render.get_or_create_entity(
             proj,
+            key=("projectile", getattr(proj, "projectile_id", 0) or id(proj)),
             model="quad",
             col=color.white,
             scale=(s, s, 1),
@@ -160,14 +168,14 @@ def sync_snapshot_projectiles(r: "UrsinaRenderer", snapshot: "SimStateSnapshot",
             ent.set_depth_test(False)
             ent.render_queue = 2
             ent._ks_projectile_depth = True
-        wx, wz = sim_px_to_world_xz(proj.x, proj.y)
+        wx, wz = sim_px_to_world_xz(px, py)
         proj_terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
         r._entity_render.sync_billboard_entity(
             ent,
             tex=tex,
             tint_col=color.white,
-            scale_xyz=(s, s, 1),
-            pos_xyz=(wx, proj_terrain_y + PROJECTILE_BILLBOARD_Y, wz),
+            scale_xyz=(s * facing, s, 1),
+            pos_xyz=(wx, proj_terrain_y + PROJECTILE_BILLBOARD_Y + arc, wz),
             shader=sprite_unlit_shader,
         )
         active_ids.add(obj_id)
@@ -177,7 +185,7 @@ def sync_snapshot_bounties(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", ac
     """Create/update/remove 3D bounty flag entities for each unclaimed bounty."""
     import ursina
 
-    # WK66 Move 3: consume frozen BountyDTOs (bounty_id/claimed/x/y/reward) — the
+    # WK66 Move 3: consume frozen BountyDTOs (bounty_id/claimed/x/y/reward) â€” the
     # Ursina flag shows only $reward (not responders/tier), and none of those
     # fields are mutated during the render pass, so this is behavior-identical.
     # WK68 R3 (Agent 03): the live ``snapshot.bounties`` fallback was deleted with
@@ -259,7 +267,7 @@ def sync_snapshot_bounties(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", ac
             flag._ks_bounty_style_key = style_key
             reward_text._ks_bounty_style_key = style_key
 
-            # Mythos S1 (`scene-entities-ignore`): renderer-managed props — no update/input.
+            # Mythos S1 (`scene-entities-ignore`): renderer-managed props â€” no update/input.
             mark_scene_ignore(pole)
             mark_scene_ignore(flag)
             mark_scene_ignore(reward_text)
@@ -274,13 +282,39 @@ def sync_snapshot_bounties(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", ac
             ursina.destroy(part)
 
 
+def _rubble_model(r: "UrsinaRenderer", model_path: str):
+    """Keep rubble's six templates independent of flattened static geometry.
+
+    Ursina's GLB cache shallow-copies NodePaths. Static terrain batching can
+    bake transforms into those shared nodes, so reload pristine asset geometry
+    once per kind for this renderer and clone from our detached template.
+    """
+    if not model_path.endswith((".glb", ".gltf")):
+        return model_path
+    from copy import deepcopy
+    import gltf
+    from panda3d.core import NodePath
+    from game.paths import PROJECT_ROOT
+    from ursina import application
+
+    cache = getattr(r, "_rubble_model_templates", None)
+    if cache is None:
+        cache = r._rubble_model_templates = {}
+    if model_path not in cache:
+        settings = gltf.GltfSettings()
+        settings.no_srgb = getattr(application, "gltf_no_srgb", False)
+        cache[model_path] = NodePath(gltf.load_model(
+            str(PROJECT_ROOT / model_path), gltf_settings=settings))
+    return deepcopy(cache[model_path])
+
+
 def sync_snapshot_rubble(r: "UrsinaRenderer", snapshot: "SimStateSnapshot") -> None:
     """Create/destroy rubble entity groups from snapshot.rubble_records.
 
     NOTE: the original ``_sync_snapshot_rubble(self, ...)`` method used the local
     name ``r`` for each rubble *record*; here the renderer is ``r``, so the
     per-record loop variable is renamed ``rec`` to avoid shadowing. This is a
-    local-name-only change — the logic is byte-for-byte identical.
+    local-name-only change â€” the logic is byte-for-byte identical.
     """
     import ursina as _ursina
     import random as _random
@@ -307,7 +341,6 @@ def sync_snapshot_rubble(r: "UrsinaRenderer", snapshot: "SimStateSnapshot") -> N
         center_px_x = rec.grid_x * ts + (rec.width_tiles * ts) * 0.5
         center_px_y = rec.grid_y * ts + (rec.height_tiles * ts) * 0.5
         wx, wz = sim_px_to_world_xz(center_px_x, center_px_y)
-        terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
 
         # Place 3 small rock models scattered within footprint
         rng = _random.Random(rec.record_id)  # deterministic per rubble
@@ -318,6 +351,8 @@ def sync_snapshot_rubble(r: "UrsinaRenderer", snapshot: "SimStateSnapshot") -> N
             'rock_smallD', 'rock_smallE', 'rock_smallF',
         ]
 
+        timber = rec.building_type in ("house", "farm", "marketplace", "ranger_guild")
+        rubble_tint = color.rgb(.45, .31, .19) if timber else color.rgb(.6, .55, .5)
         for _i in range(3):
             offset_x = rng.uniform(-footprint_world * 0.3, footprint_world * 0.3)
             offset_z = rng.uniform(-footprint_world * 0.3, footprint_world * 0.3)
@@ -327,13 +362,16 @@ def sync_snapshot_rubble(r: "UrsinaRenderer", snapshot: "SimStateSnapshot") -> N
             rock_rot = rng.uniform(0, 360)
 
             rock = Entity(
-                model=rock_model,
-                position=(wx + offset_x, terrain_y + 0.1, wz + offset_z),
+                model=_rubble_model(r, rock_model),
+                position=(wx + offset_x,
+                          (get_terrain_height(wx + offset_x, wz + offset_z)
+                           if _terrain_height_ok() else 0.0) + 0.1,
+                          wz + offset_z),
                 scale=rock_scale,
                 rotation_y=rock_rot,
-                color=color.rgb(0.6, 0.55, 0.5),  # dusty gray-brown
+                color=rubble_tint,  # type-aware timber versus masonry dust
             )
-            # Mythos S1 (`scene-entities-ignore`): static prop — no update/input.
+            # Mythos S1 (`scene-entities-ignore`): static prop â€” no update/input.
             mark_scene_ignore(rock)
             entities.append(rock)
 

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from config import TILE_SIZE
 from game.events import GameEventType
+from game.systems.pathfinding import invalidate_blocked_cache
 
 if TYPE_CHECKING:  # type-only; avoids a runtime import cycle with game.sim_engine
     from game.sim_engine import SimEngine
@@ -40,6 +41,8 @@ def cleanup_destroyed_buildings(sim: "SimEngine") -> None:
     if not destroyed:
         return
 
+    invalidate_blocked_cache()
+
     from game.entities.rubble import RubbleRecord, make_rubble_id
     from game.sim.timebase import now_ms as _now_ms_fn
 
@@ -51,16 +54,16 @@ def cleanup_destroyed_buildings(sim: "SimEngine") -> None:
         by = float(getattr(building, "center_y", getattr(building, "y", 0.0)))
         btype = str(getattr(building, "building_type", "unknown"))
 
-        # Eject occupants
-        for occ in list(getattr(building, "occupants", [])):
-            if hasattr(occ, "pop_out_of_building"):
-                occ.pop_out_of_building()
+        from game.sim.relocation import prepare_building_exits, retry_destroyed_exits
+        pending_exits = prepare_building_exits(
+            getattr(building, "occupants", ()), sim.world, sim.buildings)
 
         # Remove from primary lists
         if building in sim.buildings:
             sim.buildings.remove(building)
         if getattr(building, "is_lair", False) and building in getattr(sim.lair_system, "lairs", []):
             sim.lair_system.lairs.remove(building)
+        retry_destroyed_exits(pending_exits, building, sim.world, sim.buildings)
 
         # Clear entity references
         for hero in sim.heroes:
@@ -107,6 +110,9 @@ def cleanup_destroyed_buildings(sim: "SimEngine") -> None:
         building_h = getattr(building, "height", 0) or (rubble_size[1] * TILE_SIZE)
         destruction_events.append({
             "type": GameEventType.BUILDING_DESTROYED.value,
+            "time_ms": _now,
+            "building_id": str(getattr(building, "entity_id", "")),
+            "layer": int(getattr(building, "layer", 0)),
             "x": float(bx),
             "y": float(by),
             "building_type": btype,

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from config import BOUNTY_REWARD_HIGH, BOUNTY_REWARD_LOW, BOUNTY_REWARD_MED
+
 if TYPE_CHECKING:
     from game.input_handler import InputHandler
 
@@ -54,8 +56,28 @@ def select_building_for_placement(ih: "InputHandler", building_type: str) -> boo
                 return False
 
     # All checks passed - select building
+    ih.cancel_bounty_placement()
     c.building_menu.select_building(building_type)
     # Close panel if open
     if c.building_list_panel.visible:
         c.building_list_panel.close()
     return True
+
+
+def arm_bounty_placement(ih: "InputHandler", reward: int | None = None) -> None:
+    """Choose the reward now; the next world click alone may spend gold."""
+    c = ih.commands
+    if reward is None:
+        manager = getattr(c, "input_manager", None)
+        mods = manager.get_key_mods() if manager is not None else {}
+        if mods.get("ctrl"):
+            reward = BOUNTY_REWARD_HIGH
+        elif mods.get("shift"):
+            reward = BOUNTY_REWARD_MED
+        else:
+            reward = BOUNTY_REWARD_LOW
+    ih.pending_bounty_reward = int(reward)
+    c.building_menu.cancel_selection()
+    for panel in (c.building_list_panel, c.build_catalog_panel):
+        if panel.visible:
+            panel.close()

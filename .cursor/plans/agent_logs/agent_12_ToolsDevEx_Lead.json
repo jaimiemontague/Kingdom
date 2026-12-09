@@ -9,490 +9,6 @@
     "Structure nests rounds inside sprints to keep history organized."
   ],
   "sprints": {
-    "wk65_round0_deslop_foundation": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/wk65_round0_deslop_foundation.plan.md",
-        "notes": "WK65 Round 0 de-slop foundation. Agent 12 Wave-0: QA tool-correctness fixes (determinism_guard 3 fixes + observe_sync dual-clock) + pinning tests. Wave-2 hygiene is a later activation."
-      },
-      "rounds": {
-        "wk65_w2_deletion_hygiene": {
-          "sprint_id": "wk65_round0_deslop_foundation",
-          "round_id": "wk65_w2_deletion_hygiene",
-          "status": "done",
-          "pm_ref": ".cursor/plans/wk65_round0_deslop_foundation.plan.md -> 'Agent 12 (ToolsDevEx) — repo hygiene' (Wave 2)",
-          "wave": "W2",
-          "prompt_text": "Wave 2 repo hygiene: (1) archive dead one-off tools/ scripts to tools/archive/ after grep-confirming zero live references; (2) resolve the .claude/worktrees/ shadow copy only if stale/clean/non-main. Scoped verify (test_wk65_tooling.py + git status). DO NOT COMMIT. Touch only tools/** and the .claude/worktrees/ removal.",
-          "what_i_changed": [
-            "Task 1: git mv 11 confirmed-dead one-off tools/ scripts into tools/archive/ (moves staged, NOT committed): 4x patch_*.py + 7x update_pm_hub_wk*.py.",
-            "Task 2: removed the stale, clean, non-main worktree .claude/worktrees/quirky-roentgen-e15808 (git worktree remove succeeded logically; OneDrive file-lock required a follow-up git worktree prune + rm -rf to clear the physical dir and .git/worktrees/ metadata, which then succeeded on retry). .claude/worktrees/ is now empty and the worktree is gone from `git worktree list`.",
-            "Did NOT touch determinism_guard.py / observe_sync.py (Wave 0 already done). Did NOT touch any non-tools/ file. Did NOT archive tools/wk61_r10_capture_patch.py because it has a LIVE caller (see below)."
-          ],
-          "task1_scripts_archived": {
-            "method": "For each candidate: rg -n \"<scriptname_without_ext>\" game ai tools tests .cursor (ignoring the file itself + .cursor/plans/agent_logs/ historical entries). Archived only those with ZERO live references. Also ran a repo-root-wide rg excluding the scripts themselves + agent_logs = zero hits; no .github/workflows CI exists.",
-            "archived_count": 11,
-            "archived_list": [
-              "tools/patch_hero_id.py -> tools/archive/patch_hero_id.py  (grep-confirm: zero references in game ai tools tests .cursor)",
-              "tools/patch_ai_use_hero_id.py -> tools/archive/patch_ai_use_hero_id.py  (grep-confirm: zero references)",
-              "tools/patch_enemy_attackers.py -> tools/archive/patch_enemy_attackers.py  (grep-confirm: zero references)",
-              "tools/patch_combat_attackers.py -> tools/archive/patch_combat_attackers.py  (grep-confirm: zero references)",
-              "tools/update_pm_hub_wk51.py -> tools/archive/update_pm_hub_wk51.py  (grep-confirm: zero references)",
-              "tools/update_pm_hub_wk50_hotfix.py -> tools/archive/update_pm_hub_wk50_hotfix.py  (grep-confirm: zero references)",
-              "tools/update_pm_hub_wk50_r14.py -> tools/archive/update_pm_hub_wk50_r14.py  (grep-confirm: zero references)",
-              "tools/update_pm_hub_wk50_r15.py -> tools/archive/update_pm_hub_wk50_r15.py  (grep-confirm: zero references)",
-              "tools/update_pm_hub_wk50_r16.py -> tools/archive/update_pm_hub_wk50_r16.py  (grep-confirm: zero references)",
-              "tools/update_pm_hub_wk50_r17.py -> tools/archive/update_pm_hub_wk50_r17.py  (grep-confirm: zero references)",
-              "tools/update_pm_hub_wk50_r18.py -> tools/archive/update_pm_hub_wk50_r18.py  (grep-confirm: zero references)"
-            ],
-            "candidates_left_in_place": [
-              "tools/wk61_r10_capture_patch.py -- LEFT (NOT archived): it is a LIVE one-off capture patch. grep-confirm shows it referenced as 'patch_path': 'tools/wk61_r10_capture_patch.py' in tools/screenshot_scenarios.py:1366 (scenario 'wk61_hold_g_tax_overlay'), and tools/run_ursina_capture_once.py reads that patch_path (line 169), asserts patch_path.is_file() (line 230), and dynamically imports+executes it via importlib.util.spec_from_file_location (lines 55-56, 234). Archiving would break the wk61_hold_g_tax_overlay Ursina capture scenario at runtime. Per Critical Design Rule #1 (zero live callers required), left in place."
-            ],
-            "archive_dir_note": "tools/archive/ already existed and is git-tracked (previously held tools/archive/root_wk40_stage5/**); the 11 new files land directly under tools/archive/."
-          },
-          "task2_worktree_outcome": {
-            "result": "REMOVED",
-            "target": ".claude/worktrees/quirky-roentgen-e15808",
-            "pre_checks": "git worktree list -> it was a separate worktree on branch claude/quirky-roentgen-e15808 at ca92e3e, NOT the main checkout (main = the OneDrive path at 5d20445) and NOT the active checkout. git -C <wt> status -> 'nothing to commit, working tree clean' (behind origin/main by 117 commits, fast-forwardable). => stale + clean + non-main => safe to remove per task gate.",
-            "removal_steps": "1) git worktree remove '.claude/worktrees/quirky-roentgen-e15808' -> unregistered from `git worktree list` but reported 'Permission denied' deleting the physical dir + .git/worktrees metadata (Windows/OneDrive transient file lock). 2) git worktree prune (cleared stale gitdir pointers). 3) rm -rf '.claude/worktrees/quirky-roentgen-e15808' (succeeded on retry). 4) rm -rf '.git/worktrees/quirky-roentgen-e15808' (succeeded on retry).",
-            "final_state": ".claude/worktrees/ is empty; .git/worktrees/quirky-roentgen-e15808 gone; absent from `git worktree list`. Shadow second-repo copy that doubled every grep is fully resolved."
-          },
-          "how_to_test": [
-            "python -m pytest tests/test_wk65_tooling.py -q   (scoped Wave-0 regression)",
-            "git status   (confirm only the 11 intended renames into tools/archive/ are staged from my work; worktree gone)",
-            "git worktree list   (quirky-roentgen-e15808 absent)"
-          ],
-          "evidence": [
-            {
-              "command": "git mv (x11) tools/<dead>.py tools/archive/",
-              "result": "ALL 11 MOVES OK",
-              "status": "PASS"
-            },
-            {
-              "command": "git status",
-              "result": "11 renames into tools/archive/ staged (4 patch_*.py + 7 update_pm_hub_wk*.py); no other tools/ changes from me. (Many non-tools/ files modified/untracked = OTHER parallel Wave-2 agents 03/05/06/14 in the shared working tree.)",
-              "status": "PASS"
-            },
-            {
-              "command": "git worktree remove + prune + rm -rf (.claude + .git metadata)",
-              "result": ".claude/worktrees/ empty; .git/worktrees/quirky-roentgen-e15808 removed; absent from `git worktree list`",
-              "status": "PASS"
-            },
-            {
-              "command": "python -m pytest tests/test_wk65_tooling.py -q",
-              "result": "BLOCKED at collection: conftest.py import fails -> config.py NameError 'HERO' is not defined at config.py:419 (HERO_HIRE_COST = HERO.hire_cost). This is Agent 03's in-progress Wave-2 config.py dataclass-flatten (Task 3) leaving a transient broken import in the SHARED working tree; it breaks ALL test collection, not just mine. NOT caused by my hygiene work (git mv of dead tools/ scripts + worktree removal cannot affect config.py).",
-              "status": "BLOCKED_BY_PARALLEL_AGENT_03"
-            },
-            {
-              "command": "python -c ast.parse + --help on tools/determinism_guard.py; ast.parse on tools/observe_sync.py",
-              "result": "determinism_guard parse OK + --help exit 0; observe_sync parse OK. My Wave-0 deliverables intact (no config dependency). git diff tests/test_wk65_tooling.py = empty (untouched this wave).",
-              "status": "PASS"
-            }
-          ],
-          "surfaced_but_not_masked": "N/A for this wave (no determinism_guard matcher changes in W2; Wave-0 already reported clean).",
-          "blockers": [
-            "tests/test_wk65_tooling.py cannot run to green RIGHT NOW because Agent 03's parallel Wave-2 config.py flatten is mid-edit and config.py fails to import (NameError 'HERO' at config.py:419), which breaks conftest.py collection for the ENTIRE suite. This is expected to clear once Agent 03 finishes inlining the flat aliases. My Wave-0 tooling tests are unaffected by anything I did this wave and will pass once collection recovers. Re-verify at Gate 2 (Agent 01/11)."
-          ],
-          "questions_back_to_pm": [],
-          "notes_non_blocking": [
-            "Pre-existing orphan worktree metadata: .git/worktrees/uhy/ exists (dated Dec 15) with a dangling gitdir ('gitdir file does not exist' on prune), no on-disk worktree, and is NOT in `git worktree list`. It is unrelated to quirky-roentgen-e15808 and out of my assigned scope, so I left it. `git worktree prune` would clean it but hit the same OneDrive Permission-denied lock; recommend a follow-up `git worktree prune` when the lock clears (cosmetic only).",
-            "OneDrive on this checkout intermittently locks files (Permission denied on git worktree remove/prune); retries succeeded. Worth noting for any future worktree/file-deletion ops."
-          ],
-          "recommended_next_actions": [
-            "Agent 01/11 at Gate 2: re-run `python -m pytest tests/test_wk65_tooling.py -q` after Agent 03's config.py flatten lands clean (`python -c \"import config\"` must succeed first); expect GREEN.",
-            "Optional cosmetic: `git worktree prune` to clear the pre-existing dangling .git/worktrees/uhy metadata once the OneDrive lock releases."
-          ]
-        },
-        "wk65_w0_tooling_baseline": {
-          "sprint_id": "wk65_round0_deslop_foundation",
-          "round_id": "wk65_w0_tooling_baseline",
-          "status": "done",
-          "pm_ref": "sprints['wk65_round0_deslop_foundation'].rounds['wk65_r0_plan'].pm_agent_prompts['12'] + plan section 'Agent 12 (ToolsDevEx) - fix the QA tools FIRST'",
-          "wave": 0,
-          "prompt_text": "Wave 0: fix determinism_guard.py (a: --paths-outside-root relative_to crash; b: separate parse-errors from violations; c: alias-aware AST matcher) + observe_sync.py dual-clock (delete now_ms_val=int((t*1000)/60), read game.sim.timebase.now_ms()) + write tests/test_wk65_tooling.py. REPORT-DONT-MASK any newly-surfaced pre-existing determinism violation. DO NOT COMMIT.",
-          "what_i_changed": {
-            "files": [
-              "tools/determinism_guard.py (EDIT)",
-              "tools/observe_sync.py (EDIT)",
-              "tests/test_wk65_tooling.py (NEW, 21 tests)"
-            ],
-            "determinism_guard_fixes": [
-              "(a) --paths-outside-root crash FIXED: added _display_path(p) helper (try p.relative_to(PROJECT_ROOT) except ValueError -> str(p)); used it in _violation() and the parse_error dict (was file.relative_to(PROJECT_ROOT)); main() now resolves input roots to absolute (roots=[Path(p).resolve() for p in ns.paths]).",
-              "(b) parse-errors separated from violations: main() partitions all_findings into parse_errors (kind==parse_error) vs violations; prints parse errors under a distinct WARN header; PASS/FAIL + exit code now driven ONLY by real violations (return 0 if not violations else 1). --json now emits {violations, parse_errors} instead of {findings}.",
-              "(c) alias-aware AST matching: added _build_alias_map(tree) (scans ast.Import/ast.ImportFrom for tracked modules pygame/time/datetime/random; maps bound name -> canonical prefix tuple) + _normalize_chain(chain, aliases) (rewrites chain root through alias map). scan_file builds the alias map and normalizes each call chain before matching. Handles: import time as t; from random import random; from time import time as now; etc. rng.random() on a passed-in object stays NOT flagged."
-            ],
-            "observe_sync_fix": "dual-clock removed: deleted now_ms_val=int((t*1000)/60) (multiplier-blind); now reads now_ms_val=int(now_ms()) from game.sim.timebase (single authoritative clock set each tick via set_sim_now_ms(int(t*sim_dt*1000)), which IS speed-multiplier-aware). Added now_ms to the existing timebase import. Verified hero.stuck_since_ms is set via the SAME clock (hero.py:9 from game.sim.timebase import now_ms as sim_now_ms), so max_stuck_ms = now_ms_val - stuck_since_ms is now correct under any speed multiplier.",
-            "summary": "Wave-0 tool-correctness fixes only; no behavior change beyond the 4 documented bug fixes. Touched only the 3 files in my lane. No commit/push."
-          },
-          "how_to_test": [
-            "python -m pytest tests/test_wk65_tooling.py -q",
-            "python tools/determinism_guard.py",
-            "python tools/qa_smoke.py --quick",
-            "python tools/observe_sync.py --seconds 24 --heroes 20 --seed 3 --log-every 9999 --qa --bounty"
-          ],
-          "evidence": {
-            "pytest_wk65_tooling": {
-              "command": "python -m pytest tests/test_wk65_tooling.py -q",
-              "exit_code": 0,
-              "status": "PASS",
-              "detail": "21 passed, 1 warning"
-            },
-            "determinism_guard": {
-              "command": "python tools/determinism_guard.py",
-              "exit_code": 0,
-              "status": "PASS",
-              "detail": "[determinism_guard] PASS: no violations found. Also verified --paths game/entities game/systems ai => PASS exit 0. Alias-aware matcher surfaced NO pre-existing hidden violation (clean, as plan predicted for Round 0)."
-            },
-            "qa_smoke": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "status": "PASS",
-              "detail": "DONE: PASS. All speed_scaling profiles (0.1x/0.25x/0.5x/1.0x) green - exercises the observe_sync dual-clock fix under multiplier."
-            },
-            "observe_sync_bounty": {
-              "command": "python tools/observe_sync.py --seconds 24 --heroes 20 --seed 3 --log-every 9999 --qa --bounty",
-              "exit_code": 0,
-              "status": "PASS",
-              "detail": "[qa] PASS: bounty_exists=True bounty_has_responder=True ... ; counters max_stuck_ms=2100 (non-zero, correct after clock fix)."
-            },
-            "full_suite_regression": {
-              "command": "python -m pytest tests/ -q",
-              "exit_code": 0,
-              "status": "PASS",
-              "detail": "536 passed, 4 skipped - no regressions from tool changes."
-            }
-          },
-          "surfaced_but_not_masked": "NONE. Repo-wide determinism_guard with the new alias-aware matcher reports PASS (no pre-existing violations surfaced). Nothing weakened, nothing hidden.",
-          "blockers": [],
-          "questions_back_to_pm": [],
-          "notes_non_blocking": [
-            "Pre-existing (NOT my regression): observe_sync --scenario hero_stuck_repro at --speed-multiplier 0.5 reports [qa] FAIL with stuck_events=0/max_stuck_ms=0. Verified via git stash: the UNMODIFIED baseline observe_sync produces the identical FAIL at 0.5x. Cause: at 0.5x, 24 real seconds = 12 sim-seconds, below the hero stuck-detection threshold, so stuck_active never trips (independent of my now_ms_val line, which only feeds max_stuck_ms accounting). This scenario+speed combo is NOT in the qa_smoke gate set (qa_smoke runs hero_stuck_repro only at default speed, which PASSES) and is not one of my 4 required gates. Flagging for awareness only; not a Round-0 blocker.",
-            "--json output schema changed from {findings:[...]} to {violations:[...], parse_errors:[...]} as part of fix (b). Grep confirms no repo code consumes determinism_guard --json (qa_smoke invokes the guard without --json and checks only exit code), so this is safe."
-          ],
-          "recommended_next_actions": [
-            "Wave-2 hygiene (my later activation): git mv grep-confirmed dead one-off tools to tools/archive/ + resolve .claude/worktrees shadow."
-          ]
-        }
-      }
-    },
-    "tooling_roll_agent_logs_fix": {
-      "sprint_meta": {
-        "created_utc": "2026-05-29T22:00:00Z",
-        "notes": "Standalone tooling fix dispatched 2026-05-29: sprint-ordering bug in tools/roll_agent_logs.py (mixed dated+undated logs archived recent work). Predecessor-time inheritance + new test matrix."
-      },
-      "rounds": {
-        "roll_agent_logs_ordering_fix": {
-          "sprint_id": "tooling_roll_agent_logs_fix",
-          "round_id": "roll_agent_logs_ordering_fix",
-          "status": "done",
-          "pm_ref": "standalone dispatch (no PM round) - real incident 2026-05-29: agent_01 roll archived recent wk64+wk65",
-          "wave": 0,
-          "prompt_text": "Fix the sprint-ordering bug in tools/roll_agent_logs.py _ordered_sprint_keys (undated sprints sorted as 1970 epoch -> recent appended-undated sprints wrongly archived by keep-last-N). Replace with predecessor-time inheritance; add tests/test_roll_agent_logs.py matrix. DO NOT COMMIT.",
-          "what_i_changed": {
-            "tools/roll_agent_logs.py": "Rewrote _ordered_sprint_keys: undated sprints now inherit the timestamp of their most-recent DATED predecessor (walk dict in insertion order, carry last_seen forward; leading-undated inherit EPOCH and sort oldest). All-undated logs still early-return insertion order (worker-log path, unchanged). _parse_created_utc unchanged. Expanded the docstring to document the undated-inherits-predecessor behavior and the 2026-05-29 incident. No other behavioral change.",
-            "tests/test_roll_agent_logs.py": "NEW. 10-test matrix imported from the real tool API (_ordered_sprint_keys, _roll_one, module LOG_DIR/ARCHIVE_DIR): (a) all-dated out-of-order -> chronological; (b) all-undated -> exact insertion order; (c) bug case dated wk58..wk63 + undated wk64/65/66 -> keep=7 archives exactly [wk58,wk59] (FAILS old epoch logic); (d) interspersed undated sorts between dated neighbors; (e) leading-undated sorts oldest/archived-first; empty; + two end-to-end _roll_one tests (dry-run computes archive set, real write moves wk58/wk59 into the archive file) using monkeypatched LOG_DIR/ARCHIVE_DIR over pytest tmp_path."
-          },
-          "how_to_test": [
-            "python -m pytest tests/test_roll_agent_logs.py -q  ->  10 passed",
-            "python -m pytest -q  ->  592 passed, 4 skipped, 0 failed",
-            "python tools/roll_agent_logs.py --keep 7 --dry-run  ->  runs cleanly, processed=27, all skipped (real logs already <= 7), no crash"
-          ],
-          "evidence": {
-            "new_tests": "10 passed in 0.14s",
-            "full_suite": "592 passed, 4 skipped, 1 warning in 96.34s",
-            "old_logic_repro": "old epoch ordering on the bug case produced archived=[wk64,wk65] (recent work); fixed logic produces archived=[wk58,wk59] (oldest), kept=[wk60..wk66]",
-            "real_dryrun": "keep=7 dry_run=True processed=27 rolled=0 skipped=27 (no_roll_needed / not_schema_log); no error"
-          },
-          "surfaced_but_not_masked": "NONE. Worker-log all-undated path is preserved exactly (early return). No determinism or schema behavior weakened.",
-          "blockers": [],
-          "questions_back_to_pm": [],
-          "notes_non_blocking": [
-            "Observed agent_12 log itself has several leaked top-level sprint keys (e.g. wk20-ui-input-bridge) sitting beside the canonical sprints dict; the tool only reads sprints[...] so this is cosmetic, not flagged here."
-          ],
-          "recommended_next_actions": [
-            "Optionally backfill created_utc on undated sprint blocks across agent logs so ordering is fully explicit rather than inheritance-derived."
-          ]
-        },
-        "roll_agent_logs_ordering_fix_review_revision": {
-          "round_id": "roll_agent_logs_ordering_fix_review_revision",
-          "round_meta": {
-            "prompt_set_id": "tooling_roll_fix_adversarial_review_revision",
-            "sent_at_local": "2026-05-29T16:00:00-06:00"
-          },
-          "prompt_text": "Re-dispatch after adversarial review of the prior attempt. Two review findings, both classified NON-BLOCKING / out-of-scope: (1) inherited time is the IMMEDIATE dated predecessor, not a running max -> only matters if dated sprints are appended out of chronological order (never happens in real append-only logs); faithful to spec, worth a one-line awareness note in the test docstring, no code change. (2) agent_12 log has leaked top-level sprint keys beside the canonical sprints dict; tool only reads sprints[...] so cosmetic / pre-existing / out of scope. Re-run all gates.",
-          "what_i_changed": {
-            "tools/roll_agent_logs.py": "No code change in this revision (the fix from the prior round stands): _ordered_sprint_keys uses predecessor-time inheritance with EPOCH for leading-undated, all-undated early-returns insertion order, _parse_created_utc unchanged. The IMMEDIATE-predecessor (non-running-max) behavior is intentional and faithful to the prescribed algorithm; review finding 1 confirmed it needs no code change.",
-            "tests/test_roll_agent_logs.py": "Added the review-requested awareness note to the module docstring: the inherited timestamp is the IMMEDIATE dated predecessor, NOT a running max, so out-of-chronological-order DATED inserts can place a trailing undated sprint in the middle; documented as faithful-to-spec (never triggers on real append-only logs) so it is not mistaken for a regression. No test assertions changed; the 10-test matrix is unchanged.",
-            "review_finding_2_top_level_leaked_keys": "NOT addressed (correctly out of scope): the leaked top-level sprint keys (wk18.., wk20.., etc.) sit beside the canonical sprints dict; roll_agent_logs only reads obj[\"sprints\"], so they are cosmetic and pre-existing. Left untouched per review classification."
-          },
-          "how_to_test": [
-            "python -m pytest tests/test_roll_agent_logs.py -q  ->  10 passed",
-            "python -m pytest -q  ->  592 passed, 4 skipped, 0 failed (no regression)",
-            "python tools/roll_agent_logs.py --keep 7 --dry-run  ->  runs cleanly, processed=27, no crash; agent_12 itself now shows would_roll (archived=1) because its canonical sprints dict holds 8 sprints at keep=7 -> the ordering logic handles it correctly without error",
-            "old-vs-new repro: reconstructed old epoch logic on the bug case archives [wk64,wk65] (recent work, the bug); fixed logic archives [wk58,wk59] (oldest) -> the bug-case test genuinely fails against old logic"
-          ],
-          "evidence": {
-            "new_tests": "10 passed in 0.13s",
-            "full_suite": "592 passed, 4 skipped, 1 warning in 97.89s",
-            "real_dryrun": "keep=7 dry_run=True processed=27 rolled=1 skipped=26; the lone would_roll is agent_12 (archived=1, kept=7) because its sprints dict now has 8 entries; all others no_roll_needed / not_schema_log; no error",
-            "old_logic_repro": "OLD ordered [wk64,wk65,wk66,wk58,wk59,wk60,wk61,wk62,wk63] -> archived [wk64,wk65]; NEW ordered [wk58..wk66] -> archived [wk58,wk59]",
-            "review_findings_dispositions": "Finding 1 (immediate-predecessor not running-max): documented as awareness note in test docstring, no code change (faithful to spec). Finding 2 (leaked top-level keys): out of scope, untouched."
-          },
-          "agent_fields": {
-            "pm_acknowledged": false,
-            "code_change_this_revision": false,
-            "docstring_awareness_note_added": true,
-            "gates_passed": [
-              "pytest tests/test_roll_agent_logs.py",
-              "pytest (full suite)",
-              "roll_agent_logs.py --keep 7 --dry-run"
-            ],
-            "blockers": []
-          }
-        }
-      }
-    },
-    "wk67_round_a2_ai_boundary": {
-      "sprint_meta": {
-        "created_utc": "2026-05-29T00:00:00Z",
-        "notes": "WK67 Round A-2 AI-boundary sprint. Agent 12 Wave 4 (L9): tools-side re-exports of the Kenney material/scale-tint, ursina input-debug, and ursina-screenshot helpers that Agent 10 moved into game/graphics/."
-      },
-      "rounds": {
-        "wk67_w4_l9": {
-          "sprint_id": "wk67_round_a2_ai_boundary",
-          "round_id": "wk67_w4_l9",
-          "status": "done",
-          "wave": "W4",
-          "pm_ref": "Agent 12 Wave 4 prompt (L9 tools-side re-exports); PM hub agent_01 sprint wk67_round_a2_ai_boundary",
-          "task": "L9 tools-side re-exports: after Agent 10 MOVED the Kenney material/shader, pack-scale/tint, ursina input-debug, and ursina-screenshot helpers verbatim into game/graphics/, replace the now-duplicated defs in the four tools/ modules with thin re-export imports from game.graphics so every other tools/ caller keeps working. tools->game is the allowed (non-circular) direction.",
-          "what_i_changed": [
-            "tools/model_viewer_kenney.py: removed the moved MaterialDebugStats dataclass, the _FACTOR_LIT_VERT/_FACTOR_LIT_FRAG shader strings, _factor_lit_shader_cache, _get_factor_lit_shader, and _apply_gltf_color_and_shading defs; added a top-of-module re-export 'from game.graphics.kenney_material import (MaterialDebugStats, _FACTOR_LIT_FRAG, _FACTOR_LIT_VERT, _apply_gltf_color_and_shading, _get_factor_lit_shader)'; dropped the now-unused 'from dataclasses import dataclass' import. KEPT the viewer-only loaders/lighting (_collect_gltf_under, collect_viewer_sections, _fit_uniform_and_ground, _pack_border_entity, _setup_scene_lighting, _load_model_node_from_file, _rel_for_label, run_viewer, etc.) and the existing prefab_texture_overrides usage.",
-            "tools/kenney_pack_scale.py: replaced the ENTIRE body of defs with a single thin re-export 'from game.graphics.kenney_material import (RETRO_REFERENCE_MAX_EXTENT, _ENV_TREE_COLOR_MULTIPLIER_DEFAULT, _MERGED_COLLISION_PACK, _MERGED_GLB_DEFAULT_MULTIPLIER, _MERGED_SURVIVAL_ONLY_BASENAMES, _PACK_COLOR_MULTIPLIER_BY_FOLDER, _PACK_EXTENT_MULTIPLIER_BY_FOLDER, _RETRO_RAW_GLB, _SURVIVAL_RAW_GLB, _load_merged_survival_only_basenames, _norm_rel, apply_kenney_pack_color_tint_to_entity, infer_kenney_pack_folder_id, pack_color_multiplier_for_rel, pack_extent_multiplier_for_rel, pack_max_extent_for_rel)'; merged the WK67 note into the existing module docstring (removed stray duplicate closing triple-quote).",
-            "tools/ursina_input_debug.py: replaced the def body with 'from game.graphics.ursina_input_debug import (ENV_KEY, is_ursina_debug_input_enabled, maybe_print_wk20_input_on_lmb, print_wk20_input_line)'; added WK67 note to docstring.",
-            "tools/ursina_screenshot.py: replaced the def body with 'from game.graphics.ursina_screenshot import (_screenshot_filename_stem, build_screenshot_filepath, docs_screenshots_dir, next_auto_screenshot_path, next_auto_screenshot_path_for, save_ursina_window_screenshot, screenshot_output_dir)'; KEPT the __main__ helper-info block (now uses the re-exported names); added WK67 note to docstring.",
-            "Edited tools/** ONLY. Did NOT touch game/**, ai/**, or tests/**. No commit, no push."
-          ],
-          "no_duplicate_defs_grep": {
-            "command": "rg -n '^def _apply_gltf_color_and_shading|^def apply_kenney_pack_color_tint_to_entity|^def pack_extent_multiplier_for_rel|^def save_ursina_window_screenshot|^def is_ursina_debug_input_enabled' tools/",
-            "result": "NO MATCHES (all five are now re-export imports, not defs in tools/) - PASS"
-          },
-          "import_smoke": {
-            "four_reexport_modules": "python -c 'import tools.model_viewer_kenney; import tools.kenney_pack_scale; import tools.ursina_input_debug; import tools.ursina_screenshot' -> OK four re-export modules (clean)",
-            "other_tools_consumers": "python -c 'import tools.model_assembler_kenney; import tools.wall_flush_pair_kenney; import tools.wk31_flush_screenshot_batch; import tools.ursina_capture; import tools.run_ursina_capture_once; import tools.run_worker_scale_ursina_shot' -> OK other tools consumers (clean). model_assembler_kenney + wall_flush_pair_kenney import _apply_gltf_color_and_shading via the viewer re-export and still get _load_model_node_from_file/_setup_scene_lighting/_fit_uniform_and_ground/_rel_for_label from the viewer (those were NOT moved).",
-            "symbol_resolution_and_identity": "All 5 viewer material symbols + 16 pack-scale symbols + 4 input-debug + 7 screenshot symbols import successfully. Identity check: tools.kenney_pack_scale.pack_extent_multiplier_for_rel IS game.graphics.kenney_material.pack_extent_multiplier_for_rel; RETRO_REFERENCE_MAX_EXTENT==5.0 both sides. Behavior spot-check: pack_extent_multiplier_for_rel('environment/lair.glb')==1.0; pack_color_multiplier_for_rel('Models/GLTF format/tree.gltf')~=0.75.",
-            "viewer_help": "python tools/model_viewer_kenney.py --help -> exit 0, usage printed (confirms top-of-module re-export of _apply_gltf_color_and_shading resolves at load)."
-          },
-          "graphics_to_tools_check": {
-            "command": "rg -n 'from tools|import tools' game/graphics",
-            "result": "Only two doc-COMMENT mentions in game/graphics/kenney_material.py ('moved verbatim from tools/...'); ZERO actual import statements. No graphics->tools runtime import re-introduced - PASS"
-          },
-          "evidence": {
-            "full_suite": {
-              "command": "python -m pytest -q",
-              "result": "598 passed, 4 skipped, 1 warning in ~104s",
-              "baseline": "598 passed / 4 skipped",
-              "status": "GREEN (matches baseline exactly)"
-            }
-          },
-          "blockers": [],
-          "completion_receipt": "WK67 W4 (L9) tools-side re-exports COMPLETE. Four tools/ modules (model_viewer_kenney, kenney_pack_scale, ursina_input_debug, ursina_screenshot) now re-export the moved helpers from game.graphics; no duplicate defs remain; all tools consumers import clean; graphics->tools still zero imports; full suite 598 passed / 4 skipped (baseline). No commit, no push. Edited tools/** only."
-        },
-        "wk67_w5_determinism": {
-          "sprint_id": "wk67_round_a2_ai_boundary",
-          "round_id": "wk67_w5_determinism",
-          "status": "done",
-          "wave": "W5",
-          "pm_ref": "Agent 12 Wave 5 prompt (registered Ursina melee-combat capture scenario, item 5c); plan wk67_round_a2_ai_boundary.plan.md Wave 5 / Agent 12; PM hub agent_01",
-          "task": "Add a registered Ursina melee-combat capture scenario (ursina_melee_combat): spawn a hero + enemy adjacent near the castle, force a melee strike + hurt one-shot, capture the strike+hurt frame on the PRIMARY (Ursina) renderer (the unit-render/anim boundary had thin visual coverage there). Must capture BYTE-IDENTICAL across two DETERMINISTIC_SIM runs with the wall-clock perf/FPS debug overlay disabled. Edit only tools/**.",
-          "what_i_changed": [
-            "tools/screenshot_scenarios.py: added URSINA_CAPTURE_SCENARIOS entry 'ursina_melee_combat' (patch_path=tools/wk67_combat_capture_patch.py, default_ticks=480 (~8s warmup so terrain/models/shaders load before the grab; the held pose is tick-independent), default_out_subdir=wk67_combat, stem=ursina_melee_combat, env={KINGDOM_URSINA_REVEAL_ON_START=1, KINGDOM_URSINA_EDITORCAMERA=0, KINGDOM_URSINA_CAM_FOCUS_BUILDING_TYPE=castle, KINGDOM_URSINA_CAM_FOCUS_SPAN=16}).",
-            "tools/screenshot_scenarios.py: added scenario_ursina_melee_combat(engine, *, seed) builder (pygame Shot path, mirrors the Ursina patch: warrior hero + goblin adjacent near the castle, hero FIGHTING+target=enemy, _force_strike apply hook stamps attack/hurt one-shot triggers) and registered it in the get_scenario if-ladder (after wk61_hero_menu_chat).",
-            "tools/wk67_combat_capture_patch.py: NEW capture patch (modeled on tools/wk61_r10_capture_patch.py). Monkey-patches UrsinaApp.__init__ to: (1) disable the wall-clock FPS/frame-time debug overlay (window.fps_counter.enabled=False); (2) reveal fog; (3) disable wave/neutral spawners; (4) clear non-castle buildings + dynamic entities and place a warrior hero adjacent (one tile) to a goblin just south of the castle, hero.state=FIGHTING + target=enemy, enemy.target=hero, both at full hp, with the attack/hurt one-shot triggers stamped; (5) wrap UrsinaRenderer._compute_anim_frame so the two tagged combatants ALWAYS render a fixed mid-clip frame (hero=attack mid-swing, enemy=hurt recoil) independent of tick/wall-clock; (6) install a FIXED oblique camera aimed at the combat midpoint (blend=0, no follow/orbit). Wraps engine.tick_simulation to re-pin positions/state/hp/alive + re-stamp triggers + re-aim the camera after EVERY sim tick, so the held strike survives any number of ticks. No import-time os.environ mutation."
-          ],
-          "how_attack_tick_forced": "CombatSystem (game/systems/combat.py) lets a hero strike when attack_cooldown<=0 AND (_hero_in_combat_state: FIGHTING or living enemy target) AND a living enemy is within attack_range. The patch pins the hero one tile from the goblin (within TILE_SIZE*1.5 melee range), sets hero.state=FIGHTING + hero.target=enemy, and resets attack_cooldown=0 every tick so the strike re-fires each combat cycle; hero.on_attack_landed -> _queue_render_animation('attack') and enemy.take_damage -> _queue_render_animation('hurt'). To make the captured frame independent of WHICH tick the wall-clock auto-exit lands on, the patch wraps _compute_anim_frame to lock the two tagged combatants to a fixed mid-clip frame (hero attack frame ~n//2+1, enemy hurt frame ~n//2+1) every frame, and re-stamps the triggers + pins positions/hp each tick.",
-          "how_overlay_suppressed": "The only wall-clock presentation element in the grabbed framebuffer was Ursina's built-in FPS/frame-time counter (window.fps_counter, enabled at game/graphics/ursina_app.py:72). It renders a varying number per run. The patch (tools/, not game/) sets window.fps_counter.enabled=False in patched UrsinaApp.__init__ for the capture only. The renderer status_text (Gold/Heroes/Enemies/Buildings counts) is deterministic and left as-is. EditorCamera is disabled (KINGDOM_URSINA_EDITORCAMERA=0) and the patch installs a fixed camera at blend=0, so there is no camera-blend jitter.",
-          "two_run_byte_identical_proof": {
-            "command": "python tools/run_ursina_capture_once.py --scenario ursina_melee_combat --ticks 480 --out docs/screenshots/wk67_combat --no-llm  (run twice, DETERMINISTIC_SIM=1, SIM_SEED=3)",
-            "hash_algo": "SHA256",
-            "hash_A": "2DE5D5F489B94AF40F645AA0281ECEBCB25E2D430202EB2DAA50737D77312D92",
-            "hash_B": "2DE5D5F489B94AF40F645AA0281ECEBCB25E2D430202EB2DAA50737D77312D92",
-            "size_bytes": 700296,
-            "result": "BYTE-IDENTICAL (hash_A == hash_B). Also confirmed identical across separate 8s-warmup runs (same hash), proving the capture is fully tick-independent."
-          },
-          "capture_path": "docs/screenshots/wk67_combat/ursina_melee_combat_*.png (size 700296 bytes)",
-          "viewed_combat_pose": "YES. Viewed the PNG: hero 'Sir Aldric' (green health bar) mid-swing with sword blade extended toward the goblin; 'Goblin' label on the struck enemy one tile to the right; castle backdrop. Status text confirms Heroes:1 | Enemies:1. Clear melee strike + hurt pose.",
-          "gates": {
-            "full_suite": "598 passed, 4 skipped, 1 warning in 105.47s (python -m pytest -q, clean env with DETERMINISTIC_SIM/SIM_SEED unset) -- matches expected 598/4. No import-time env mutation added to the scenario module.",
-            "qa_smoke_quick": "PASS (python tools/qa_smoke.py --quick -> DONE: PASS)",
-            "module_import": "python -c 'import tools.screenshot_scenarios' OK; get_ursina_capture_scenario('ursina_melee_combat') resolves; scenario_ursina_melee_combat present; patch file parses."
-          },
-          "still_varies": "Nothing. After disabling the FPS counter overlay, fixing the camera (blend=0, EditorCamera off), and locking the anim pose + positions per tick, the two PNGs are byte-identical (and identical to runs with a different warmup duration). The pre-existing wall-clock perf/FPS overlay + camera-blend the plan flagged are both neutralized for this capture (overlay disabled, camera fixed).",
-          "constraints_respected": "Edited only tools/** (tools/screenshot_scenarios.py, NEW tools/wk67_combat_capture_patch.py). No edits to game/**, ai/**, or tests/**. No import-time os.environ mutation. No commit, no push.",
-          "blockers": [],
-          "completion_receipt": "WK67 W5 (item 5c) COMPLETE. Registered Ursina melee-combat capture scenario 'ursina_melee_combat' (scenario builder + URSINA_CAPTURE_SCENARIOS entry + get_scenario dispatch + NEW tools/wk67_combat_capture_patch.py). Hero strikes adjacent goblin (verified strike+hurt pose); perf/FPS debug overlay disabled + fixed camera; two DETERMINISTIC_SIM runs BYTE-IDENTICAL (SHA256 2DE5D5...312D92). Full suite 598 passed / 4 skipped; qa_smoke --quick PASS. tools-only; no commit/push."
-        }
-      }
-    },
-    "wk124_hero_kit_ai_and_ui_fixes": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/agent_logs/agent_01_ExecutiveProducer_PM.json",
-        "created_utc": "2026-06-03T00:00:00Z",
-        "notes": "WK124 hero kit: wizard spell (T3) + cleric heal (T4) VFX capture scenarios so the PM can screenshot-verify the new combat VFX on the GPU box (Agent 12 Wave 3)."
-      },
-      "rounds": {
-        "r1": {
-          "round_id": "r1",
-          "status": "done",
-          "pm_ref": "Agent 12 (ToolsDevEx_Lead) Wave 3 prompt — WK124-T3 wizard spell + WK124-T4 cleric heal Ursina capture scenarios.",
-          "what_i_changed": {
-            "files": [
-              "tools/wk124_wizard_cleric_capture_patch.py (NEW)",
-              "tools/screenshot_scenarios.py (registered ursina_wizard_cast + ursina_cleric_heal in URSINA_CAPTURE_SCENARIOS)"
-            ],
-            "summary": "Authored a new Ursina capture patch (modeled closely on tools/wk122_guardhouse_arrows_capture_patch.py + tools/wk67_combat_capture_patch.py) building TWO deterministic scenes selected by the KINGDOM_WK124_SCENE env var. WIZARD scene (KINGDOM_WK124_SCENE=wizard): reveals map, disables wave+neutral spawns, places ONE real Hero(hero_class='wizard', is_ranged_attacker=True, attack_range=TILE_SIZE*4.5) FIGHTING ONE goblin ~3 tiles apart (inside the 4.5-tile spell range), holds the goblin alive/in-range and resets the wizard attack_cooldown each tick so the live CombatSystem genuinely emits ranged_projectile{projectile_kind:'magic'} (faithfulness), re-stamps the wizard 'attack' (staff cast) one-shot trigger AND locks that clip to a mid-cast frame via a _compute_anim_frame wrapper (mirrors wk67), then re-pins ONE mid-flight ProjectileVFX(kind='magic') into engine.vfx_system._projectiles AFTER the tick so the captured frame always shows the purple orb (visibility). CLERIC scene (KINGDOM_WK124_SCENE=cleric): reveals map, disables spawns, places ONE real Hero(hero_class='cleric') + ONE wounded Hero(hero_class='warrior') ally ~2 tiles apart (inside CLERIC_HEAL_RADIUS_TILES=4), re-wounds the ally to ~40% HP (below CLERIC_HEAL_MIN_TARGET_PCT=0.85) and resets cleric._heal_cooldown_until_ms=0 each tick so the live ClericHealSystem genuinely emits hero_heal (faithfulness), then re-pins ONE mid-flight ProjectileVFX(kind='heal') so the captured frame always shows the GREEN heal bolt (the green particle burst is pygame-only; the heal billboard is what reads in the Ursina 3D path). Both scenes use a FIXED (non-EditorCamera) oblique camera re-aimed each tick at the held projectile's true 3D Y (terrain_height + PROJECTILE_BILLBOARD_Y) so the orb/bolt sits dead-center; FPS overlay disabled; no import-time os.environ mutation. PM framing knobs: KINGDOM_WK124_SEP_TILES / _CAM_SPAN / _CAM_ELEV / _PROGRESS. Registered both scenarios in URSINA_CAPTURE_SCENARIOS following the exact shape of ursina_guardhouse_arrows (patch_path, default_ticks=480, default_out_subdir, stem, env block with reveal-on-start + EditorCamera off + disable-neutral-spawn + the scene selector)."
-          },
-          "how_to_test": [
-            "python -c \"import tools.screenshot_scenarios; from tools.screenshot_scenarios import get_ursina_capture_scenario; print(get_ursina_capture_scenario('ursina_wizard_cast')); print(get_ursina_capture_scenario('ursina_cleric_heal'))\"",
-            "python -c \"import importlib.util,sys; spec=importlib.util.spec_from_file_location('p','tools/wk124_wizard_cleric_capture_patch.py'); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m); print('patch import OK')\"",
-            "python tools/qa_smoke.py --quick",
-            "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json > NUL",
-            "PM (GPU box) live capture: python tools/run_ursina_capture_once.py --scenario ursina_wizard_cast --out docs/screenshots/wk124_wizard_cast",
-            "PM (GPU box) live capture: python tools/run_ursina_capture_once.py --scenario ursina_cleric_heal --out docs/screenshots/wk124_cleric_heal"
-          ],
-          "evidence": {
-            "scenario_registration": {
-              "command": "python -c \"... get_ursina_capture_scenario('ursina_wizard_cast'); ... ('ursina_cleric_heal')\"",
-              "exit_code": 0,
-              "status": "PASS",
-              "note": "Both scenarios resolve; patch_path=tools/wk124_wizard_cleric_capture_patch.py; default_ticks=480; env carries KINGDOM_WK124_SCENE (wizard/cleric), reveal-on-start, EditorCamera off, disable-neutral-spawn."
-            },
-            "patch_import": {
-              "command": "python -c \"importlib.util ... exec_module ...; print('patch import OK')\"",
-              "exit_code": 0,
-              "status": "PASS",
-              "note": "patch import OK (apply_patch ran; only monkeypatches UrsinaApp.__init__ — no Ursina window opened)."
-            },
-            "qa_smoke": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "status": "PASS",
-              "note": "DONE: PASS — determinism guard + all headless sim/speed-scaling/scenario profiles exit_code=0."
-            },
-            "log_json_valid": {
-              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json > NUL",
-              "exit_code": 0,
-              "status": "PASS"
-            }
-          },
-          "headless_gpu_caveat": "Cannot screenshot-verify Ursina headlessly (scoped exception per MEMORY: game/graphics/ursina_* render slices ship with import/registration gates + PM live capture). Both gates above prove imports + scenario registration succeed; the PM runs the live capture on Jaimie's GPU box and gives the visual verdict.",
-          "constraints_respected": "Edited ONLY tools/wk124_wizard_cleric_capture_patch.py (new) + tools/screenshot_scenarios.py + this log. No edits to game/**, ai/**, config.py. No import-time os.environ mutation. DID NOT COMMIT, DID NOT run git (other modified files in the tree are concurrent WK124 sessions).",
-          "blockers": [],
-          "follow_ups": [
-            "PM: run the two live captures on the GPU box (commands above) and confirm (1) wizard scene shows a purple magic orb mid-flight wizard->goblin + the wizard staff cast pose; (2) cleric scene shows a GREEN heal bolt mid-flight cleric->ally. If framing needs nudging, iterate via KINGDOM_WK124_CAM_SPAN / _CAM_ELEV / _PROGRESS / _SEP_TILES (no code edits)."
-          ]
-        }
-      }
-    },
-    "wk143_dragon_hunt_showcase": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/wk143_dragon_hunt_showcase.plan.md",
-        "notes": "WK143 Wave 1 Dragon Hunt showcase capture support."
-      },
-      "rounds": {
-        "r1_kickoff": {
-          "sprint_id": "wk143_dragon_hunt_showcase",
-          "round_id": "r1_kickoff",
-          "status": "done",
-          "pm_ref": "sprints['wk143_dragon_hunt_showcase'].rounds['r1_kickoff']",
-          "what_i_changed": {
-            "files": [
-              "tools/screenshot_scenarios.py",
-              "tests/test_wk143_dragon_capture_scenario.py",
-              "docs/screenshots/wk143_dragon_hunt_showcase/dragon_hunt_showcase_world.png",
-              "docs/screenshots/wk143_dragon_hunt_showcase/dragon_hunt_showcase_ledger.png",
-              "docs/screenshots/wk143_dragon_hunt_showcase/manifest.json",
-              "docs/screenshots/wk143_dragon_hunt_showcase/wk143_dragon_ledger_246x300.png",
-              "docs/screenshots/wk143_dragon_hunt_showcase/wk143_dragon_ledger_320x120.png"
-            ],
-            "summary": "Added deterministic dragon_hunt_showcase capture support modeled on boss_encounter_showcase, seeding Ashwing the Red, Dragon Cave, fire telegraph state, and the Ashwing's Hoard ledger/modal proof path with focused scenario tests and PNG evidence."
-          },
-          "commands_run": [
-            {
-              "command": "python -m pytest tests/test_wk143_dragon_capture_scenario.py -q",
-              "exit_code": 0
-            },
-            {
-              "command": "python -m pytest tests/test_wk139_boss_showcase_scenario.py -q",
-              "exit_code": 0
-            },
-            {
-              "command": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_showcase --size 1920x1080 --ticks 0",
-              "exit_code": 0
-            },
-            {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 1
-            },
-            {
-              "command": "python tools/validate_assets.py --report",
-              "exit_code": 0
-            },
-            {
-              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "pytest_capture_scenario": {
-              "command": "python -m pytest tests/test_wk143_dragon_capture_scenario.py -q",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "2 passed; verifies Ashwing scene, telegraph state, quest ledger, and PNG save paths."
-            },
-            "pytest_boss_showcase_regression": {
-              "command": "python -m pytest tests/test_wk139_boss_showcase_scenario.py -q",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "Existing boss showcase stayed green after adding the new scenario dispatch."
-            },
-            "capture_screenshots": {
-              "command": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_showcase --size 1920x1080 --ticks 0",
-              "exit_code": 0,
-              "status": "PASS",
-              "outputs": [
-                "docs/screenshots/wk143_dragon_hunt_showcase/dragon_hunt_showcase_world.png",
-                "docs/screenshots/wk143_dragon_hunt_showcase/dragon_hunt_showcase_ledger.png",
-                "docs/screenshots/wk143_dragon_hunt_showcase/manifest.json",
-                "docs/screenshots/wk143_dragon_hunt_showcase/wk143_dragon_ledger_246x300.png",
-                "docs/screenshots/wk143_dragon_hunt_showcase/wk143_dragon_ledger_320x120.png"
-              ],
-              "visual_note": "World capture shows Ashwing and fire telegraph; ledger capture shows the Dragon Hunt quest-create modal and Adventure Ledger state."
-            },
-            "qa_smoke": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 1,
-              "status": "FAIL",
-              "notes": "Blocked by ImportError while loading tests/conftest.py: game/systems/quest_chain.py imports ASHWING_BOSS_DEF from game/content/quest_chains.py, but that symbol is not exported there in the shared workspace state."
-            },
-            "validate_assets": {
-              "command": "python tools/validate_assets.py --report",
-              "exit_code": 0,
-              "status": "PASS",
-              "notes": "Report-only validation completed with existing asset warnings only; no errors."
-            },
-            "json_tool": {
-              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
-              "exit_code": 0,
-              "status": "PASS"
-            }
-          },
-          "blockers": [
-            "qa_smoke --quick is blocked by a shared-worktree ImportError in game/systems/quest_chain.py: it imports ASHWING_BOSS_DEF from game/content/quest_chains.py, and that symbol is missing in the current gameplay code state."
-          ],
-          "follow_ups": [
-            "Agent 05 or the shared gameplay owner needs to restore the missing ASHWING_BOSS_DEF export/import path so the repository-wide smoke gate can load tests/conftest.py again."
-          ]
-        }
-      }
-    },
     "wk147_normal_difficulty_rebalance_goto_flag": {
       "rounds": {
         "r1_kickoff": {
@@ -864,6 +380,1970 @@
           "follow_ups": [
             "Agent 11/PM: track the intermittent WK131 item-sale soak separately if another repository-wide green smoke is required.",
             "PM/visual owner: use the 20 full-run minute contact sheets and candidate metadata for the separately authorized clipping-identification/curation phase; Agent 12 did not curate findings in this round."
+          ]
+        }
+      }
+    },
+    "evaluation_polish_20261024": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/evaluation_polish_20261024.plan.md",
+        "notes": "Native Codex owner execution; not SDK-launched."
+      },
+      "rounds": {
+        "r1_implementation": {
+          "sprint_id": "evaluation_polish_20261024",
+          "round_id": "r1_implementation",
+          "status": "validation_pending",
+          "prompt_text": "Implement reproducible Windows setup, missing NumPy declaration, native noise prerequisites and safe offline provenance; hand game-owned F12 repair to Agent09.",
+          "what_i_changed": [
+            "requirements.txt: declared numpy>=1.26.0 for optimized HUD dirty-row upload and pygame surfarray.",
+            "tools/bootstrap_windows.py: safe venv create/reuse, no broad upgrade flag, offline check-only, requirement/version checks, pip check, NumPy/pygame/native noise check, package-only provenance, process-local external bytecode cache and dotenv-disabled setting.",
+            "tools/requirements-windows-evaluation-20261024.txt: optional recorded evaluated-package constraints, not forced by bootstrap.",
+            ".cursor/plans/windows_development_setup.md: PowerShell prerequisites/install/check/QA/capture/mock-play instructions; preserves .env and user data."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/bootstrap_windows.py --help",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/bootstrap_windows.py --check-only",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pip install --dry-run --no-index -r requirements.txt -c tools/requirements-windows-evaluation-20261024.txt",
+              "exit_code": 0
+            },
+            {
+              "command": "Inline Python safety probe: child_environment preserves parent; nonempty temporary non-venv directory containing test-only .env is refused without modification.",
+              "exit_code": 0
+            },
+            {
+              "command": "Inline Panda3D PNMImage/Filename native Windows path probe (2x2 PNG, external temporary directory).",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "how_to_test": [
+            ".\\.venv\\Scripts\\python.exe tools/bootstrap_windows.py --check-only",
+            ".\\.venv\\Scripts\\python.exe -m pip install --dry-run --no-index -r requirements.txt -c tools/requirements-windows-evaluation-20261024.txt",
+            "$env:PYTHON_DOTENV_DISABLED='1'; $env:PYTHONPYCACHEPREFIX=Join-Path $env:LOCALAPPDATA 'Kingdom\\pycache'; .\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick"
+          ],
+          "evidence": {
+            "bootstrap": "PASS offline check-only; all requirement versions, pip check, NumPy/pygame surface and noise native extension checks pass. Package provenance local/setup/environment.json and installed_packages.txt.",
+            "constraints": "PASS offline dry-run against current installed environment; local/setup/constraints_check.log. Fresh-machine reconstruction not claimed.",
+            "safety": "PASS environment-copy, external cache, existing non-venv refusal and temporary .env preservation probes. No actual user .env content read.",
+            "f12_root_cause": "ShowBase.screenshot(defaultFilename=0) wraps raw namePrefix in Filename. Windows OS path -> PNMImage.write(False); Filename.fromOsSpecific -> write(True) and existing PNG. Routed to PM for Agent09; game helper untouched.",
+            "capture_baseline": "Existing evaluated capture path passed previously at docs/screenshots/evaluation_current_20261024/ui. No visible output or capture tooling changed in this assignment.",
+            "qa_smoke": "Pending integrated owner gate assigned to Agent11; not claimed complete."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Agent11: run integrated python tools/qa_smoke.py --quick after all owner changes.",
+            "Agent09: convert Windows F12 screenshot path through Panda Filename.fromOsSpecific and return an existing OS-specific PNG path; verify live.",
+            "PM: coordinate final actual Ursina and screenshot validation. No GUI started by Agent12."
+          ]
+        }
+      }
+    },
+    "wk152_entertainment_overhaul": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk152_entertainment_execution.plan.md"
+      },
+      "rounds": {
+        "r1_w0_owners": {
+          "sprint_id": "wk152_entertainment_overhaul",
+          "round_id": "r1_w0_owners",
+          "status": "validation_pending",
+          "prompt_text": "QA track1/4/8/10 and W0-Q-PERF: deterministic child seeds, fail-loud captures and registry, broader determinism scanning, pytest skip reporting, live stress workload after castle-loss latch. Local Codex fallback; no SDK receipt applies.",
+          "what_i_changed": [
+            "tools/qa_smoke.py: configure DETERMINISTIC_SIM and requested SIM_SEED before child imports; pytest -rs.",
+            "tools/observe_sync.py: initialize seed environment before game imports, seed named streams before World/AI import, reject environment/config/CLI seed mismatch.",
+            "tools/capture_screenshots.py: reject unknown scenario before boot; propagate update/apply/render errors into failed manifest + nonzero exit; no PNG for failed shot; restore pause on error.",
+            "tools/screenshot_scenarios.py: explicit 34-name registry and resolver preserving aliases.",
+            "tools/determinism_guard.py: include sim_engine, world modules and engine_facades; catch choices/sample/gauss/Random/uuid4/numpy.random with aliases. Two PM-approved exact function/call presentation-clock exceptions, no file-wide exemptions.",
+            "tools/mythos_fps_soak.py: instance-only stress castle protection preserving actual damage timestamps/repair work; sim_ms/paused/protection/HP CSV evidence; coverage/live-state checks; sampled EMA p10>40 verdict returns nonzero on failure; --stress-smoke preset and separately labeled raw frame window probe.",
+            "tests/test_wk152_tooling.py: behavioral regressions for seed mismatch, capture failures, expanded scanner, exact exemptions, protected-vs-real castle damage and invalid/frozen stress evidence."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk152_tooling.py tests/test_wk65_tooling.py -q -rs",
+              "exit_code": 0,
+              "result": "48 passed"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk143_dragon_capture_scenario.py tests/test_wk144_hero_agency_capture_scenario.py tests/test_wk146_ursina_capture_scenario.py -q -rs",
+              "exit_code": 0,
+              "result": "4 passed"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS expanded scan"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m compileall -q tools/qa_smoke.py tools/observe_sync.py tools/capture_screenshots.py tools/screenshot_scenarios.py tools/mythos_fps_soak.py tools/determinism_guard.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/qa_smoke.py --seconds 12 --heroes 10 --seed 3 --bounty --log-every 9999",
+              "exit_code": 0,
+              "result": "seeded custom profile PASS"
+            },
+            {
+              "command": "git diff --check -- tools/qa_smoke.py tools/observe_sync.py tools/determinism_guard.py tools/capture_screenshots.py tools/screenshot_scenarios.py tools/mythos_fps_soak.py tests/test_wk152_tooling.py",
+              "exit_code": 0
+            }
+          ],
+          "evidence": [
+            ".cursor/plans/evidence/wk152_tooling_focused.log",
+            ".cursor/plans/evidence/wk152_tooling_scenarios.log",
+            ".cursor/plans/evidence/wk152_tooling_profile.log",
+            "Focused stress tests verify >40 EMA can still fail for paused/frozen/missing-clock/incomplete-window evidence; raw per-frame FPS remains separate.",
+            "No live GUI launched by Agent12; root owns serialized native validation."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Root/Agent11: integrated .\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick delegated per PM; do not mark complete until integrated gate confirms.",
+            "Root: .\\.venv\\Scripts\\python.exe tools/mythos_fps_soak.py --stress-smoke --window maximized --label wk152_after, with process-local PYTHON_DOTENV_DISABLED=1 and external PYTHONPYCACHEPREFIX; run only when native lane free and CPU validation quiet.",
+            "Agent11/10 review: sampled EMA p10 gate is explicitly not the raw per-frame p10. Raw probe enabled and printed separately; stricter future frame budget can consume that metric.",
+            "PM: update SOP4b wording if desired: pygame captures validate HUD/panels; Ursina captures required for native world rendering. Agent12 did not edit PM-owned rules.",
+            "QA ownership review: Agent11 should review qa_smoke/observe_sync hardening. No production gameplay, asset, requirement, release or SDK-auth changes."
+          ]
+        }
+      }
+    },
+    "wk153_combat_reads": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk153_combat_reads_execution.plan.md"
+      },
+      "rounds": {
+        "r2_asset_tool_review": {
+          "sprint_id": "wk153_combat_reads",
+          "round_id": "r2_asset_tool_review",
+          "status": "done",
+          "what_i_changed": {
+            "summary": "Independent read-only review accepted narrow W1 hero dead exports, attribution and audio manifest/assets. No production edits in this round.",
+            "files": [
+              ".cursor/plans/evidence/wk153_tooling/review_assets.py",
+              ".cursor/plans/evidence/wk153_tooling/asset_review.json",
+              ".cursor/plans/evidence/wk153_tooling/hero_dead_review.png",
+              ".cursor/plans/evidence/wk153_tooling/asset_validation.log",
+              ".cursor/plans/evidence/wk153_tooling/implementation_handoff.md"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_tooling/review_assets.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/validate_assets.py --report --check-attribution",
+              "exit_code": 0
+            },
+            {
+              "command": "git diff --check -- tools/assets_manifest.json assets/ATTRIBUTION.md tools/tiny_rpg_export_frames.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "existing_hero_hashes_verified": 211,
+            "new_frames": 20,
+            "audio_ogg_verified": 11,
+            "asset_errors": 0,
+            "existing_model_warnings": 46,
+            "manifest_diff": "Exactly two accepted W0 keys plus eleven W1 keys; all other sections unchanged.",
+            "source": "Exporter unchanged. Native48px alignment and rogue recolor independently verified; all20 frames inspected. Audio source recipe, CC0 text, provenance and ffprobe44100Hz/stereo/Vorbis durations verified.",
+            "caveat": "Wizard dead frame003 retains inherited48px-canvas clipping of3 opaque staff-tip pixels. PM accepted for later W6 review. Subjective audio listening not claimed."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM accepted asset review; W6 may revisit disclosed wizard staff-tip crop.",
+            "Current stress same-frame refill schedule cannot prove identical scenario; handed off as approved W1-STRESS-CADENCE in r3."
+          ],
+          "execution": "Local Codex fallback; no SDK receipt or Git save operation."
+        },
+        "r3_stress_cadence": {
+          "sprint_id": "wk153_combat_reads",
+          "round_id": "r3_stress_cadence",
+          "status": "validation_pending",
+          "what_i_changed": {
+            "summary": "W1-STRESS-CADENCE: starter-inclusive living targets, per-authoritative-step500sim-ms deficit refills, preserved castle damage path/pause rejection/natural surplus, deterministic child seed, actual-step and population/resource diagnostics, raw-frame p10>=40 gate distinct from EMA>40, failure exit codes.",
+            "files": [
+              "tools/mythos_fps_soak.py",
+              "tests/test_wk152_tooling.py",
+              "tests/test_wk153_stress_tooling.py",
+              ".cursor/plans/evidence/wk153_tooling/probe_headless.py",
+              ".cursor/plans/evidence/wk153_tooling/implementation_handoff.md"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk153_stress_tooling.py tests/test_wk152_tooling.py tests/test_wk65_tooling.py -q -rs",
+              "exit_code": 0,
+              "result": "62 passed in1.83s"
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_tooling/probe_headless.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m compileall -q tools/mythos_fps_soak.py tests/test_wk153_stress_tooling.py .cursor/plans/evidence/wk153_tooling",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe tools/determinism_guard.py",
+              "exit_code": 0
+            },
+            {
+              "command": "git diff --check -- tools/mythos_fps_soak.py tools/assets_manifest.json assets/ATTRIBUTION.md tools/tiny_rpg_export_frames.py tests/test_wk152_tooling.py tests/test_wk153_stress_tooling.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "focused": ".cursor/plans/evidence/wk153_tooling/stress_focused.log",
+            "headless": ".cursor/plans/evidence/wk153_tooling/headless_integration.json",
+            "handoff": ".cursor/plans/evidence/wk153_tooling/implementation_handoff.md",
+            "schedule_proof": "Single-step,4step and irregular render batches produce identical100step refill times/counts/SHA256 trace. Pause produces no refill. Real engine30steps/1500ms/3refills retained24livingheroes80livingenemies24activebuildings66total.",
+            "frame_gate": "Matching-window raw probe required; missing/wrong-window/nonfinite/zero-sample/raw39.9 fails despite EMA60. Main exit code tested at39.9FAIL and40PASS.",
+            "runtime_step": "Ordinary shipped GameEngine._FIXED_SIM_DT=1/20sec preserved; experimental KINGDOM_FAST_DT_SCALING defaultOFF stays0. Fast1.0 is2xNormal0.5. Actual engine step recorded; no gameplay frequency reduction.",
+            "resource_scope": "CSV cadence only; accepted W1 caps and zero consumer sequence gaps checked, cosmetic drop counters and natural population surplus retained. Ring retention evictions are not classified as renderer loss.",
+            "gpu": "No GUI or live FPS run; no performance claim."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Root runs sequential seed3 VFXon/off stress-smoke pair after03/09 pause/render correction and11 native lane freeze; commands in handoff.",
+            "Root/11 runs integrated qa_smoke --quick; delegated, not rerun here.",
+            "Agent10/11 review actual pair population/refill traces, raw versus EMA metrics and sampled resource/drop counters. Old W0 FPS is historical reference only because fixture changed.",
+            "Three-minute sampled bounds are not a full long-soak or every-transient resource proof."
+          ],
+          "execution": "Local Codex fallback/default AI; no SDK receipts, Git save, gameplay edits or dependency changes."
+        },
+        "r4_placeholder_alpha": {
+          "sprint_id": "wk153_combat_reads",
+          "round_id": "r4_placeholder_alpha",
+          "status": "validation_pending",
+          "what_i_changed": {
+            "summary": "PM-authorized W1-SPRITE-ALPHA: preserve existing sprite alpha around only two full-canvas hurt/dead tints in _enemy_frames; RGB/geometry and later intentional dead line unchanged.",
+            "files": [
+              "tools/generate_cc0_placeholders.py",
+              "tests/test_wk153_placeholder_alpha.py",
+              ".cursor/plans/evidence/wk153_tooling/placeholder_alpha_tests.log",
+              ".cursor/plans/evidence/wk153_tooling/implementation_handoff.md"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk153_placeholder_alpha.py -q -rs",
+              "exit_code": 0,
+              "result": "2 passed in0.11s"
+            },
+            {
+              "command": "git diff --check -- tools/generate_cc0_placeholders.py tests/test_wk153_placeholder_alpha.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "source_provenance": ".cursor/plans/evidence/wk153_render/spider_provenance.json",
+            "pre_change_assets": ".cursor/plans/evidence/wk153_render/pre_alpha_sprite_hashes.json",
+            "test_log": ".cursor/plans/evidence/wk153_tooling/placeholder_alpha_tests.log",
+            "tests": "All five spider frames preserve pre-fix opaque silhouette hashes and RGB centers, restore transparent corners/holes, retain intentional dead line and do not leave surfaces locked.",
+            "scope": "Exactly five added lines in _enemy_frames; no other generator branches or assets edited by12. No batch export."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "09 owns scoped staging/copy of only five spider PNGs, unchanged-other-sprites receipt, asset validation and inspected native recapture.",
+            "Root/11 owns integrated qa_smoke --quick; production stress tool source remains separately frozen."
+          ],
+          "execution": "Local Codex fallback; no SDK receipt, version, Git save, GUI or gameplay edit."
+        }
+      }
+    },
+    "wk154_clipping": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk154_clipping_execution.plan.md"
+      },
+      "rounds": {
+        "r1_implementation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r1_implementation",
+          "status": "preparation_ready",
+          "what_i_changed": {
+            "summary": "Completed evidence-onlyQA5native capture/baseline diff andQA9warn-first prefab bounds contracts. Reuses current registry/runner/helper/gallery and11actual-time receipt fields; no production implementation or GPU/gates.",
+            "files": [
+              ".cursor/plans/evidence/wk154_tooling_preparation/inventory.py",
+              ".cursor/plans/evidence/wk154_tooling_preparation/inventory.json",
+              ".cursor/plans/evidence/wk154_tooling_preparation/preparation.md",
+              ".cursor/plans/evidence/wk154_tooling_preparation/build_contracts.py",
+              ".cursor/plans/evidence/wk154_tooling_preparation/capture_receipt.schema.json",
+              ".cursor/plans/evidence/wk154_tooling_preparation/baseline_receipt.schema.json",
+              ".cursor/plans/evidence/wk154_tooling_preparation/prefab_bounds.schema.json",
+              ".cursor/plans/evidence/wk154_tooling_preparation/capture_suite.proposed.json",
+              ".cursor/plans/evidence/wk154_tooling_preparation/acceptance_matrix.md",
+              ".cursor/plans/evidence/wk154_tooling_preparation/implementation_contract.md",
+              ".cursor/plans/evidence/wk154_tooling_preparation/coordinate_api_probe.json",
+              ".cursor/plans/evidence/wk154_tooling_preparation/check_contracts.py",
+              ".cursor/plans/evidence/wk154_tooling_preparation/contract_check.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_tooling_preparation/inventory.py",
+              "exit_code": 0
+            },
+            {
+              "command": "Read-only PowerShell rg/Get-Content inspections of existing runner/registry, audit wrapper, prefab schema/runtime transforms and installed Ursina/glTF source",
+              "exit_codes": [
+                0,
+                1
+              ],
+              "note": "Exploratory absent paths returned1; corrected source paths were subsequently read. No test/GPU/benchmark command."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_tooling_preparation/build_contracts.py",
+              "exit_code": 0,
+              "result": "Generated3proposed schemas,8existing cases and5new family contracts."
+            },
+            {
+              "command": "Venv Python stdin: LMatrix4.convert_mat(CS_yup_right,CS_yup_left).xform_point(LPoint3(1,2,3)); wrote coordinate_api_probe.json",
+              "exit_code": 0,
+              "result": "[1,2,-3]; scalar installed-Panda API only, no model/app/window."
+            },
+            {
+              "command": "Venv Python stdin: importlib.util.find_spec(\"jsonschema\")",
+              "exit_code": 0,
+              "result": "Not installed; no dependencies added or formal metaschema validation claimed."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_tooling_preparation/check_contracts.py",
+              "exit_codes": [
+                1,
+                0
+              ],
+              "result": "Initial check hit Windows defaultcp1252 decoding of Markdown; explicitUTF8 fixed. Final structural consistency PASS for3schema artifacts,8registry cases,5families,43planned acceptance cases. Not runtime tests."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "inventory": ".cursor/plans/evidence/wk154_tooling_preparation/inventory.json",
+            "native_registry_entries": 8,
+            "prefab_jsons": 71,
+            "unique_models": 164,
+            "metadata_unknown_obj_models": 2,
+            "animated_models": 1,
+            "parsed_position_bounds_missing": 0,
+            "scope_note": "Metadata inventory only; no loader transforms or fits evaluated. Source hashes are read-time snapshots, not frozen W2 acceptance.",
+            "coordination": "11settled actual_time_verification/source_hashes/qa_verification semantics mapped; no edits to its control files.09negativeZ terrain confirmation retained.",
+            "handoff": ".cursor/plans/evidence/wk154_tooling_preparation/implementation_contract.md",
+            "matrix": ".cursor/plans/evidence/wk154_tooling_preparation/acceptance_matrix.md",
+            "artifact_consistency": ".cursor/plans/evidence/wk154_tooling_preparation/contract_check.json",
+            "prepared_schemas": 3,
+            "planned_acceptance_cases": 43,
+            "baseline_policy": "Exactsame-profile unmaskedRGBA default; strict compatibility, baseline/candidate union protected masks, reviewed separate immutable promotion. Capture success is separate from visual acceptance.",
+            "bounds_contract": "Actual loaderRHtoLH conversion, fullXYZ/HPR and node hierarchy, perpack scale, piece-position centroid, actual consumer/stage fit and conservative8corner bounds. Partial/unknown cannot pass. Warn-firstoverhang; no asset edits."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Await explicit source implementation/GPU release; this handoff is prepared, not an implemented gate.",
+            "11/09review and qualify strict adapters, exact producer/biome cuts and expanded camera matrix before executable suite/baselines.",
+            "15review authoring contract/intentional overhang reporting;09loader/native parity of mixedXYZ/stage transforms.",
+            "No broad newframework or dependency/provider change; current full400/35min/GPU jobs remain with their owners.",
+            "After implementation, run focused tests and unchanged quickQA/assets plus serialized native repeats and explicit baseline promotion."
+          ],
+          "execution": "Local Codex fallback, defaultAIonly, noSDKreceipt, dependency/provider/Git/version work.",
+          "preparation_history": [
+            "Initial checkpoint yielded for W2balance diagnosis at PMrequest.",
+            "Resumed and completed contracts without production/source/GPU release."
+          ]
+        },
+        "r28_safe_dependency_preparation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r28_safe_dependency_preparation",
+          "status": "complete",
+          "what_i_changed": {
+            "summary": "Read-only safe offline WaveD preparation; no implementation, package action, game runtime or provider work. Prepared exact loader compatibility matrix, retained-SDK runtime/dev/build split handoff including bootstrap include checking, and keep-C-noise recommendation.",
+            "files": [
+              ".cursor/plans/evidence/wd_safe_preparation/preparation.md",
+              ".cursor/plans/evidence/wd_safe_preparation/inventory.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": "Read-only PowerShell Get-Content and rg of AGENTS/role/workflow/PMhub/current ownlog, roadmap/preflight, config/requirements/spec/bootstrap/build, worldgen/underground and installed dotenv/noise source.",
+              "exit_codes": [
+                0,
+                1
+              ],
+              "note": "Exit1 for absent guessed .github/test filenames and PowerShell wildcard metadata paths; corrected bounded paths/Path.glob supplied evidence. No gate or runtime action."
+            },
+            {
+              "command": "Venv Python stdin: stdlib AST/reference hashing/template-key metadata and installed METADATA inspection; writes only scoped inventory and own log.",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0,
+              "note": "Validated after write; receipt in evidence folder."
+            }
+          ],
+          "evidence": {
+            "preparation": ".cursor/plans/evidence/wd_safe_preparation/preparation.md",
+            "inventory": ".cursor/plans/evidence/wd_safe_preparation/inventory.json",
+            "source_reference_count": 22,
+            "template_assignments": 3,
+            "real_dotenv_read": false,
+            "scope": "Current W2 source freeze preserved. Full quick gate belongs to root and is running; this task did not run it or claim acceptance."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "After W2 freeze release,03 implements/tests config loader parity;12 coordinates requirements/spec removal only after that gate.",
+            "Keep all SDKs/httpx and native noise now. No 200MB saving or orphan uninstall claim.",
+            "Split must preserve default bootstrap pytest/PyInstaller availability and recursively validate local requirement includes/provenance.",
+            "Frozen executable verification remains W5; optional noise port requires separate exact byte parity plus predefined startup-performance evidence."
+          ],
+          "how_to_test": [
+            ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json"
+          ],
+          "sdk_receipt": "Not applicable: local Codex fallback, not SDK-launched."
+        },
+        "r32_w3_measurement_preparation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r32_w3_measurement_preparation",
+          "status": "complete",
+          "prompt_text": "Prepare concrete finite W3 motion/animation measurement protocol read-only while W2 final validation is pending; no W3 code, probes, tests, runtime or GPU.",
+          "what_i_changed": {
+            "summary": "Defined fixed real-producer, mixed-engine, rest and controlled/native presentation workloads; metric denominators, exact invariants, baseline threshold lock and minimal future tooling dispatch.",
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement_preparation/protocol.md",
+              ".cursor/plans/evidence/wk155_measurement_preparation/inventory.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": "Read-only PowerShell Get-Content, rg and stdlib JSON/reference hashing of onboarding, current PM/own log, W3 preparation and existing tooling/producer seams.",
+              "exit_codes": [
+                0,
+                1
+              ],
+              "note": "Exit1 from absent guessed filenames and one rg invocation with a PowerShell-only ErrorAction token; corrected bounded paths/readbacks used. No game import or runtime."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0,
+              "note": "Validation follows this write; actual result recorded in scoped receipt."
+            }
+          ],
+          "evidence": {
+            "protocol": ".cursor/plans/evidence/wk155_measurement_preparation/protocol.md",
+            "inventory": ".cursor/plans/evidence/wk155_measurement_preparation/inventory.json",
+            "qa_smoke": "Not run: no code/assets changed; W3 runtime explicitly withheld.",
+            "reference_count": 22,
+            "measurements_run": 0,
+            "scope_notes": [
+              "observe_sync is a standalone component/rest harness, not the full separation/collector schedule.",
+              "ursina_capture screenshot helper forces two renderFrame calls; temporal probes should use already-rendered framebuffer reading.",
+              "Five hero classes include cleric explicitly; old asset allowlist is not the coverage oracle."
+            ]
+          },
+          "blockers": [],
+          "follow_ups": [
+            "QA11 review protocol; PM release after accepted W2 archive.",
+            "Freeze nine exact M1 producer fixtures and M2/R1 layouts before baseline; record real identities/current legal endpoints.",
+            "After before collection, lock strides/radii, separation cap denominator, arrival budgets and per-kind motion bounds before gameplay/after measurements.",
+            "12 proposes only two bounded tooling files;11 owns oracle tests and one existing ranger-rest quick profile. No broad telemetry framework or new cohort."
+          ],
+          "how_to_test": [
+            ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json"
+          ],
+          "sdk_receipt": "Not applicable: local Codex fallback, no SDK launch or tokenized receipt."
+        },
+        "r34_w3_uninstalled_tooling_drafts": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r34_w3_uninstalled_tooling_drafts",
+          "status": "done",
+          "what_i_changed": {
+            "summary": "Prepared inert finite M1/M2 probe and R1 completed-native-frame capture drafts, plus exact integration contract. Preparation only; no W3 source, runtime, baseline or code acceptance.",
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/capture_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/probe_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/README.md",
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/static_validation.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": "stdlib ast.parse and compile(source, filename, exec) without exec/import; assert DRAFT_ONLY and no top-level game imports",
+              "exit_code": 0
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0,
+              "note": "Observed exit0 after the initial write; revalidated after recording the result."
+            }
+          ],
+          "evidence": {
+            "static_receipt": ".cursor/plans/evidence/wk155_measurement_preparation/drafts/static_validation.json",
+            "qa_review": ".cursor/plans/evidence/wk155_qa_preparation/review.md",
+            "engine_transfer_review": ".cursor/plans/evidence/wk155_engine_preparation/observer_transfer_review.md",
+            "runtime_runs": 0,
+            "local_codex_fallback": true,
+            "sdk_receipt": "not applicable",
+            "log_validation": ".cursor/plans/evidence/wk155_measurement_preparation/drafts/log_validation_receipt.json"
+          },
+          "blockers": [
+            "Promotion/baseline release withheld pending accepted W2 archive and separate PM release.",
+            "Transfer/plan observer coverage, independent legality and neutral trace proof remain incomplete.",
+            "Native fixture and backend pose/clock accessors deliberately unimplemented."
+          ],
+          "follow_ups": [
+            "Use README bounded dispatch; complete owner seams before promotion.",
+            "Validate fixture and observer neutrality, then run the already-declared before-arm batch.",
+            "Finalize threshold lock before behavior implementation or after-arm measurement; central quick/assets gates after promoted changes."
+          ]
+        },
+        "r35_w3_observer_draft_completion": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r35_w3_observer_draft_completion",
+          "status": "done",
+          "what_i_changed": {
+            "summary": "Implemented inert finite transfer/planning code-boundary ledger, separation/recovery attribution, independent rational segment oracle, observed/unobserved neutrality comparison scaffold, and reviewed M1/M2 fixture corrections. No runtime or code acceptance.",
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/probe_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/README.md",
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/static_validation_r35.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": "stdlib AST parse and compile without execution for both DRAFT_ONLY Python drafts",
+              "exit_code": 0
+            },
+            {
+              "command": "stdlib zipfile read-only inventory of final_r35/frozen_current_source.zip",
+              "exit_code": 0
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "static_receipt": ".cursor/plans/evidence/wk155_measurement_preparation/drafts/static_validation_r35.json",
+            "runtime_runs": 0,
+            "coverage_validated": false,
+            "sdk_receipt": "Not applicable: local Codex fallback",
+            "json_validation_receipt": ".cursor/plans/evidence/wk155_measurement_preparation/drafts/log_validation_r35.json"
+          },
+          "blockers": [
+            "Independent QA full-state/event serializer and actual neutrality proof remain pending.",
+            "Constructor/fixture/observer/oracle controls unexecuted; all own-motion metrics remain ineligible.",
+            "Native seams documented by09, not implemented in this bounded probe pass."
+          ],
+          "follow_ups": [
+            "QA11: supply reviewed independent_trace_sink(engine) for both fresh M2 seed3 processes; compare_neutrality_traces requires complete coverage and identical source/fixture/config.",
+            "Agent12/09 after release: use native_seams.md and fixture_candidate.md, settle layer and terminal frame contracts before capture promotion.",
+            "Promote only after PM accepts W2; no new archive required merely to add historical tools because the373-member archive already includes them."
+          ]
+        },
+        "r36_w3_native_capture_draft": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r36_w3_native_capture_draft",
+          "status": "done",
+          "what_i_changed": {
+            "summary": "Integrated reviewed native fixture and both backend pose/clock adapters in inert draft, real producer/guard-strike receipts, after-update actions, exact480-step terminal cap, completed-frame camera/transition linkage, accepted layer gap. Added QA sink attach/initial/fault comparison boundary only; no serializer implementation.",
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/capture_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/probe_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/README.md",
+              ".cursor/plans/evidence/wk155_measurement_preparation/drafts/static_validation_r36.json"
+            ]
+          },
+          "commands_run": [
+            {
+              "command": "stdlib AST parse/compile without execution; assert DRAFT_ONLY=True and no top-level game imports",
+              "exit_code": 0
+            },
+            {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "static_receipt": ".cursor/plans/evidence/wk155_measurement_preparation/drafts/static_validation_r36.json",
+            "runtime_runs": 0,
+            "baseline_claimed": false,
+            "sdk_receipt": "Not applicable: local Codex fallback",
+            "json_validation_receipt": ".cursor/plans/evidence/wk155_measurement_preparation/drafts/log_validation_r36.json"
+          },
+          "blockers": [
+            "All native constructor/geometry/Panda ordering/pose/observer controls remain unexecuted; promotion and PM baseline release required.",
+            "QA full-state adapter field contract is static/unapproved; cannot pass neutrality comparison.",
+            "Native layer transition deliberately absent; R0 controlled layer/reset coverage remains required."
+          ],
+          "follow_ups": [
+            "After W2 acceptance, validate the same finite fixture and both backend taps before baseline; missing actual exposures stay missing.",
+            "QA11 validates independent attach(engine)/sink(engine)/envelope and initial+1200 interval equality; no observer self-comparison.",
+            "Capture terminal PNG consumes the accepted missing-layer slot, preserving max108 images without claiming native layer coverage.",
+            "Central quick/assets gates and native screenshot inspection apply only after actual promotion/runtime release."
+          ]
+        }
+      }
+    },
+    "wk155_smooth_motion": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk155_r1_measurement_handoff.md",
+        "notes": "Local Codex fallback; no SDK receipt. Root schedules integrated final quick."
+      },
+      "rounds": {
+        "r1_measurement_validation": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1_measurement_validation",
+          "status": "blocked",
+          "what_i_changed": {
+            "files": [
+              "tools/probe_motion_quality.py",
+              "tools/capture_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement/r1/"
+            ],
+            "summary": [
+              "Promoted finite archived-source M1/M2 observation and native R1 capture tools under explicit release.",
+              "Complete373-file accepted W2 loader plus13155 asset pins; no production behavior edits.",
+              "Nine M1 and one M2 four-update controls exit0; native fixture constructor exit0. Guard stationary is accepted W2 behavior, not repaired.",
+              "Native v3 timeout preserved; corrected startup asset root using WK154 pre-import argv contract. Asset diagnostic v5 exit0; instanced v5 actual10updates500ms and one1536x864PNG.",
+              "Wired separately pinned QA neutrality adapter; static review and exact first1200 pair pending."
+            ]
+          },
+          "commands_run": [
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/asset_resolution_v4.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/capture_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v4.json",
+                "--arm",
+                "accepted_w2",
+                "--mode",
+                "validate-assets",
+                "--backend",
+                "instanced",
+                "--speed",
+                "normal",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\asset_resolution_v4"
+              ],
+              "exit_code": 1,
+              "wall_seconds": 4.017254100006539
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/asset_resolution_v5.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/capture_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v5.json",
+                "--arm",
+                "accepted_w2",
+                "--mode",
+                "validate-assets",
+                "--backend",
+                "instanced",
+                "--speed",
+                "normal",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\asset_resolution_v5"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 3.312767299998086
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_collector_cardinal_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-collector-cardinal",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_collector_cardinal_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.6968822999915574
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_collector_detour_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-collector-detour",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_collector_detour_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.714893900003517
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_collector_diagonal_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-collector-diagonal",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_collector_diagonal_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.6802679999964312
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_goblin_cardinal_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-goblin-cardinal",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_goblin_cardinal_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.5458184000162873
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_goblin_detour_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-goblin-detour",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_goblin_detour_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.6409004000015557
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_goblin_diagonal_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-goblin-diagonal",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_goblin_diagonal_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.6044778999930713
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_guard_cardinal_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-guard-cardinal",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_guard_cardinal_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.6603184000123292
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_guard_detour_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-guard-detour",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_guard_detour_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.6638449000020046
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m1_guard_diagonal_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M1-guard-diagonal",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m1_guard_diagonal_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 1.6411124999867752
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/m2_v1.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/probe_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v1.json",
+                "--arm",
+                "accepted_w2",
+                "--case",
+                "M2",
+                "--mode",
+                "validate",
+                "--steps",
+                "4",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\m2_v1"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 2.625553799996851
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/native_instanced_short_v3.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/capture_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v3.json",
+                "--arm",
+                "accepted_w2",
+                "--mode",
+                "validate-native",
+                "--steps",
+                "10",
+                "--backend",
+                "instanced",
+                "--speed",
+                "normal",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\native_instanced_short_v3"
+              ],
+              "exit_code": 124,
+              "wall_seconds": 120.0462067000044
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/native_instanced_short_v5.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/capture_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v5.json",
+                "--arm",
+                "accepted_w2",
+                "--mode",
+                "validate-native",
+                "--steps",
+                "10",
+                "--backend",
+                "instanced",
+                "--speed",
+                "normal",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\native_instanced_short_v5"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 18.574289099982707
+            },
+            {
+              "receipt": ".cursor/plans/evidence/wk155_measurement/r1/r1_constructor_v2.exit.json",
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "tools/capture_motion_quality.py",
+                "--root",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom",
+                "--manifest",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\validation_manifest_v2.json",
+                "--arm",
+                "accepted_w2",
+                "--mode",
+                "validate-fixture",
+                "--backend",
+                "instanced",
+                "--speed",
+                "normal",
+                "--out",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1\\r1_constructor_v2"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 2.6443144000077154
+            }
+          ],
+          "evidence": {
+            "source373_unchanged": true,
+            "native_inspection": ".cursor/plans/evidence/wk155_measurement/r1/native_v5_inspection.json",
+            "process_closure": ".cursor/plans/evidence/wk155_measurement/r1/process_closure_v5.json",
+            "latest_native_manifest": ".cursor/plans/evidence/wk155_measurement/r1/validation_manifest_v5.json",
+            "ast": "PASS",
+            "quick": "Root schedules integrated quick after final combined W3 candidate; not run for this partial handoff.",
+            "asset_validation": "No assets/manifests changed; no asset gate dispatched.",
+            "baseline_or_performance_claim": false
+          },
+          "blockers": [
+            "Native collector out of frame;09 same-fixture framing review pending. Legacy not run.",
+            "QA sink integration static review plus actual1200 observed/unobserved equality required before neutrality claim.",
+            "Full baseline and thresholds remain unreleased."
+          ],
+          "follow_ups": [
+            "Freeze exact pair harness and QA dependencies, then released first seed3 pair in exclusive headless lane.",
+            "Finish native camera/readability and derived cache provenance before baseline.",
+            "Write later append-only receipt after actual pair and native handoff; no SDK receipt."
+          ]
+        },
+        "r1_neutrality_pair_v1_timeout": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1_neutrality_pair_v1_timeout",
+          "status": "blocked",
+          "what_i_changed": {
+            "files": [
+              "tools/probe_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement/r1/neutrality_manifest_v2.json",
+              ".cursor/plans/evidence/wk155_measurement/r1/run_neutrality_arm_v1.py",
+              ".cursor/plans/evidence/wk155_measurement/r1/compare_neutrality_v1.py"
+            ],
+            "summary": "Wired independently reviewed QA sink with separate pins/approval gate and exact envelope interface. QA static integration PASS. First observed1200-update attempt timed out; control and comparator not run."
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1/run_neutrality_arm_v1.py observed",
+              "exit_code": 1,
+              "child_exit_code": 124,
+              "wall_seconds": 1200.0476312999963
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "observed_receipt": ".cursor/plans/evidence/wk155_measurement/r1/neutrality_observed_v1.exit.json",
+            "process_closure": ".cursor/plans/evidence/wk155_measurement/r1/process_closure_neutrality_v1.json",
+            "manifest_sha256": "8d04e22f2a3f94b2a505b1e5c1be0bf85e28bbfb41b2a1e361bd55133c481429",
+            "probe_sha256": "61a4cbc9a468c918aef3708085f74afdb1616573c5b6152a38749bc59d3f95c7",
+            "source_drift": [],
+            "actual_completed_steps": null,
+            "partial_trace_available": false,
+            "raw_log_bytes": 0,
+            "completed_non_GPU_receipt_seconds": 1245.4545467999997,
+            "neutrality_pass": false,
+            "control_launched": false,
+            "GPU_launched_after_pair_start": false,
+            "quick": "Integrated final gate remains root-owned; this is a failed partial measurement handoff."
+          },
+          "blockers": [
+            "Observed arm reached1200s hard timeout. Final-only output means no partial state or actual step count is available.",
+            "Full comparison and own-motion eligibility remain unproven.",
+            "No control/retry/GPU launched after failure; awaiting PM narrow repair disposition."
+          ],
+          "follow_ups": [
+            "Review suspending MotionObserver profile only around independent read-only QA sink, restoring in finally; full update/flush and between-update producer tracing must remain.",
+            "Add bounded flushed progress/failure artifacts before any newly authorized attempt.",
+            "Camera closeup schedule is prepared by09; no tool edit/native prefix occurred during the frozen pair."
+          ]
+        },
+        "r1b_observer_overhead": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1b_observer_overhead",
+          "status": "blocked",
+          "what_i_changed": {
+            "files": [
+              "tools/probe_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement/r1b/"
+            ],
+            "summary": [
+              "Suspends only the matching MotionObserver profiler during approved read-only QA sink(engine), restoring exact prior callback in finally. Full update/flush and between-update producers remain observed.",
+              "Initial/every100/terminal progress persists actual completed50ms-update count, sim clock, snapshot count/faults; initial/latest diagnostic state survive timeout. Every update still has full independent state/event/RNG coverage.",
+              "First initial/post-snapshot coverage fault stops; caught failure writes available partial trace once, explicitly non-comparable. Original v1 timeout/empty evidence preserved.",
+              "No capture, fixture, observer internals, serializer, state types/precision, or production changes."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk155_motion_observer.py -q",
+              "exit_code": 0,
+              "owner": "QA11",
+              "receipt": ".cursor/plans/evidence/wk155_qa/r1b/focused_v1.exit.json"
+            },
+            {
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1b\\integration_v1.py",
+                "observed"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 4.481720199983101
+            },
+            {
+              "command": [
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.cursor\\plans\\evidence\\wk155_measurement\\r1b\\integration_v1.py",
+                "control"
+              ],
+              "exit_code": 0,
+              "wall_seconds": 4.131804700009525
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "static_scope": ".cursor/plans/evidence/wk155_measurement/r1b/static_scope.json",
+            "scope_diff": ".cursor/plans/evidence/wk155_measurement/r1b/probe_repair.diff",
+            "probe_sha256": "4607cd04057da71dc4e86753edec6430ac0f2c6490a755e113108171d5ada88a",
+            "capture_sha256_unchanged": "b3397a99a0d313b0d688ade3f05cd4a96c9f26457a69ca8db4e3873a60464868",
+            "production373_drift": [],
+            "focused_controls": "31 passed; QA11 wrapper2.333s, source drift[]",
+            "integration_comparison": ".cursor/plans/evidence/wk155_measurement/r1b/integration_comparison_v1.json",
+            "short_initial_and_four_states_equal": true,
+            "full_neutrality_pass": false,
+            "quick": "Root schedules mandatory integrated quick after final combined W3; not claimed for this partial handoff.",
+            "assets": "No assets or asset manifest modified."
+          },
+          "blockers": [
+            "Full1200 retry requires root release after independent QA integration review/pinned approval.",
+            "Own-motion acceptance/baseline/threshold locks remain unproven; native closeup implementation still pending, capture unchanged."
+          ],
+          "follow_ups": [
+            "Freeze new full-pair manifest only after QA receipt/root release; both fresh arms must use identical harness/QA/archive/fixture.",
+            "No full retry or GPU launched under this narrow repair validation.",
+            "Current diagnostic checkpoint represents only its recorded update, never inferred progress after hard kill. No SDK receipt for local Codex fallback."
+          ]
+        },
+        "r1b_retry": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1b_retry",
+          "status": "blocked",
+          "what_i_changed": {
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement/r1b_retry/"
+            ],
+            "summary": [
+              "Prepared immutable full retry manifest with probe4607, unchanged QA adapter/contract/coverage approval, and explicit R1b proof bridge.",
+              "Ran same declared seed3 observed arm; stopped on first coverage fault at update184/9200ms. No control, comparator, GPU, source or camera edit.",
+              "Initial/every100/failed progress and all184 independent snapshots preserved; no full-neutrality acceptance."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1b_retry/run_pair.py",
+              "exit_code": 1,
+              "child_exit_code": 1,
+              "wall_seconds": 62.401017399999546
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "manifest_sha256": "2fc83b35934322d0e3e8054b245d972d8d678b5704cc6d56d214f09b285ec7b0",
+            "probe_sha256": "4607cd04057da71dc4e86753edec6430ac0f2c6490a755e113108171d5ada88a",
+            "source_drift": [],
+            "observed_receipt": ".cursor/plans/evidence/wk155_measurement/r1b_retry/observed.exit.json",
+            "pair_stopped": ".cursor/plans/evidence/wk155_measurement/r1b_retry/pair_stopped.json",
+            "process_closure": ".cursor/plans/evidence/wk155_measurement/r1b_retry/process_closure.json",
+            "actual_completed_positive_updates": 184,
+            "actual_sim_ms": 9200,
+            "independent_snapshot_count": 184,
+            "coverage_faults": [
+              {
+                "path": "game.entities.hero.Hero:wk155-ranger-1#1",
+                "reason": "unclassified fields _profile_sorted_cache"
+              }
+            ],
+            "partial_trace_bytes": 1625680,
+            "partial_trace_sha256": "06b781547b25e348f2c57f9b7bae0ae251e96dc150f5fe846eb2bdcf02746cb6",
+            "first100_readback_note": "First100 checkpoint was read after child already closed at62.401s; initial active-status message was immediately corrected after polling. No step count extrapolated.",
+            "full_neutrality_pass": false,
+            "control_launched": false,
+            "capture_unchanged": true
+          },
+          "blockers": [
+            "Independent serializer encountered undeclared lazy Hero._profile_sorted_cache field; QA11 must source-classify exact field before any new schema/receipt/retry.",
+            "No full pair, movement baseline, or own-motion eligibility established."
+          ],
+          "follow_ups": [
+            "Root received failure and QA11 received source pointer game/sim/hero_profile.py562/575. No schema changes or new runtime authorized in this handoff.",
+            "Preserve first timeout and this fault prefix. New manifest/approval and explicit runtime release required for further pair attempt.",
+            "Root schedules integrated quick after final combined W3; local Codex has no SDK receipt."
+          ]
+        },
+        "r1c_retry": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1c_retry",
+          "status": "blocked",
+          "what_i_changed": {
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement/r1c_retry/"
+            ],
+            "summary": [
+              "Prepared immutable same-pair manifest with unchanged probe4607/adapter90eeb and new schema667f/approval4934; explicit base73115→R1b0bbf→R1c8-field approval bridge.",
+              "Same observed fixture passed prior cache-fault point and clean200 checkpoint; stopped fail-fast at205 on new unclassified death-notification flag.",
+              "All205 raw snapshots retained, final snapshot explicitly faulted; no control/comparison/GPU/camera or production edits."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1c_retry/run_pair.py",
+              "exit_code": 1,
+              "child_exit_code": 1,
+              "wall_seconds": 65.90081560000544
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "manifest_sha256": "f3069b539cfcf885a5ee89b8795d3667e469373d937ee4e24d445a6028832c5e",
+            "source_drift": [],
+            "observed_receipt": ".cursor/plans/evidence/wk155_measurement/r1c_retry/observed.exit.json",
+            "process_closure": ".cursor/plans/evidence/wk155_measurement/r1c_retry/process_closure.json",
+            "first100_readback": "observed_first100_readback.json confirms childPID47016 present and no exit receipt at read",
+            "clean200_and_closure": "observed_200_and_closure_readback.json records historical clean200 followed by confirmed failed205",
+            "actual_completed_positive_updates": 205,
+            "actual_sim_ms": 10250,
+            "independent_snapshot_count": 205,
+            "coverage_faults": [
+              {
+                "path": "game.entities.enemy.Spider:e00000007#1",
+                "reason": "unclassified fields _presentation_death_notified"
+              }
+            ],
+            "partial_trace_bytes": 1821279,
+            "partial_trace_sha256": "8044e1465dd2ade66a8bc23e8bd62ac32f905d4ef1cb6cca51a4f0ad1bcf492e",
+            "full_neutrality_pass": false,
+            "control_launched": false,
+            "probe_capture_unchanged": true
+          },
+          "blockers": [
+            "QA serializer encountered undeclared _presentation_death_notified on Spider e00000007; source game/sim/combat_feedback.py13–15 emits real death event for heroes/enemies.",
+            "No full-pair equality, baseline, thresholds or own-motion eligibility established."
+          ],
+          "follow_ups": [
+            "QA11 received exact producer and failed205 artifacts for source classification; no field exclusion/schema edit/retry made by12.",
+            "Fresh approval/manifest/root release required before any further same-pair retry.",
+            "Camera closeup remains unedited; no GPU until new disposition. Root owns integrated quick; no local SDK receipt."
+          ]
+        },
+        "r1d_retry": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1d_retry",
+          "status": "blocked",
+          "what_i_changed": {
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement/r1d_retry/"
+            ],
+            "summary": [
+              "Prepared fresh same-pair manifest with explicit base→R1b→R1c→R1d coverage/profiler proof chain; census kept diagnostic-only. No game/harness/schema/camera edits.",
+              "Both fresh arms completed1200positive50ms updates/60000ms and all1200 independent snapshots, zero coverage faults/censoring/source drift.",
+              "Exact comparator rejected initial object-stream digest mismatch. Offline comparison finds objects is the only differing top-level section in initial and all1200steps; no harmlessness inference.",
+              "All full raw traces/results and earlier timeout/184/205failures preserved. Root released only QA initial-only diagnosis; no automatic full retry/GPU."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1d_retry/run_pair.py",
+              "exit_code": 1,
+              "observed_child_exit": 0,
+              "control_child_exit": 0,
+              "pair_wall_seconds": 810.6582735999837
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "manifest_sha256": "defb4c99cbcdd116abda18092c5d620380efdf1cfc518c993621badac26a243e",
+            "source_drift": [],
+            "observed_seconds": 416.67168830000446,
+            "control_seconds": 393.0981774000102,
+            "comparison": {
+              "equal": false,
+              "first_differing_update": 0,
+              "compared_updates": 0,
+              "reason": "initial_state_differs",
+              "first_difference_top_fields": [
+                "objects"
+              ]
+            },
+            "actual_completed_updates_per_arm": 1200,
+            "actual_sim_ms_per_arm": 60000,
+            "snapshot_count_per_arm": 1200,
+            "coverage_faults_per_arm": [
+              [],
+              []
+            ],
+            "offline_localization": ".cursor/plans/evidence/wk155_measurement/r1d_retry/offline_difference_summary.json",
+            "process_closure": ".cursor/plans/evidence/wk155_measurement/r1d_retry/process_closure.json",
+            "trace_files": {
+              "observed": {
+                "bytes": 10603764,
+                "sha256": "580ef8e864f5f714fe484a0a4a710c7e5f9a035dd1cf6b87ad44427daec5c7d8"
+              },
+              "control": {
+                "bytes": 10603765,
+                "sha256": "ae1cee3817bd844551855e4e98f0ddc03d049017667fc240c44ce20042e40855"
+              }
+            },
+            "full_neutrality_pass": false,
+            "raw_row_eligibility_still_false": true,
+            "baseline_accepted": false
+          },
+          "blockers": [
+            "Initial objects counts both2105 but ordered-state digests differ before MotionObserver attachment. Aggregate-only retained objects prevent direct per-field localization from existing full trace.",
+            "QA11 owns separate R1e offline and two0update diagnostics; no normalization/exclusion/source edit/full retry authorized.",
+            "Raw motion metrics remain ineligible; no baseline reuse or terrain-legality claim from hash-only world state."
+          ],
+          "follow_ups": [
+            "Provided QA11 exact existing seam: run_mixed(seed3,observed=False,max_steps=0,independent_trace_sink=diagnostic subclass); record object_record return before aggregate hash without copying fixture/loop.",
+            "Offline review must explain short4step equality and verify full observed/control flags; output envelope and result both provide actual flags.",
+            "Capture60stepfix remains queued; no GPU until root disposition. Integrated final quick remains root-owned; local Codex has no SDK receipt."
+          ]
+        },
+        "r1h_reference": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1h_reference",
+          "status": "complete",
+          "what_i_changed": {
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement/r1h_reference/"
+            ],
+            "summary": [
+              "Prepared separately labelled W2 plus deterministic-floor pre-motion archive from all373 accepted member bytes with only reviewed underground.py replacement fe110fe8…; preserved original archive.",
+              "Bound new QA source-contract/approval and complete base/R1b/R1c/R1d/R1g/R1h proof chain in unreleased manifest. All exact floor values remain in state oracle.",
+              "Verified source/harness/native-noise/proof pins and all13155 assets without game imports or simulation. No production/tool/test/asset edits."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1h_reference/build_reference.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1h_reference/prepare_manifest.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "archive_sha256": "9338f4677b1e9e487177c6cf566da692bc7ff2a18ffc0b3025a3524ff8726f1a",
+            "manifest_sha256": "e6fa916b8e9c4204ccb64442a39c82a4e768916782a6b86614cf5f53689499f9",
+            "source_members": 373,
+            "unchanged_original_members": 372,
+            "nonasset_pins_checked": 417,
+            "asset_pins_checked": 13155,
+            "source_drift": [],
+            "asset_drift": [],
+            "new_QA_contract_sha256": "96957cb75fde2d176df6ff2ff4afc8f9059ca3cab788dd52a6a01d342a1d9170",
+            "new_QA_approval_sha256": "4b10a717ba2da3ddafc27c9b2410bab9c99ddcf650ebf5f365cb9680d2984248",
+            "original_W2_archive_preserved": true,
+            "runtime_release": false,
+            "game_imports": false,
+            "sim_updates": 0,
+            "baseline_or_neutrality_accepted": false,
+            "static_validation": ".cursor/plans/evidence/wk155_measurement/r1h_reference/static_validation.json"
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Reference preparation only is complete. Root must release two actual direct-script initial-only original-argument observed/control checks on corrected reference before any new full1200pair.",
+            "Full pair, GPU/camera edits, baseline and behavior work remain unreleased. Native five-group60step prefix stays queued.",
+            "Agent03 focused43-test receipt is bound. Root retains mandatory integrated quick on final combined W3; no asset gate applies because assets unchanged. Local Codex fallback, no SDK receipt."
+          ]
+        },
+        "r1i_initial_checkpoint": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1i_initial_checkpoint",
+          "status": "complete",
+          "what_i_changed": {
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement/r1i_initial/",
+              ".cursor/plans/evidence/wk155_measurement/r1h_initial_prefix/run_initial_prefixes.py"
+            ],
+            "summary": [
+              "Prepared a bounded external parent wrapper and fresh root-released prefix-only manifest; retained prior unexecuted preparation wrapper.",
+              "Launched unchanged direct tools/probe_motion_quality.py twice with original full1200 M2 path and observed/control flags, no hooks/runpy/import environment residue.",
+              "Read complete durable initial state then stopped only live Popen-owned launcher/interpreter trees; verified closure before second child. All initial fields exactly match on corrected reference.",
+              "Preserved raw child exit1/1 as intentional interruptions; last reported update lower bounds0/0 and actual post-checkpoint totals unknown. No full-run/neutrality/baseline claim."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1i_initial/run_initial_prefixes.py --manifest .cursor/plans/evidence/wk155_measurement/r1i_initial/manifest.json",
+              "exit_code": 0,
+              "raw_child_exit_codes": [
+                1,
+                1
+              ],
+              "intentional_taskkill_exit_codes": [
+                0,
+                0
+              ]
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "manifest_sha256": "08bc71c2cf6f529fe095d49d29d49884e023246474882ea1d6cb2b282a50a28f",
+            "wrapper_sha256": "7a2fd46eba0cd6e675302a8d8956da2870403aa8a408d7f99c7567ff07c50bc2",
+            "reference_sha256": "9338f4677b1e9e487177c6cf566da692bc7ff2a18ffc0b3025a3524ff8726f1a",
+            "initial_checkpoint_sha256_each": [
+              "889d750cf91c8c2532008318660727d8f1d36f764d34f0f494a76b9b3215212e",
+              "889d750cf91c8c2532008318660727d8f1d36f764d34f0f494a76b9b3215212e"
+            ],
+            "initial_all_fields_equal": true,
+            "initial_object_count_each": [
+              2105,
+              2105
+            ],
+            "initial_sim_ms_each": [
+              0,
+              0
+            ],
+            "child_wall_seconds": [
+              3.959997199999634,
+              3.718218499998329
+            ],
+            "closure_verified_each": [
+              true,
+              true
+            ],
+            "source_and_asset_drift": [],
+            "coverage_faults_reported": [],
+            "actual_total_updates_each": [
+              null,
+              null
+            ],
+            "last_reported_completed_updates_lower_bounds": [
+              0,
+              0
+            ],
+            "wrapper_receipt": ".cursor/plans/evidence/wk155_measurement/r1i_initial/wrapper.exit.json",
+            "comparison": ".cursor/plans/evidence/wk155_measurement/r1i_initial/comparison.json",
+            "full_neutrality_or_baseline_accepted": false
+          },
+          "blockers": [],
+          "follow_ups": [
+            "QA11 independently reads initial/equality/manifest/closure evidence; full1200 pair still requires a separate root release.",
+            "No GPU/camera/behavior changes; native five-group60step prefix remains queued.",
+            "Only plans/wrappers/log changed. Final integrated quick remains root-owned; assets unchanged. Local Codex fallback, no SDK receipt."
+          ]
+        },
+        "r1j_corrected_pair": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1j_corrected_pair",
+          "status": "complete",
+          "what_i_changed": {
+            "files": [
+              ".cursor/plans/evidence/wk155_measurement/r1j_pair/"
+            ],
+            "summary": [
+              "Prepared fresh immutable exact-pair manifest with explicit W2 plus deterministic-floor reference and complete original/R1b/R1c/R1d/R1g/R1h/R1i proof chain.",
+              "Ran one unchanged direct-CLI observed/control M2seed3 pair with passive parent initial889d hash guard and owned-process closure; no source/harness/schema/camera/GPU edits.",
+              "Both arms completed1200 positive50ms updates/60000ms and initial+1200 exact state/event/RNG snapshots. Exact comparator passed all1200 updates and initial state; no coverage faults/censor/source or asset drift.",
+              "All raw/previous failure artifacts retained. Frozen motion eligibility remainsfalse and no descriptive zeros promoted into a movement baseline."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1j_pair/run_pair.py",
+              "exit_code": 0,
+              "observed_child_exit": 0,
+              "control_child_exit": 0,
+              "pair_wall_seconds": 812.1214166000136
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "manifest_sha256": "d7313b3e47958ea2d9c69aa42046e2d49024ea9ddaca05adb4438f1b84c72487",
+            "reference_archive_sha256": "9338f4677b1e9e487177c6cf566da692bc7ff2a18ffc0b3025a3524ff8726f1a",
+            "initial_hash_each": "889d750cf91c8c2532008318660727d8f1d36f764d34f0f494a76b9b3215212e",
+            "comparison": {
+              "equal": true,
+              "compared_updates": 1200,
+              "scope": "QA-certified full serialized simulation/event stream"
+            },
+            "observed_seconds": 412.04318830001284,
+            "control_seconds": 397.47633000000496,
+            "actual_updates_each": [
+              1200,
+              1200
+            ],
+            "actual_sim_ms_each": [
+              60000,
+              60000
+            ],
+            "state_snapshots_each_including_initial": [
+              1201,
+              1201
+            ],
+            "coverage_faults": [],
+            "source_and_asset_drift": [],
+            "owned_process_closure_each": [
+              true,
+              true
+            ],
+            "handoff_summary": ".cursor/plans/evidence/wk155_measurement/r1j_pair/handoff_summary.json",
+            "independent_QA_acceptance_pending": true,
+            "full_movement_baseline_accepted": false,
+            "instrumented_timing_is_game_performance_evidence": false
+          },
+          "blockers": [],
+          "follow_ups": [
+            "QA11 independently reviews exact raw traces/initial/counts/source bindings and any limited source-bound before-data reuse.",
+            "Do not edit raw false eligibility flags or relabel descriptive zeros as metrics; transfer/oracle terrain coverage and native/R0 requirements remain separate.",
+            "Native five-group60step prefix stays queued until root scheduling; no automatic fullbaseline/behavior release. Final W3 integrated quick remains root-owned; assets unchanged. Local Codex fallback, no SDK receipt."
+          ]
+        },
+        "r1k_baseline_readiness": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1k_baseline_readiness",
+          "status": "blocked",
+          "what_i_changed": {
+            "files": [
+              "tools/capture_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement/r1k_native/"
+            ],
+            "summary": [
+              "Preserved exactb3397capture preimage and documented accepted R1j headless non-exposure before capture-only edits. Probe/oracle/all373corrected runtime files remain exact.",
+              "Applied frozen fivegroup camera schedule with expected aliases, selected-frame alpha/full-cell/ground projections and existing motion-sample references; retained fixture/actions,100cadence+8still cap and scheduler boundaries.",
+              "Isolated new Panda/Ursina cache output and pinned22preexisting reachable cache inputs without deleting old files.",
+              "Single released60step native prefix stopped at cache assertion before GameEngine/window/updates/PNGs. Panda had generated cache-index metadata after fresh-directory creation; raw failure and clean process closure retained. No automatic retry or legacy/fullbatch."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1k_native/run_prefix.py",
+              "exit_code": 1,
+              "child_exit_code": 1,
+              "child_wall_seconds": 4.104325199994491
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "capture_preimage_sha256": "b3397a99a0d313b0d688ade3f05cd4a96c9f26457a69ca8db4e3873a60464868",
+            "capture_candidate_sha256": "c8d879a1b32ad26b2c7f66316b25616668cf85f8fdc939aaaaf8a8b92f25bdfd",
+            "manifest_sha256": "d0489b316be7923b89a0ce2ad6901ae6c1f015b3f21f20a58fc618ae8213d012",
+            "AST_compile": "PASS",
+            "unchanged_scheduling_methods_AST": "static_validation.json",
+            "source_and_asset_drift": [],
+            "owned_processes_closed": [
+              31148,
+              14868
+            ],
+            "failure_readback": ".cursor/plans/evidence/wk155_measurement/r1k_native/prefix_failure_readback.json",
+            "actual_steps": 0,
+            "native_window_created": false,
+            "PNGs": 0,
+            "QA_nonexposure_receipt": ".cursor/plans/evidence/wk155_qa/r1k_baseline/static_readback.json",
+            "QA_nonexposure_sha256": "1eff25f9567f36d4bef69461def8c781635099c900deedd53e3b7021285195e4",
+            "readability_or_baseline_accepted": false
+          },
+          "blockers": [
+            "Empty-cache assertion is positioned after Panda cache initialization, which legitimately creates index-017684.boo and index_name.txt. Camera/pose metadata and allfiveviews remain unexercised."
+          ],
+          "follow_ups": [
+            "Narrow proposed correction: assert zero files immediately after fresh directory creation before BamCache initialization; retain hashes of generated startup metadata separately. Preserve current failed evidence.",
+            "Root must release any second prefix; no camera/fixture/metric definitions changed to hide failure.",
+            "Headless R1j neutrality remains accepted for its exact dependencies; capture-only edits excluded by independent non-exposure review. Final integrated quick remains root-owned; no game/asset changes or SDK receipt."
+          ]
+        },
+        "r1k_cache_order_fix": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1k_cache_order_fix",
+          "status": "blocked",
+          "what_i_changed": {
+            "files": [
+              "tools/capture_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement/r1k_native/cache_order_retry/",
+              ".cursor/plans/evidence/wk155_measurement/r1k_native/capture_before_cache_fix.py"
+            ],
+            "summary": [
+              "Waited for QA initial-export closure before editing frozen capture. Preserved exactc8d failed preimage.",
+              "Moved empty-cache guard immediately after fresh mkdir before Panda import/initialization; separately records legitimate generated index hashes. AST changes only native_asset_context.",
+              "Ran only root-released fresh60step prefix. It failed before engine/window/updates because existing eager parent creation mirrors unused raw-pack OBJpaths and exceeds Windows path length. All raw failures retained and processesclosed."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1k_native/cache_order_retry/run_prefix.py",
+              "exit_code": 1,
+              "child_exit_code": 1,
+              "child_wall_seconds": 3.9906889999983832
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "capture_before_sha256": "c8d879a1b32ad26b2c7f66316b25616668cf85f8fdc939aaaaf8a8b92f25bdfd",
+            "capture_after_sha256": "b4550e8110537c8d614d5d1d5a05d8d5a89457f6da3ff49b983821af41541ba6",
+            "manifest_sha256": "0a014d6502d3af099dd2f6c79e91daab196876466ce04bf340558abf25d007a7",
+            "AST_changed_definitions": [
+              "native_asset_context"
+            ],
+            "game_probe_oracle_camera_fixture_clock_methods_unchanged": true,
+            "source_and_asset_drift": [],
+            "closed_owned_processes": [
+              14636,
+              12712
+            ],
+            "actual_steps": 0,
+            "native_window_created": false,
+            "PNG_count": 0,
+            "failure_readback": ".cursor/plans/evidence/wk155_measurement/r1k_native/cache_order_retry/failure_readback.json"
+          },
+          "blockers": [
+            "WinError206 during eager unused raw-download OBJdirectory mirroring; actual camera/pose APIs still unexercised."
+          ],
+          "follow_ups": [
+            "Static source-bound minimum is just assets/models/environment and assets/models/buildings cache parents:16actualOBJfiles, max mirroredoutput208chars. Replace bulk all-assets directory creation with these two known runtime directories; retain fullassets/cacheinputpins.",
+            "No further source edit or runtime undertaken pending root bounded correction/one-prefix release; GPU lane returned.",
+            "No fullneutrality repetition needed for this unloaded native-only function change; raw fullproof and original archives remain immutable. Final integratedquick root-owned; noSDKreceipt."
+          ]
+        },
+        "r1k_baseline_readiness_runtime_obj": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1k_baseline_readiness_runtime_obj",
+          "status": "done",
+          "what_i_changed": {
+            "files": [
+              "tools/capture_motion_quality.py",
+              ".cursor/plans/evidence/wk155_measurement/r1k_native/runtime_obj_retry/**",
+              ".cursor/plans/evidence/wk155_measurement/r1k_native/framing_retry/**",
+              ".cursor/plans/evidence/wk155_measurement/r1k_native/prepare_framing_retry.py",
+              ".cursor/plans/evidence/wk155_measurement/r1k_native/remaining_before_workloads.md",
+              ".cursor/plans/evidence/wk155_measurement/r1k_native/close_round.py"
+            ],
+            "summary": [
+              "Continues preserved r1k_baseline_readiness/r1k_cache_order_fix history. After QA export closure, limited cache parent setup to two real runtime OBJ directories (16 sources). Only native_asset_context AST changed versus exact b455 preimage; all prior failures remain immutable.",
+              "First released prefix completed60positive50ms updates/3000ms,35actualframes/23PNGs. Inspected native originals for all five groups; Guard27 clipped, later rock/foliage occlusions retained.",
+              "Following root/09 approval, copied pinned schedule and changed ONLY L1_chase span10-to12. Preserved522d preimage; capture code unchanged for this retry. Fresh cache/output prefix completed60steps/3000ms,38actualframes/22PNGs. Guard31-34 fully visible and readable; root/09 accepted framing readiness only.",
+              "Prepared finite remaining-before workload list, measured-cost-based planning estimates, existing CLI shapes and explicit missing R0/M3/physical-measure seams. No remaining baseline workload executed."
+            ]
+          },
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1k_native/runtime_obj_retry/run_prefix.py",
+              "exit_code": 0,
+              "wall_seconds": 25.904318999993848
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1k_native/runtime_obj_retry/read_prefix.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1k_native/prepare_framing_retry.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1k_native/framing_retry/run_prefix.py",
+              "exit_code": 0,
+              "wall_seconds": 25.764962600020226
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1k_native/framing_retry/read_prefix.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "capture_preimage_b455": "b4550e8110537c8d614d5d1d5a05d8d5a89457f6da3ff49b983821af41541ba6",
+            "capture_after_sha256": "522d8365f191f7eb29f1b35b5acb02b9dffd64aacffd24f6a5107329248911ef",
+            "AST_changed_definitions": [
+              "native_asset_context"
+            ],
+            "final_manifest_sha256": "8a58e1f3c5053ddabc922285c6fe5dc09e11e8faf2a2284d650c12a6170c6b21",
+            "final_schedule_sha256": "79e43c1f72250c7dbda333e4f13e9749d6153576c1314feac9db906786c2530f",
+            "final_readback": ".cursor/plans/evidence/wk155_measurement/r1k_native/framing_retry/prefix_readback.json",
+            "final_actual_positive_updates": 60,
+            "final_sim_ms": 3000,
+            "final_native_frames": 38,
+            "final_PNGs": 22,
+            "first_burst_slots": {
+              "requested": 40,
+              "saved": 21,
+              "missed": 19
+            },
+            "unreached_later_slots": 60,
+            "all_five_first_burst_groups_represented": true,
+            "latest_native_PNGs_inspected": [
+              15,
+              21,
+              26,
+              31,
+              32,
+              33,
+              34,
+              35
+            ],
+            "all373_corrected_sources_and13155_assets_unchanged": true,
+            "old_derived_cache_input_pins": 22,
+            "source_and_asset_drift": [],
+            "closed_owned_processes": [
+              7300,
+              41196,
+              3264,
+              43316
+            ],
+            "headless_proof": "Accepted R1j full neutrality retained; capture/camera not among loaded dependencies; no repeat."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "This completes bounded prefix setup/framing readiness, not full before baseline, footplant thresholds or W3 behavior. Existing raw eligibility flags stay false; source/observer sidecar qualifications remain.",
+            "Remaining list:9M1, reuse certified M2seed3, one M2seed11, M3 archived entry, missing R0 adapter, fourR1 and required separation/physical measurements. Root next scoped batch required; no automatic launch.",
+            "Keep actual missing slots and rock/foliage occlusions; no fabricated frame or zero-foot-sliding claim. Native layer gap remains R0 responsibility.",
+            "Root owns final integrated qa_smoke --quick. No asset changes; no separate asset pass claimed. Local Codex fallback; no SDK receipt."
+          ]
+        },
+        "r1l_before_baseline_checkpoint": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1l_before_baseline_checkpoint",
+          "status": "partial",
+          "what_i_changed": [
+            "Retained existing separation phase roster/positions/cursors and actual push-return commit verification in probe; fixture code objects preserved.",
+            "Added bounded actual CPU unit-pipeline R0 adapter with explicit resource sinks; unchanged game/archive, no fabricated future gait fields.",
+            "Collected9M1,seed11M2,216R0 streams and archivedM3; preserved failed firstnative317-step capture and prepared producer-bound incidental admission correction."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_controls.py",
+              "exit_code": 0,
+              "result": "46 focused passed; exact initial+4 full state/event/RNG prefix matched R1j"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_headless.py",
+              "exit_code": 0,
+              "result": "9M1 plus seed11M2 completed;Guard nonarrival retained"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_r0_validation.py",
+              "exit_code": 0,
+              "result": "18 small resource streams; interior expiry gap preserved then corrected"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_r0_interior.py",
+              "exit_code": 0,
+              "result": "6 corrected baseline interior streams;independentQA PASS"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_remaining_v3.py",
+              "exit_code": 1,
+              "result": "210R0 remainder and M3 passed; firstnative stopped on organic Warchief offspring;other3 notrun"
+            }
+          ],
+          "evidence": {
+            "root": ".cursor/plans/evidence/wk155_measurement/r1l_before",
+            "retention": "46tests/4exactstates",
+            "M2seed11": "1200positive50ms/60000ms/18.050s/30555rows/1200separationphases",
+            "R0": "216streams/6924CPUframes/zero simupdates;rawbeforedefects retained",
+            "M3": "1800samples0..29983ms/16-17ms rounding/2.854s",
+            "failed_native": "exit1/51.312s/317positiveupdates/15850ms/293frames/59PNGs;Warchief rally15800 spawned3 and unknownID guard failed",
+            "processes": "all owned processes closed;source/assets drift[]",
+            "integrated_quick": "Pending root-owned final W3 integration;not claimed here",
+            "execution": "LocalCodex fallback;not SDK-launched;no SDK receipt"
+          },
+          "blockers": [
+            "Fresh native batch waits narrow incidental static review and PM disposition of actual L2 fixed-camera framing failures from09."
+          ],
+          "follow_ups": [
+            "Retain partial native raw/PNGs;no repeatR0/M3/headless pair for unexposed admission branch.",
+            "Finish four native before runs and image review;QA derives threshold lock before behavior release."
+          ]
+        },
+        "r1l_before_baseline": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r1l_before_baseline",
+          "status": "complete",
+          "what_i_changed": [
+            "tools/probe_motion_quality.py: retained existing-hook separation phase/application/actual commit evidence; original fixture code objects preserved.",
+            "tools/capture_motion_quality.py: bounded controlled R0 actual unit-pipeline adapter, passive separation export, strict producer-bound incidental native admission.",
+            "Own plans: archivedM3 entry, frozen manifests/bounded process wrappers/raw before data and four-field L2 camera copy; no game/assets/oracle/config changes."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_controls.py",
+              "exit_code": 0,
+              "result": "46 focused tests and exact initial+4 full state/event/RNG snapshots"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_headless.py",
+              "exit_code": 0,
+              "result": "9M1 andM2seed11"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_r0_validation.py",
+              "exit_code": 0,
+              "result": "18 resource closure streams; expiry gap retained then fixed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_r0_interior.py",
+              "exit_code": 0,
+              "result": "first6 baseline streams, independent hidden/expiryPASS"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_remaining_v3.py",
+              "exit_code": 1,
+              "result": "remaining210R0 andM3 passed; firstnative failure preserved"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r1l_before/run_native_retry.py",
+              "exit_code": 0,
+              "result": "four native arms480positive50ms each, original12+3incidental perarm"
+            }
+          ],
+          "evidence": {
+            "collection_index": ".cursor/plans/evidence/wk155_measurement/r1l_before/collection_index.json",
+            "collection_index_sha256": "b315d416922dd315fb00fa1c13e6944a78b790e13842b7d07717ee8fe9e8ef62",
+            "native_totals": {
+              "runs": 4,
+              "steps": 1920,
+              "frames": 1407,
+              "pngs": 185,
+              "missed_slots": 239,
+              "successful_wall_seconds": 232.60003650002182,
+              "including_preserved_failed_attempt_wall_seconds": 283.9121614000178
+            },
+            "runtime373_drift": [],
+            "source_asset_receipts": "All closed runs drift[]; all owned processes closed.",
+            "integrated_quick": "Pending final integrated W3 gate; not claimed passed.",
+            "execution": "LocalCodex fallback, not SDK-launched; no SDK receipt."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "09 independent all185-image review and11 remaining native/R0 metric/threshold acceptance are separate; no behavior release claimed.",
+            "Root accepts fixed before threshold lock before W3 implementation; no further measurement runtime requested.",
+            "Preserve finite native transition gaps and original-cohort filtering; after physical safety remains an exact gate."
+          ]
+        },
+        "r2_parity_preparation": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r2_parity_preparation",
+          "status": "complete",
+          "scope": "Preparation complete only; actual after-additive runtime remains held for root manifest review.",
+          "what_i_changed": [
+            "Prepared complete374-module after-additive archive,373prior entries plus helper; six existing changes/367unchanged; before9338 immutable.",
+            "Prepared plans-only held manifest, bounded one-after direct-CLI wrapper, source/asset/dependency pins, readable owner diff and README; no production/tool/test/schema/asset changes."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r2_parity/build_reference.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r2_parity/prepare_environment.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_measurement/r2_parity/prepare_manifest.py",
+              "initial_exit_code": 1,
+              "final_exit_code": 0,
+              "note": "Initial static assertion identified exact documented new provenance block; bound it explicitly. No game runtime."
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": "validated immediately after this append"
+            }
+          ],
+          "evidence": {
+            "reference": ".cursor/plans/evidence/wk155_measurement/r2_parity/reference.json",
+            "archive_sha256": "b5a8e5a2cad26ce1c21c1e1f6563a28ba88420228078fd66a9462840a0d61fef",
+            "manifest": ".cursor/plans/evidence/wk155_measurement/r2_parity/manifest_prepared.json",
+            "manifest_sha256": "888676579e5a903fa5e8786b29ebac49aa64eb25d6358f740e0dffdc9c54f656",
+            "wrapper_sha256": "4fc1bd7428cf6abd9d6fc68c1d6f00a35b86652cbe09b2e58f987729a6f13cdf",
+            "static_validation": ".cursor/plans/evidence/wk155_measurement/r2_parity/static_validation.json",
+            "QA_adapter": "8dab9221538b5b40a25ab13b0dc9e93c83d54e4b235cb33fd62432bfcc104d0a",
+            "QA_contract": "4070e47c120322b74646eee8447bcc0fde113c23a95f4f7a86a71c9b005c30e1",
+            "QA_approval": "8ca1c1addcd2d3f43d90c672bdc282e5bb0c3ab0e7aaf887e8c6271830916289",
+            "asset_pins": 13155,
+            "dependency_pins": 25205,
+            "game_imports_or_runtime": false,
+            "no_SDK_receipt": "Local Codex fallback"
+          },
+          "blockers": [],
+          "follow_ups": [
+            "Root approves fresh released manifest before exactly one observed M2seed3 after arm. No before/control/native retry.",
+            "Require exact old initial+1200 records and separate QA new-value review; no W3 acceptance claim.",
+            "1200s hard cap; expected420–600s from prior412s only an estimate;128MiB trace/32MiB metadata/256MiB output bounds.",
+            "Final integrated quick remains root-owned at W3 integration."
+          ]
+        },
+        "r2_additive_parity_runtime": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r2_additive_parity_runtime",
+          "status": "complete",
+          "scope": "One released after-only M2 parity runtime completed; independent metadata acceptance and whole W3 gates remain separate.",
+          "what_i_changed": [
+            "Wrote runtime raw traces/receipts/comparison/progress/closure/summary and own log only; no production/tools/schema/assets edits.",
+            "Executed exactly one direct CLI after-additive M2seed3 observed arm using frozen b5a8 archive and released e3f161 manifest."
+          ],
+          "commands_run": [
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor\\plans\\evidence\\wk155_measurement\\r2_parity\\run_after.py --manifest .cursor\\plans\\evidence\\wk155_measurement\\r2_parity\\manifest.json",
+              "exit_code": 0,
+              "child_wall_seconds": 406.1235711000045
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_12_ToolsDevEx_Lead.json",
+              "exit_code": "validated immediately after append"
+            }
+          ],
+          "evidence": {
+            "summary": ".cursor/plans/evidence/wk155_measurement/r2_parity/handoff_summary.json",
+            "summary_sha256": "042f502538f1410092c4eccad6734702403a9452c41aa9262c1d368001f102fd",
+            "comparison": ".cursor/plans/evidence/wk155_measurement/r2_parity/comparison.json",
+            "comparison_sha256": "f09fcbb20ab7ad2ec666c15a9aa4ccb497ec15aab1e534ce7abed10b7aabeb81",
+            "trace_sha256": "0bdc659392ead08e58db9bc2f9ba2947b3fe0634a1d3a2403e3b9a275969be8d",
+            "ordinary_exact_snapshots": 1201,
+            "completed_positive_updates": 1200,
+            "sim_ms": 60000,
+            "new_metadata_bytes": 25900588,
+            "source_asset_dependency_drift": [],
+            "closed_owned_processes": [
+              43724,
+              48156
+            ],
+            "local_Codex_fallback_no_SDK_receipt": true
+          },
+          "blockers": [],
+          "follow_ups": [
+            "QA11 independently reviews full ordinary equality and source-qualified new metadata values from unchanged raw outputs.",
+            "No retry/control/GPU/extra fixture run. No game-performance or completed-W3 claim from instrumented parity.",
+            "Final integrated quick/native/performance gates remain required after the actual later renderer/gameplay implementation."
           ]
         }
       }

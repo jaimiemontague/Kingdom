@@ -126,6 +126,14 @@ def tick_simulation(engine: "GameEngine", dt: float) -> tuple[float, float]:
     carries leftover time to the next frame for natural interpolation.
     Returns a tuple of (events_ms, update_ms) covering ALL ticks this frame.
     """
+    # W1: real-time audio duck release must tick even with no sim steps/defeat pause.
+    audio_tick = getattr(getattr(engine, "audio_system", None), "update_presentation", None)
+    if callable(audio_tick):
+        try:
+            audio_tick()
+        except Exception:
+            pass  # Audio is non-authoritative, including missing-device failures.
+
     # Apply any queued display settings change at a safe point (outside event polling).
     pending = getattr(engine, "_pending_display_settings", None)
     if pending:
@@ -159,8 +167,19 @@ def tick_simulation(engine: "GameEngine", dt: float) -> tuple[float, float]:
             pass
     t1 = time.perf_counter()
 
-    # Accumulate scaled sim time.
     multiplier = get_time_multiplier()
+    if engine.paused or getattr(engine.pause_menu, "visible", False) or multiplier == 0.0:
+        # Paused render frames still process input, audio, camera, queued events
+        # and chat. They must not drain no-op updates or change the interpolation
+        # window: deterministic base animations use the real sim tick counter.
+        t_update_start = time.perf_counter()
+        engine._prepare_sim_and_camera(0.0)
+        engine._flush_event_bus()
+        engine._last_frame_sim_ticks = 0
+        engine._poll_conversation_response()
+        return (t1 - t0) * 1000.0, (time.perf_counter() - t_update_start) * 1000.0
+
+    # Accumulate scaled sim time only while the simulation can advance.
     sim_time_to_advance = dt * multiplier
     engine._sim_accumulator += sim_time_to_advance
 
@@ -200,6 +219,12 @@ def tick_simulation(engine: "GameEngine", dt: float) -> tuple[float, float]:
         # After the first tick, zero camera_dt so update_camera (inside
         # _prepare_sim_and_camera) does not move the camera again this frame.
         engine._camera_dt = 0.0
+        if engine.paused or getattr(engine.pause_menu, "visible", False) or get_time_multiplier() == 0.0:
+            # Defeat or another synchronous event can pause during a real tick.
+            # Count that completed tick, but discard the unused catch-up budget
+            # from this frame so unpausing cannot replay it as a simulation burst.
+            engine._sim_accumulator = 0.0
+            break
 
     t2 = time.perf_counter()
 

@@ -75,7 +75,7 @@ def _mk_world() -> MagicMock:
     return world
 
 
-def test_builder_requires_multiple_harvests_before_farm_builds() -> None:
+def test_builder_requires_multiple_harvests_before_farm_builds(unit_sim_frame) -> None:
     world = _mk_world()
     # Two eligible trees yield 10+10 = 20, enough for a farm.
     world.set_tile(12, 10, int(TileType.TREE))
@@ -90,7 +90,8 @@ def test_builder_requires_multiple_harvests_before_farm_builds() -> None:
 
     # After the first harvest, builder should have 10 wood but farm must still be unconstructed.
     for _ in range(400):
-        bp.update(0.1, gs)
+        with unit_sim_frame(0.1):
+            bp.update(0.1, gs)
         if bp.wood_inventory >= 10:
             break
     assert bp.wood_inventory >= 10
@@ -98,7 +99,8 @@ def test_builder_requires_multiple_harvests_before_farm_builds() -> None:
 
     # After the second harvest, builder should reach 20 and then proceed to build.
     for _ in range(600):
-        bp.update(0.1, gs)
+        with unit_sim_frame(0.1):
+            bp.update(0.1, gs)
         if bp.wood_inventory >= 20:
             break
     assert bp.wood_inventory >= 20
@@ -110,7 +112,8 @@ def test_builder_requires_multiple_harvests_before_farm_builds() -> None:
     }
 
     for _ in range(300):
-        bp.update(0.2, gs)
+        with unit_sim_frame(0.2):
+            bp.update(0.2, gs)
         if getattr(plot, "is_constructed", False):
             break
     assert plot.is_constructed is True

@@ -17,10 +17,28 @@ import json
 import math
 import random
 import subprocess
-import sys
 import time
 from collections import Counter, deque
 from pathlib import Path
+
+
+def _configure_seed_environment(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--seed", type=int, default=3)
+    args, _ = parser.parse_known_args(argv)
+    declared = os.environ.get("SIM_SEED")
+    if declared is not None and int(declared) != args.seed:
+        raise ValueError(f"SIM_SEED={declared} disagrees with --seed {args.seed}")
+    os.environ["SIM_SEED"] = str(args.seed)
+    os.environ["DETERMINISTIC_SIM"] = "1"
+    return args.seed
+
+
+if __name__ == "__main__":
+    try:
+        _configure_seed_environment(sys.argv[1:])
+    except ValueError as exc:
+        raise SystemExit(f"[observe] seed configuration error: {exc}") from exc
 
 # Headless pygame setup (safe for CI / no-window environments)
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -32,13 +50,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from config import TILE_SIZE, MAP_WIDTH, MAP_HEIGHT  # noqa: E402
+from config import TILE_SIZE, MAP_WIDTH, MAP_HEIGHT, SIM_SEED  # noqa: E402
+from game.sim.determinism import set_sim_seed  # noqa: E402
+if __name__ == "__main__":
+    # Seed before World/AI modules create their independent RNG streams.
+    set_sim_seed(SIM_SEED)
 from game.sim.timebase import set_sim_now_ms, set_time_multiplier, get_time_multiplier, now_ms  # noqa: E402
 from game.world import World, TileType  # noqa: E402
 from game.entities import Castle, WarriorGuild, RangerGuild, RogueGuild, WizardGuild, Marketplace, Hero, Goblin, Peasant  # noqa: E402
 from game.systems.economy import EconomySystem  # noqa: E402
 from game.systems.combat import CombatSystem  # noqa: E402
 from game.systems.bounty import BountySystem  # noqa: E402
+from game.systems.navigation import get_pathfinding_budget  # noqa: E402
 from game.ui.micro_view_manager import MicroViewManager  # noqa: E402 (wk13 interior_view scenario)
 from ai.basic_ai import BasicAI  # noqa: E402
 from ai.context_builder import ContextBuilder  # noqa: E402 (wk14 conversation scenario)
@@ -365,6 +388,12 @@ def main() -> int:
         help="simulation speed multiplier (0.1–4.0); applied to dt each tick (wk12 Chronos)",
     )
     args = ap.parse_args()
+
+    if int(SIM_SEED) != int(args.seed):
+        print(f"[observe] ERROR: imported SIM_SEED={SIM_SEED} disagrees with --seed {args.seed}")
+        return 2
+    set_sim_seed(args.seed)
+    print(f"[observe] deterministic seed={args.seed}")
 
     if str(args.scenario) == "direct_prompt_integration":
         return _run_direct_prompt_integration_pytest(PROJECT_ROOT)
@@ -726,6 +755,8 @@ def main() -> int:
             count = max(count, 1)
         return count
 
+    # Scripted damage follows the same sim-time schedule at every speed.
+    next_castle_damage_ms = 3000
     for t in range(ticks):
         # Advance deterministic sim time (ms) at 60Hz, scaled by speed multiplier (wk12 Chronos).
         set_sim_now_ms(int(t * sim_dt * 1000))
@@ -736,6 +767,9 @@ def main() -> int:
         # When paused (multiplier 0), skip sim updates but still advance loop for realtime/cleanup.
         if sim_dt <= 0:
             continue
+
+        # Match the live scheduler: planning limits apply to one simulation step.
+        get_pathfinding_budget().begin_frame()
 
         # Keep bounties consistent with the live game: expose only unclaimed bounties.
         bounties = bounty_system.get_unclaimed_bounties()
@@ -914,13 +948,13 @@ def main() -> int:
                     if _hero_intent_label(h):
                         qa_any_intent_seen = True
 
-        # Damage castle once to confirm peasants prioritize repairing it over construction.
-        if (not args.no_enemies) and t == 180:
-            castle.take_damage(50)
-
-        # Optional: keep the near goblin "tickling" the castle so we can observe defend behavior.
-        if (not args.no_enemies) and t % 180 == 0 and t > 0:
+        # Preserve the 1x script: 50+1 damage at 3s, then 1 every 3s of SIM time.
+        # Outer ticks are speed-dependent and would keep slow runs under attack.
+        while (not args.no_enemies) and now_ms() >= next_castle_damage_ms:
+            if next_castle_damage_ms == 3000:
+                castle.take_damage(50)
             castle.take_damage(1)
+            next_castle_damage_ms += 3000
 
         if t % args.log_every == 0:
             apd = avg_pairwise_distance(heroes)

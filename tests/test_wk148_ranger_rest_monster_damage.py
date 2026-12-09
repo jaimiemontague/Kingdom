@@ -256,14 +256,17 @@ def test_difficulty_elite_aura_and_frenzy_modifiers_precede_final_scale() -> Non
     assert aura_target.received == [22]
 
 
-def test_friendly_attack_delivery_baselines_are_unchanged() -> None:
-    hero = Hero(0.0, 0.0, hero_class="warrior", name="WK148 Friendly")
+def test_friendly_base_stats_and_pinned_w1_hero_attack_delivery(monkeypatch) -> None:
+    monkeypatch.setattr("game.sim.determinism._BASE_SEED", 11)
+    hero = Hero(0.0, 0.0, hero_class="warrior", hero_id="wk148_friendly", name="WK148 Friendly")
     hero_target = _DamageTarget()
     hero.state = HeroState.FIGHTING
     hero.target = hero_target
     CombatSystem().process_combat([hero], [hero_target], [])
     assert HERO_BASE_ATTACK == 10
-    assert hero_target.received == [10]
+    # W1 intentional variance: seed11/this ID's first BLAKE2s attack is noncritical;
+    # independent Decimal calculation gives 9.061043..., rounded half up to 9.
+    assert hero_target.received == [9]
 
     guard = Guard(0.0, 0.0)
     guard_target = _DamageTarget()

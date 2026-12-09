@@ -89,7 +89,7 @@ def _commit_accept_bounty(ai: Any, hero: Any, view: Any, target: str) -> bool:
             hero.name, now_ms, ttl_ms
         ):
             continue
-        if hasattr(bounty, "is_valid") and not bounty.is_valid(buildings):
+        if hasattr(bounty, "is_valid") and not bounty.is_valid(buildings, view.enemies):
             continue
         candidates.append(bounty)
     if not candidates:

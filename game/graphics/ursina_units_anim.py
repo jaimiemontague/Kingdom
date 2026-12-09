@@ -6,6 +6,7 @@ import time
 
 from game.graphics.animation import AnimationClip
 from game.graphics.worker_sprites import WorkerSpriteLibrary
+from game.sim.timebase import get_time_multiplier
 
 import config
 
@@ -17,23 +18,43 @@ import config
 _SIM_TICK_SECONDS = 1.0 / 20.0
 
 
-def anim_clock_seconds(frame_tick_id: int) -> float:
-    """Return the monotonic clock (seconds) the unit anim FSM uses for elapsed math.
+_live_clock_wall: float | None = None
+_live_clock_value = 0.0
+_live_clock_paused = False
 
-    Single source of truth for the tick basis, shared by both unit renderers
-    (``UrsinaRenderer._compute_anim_frame`` and
-    ``InstancedUnitRenderer._resolve_unit_anim_clip_frame``) so they animate from
-    the IDENTICAL clock.
 
-    - Normal play: wall-clock ``time.perf_counter()`` (live animation stays smooth;
-      this is the EXACT value the renderers used before WK67 Wave 5).
-    - DETERMINISTIC_SIM/capture: ``frame_tick_id * _SIM_TICK_SECONDS`` — a
-      deterministic, monotonically increasing sim time. The same sim tick yields the
-      same elapsed within every clip, so dynamic captures are byte-reproducible.
+def anim_clock_seconds(frame_tick_id: int, *, paused: bool = False) -> float:
+    """Shared animation clock; deterministic captures keep the fixed tick basis.
+
+    Live animation uses wall elapsed with paused intervals removed. Remembering
+    the previous pause state prevents a jump when resuming an inactive window.
+    This clock is presentation-only and never advances simulation time.
     """
     if config.DETERMINISTIC_SIM:
         return float(int(frame_tick_id)) * _SIM_TICK_SECONDS
-    return time.perf_counter()
+    global _live_clock_wall, _live_clock_value, _live_clock_paused
+    wall = time.perf_counter()
+    frozen = paused or get_time_multiplier() == 0
+    if _live_clock_wall is None or wall < _live_clock_wall:
+        _live_clock_value = wall
+    elif not frozen and not _live_clock_paused:
+        _live_clock_value += wall - _live_clock_wall
+    _live_clock_wall = wall
+    _live_clock_paused = frozen
+    return _live_clock_value
+
+
+def facing_state_from_dto(dto, previous: tuple[int, float] | None) -> tuple[int, float]:
+    """Target-first facing with a half-pixel movement deadband shared by both paths."""
+    cur_x = float(dto.x)
+    facing, anchor_x = previous if previous is not None else (1, cur_x)
+    target_x = getattr(dto, "target_x", None)
+    if target_x is not None and abs(float(target_x) - cur_x) > 0.5:
+        return (1 if float(target_x) >= cur_x else -1, cur_x)
+    if abs(cur_x - anchor_x) > 0.5:
+        return (1 if cur_x >= anchor_x else -1, cur_x)
+    # Retain the anchor so slow movement accumulates past the deadband.
+    return facing, anchor_x
 
 
 def _frame_index_for_clip(clip: AnimationClip, elapsed: float) -> tuple[int, bool]:
@@ -133,7 +154,7 @@ def base_clip_from_dto(dto) -> str:
     state_name = str(getattr(dto, "state_name", "") or "")
     if kind == "hero":
         if bool(getattr(dto, "is_inside_building", False)):
-            return "inside"
+            return "idle"
         if state_name in ("MOVING", "RETREATING"):
             return "walk"
         return "idle"
@@ -170,36 +191,12 @@ def base_clip_from_dto(dto) -> str:
 
 
 def facing_from_dto(r, dto) -> int:
-    """WK68 R2 (Agent 09): facing (1=right, -1=left) from a frozen UnitDTO.
-
-    Port of the former ``ursina_units_anim._unit_facing_direction`` (the live-entity
-    facing helper, deleted in WK80 once this DTO path fully replaced it) but reads
-    the DTO (``target_x``/``x``) and keeps the movement-tracking scratch in a
-    renderer-owned dict keyed by the stable ``entity_id`` — NOT stamped onto the
-    live entity (which the renderer no longer holds). Same precedence: combat
-    target wins, else last-x movement delta, else last known facing.
-    """
-    eid = getattr(dto, "entity_id", None)
-    cur_x = float(getattr(dto, "x", 0.0))
-    # 1) Combat target: face toward target.x when meaningfully offset.
-    target_x = getattr(dto, "target_x", None)
-    if target_x is not None:
-        dx = float(target_x) - cur_x
-        if abs(dx) > 0.01:
-            return 1 if dx >= 0 else -1
-    # 2) Movement-based facing (renderer-owned scratch keyed by entity_id).
-    st = r._unit_facing_state.get(eid)
-    last_x = st.get("last_x") if st is not None else None
-    if last_x is not None:
-        dx = cur_x - last_x
-        if abs(dx) > 0.01:
-            new_facing = 1 if dx >= 0 else -1
-            r._unit_facing_state[eid] = {"facing": new_facing, "last_x": cur_x}
-            return new_facing
-    # 3) No movement this frame: record current x, keep last known facing.
-    prev_facing = st.get("facing", 1) if st is not None else 1
-    r._unit_facing_state[eid] = {"facing": prev_facing, "last_x": cur_x}
-    return prev_facing
+    """Update renderer-owned facing from the frozen DTO, never the sim entity."""
+    eid = dto.entity_id
+    previous = r._unit_facing_state.get(eid)
+    state = facing_state_from_dto(dto, previous)
+    r._unit_facing_state[eid] = state
+    return state[0]
 
 
 def compute_anim_frame(r, obj_id, entity, unit_type: str, class_key: str, base_clip_fn=None) -> tuple:
@@ -235,8 +232,16 @@ def compute_anim_frame(r, obj_id, entity, unit_type: str, class_key: str, base_c
     st = r._unit_anim_state.get(obj_id)
     # WK67 Wave 5: under DETERMINISTIC_SIM/capture this is sim-tick-derived
     # (byte-reproducible); otherwise wall-clock perf_counter (live play unchanged).
-    now = anim_clock_seconds(getattr(r, "_frame_tick_id", 0))
+    now = anim_clock_seconds(
+        getattr(r, "_frame_tick_id", 0), paused=bool(getattr(r, "_frame_paused", False))
+    )
     last_seq = st.get("last_seq", -1) if st is not None else -1
+    from game.graphics.projectile_presentation import windup_frame
+    pending = windup_frame(entity, r._get_cached_clips(unit_type, class_key), getattr(r, "_render_time_ms", 0.0))
+    if pending is not None:
+        state = r._unit_anim_state.setdefault(obj_id, {})
+        state.update(clip=base, base=base, oneshot=False, t0=now, last_seq=trigger_seq)
+        return pending
 
     if trigger and trigger_seq != last_seq:
         tname = str(trigger)

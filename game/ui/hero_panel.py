@@ -9,9 +9,11 @@ import pygame
 from config import COLOR_GOLD, COLOR_GREEN, COLOR_RED, COLOR_WHITE
 from game.entities.guard import Guard
 from game.entities.tax_collector import TaxCollector
+from game.sim.hero_profile import compact_target_label
 from game.sim.timebase import now_ms as sim_now_ms
 from game.ui.hud_layout import HERO_LEFT_MIN_H
 from game.ui.widgets import HPBar, TextLabel
+from game.ui.chat_panel import _wrap_text
 
 MAX_PANEL_CHARS = 48
 
@@ -105,6 +107,14 @@ def intent_label_from_slug(intent: str) -> str:
     if raw in mapping:
         return mapping[raw]
     return raw.replace("_", " ").title()
+
+
+def activity_label_from_state(state: str, target: str = "") -> str:
+    """Describe observed activity, separately from the last recorded intent."""
+    current = str(state or "").strip().upper()
+    if current == "MOVING" and str(target or "").strip() == "goal:patrol":
+        return "Patrolling"
+    return current.replace("_", " ").capitalize() if current else "Unknown"
 
 
 class HeroPanel:
@@ -583,6 +593,7 @@ class HeroPanel:
 
         intent_display = self._compute_hero_intent(hero)
         state_display = str(getattr(getattr(hero, "state", None), "name", "IDLE"))
+        target_display = compact_target_label(hero) if prof is None else str(getattr(prof, "current_target", "") or "")
 
         ld_override = None
         locations_line = ""
@@ -701,7 +712,7 @@ class HeroPanel:
         TextLabel.render(
             surface,
             self.theme.font_title,
-            truncate_panel_line(pname, 42),
+            fit_panel_line(self.theme.font_title, pname, max(1, bar_width - 48)),
             (panel_x + pad, header_rect.y + (header_rect.height - self.theme.font_title.get_height()) // 2),
             COLOR_WHITE,
             shadow_color=(20, 20, 30),
@@ -718,12 +729,9 @@ class HeroPanel:
         viewport = pygame.Rect(int(panel_x), int(viewport_top), int(panel_width), int(viewport_h))
         scroll_off = int(self.menu_scroll_px)
         prev_clip = surface.get_clip()
-        # WK115 BUG 2: only clip the body when content actually overflows the card
-        # (``_menu_max_scroll > 0``). When the content fits — the common case after
-        # the WK115 BUG 1 content-sizing — drawing without a clip avoids partial-line
-        # clipping artifacts at the viewport top/bottom edges. ``prev_clip`` is
-        # always restored in ``_finish_body_scroll``.
-        if viewport_h > 0 and viewport.width > 0 and self._menu_max_scroll > 0:
+        # Clip on the first frame too, before the scroll extent is known. This
+        # prevents long text and newly expanded content escaping the rail.
+        if viewport_h > 0 and viewport.width > 0:
             surface.set_clip(viewport)
 
         TextLabel.render(
@@ -736,7 +744,7 @@ class HeroPanel:
         )
         y += line_skip_sm + 2
 
-        if hid and hid not in {"", "?"}:
+        if debug_ui and hid and hid not in {"", "?"}:
             TextLabel.render(
                 surface,
                 self.font_tiny,
@@ -757,6 +765,28 @@ class HeroPanel:
                 shadow_color=(20, 20, 30),
             )
             y += line_skip_tiny + 4
+
+        # The sim's current state/target describe observed activity. Its recorded
+        # intent can lag behind that state, so never label intent as "Now".
+        activity = activity_label_from_state(state_display, target_display)
+        for activity_line in _wrap_text(self.theme.font_body, f"Activity: {activity}", bar_width)[:2]:
+            TextLabel.render(surface, self.theme.font_body, activity_line,
+                             (panel_x + pad, y - scroll_off), (230, 210, 135))
+            y += self.theme.font_body.get_height() + 2
+        decision_line, decision_color = self._format_last_decision(
+            hero, last_decision_override=ld_override if isinstance(ld_override, dict) else None
+        )
+        reason_lines = _wrap_text(self.theme.font_small, decision_line, bar_width)
+        for index, reason_line in enumerate(reason_lines[:3]):
+            if index == 2 and len(reason_lines) > 3:
+                reason_line = fit_panel_line(self.theme.font_small, reason_line + " ...", bar_width)
+            TextLabel.render(surface, self.theme.font_small, reason_line,
+                             (panel_x + pad, y - scroll_off), decision_color)
+            y += line_skip_sm + 2
+        TextLabel.render(surface, self.theme.font_small,
+                         fit_panel_line(self.theme.font_small, f"Intent: {intent_display}", bar_width),
+                         (panel_x + pad, y - scroll_off), muted)
+        y += line_skip_sm + 8
 
         TextLabel.render(
             surface,
@@ -962,54 +992,21 @@ class HeroPanel:
             )
             y += line_skip_tiny + 4
 
-        TextLabel.render(
-            surface,
-            self.theme.font_small,
-            truncate_panel_line(f"Intent: {intent_display}"),
-            (panel_x + pad, y - scroll_off),
-            (220, 220, 220),
-            shadow_color=(25, 25, 35),
-        )
-        y += 14
-
-        TextLabel.render(
-            surface,
-            self.theme.font_small,
-            truncate_panel_line(f"State: {state_display}"),
-            (panel_x + pad, y - scroll_off),
-            (200, 200, 200),
-            shadow_color=(25, 25, 35),
-        )
-        y += 14
-
-        decision_line, decision_color = self._format_last_decision(
-            hero, last_decision_override=ld_override if isinstance(ld_override, dict) else None
-        )
-        decision_line = truncate_panel_line(decision_line)
-        TextLabel.render(
-            surface,
-            self.font_tiny,
-            decision_line,
-            (panel_x + pad, y - scroll_off),
-            decision_color,
-            shadow_color=(20, 20, 30),
-        )
-        y += 14
-
         if prof is not None:
-            car = truncate_panel_line(
-                f"Career rnd{tiles_r} plc{plc_discovered_stat} atk{atk_k} btc{btc} +g{gearn} buy{buys}"
-            )
+            if debug_ui:
+                car = fit_panel_line(self.font_tiny,
+                    f"Career rnd{tiles_r} plc{plc_discovered_stat} atk{atk_k} btc{btc} +g{gearn} buy{buys}", bar_width
+                )
 
-            TextLabel.render(
-                surface,
-                self.font_tiny,
-                car,
-                (panel_x + pad, y - scroll_off),
-                muted,
-                shadow_color=(18, 18, 26),
-            )
-            y += line_skip_tiny + 2
+                TextLabel.render(
+                    surface,
+                    self.font_tiny,
+                    car,
+                    (panel_x + pad, y - scroll_off),
+                    muted,
+                    shadow_color=(18, 18, 26),
+                )
+                y += line_skip_tiny + 2
 
             tail = memories[-3:] if len(memories) > 3 else memories
             if not tail:

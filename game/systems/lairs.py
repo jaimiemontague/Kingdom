@@ -12,10 +12,15 @@ from config import (
     MAP_HEIGHT,
     LAIR_INITIAL_COUNT,
     LAIR_MIN_DISTANCE_FROM_CASTLE_TILES,
+    LAIR_OPENING_DORMANT_SECONDS,
+    LAIR_OPENING_RAMP_END_SECONDS,
+    LAIR_OPENING_INITIAL_RATE,
 )
 from game.entities.lair import GoblinCamp, WolfDen, SkeletonCrypt, SpiderNest, BanditCamp, MonsterLair
 from game.sim.determinism import get_rng
+from game.sim.timebase import now_ms as sim_now_ms
 from game.systems.protocol import GameSystem, SystemContext
+from game.systems.pathfinding import invalidate_blocked_cache
 
 if TYPE_CHECKING:
     from game.systems.difficulty import DifficultySystem
@@ -37,12 +42,16 @@ DEFAULT_LAIR_SPECS: list[LairSpawnSpec] = [
 
 
 class LairSystem(GameSystem):
-    def __init__(self, world, difficulty: "DifficultySystem | None" = None):
+    def __init__(self, world, difficulty: "DifficultySystem | None" = None,
+                 *, opening_start_ms: int | None = None):
         self.world = world
         self.difficulty = difficulty
         self.lairs: list[MonsterLair] = []
         # Deterministic stream for lair placement / type selection.
         self.rng = get_rng("lair_system")
+        # Engines pass their session origin explicitly because their public clock
+        # is published only after all systems have been constructed.
+        self._opening_start_ms = int(sim_now_ms() if opening_start_ms is None else opening_start_ms)
 
     def _distance_tiles(self, ax: int, ay: int, bx: int, by: int) -> float:
         dx = ax - bx
@@ -106,6 +115,7 @@ class LairSystem(GameSystem):
             lair = lair_cls(gx, gy)
             self.lairs.append(lair)
             buildings.append(lair)
+            invalidate_blocked_cache()
             created.append(lair)
             used.add(lair_cls)
 
@@ -126,13 +136,20 @@ class LairSystem(GameSystem):
         Lairs are stored both in `self.lairs` and in the shared `buildings` list.
         WK60: applies difficulty multipliers to lair spawn intervals and enemy stats.
         """
-        # WK60: apply difficulty spawn_interval multiplier to effective dt
-        effective_dt = dt
+        elapsed_sec = max(0.0, (int(sim_now_ms()) - self._opening_start_ms) / 1000.0)
+        if elapsed_sec < LAIR_OPENING_DORMANT_SECONDS:
+            # Do not accumulate a timer debt that bursts on the activation tick.
+            return []
+        ramp_span = max(1.0, LAIR_OPENING_RAMP_END_SECONDS - LAIR_OPENING_DORMANT_SECONDS)
+        ramp_progress = min(1.0, (elapsed_sec - LAIR_OPENING_DORMANT_SECONDS) / ramp_span)
+        rate = LAIR_OPENING_INITIAL_RATE + (1.0 - LAIR_OPENING_INITIAL_RATE) * ramp_progress
+        # Difficulty still composes with the session-relative opening envelope.
+        effective_dt = dt * rate
         if self.difficulty is not None:
             interval_mult = self.difficulty.get_multiplier("spawn_interval")
             if interval_mult > 0:
                 # Higher interval_mult = slower spawns → divide dt by it so the timer ticks slower
-                effective_dt = dt / interval_mult
+                effective_dt /= interval_mult
 
         spawned = []
         for lair in list(self.lairs):

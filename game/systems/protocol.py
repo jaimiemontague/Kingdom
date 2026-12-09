@@ -27,6 +27,8 @@ class SystemContext:
     rubble_records: list = field(default_factory=list)
     lairs: list = field(default_factory=list)
     castle: object | None = None
+    quest_givers: list = field(default_factory=list)
+    tax_collector: object | None = None
 
 
 class GameSystem(Protocol):

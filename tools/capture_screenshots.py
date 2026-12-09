@@ -37,7 +37,7 @@ from game.sim.determinism import set_sim_seed  # noqa: E402
 from game.sim.timebase import set_sim_now_ms  # noqa: E402
 from ai.basic_ai import BasicAI  # noqa: E402
 
-from tools.screenshot_scenarios import get_scenario, Shot  # noqa: E402
+from tools.screenshot_scenarios import get_scenario, resolve_scenario, Shot  # noqa: E402
 
 
 SIZE_RE = re.compile(r"^(\d+)x(\d+)$", re.IGNORECASE)
@@ -86,6 +86,29 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _render_shot(engine, shot: Shot, *, ticks: int, dt: float) -> None:
+    """A failed update or setup is not a valid screenshot of the requested state."""
+    was_paused = bool(getattr(engine, "paused", False))
+    engine.paused = False
+    try:
+        for tick in range(int(ticks) + int(getattr(shot, "ticks", 0))):
+            set_sim_now_ms(int(tick * float(dt) * 1000.0))
+            engine.update(float(dt))
+    finally:
+        engine.paused = was_paused
+    engine.zoom = float(getattr(shot, "zoom", 1.0) or 1.0)
+    _set_camera_center(engine, float(shot.center_x), float(shot.center_y))
+    engine.screenshot_hide_ui = True
+    engine.selected_hero = None
+    engine.selected_building = None
+    if hasattr(engine, "debug_panel"):
+        engine.debug_panel.visible = False
+    apply_fn = getattr(shot, "apply", None)
+    if callable(apply_fn):
+        apply_fn(engine)
+    engine.render()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Deterministic screenshot capture runner")
     ap.add_argument("--scenario", type=str, required=True, help="scenario name (e.g., building_catalog)")
@@ -95,6 +118,8 @@ def main() -> int:
     ap.add_argument("--ticks", type=int, default=120, help="ticks to advance (paused) before each capture (sim-time only)")
     ap.add_argument("--dt", type=float, default=1.0 / 60.0, help="dt seconds per tick (sim-time)")
     ns = ap.parse_args()
+    # Reject misspellings before booting the game or creating output artifacts.
+    resolve_scenario(ns.scenario)
 
     out_dir = (PROJECT_ROOT / ns.out).resolve() if not Path(ns.out).is_absolute() else Path(ns.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -124,6 +149,7 @@ def main() -> int:
     shots: list[Shot] = get_scenario(engine, str(ns.scenario), seed=int(ns.seed))
 
     outputs = []
+    failures = []
     for idx, shot in enumerate(shots):
         shot_w = int(getattr(shot, "width", None) or width)
         shot_h = int(getattr(shot, "height", None) or height)
@@ -134,59 +160,16 @@ def main() -> int:
             if hasattr(engine, "pause_menu") and hasattr(engine.pause_menu, "on_resize"):
                 engine.pause_menu.on_resize(shot_w, shot_h)
 
-        # Advance sim time deterministically so timers/animations/VFX can settle.
-        #
-        # IMPORTANT: We must NOT rely on engine.paused updates here, because `GameEngine.update()`
-        # early-returns when paused. That would prevent scenarios like `ranged_projectiles` from
-        # ever emitting VFX. We still drive sim time deterministically via set_sim_now_ms(...).
-        was_paused = bool(getattr(engine, "paused", False))
-        engine.paused = False
-        for t in range(int(ns.ticks) + int(getattr(shot, "ticks", 0))):
-            set_sim_now_ms(int((t * float(ns.dt)) * 1000.0))
-            try:
-                engine.update(float(ns.dt))
-            except Exception:
-                # Update should not be required for screenshotting; don't crash capture on non-critical issues.
-                pass
-        # Restore pause state (best-effort) so we don't leak state across shots.
-        engine.paused = was_paused
-        engine.zoom = float(getattr(shot, "zoom", 1.0) or 1.0)
-        _set_camera_center(engine, float(shot.center_x), float(shot.center_y))
-
-        # Reset per-shot UI/selection state to avoid cross-shot contamination.
-        # Scenarios can override via Shot.apply().
-        # For captures, hide UI by default (world-space visuals like VFX/debris are the focus).
-        try:
-            engine.screenshot_hide_ui = True
-        except Exception:
-            pass
-        try:
-            engine.selected_hero = None
-        except Exception:
-            pass
-        try:
-            engine.selected_building = None
-        except Exception:
-            pass
-        try:
-            if hasattr(engine, "debug_panel"):
-                engine.debug_panel.visible = False
-        except Exception:
-            pass
-
-        # Apply any per-shot state mutations (selection/UI toggles/etc).
-        apply_fn = getattr(shot, "apply", None)
-        if callable(apply_fn):
-            try:
-                apply_fn(engine)
-            except Exception:
-                pass
-
-        # Render once and save.
-        engine.render()
         filename = str(getattr(shot, "filename"))
         path = out_dir / filename
-        pygame.image.save(engine.screen, str(path))
+        try:
+            _render_shot(engine, shot, ticks=ns.ticks, dt=ns.dt)
+            pygame.image.save(engine.screen, str(path))
+        except Exception as exc:
+            failures.append({"index": idx, "filename": filename,
+                             "error": f"{type(exc).__name__}: {exc}"})
+            print(f"[capture] FAILED {filename}: {type(exc).__name__}: {exc}")
+            continue
 
         outputs.append(
             {
@@ -216,12 +199,14 @@ def main() -> int:
             "dt": float(ns.dt),
         },
         "outputs": outputs,
+        "status": "failed" if failures or not outputs else "complete",
+        "errors": failures,
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    print(f"[capture] Wrote {len(outputs)} PNG(s) to {out_dir}")
+    print(f"[capture] Wrote {len(outputs)} PNG(s); {len(failures)} failure(s) to {out_dir}")
     print(f"[capture] manifest={out_dir / 'manifest.json'}")
-    return 0
+    return 1 if failures or not outputs else 0
 
 
 if __name__ == "__main__":

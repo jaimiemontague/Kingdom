@@ -15,6 +15,7 @@ import pygame
 
 from config import (
     TILE_SIZE,
+    BUILDING_SIZES,
     BOUNTY_REWARD_LOW,
     BOUNTY_REWARD_MED,
     BOUNTY_REWARD_HIGH,
@@ -24,6 +25,7 @@ from config import (
 from game.entities import Hero
 from game.events import GameEventType
 from game.types import BountyType, HeroClass
+from game.systems.pathfinding import invalidate_blocked_cache
 from game.world import Visibility
 
 if TYPE_CHECKING:
@@ -137,25 +139,22 @@ def try_hire_hero(engine: "GameEngine"):
         # Match building_panel / navigation: missing is_constructed → treat as built (see Building base).
         return getattr(b, "is_constructed", True) is True
 
-    guild = None
     sel = engine.selected_building
+    candidates = []
     if sel is not None and _is_hirable_guild(sel):
-        guild = sel
+        candidates.append(sel)
+    candidates.extend(b for b in engine.buildings if b is not sel and _is_hirable_guild(b))
 
-    if guild is None:
-        for b in engine.buildings:
-            if _is_hirable_guild(b):
-                guild = b
-                break
-
-    if guild is None:
+    if not candidates:
         engine.hud.add_message("Requires a constructed guild (Warrior/Ranger/Rogue/Wizard) or Temple!", (255, 100, 100))
         if engine.audio_system is not None:
             engine.audio_system.play_sfx("ui_error")
         return
 
-    # WK60 Feature 3: check guild hero cap before hiring
-    if hasattr(guild, "can_hire") and not guild.can_hire():
+    guild = next(
+        (b for b in candidates if not hasattr(b, "can_hire") or b.can_hire()), None
+    )
+    if guild is None:
         engine.hud.add_message("Guild is full!", (255, 100, 100))
         if engine.audio_system is not None:
             engine.audio_system.play_sfx("ui_error")
@@ -167,9 +166,11 @@ def try_hire_hero(engine: "GameEngine"):
             engine.audio_system.play_sfx("ui_error")
         return
 
-    # Hire the hero
-    engine.economy.hire_hero()
-    guild.hire_hero()
+    from game.systems.navigation import resolve_spawn_position, repair_spawn_position
+    legacy = (guild.center_x + TILE_SIZE, guild.center_y)
+    if resolve_spawn_position(engine.world, engine.buildings, guild, legacy, stable_key="hire_preflight") is None:
+        _show_goto_flag_error(engine, "No safe space beside this guild.")
+        return
 
     # Spawn hero near guild
     class_by_guild = {
@@ -185,6 +186,12 @@ def try_hire_hero(engine: "GameEngine"):
         guild.center_y,
         hero_class=hero_class
     )
+    hero.bind_navigation_context(engine.world, engine.buildings)
+    if not repair_spawn_position(hero, engine.world, engine.buildings, guild):
+        _show_goto_flag_error(engine, "No safe space beside this guild.")
+        return
+    engine.economy.hire_hero()
+    guild.hire_hero()
     # Set the hero's home building to this guild
     hero.home_building = guild
 
@@ -202,6 +209,12 @@ def try_hire_hero(engine: "GameEngine"):
 def place_building(engine: "GameEngine", grid_x: int, grid_y: int):
     """Place the selected building."""
     building_type = engine.building_menu.selected_building
+    from game.sim.relocation import plan_placement_relocations, relocate_entity
+    width, height = BUILDING_SIZES.get(building_type, (1, 1))
+    relocations = plan_placement_relocations(engine.sim, (grid_x, grid_y, width, height))
+    if relocations is None:
+        _show_goto_flag_error(engine, "No safe space to move units clear of this building.")
+        return
 
     if not engine.economy.buy_building(building_type):
         engine.hud.add_message("Not enough gold!", (255, 100, 100))
@@ -228,6 +241,9 @@ def place_building(engine: "GameEngine", grid_x: int, grid_y: int):
         building.mark_unconstructed()
 
     engine.buildings.append(building)
+    invalidate_blocked_cache()
+    for entity, point in relocations:
+        relocate_entity(entity, point)
     if hasattr(building, "set_event_bus"):
         building.set_event_bus(engine.event_bus)
     engine.building_menu.cancel_selection()
@@ -241,29 +257,54 @@ def place_building(engine: "GameEngine", grid_x: int, grid_y: int):
     })
 
 
-def place_bounty(engine: "GameEngine"):
-    """Place a bounty at the current mouse position."""
-    mouse_pos = engine.input_manager.get_mouse_pos() if getattr(engine, "input_manager", None) else pygame.mouse.get_pos()
+def _bounty_click_hits_world(engine: "GameEngine", screen_pos: tuple[int, int]) -> bool:
+    """UI padding and an Ursina raycast miss cannot confirm paid placement."""
+    virtual_pos = screen_pos
+    if getattr(engine, "_ursina_viewer", False):
+        if getattr(engine, "_ursina_pointer_world_sim", None) is None:
+            return False
+        virtual_pos = engine.input_manager.get_mouse_pos()
+    if not engine.screen.get_rect().collidepoint(virtual_pos):
+        return False
+    return not engine.hud.virtual_pointer_in_hud_chrome(
+        virtual_pos, engine.screen, engine.get_game_state()
+    )
+
+
+def place_bounty(
+    engine: "GameEngine", screen_pos: tuple[int, int] | None = None, reward: int | None = None
+) -> bool:
+    """Place a bounty, optionally confirming an armed reward at a map click."""
+    if screen_pos is not None and not _bounty_click_hits_world(engine, screen_pos):
+        return False
+    mouse_pos = screen_pos
+    if mouse_pos is None:
+        mouse_pos = engine.input_manager.get_mouse_pos() if getattr(engine, "input_manager", None) else pygame.mouse.get_pos()
     world_x, world_y = engine.pointer_world_xy((mouse_pos[0], mouse_pos[1]))
+    if screen_pos is not None and not (
+        0 <= world_x < engine.world.width * TILE_SIZE
+        and 0 <= world_y < engine.world.height * TILE_SIZE
+    ):
+        return False
 
-    # Bounty reward tiers (player-paid; cost == reward).
-    mods = engine.input_manager.get_key_mods() if getattr(engine, "input_manager", None) else {'shift': False, 'ctrl': False, 'alt': False}
-    if not getattr(engine, "input_manager", None): # Fallback
-        pg_mods = pygame.key.get_mods()
-        mods = {'ctrl': bool(pg_mods & pygame.KMOD_CTRL), 'shift': bool(pg_mods & pygame.KMOD_SHIFT)}
-
-    if mods.get('ctrl'):
-        reward = int(BOUNTY_REWARD_HIGH)
-    elif mods.get('shift'):
-        reward = int(BOUNTY_REWARD_MED)
-    else:
-        reward = int(BOUNTY_REWARD_LOW)
+    # Keep legacy direct callers' modifier tiers; armed input supplies its fixed reward.
+    if reward is None:
+        mods = engine.input_manager.get_key_mods() if getattr(engine, "input_manager", None) else {}
+        if not getattr(engine, "input_manager", None):
+            pg_mods = pygame.key.get_mods()
+            mods = {'ctrl': bool(pg_mods & pygame.KMOD_CTRL), 'shift': bool(pg_mods & pygame.KMOD_SHIFT)}
+        if mods.get('ctrl'):
+            reward = int(BOUNTY_REWARD_HIGH)
+        elif mods.get('shift'):
+            reward = int(BOUNTY_REWARD_MED)
+        else:
+            reward = int(BOUNTY_REWARD_LOW)
 
     if not engine.economy.add_bounty(reward):
         engine.hud.add_message("Not enough gold for bounty!", (255, 100, 100))
         if engine.audio_system is not None:
             engine.audio_system.play_sfx("ui_error")
-        return
+        return False
 
     engine.bounty_system.place_bounty(world_x, world_y, reward, BountyType.EXPLORE.value)
     engine.hud.add_message(f"Bounty placed (${reward}). Heroes will respond.", (255, 215, 0))
@@ -274,6 +315,7 @@ def place_bounty(engine: "GameEngine"):
         "x": float(world_x),
         "y": float(world_y),
     })
+    return True
 
 
 def place_goto_flag(engine: "GameEngine", screen_pos: tuple[int, int] | None = None):

@@ -213,7 +213,7 @@ def render_recall_button(hud: "HUD", surface: pygame.Surface, recall_rect: pygam
         if idn is not None:
             name = str(getattr(idn, "name", "Hero"))
     fallen = pin.is_fallen()
-    label = f"{name} (fallen)" if fallen else f"\u21a9 {truncate_panel_line(name, max_chars=14)}"
+    label = f"{name} (fallen)" if fallen else f"Recall {truncate_panel_line(name, max_chars=11)}"
     sig = (str(pin.hero_id), fallen, label)
     if hud._recall_label_sig != sig or hud._recall_label_surf is None:
         hud._recall_label_sig = sig

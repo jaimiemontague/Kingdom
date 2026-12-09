@@ -9,8 +9,11 @@ from config import TILE_SIZE
 from game.entities.hero import HeroState
 from game.sim.hero_guardrails_tunables import TARGET_COMMIT_WINDOW_S
 from game.sim.timebase import now_ms as sim_now_ms
+from game.systems.building_threat import building_threatened as _shared_building_threatened
 
+from ai.behaviors.movement import exterior_destination, repaired_destination_reached
 from ai.behaviors.view_compat import as_ai_view
+from ai.behaviors.targeting import same_layer
 
 # Mythos S5 (ai-threat-cache-staggered, memo half): hero-INDEPENDENT threat
 # scans (castle/home-guild ``building_threatened``, the under-attack
@@ -99,13 +102,24 @@ def building_threatened(view: Any, building: Any, radius_tiles: int) -> bool:
 
 def _building_threatened_scan(view: Any, building: Any, radius_tiles: int) -> bool:
     """The original uncached scan (see ``building_threatened``)."""
-    if getattr(building, "is_under_attack", False):
+    return _shared_building_threatened(building, view.enemies, radius_tiles)
+
+
+def _set_defense_destination(hero: Any, view: Any, building: Any) -> bool:
+    """Keep the old exterior point unless it is illegal; report repaired arrival."""
+    legacy = (building.center_x + TILE_SIZE, building.center_y)
+    if repaired_destination_reached(
+        hero, view.world, view.buildings, building, legacy, mode="defense",
+    ):
         return True
-    radius = TILE_SIZE * radius_tiles
-    cx, cy = building.center_x, building.center_y
-    for enemy in view.enemies:
-        if getattr(enemy, "is_alive", False) and enemy.distance_to(cx, cy) < radius:
-            return True
+    point = exterior_destination(
+        hero, view.world, view.buildings, building, legacy, mode="defense",
+    )
+    if point is None:
+        hero.target_position = None
+        hero.state = HeroState.MOVING  # Same state as the original setter.
+    else:
+        hero.set_target_position(*point)
     return False
 
 
@@ -120,13 +134,13 @@ def defend_castle(ai: Any, hero: Any, view: Any, castle: Any) -> None:
     now_ms = int(sim_now_ms())
     if now_ms < int(getattr(hero, "_target_commit_until_ms", 0) or 0):
         cur = getattr(hero, "target", None)
-        if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False):
+        if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False) and same_layer(hero, cur):
             return
 
     target_enemy = None
     target_dist = float("inf")
     for enemy in enemies:
-        if enemy.is_alive:
+        if enemy.is_alive and same_layer(hero, enemy):
             dist_to_castle = enemy.distance_to(castle.center_x, castle.center_y)
             if dist_to_castle < target_dist:
                 target_dist = dist_to_castle
@@ -144,8 +158,8 @@ def defend_castle(ai: Any, hero: Any, view: Any, castle: Any) -> None:
     dist_to_castle = hero.distance_to(castle.center_x, castle.center_y)
     if dist_to_castle > TILE_SIZE * 3:
         hero.target = {"type": "defend_castle"}
-        hero.set_target_position(castle.center_x + TILE_SIZE, castle.center_y)
-        hero.state = HeroState.MOVING
+        arrived = _set_defense_destination(hero, view, castle)
+        hero.state = HeroState.IDLE if arrived else HeroState.MOVING
     else:
         hero.state = HeroState.IDLE
 
@@ -161,7 +175,7 @@ def defend_home_building(ai: Any, hero: Any, view: Any) -> None:
     now_ms = int(sim_now_ms())
     if now_ms < int(getattr(hero, "_target_commit_until_ms", 0) or 0):
         cur = getattr(hero, "target", None)
-        if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False):
+        if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False) and same_layer(hero, cur):
             return
 
     if not hero.home_building:
@@ -173,7 +187,7 @@ def defend_home_building(ai: Any, hero: Any, view: Any) -> None:
     nearest_dist = float("inf")
 
     for enemy in enemies:
-        if enemy.is_alive:
+        if enemy.is_alive and same_layer(hero, enemy):
             dist_to_building = enemy.distance_to(building.center_x, building.center_y)
             if dist_to_building < TILE_SIZE * 5:
                 dist_to_hero = hero.distance_to(enemy.x, enemy.y)
@@ -189,7 +203,8 @@ def defend_home_building(ai: Any, hero: Any, view: Any) -> None:
     else:
         dist_to_home = hero.distance_to(building.center_x, building.center_y)
         if dist_to_home > TILE_SIZE * 2:
-            hero.set_target_position(building.center_x + TILE_SIZE, building.center_y)
+            if _set_defense_destination(hero, view, building):
+                hero.state = HeroState.IDLE
         else:
             hero.state = HeroState.IDLE
 
@@ -265,7 +280,7 @@ def defend_economic_building_warrior(ai: Any, hero: Any, view: Any) -> bool:
     now_ms = int(sim_now_ms())
     if now_ms < int(getattr(hero, "_target_commit_until_ms", 0) or 0):
         cur = getattr(hero, "target", None)
-        if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False):
+        if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False) and same_layer(hero, cur):
             return False
 
     visibility_radius = TILE_SIZE * 8
@@ -286,7 +301,7 @@ def defend_economic_building_warrior(ai: Any, hero: Any, view: Any) -> bool:
     target_enemy = None
     target_dist = float("inf")
     for enemy in enemies:
-        if not getattr(enemy, "is_alive", False):
+        if not getattr(enemy, "is_alive", False) or not same_layer(hero, enemy):
             continue
         dist = enemy.distance_to(candidate.center_x, candidate.center_y)
         if dist < TILE_SIZE * 6 and dist < target_dist:
@@ -303,8 +318,8 @@ def defend_economic_building_warrior(ai: Any, hero: Any, view: Any) -> bool:
         return True
 
     hero.target = {"type": "defend_neutral", "building": candidate}
-    hero.set_target_position(candidate.center_x + TILE_SIZE, candidate.center_y)
-    hero.state = HeroState.MOVING
+    arrived = _set_defense_destination(hero, view, candidate)
+    hero.state = HeroState.IDLE if arrived else HeroState.MOVING
     return True
 
 
@@ -326,7 +341,7 @@ def defend_neutral_building_if_visible(ai: Any, hero: Any, view: Any) -> bool:
     now_ms = int(sim_now_ms())
     if now_ms < int(getattr(hero, "_target_commit_until_ms", 0) or 0):
         cur = getattr(hero, "target", None)
-        if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False):
+        if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False) and same_layer(hero, cur):
             return False
 
     visibility_radius = TILE_SIZE * 6
@@ -363,7 +378,7 @@ def defend_neutral_building_if_visible(ai: Any, hero: Any, view: Any) -> bool:
     target_enemy = None
     target_dist = float("inf")
     for enemy in enemies:
-        if not getattr(enemy, "is_alive", False):
+        if not getattr(enemy, "is_alive", False) or not same_layer(hero, enemy):
             continue
         dist = enemy.distance_to(candidate.center_x, candidate.center_y)
         if dist < TILE_SIZE * 6 and dist < target_dist:
@@ -381,18 +396,22 @@ def defend_neutral_building_if_visible(ai: Any, hero: Any, view: Any) -> bool:
 
     # If we can't find an enemy, move to the building to "investigate/defend".
     hero.target = {"type": "defend_neutral", "building": candidate}
-    hero.set_target_position(candidate.center_x + TILE_SIZE, candidate.center_y)
-    hero.state = HeroState.MOVING
+    arrived = _set_defense_destination(hero, view, candidate)
+    hero.state = HeroState.IDLE if arrived else HeroState.MOVING
     return True
 
 
 def start_retreat(ai: Any, hero: Any, view: Any) -> None:
     """Start retreating to safety."""
     view = as_ai_view(view)
+    hero.target = None
     hero.state = HeroState.RETREATING
     buildings = view.buildings
 
     for building in buildings:
         if building.building_type in ["castle", "marketplace"]:
-            hero.target_position = (building.center_x, building.center_y)
+            hero.target_position = exterior_destination(
+                hero, view.world, buildings, building,
+                (building.center_x, building.center_y), mode="retreat",
+            )
             break

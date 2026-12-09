@@ -9,6 +9,7 @@ Stage 2 refactor: split the former GameEngine "god object" into:
 from __future__ import annotations
 
 import math
+from collections import deque
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # type-only; avoids a runtime import cycle with game.entities
@@ -17,7 +18,7 @@ if TYPE_CHECKING:  # type-only; avoids a runtime import cycle with game.entities
 
 from game.world import Visibility, World
 from game.events import EventBus, GameEventType
-from game.sim.determinism import get_rng, set_sim_seed
+from game.sim.determinism import clone_rng, get_rng, set_sim_seed
 from game.sim.timebase import set_time_multiplier
 from game.sim.timebase import set_sim_now_ms, get_time_multiplier
 
@@ -44,6 +45,7 @@ from game.systems.difficulty import DifficultySystem, DifficultyLevel
 from game.systems.wave_events import WaveEventSystem
 from game.building_factory import BuildingFactory
 from game.systems.protocol import SystemContext
+from game.systems.pathfinding import invalidate_blocked_cache
 from game.types import BountyType, HeroClass
 
 from config import (
@@ -114,6 +116,9 @@ class SimEngine:
         # the digest guardrail it preserves.
         self._reset_global_sim_state()
         self._sim_now_ms = 0
+        from game.sim.motion_presentation import MotionPresentation
+        self._motion_presentation = MotionPresentation()
+        self._castle_loss_notified = False
         # wk12 Chronos: 5-tier speed control; default NORMAL (0.5x).
         set_time_multiplier(DEFAULT_SPEED_TIER)
 
@@ -132,6 +137,7 @@ class SimEngine:
         self.pois = []  # WK54: quick-access list (POIs also live in self.buildings)
         self.heroes = []
         self.enemies = []
+        self._reset_poi_combat_spawns()
         self.bounties = []
         self.trees: list[Tree] = []
         # WK46 Stage 3: render-facing chopped logs (tile-anchored; non-blocking).
@@ -161,7 +167,7 @@ class SimEngine:
         self.combat_system = CombatSystem()
         self.economy = EconomySystem()
         self.spawner = EnemySpawner(self.world, difficulty=self.difficulty_system)
-        self.lair_system = LairSystem(self.world, difficulty=self.difficulty_system)
+        self.lair_system = LairSystem(self.world, difficulty=self.difficulty_system, opening_start_ms=self._sim_now_ms)
         self.wave_event_system = WaveEventSystem(difficulty=self.difficulty_system)
         self.neutral_building_system = NeutralBuildingSystem(self.world)
         self.buff_system = BuffSystem()
@@ -281,6 +287,8 @@ class SimEngine:
         from game.entities import peasant as _peasant
         from game.entities import rubble as _rubble
 
+        invalidate_blocked_cache()
+
         # 1. Class-global peasant idle-offset counter (fog-revision determinism).
         Peasant._spawn_counter = 0
 
@@ -360,33 +368,138 @@ class SimEngine:
         if boss is not None and hasattr(self, "enemies"):
             self.enemies.append(boss)
 
-    def _on_poi_combat_triggered(self, event: dict) -> None:
-        """WK56: Handle poi_combat_triggered Ã¢â‚¬â€ spawn enemies at the POI location."""
+    def _reset_poi_combat_spawns(self) -> None:
+        """Keep object/world references private to this engine's pending registry."""
+        for request in getattr(self, "_poi_spawn_requests", {}).values():
+            self._finish_poi_combat_spawn(request, "cancelled")
+        self._poi_spawn_session = getattr(self, "_poi_spawn_session", 0) + 1
+        self._poi_spawn_world = self.world
+        self._poi_spawn_requests = {}
+        self._poi_spawn_pending = deque()
+        self._poi_spawn_next_id = 0
+
+    def _ensure_poi_spawn_world(self) -> None:
+        if getattr(self, "_poi_spawn_world", None) is not self.world:
+            self._reset_poi_combat_spawns()
+
+    def _begin_poi_combat_spawn(self, poi, count, enemy_types, origin) -> dict:
+        """Register once before queued emission; return primitive event metadata."""
+        self._ensure_poi_spawn_world()
+        activation = int(getattr(poi, "interaction_count", 0))
+        if (getattr(poi, "_combat_spawn_session", None) == self._poi_spawn_session
+                and getattr(poi, "_combat_spawn_activation", None) == activation):
+            return {"poi_spawn_session": self._poi_spawn_session,
+                    "poi_spawn_request_id": poi._combat_spawn_request_id,
+                    "poi_spawn_activation": activation}
+        self._poi_spawn_next_id += 1
+        key = self._poi_spawn_next_id
+        poi._combat_spawn_session = self._poi_spawn_session
+        poi._combat_spawn_request_id = key
+        poi._combat_spawn_activation = activation
+        poi._combat_spawn_status = "pending"
+        request = {"id": key, "session": self._poi_spawn_session, "activation": activation,
+                   "poi": poi, "world": self.world, "origin": tuple(origin),
+                   "footprint": (poi.grid_x, poi.grid_y, *poi.size),
+                   "count": int(count), "types": tuple(enemy_types) or ("goblin",),
+                   "state": "awaiting_event", "next_ms": 0}
+        self._poi_spawn_requests[key] = request
+        if not self._poi_spawn_is_current(request) or request["count"] <= 0:
+            self._finish_poi_combat_spawn(request, "cancelled")
+            self._poi_spawn_requests.pop(key, None)
+        return {"poi_spawn_session": self._poi_spawn_session,
+                "poi_spawn_request_id": key, "poi_spawn_activation": activation}
+
+    def _poi_spawn_is_current(self, request) -> bool:
+        poi = request["poi"]
+        return bool(request["world"] is self.world
+                    and request["session"] == self._poi_spawn_session
+                    and any(poi is item for item in self.pois)
+                    and any(poi is item for item in self.buildings)
+                    and getattr(poi, "is_alive", False)
+                    and (poi.grid_x, poi.grid_y, *poi.size) == request["footprint"]
+                    and getattr(poi, "interaction_count", 0) == request["activation"]
+                    and getattr(poi, "_combat_spawn_request_id", None) == request["id"]
+                    and getattr(poi, "_combat_spawn_session", None) == request["session"])
+
+    @staticmethod
+    def _finish_poi_combat_spawn(request, state) -> None:
+        request["state"] = state
+        poi = request["poi"]
+        if (getattr(poi, "_combat_spawn_session", None) == request["session"]
+                and getattr(poi, "_combat_spawn_request_id", None) == request["id"]):
+            poi._combat_spawn_status = state
+
+    def _commit_poi_combat_spawn(self, request) -> bool:
+        """True means resolved (committed/cancelled); False retains the encounter."""
+        if not self._poi_spawn_is_current(request):
+            self._finish_poi_combat_spawn(request, "cancelled")
+            self._poi_spawn_requests.pop(request["id"], None)
+            return True
+        from config import TILE_SIZE
         from game.entities.enemy import Goblin, Skeleton, Bandit
+        from game.sim.placement import repair_perimeter_point
+        from game.systems.pathfinding import blocked_tiles_for
 
-        _ENEMY_CLASSES = {
-            "goblin": Goblin,
-            "skeleton": Skeleton,
-            "bandit": Bandit,
-        }
-
-        spawn_count = int(event.get("spawn_count", 2))
-        enemy_types = event.get("enemy_types", ["goblin"])
-        spawn_x = float(event.get("spawn_x", 0))
-        spawn_y = float(event.get("spawn_y", 0))
-
-        if not enemy_types:
-            enemy_types = ["goblin"]
-
+        classes = {"goblin": Goblin, "skeleton": Skeleton, "bandit": Bandit}
         rng = get_rng("poi_combat_spawn")
-        for i in range(spawn_count):
-            etype = enemy_types[i % len(enemy_types)]
-            cls = _ENEMY_CLASSES.get(etype, Goblin)
-            # Small random offset so enemies don't stack on top of each other.
-            offset_x = (rng.random() - 0.5) * TILE_SIZE
-            offset_y = (rng.random() - 0.5) * TILE_SIZE
-            enemy = cls(spawn_x + offset_x, spawn_y + offset_y)
-            self.enemies.append(enemy)
+        preview = clone_rng(rng)
+        blocked = blocked_tiles_for(self.buildings)
+        plan = []
+        poi = request["poi"]
+        for index in range(request["count"]):
+            kind = request["types"][index % len(request["types"])]
+            legacy = (request["origin"][0] + (preview.random() - .5) * TILE_SIZE,
+                      request["origin"][1] + (preview.random() - .5) * TILE_SIZE)
+            point = repair_perimeter_point(
+                self.world, blocked, request["footprint"], legacy,
+                stable_key=f"poi_combat:{poi.entity_id}:{request['activation']}", slot_counter=index)
+            if point is None:
+                return False
+            plan.append((classes.get(kind, Goblin), point))
+        rng.setstate(preview.getstate())
+        for enemy_class, point in plan:
+            self.enemies.append(enemy_class(*point))
+        self._finish_poi_combat_spawn(request, "committed")
+        self._poi_spawn_requests.pop(request["id"], None)
+        return True
+
+    def _retry_poi_combat_spawns(self, dt: float) -> None:
+        """One queued encounter per active update; rotate even a not-yet-due head."""
+        if dt <= 0:
+            return
+        self._ensure_poi_spawn_world()
+        if not self._poi_spawn_pending:
+            return
+        key = self._poi_spawn_pending.popleft()
+        request = self._poi_spawn_requests.get(key)
+        if request is None:
+            return
+        if not self._poi_spawn_is_current(request):
+            self._finish_poi_combat_spawn(request, "cancelled")
+            self._poi_spawn_requests.pop(key, None)
+            return
+        if self._sim_now_ms >= request["next_ms"]:
+            if self._commit_poi_combat_spawn(request):
+                return
+            request["next_ms"] = self._sim_now_ms + 500
+        self._poi_spawn_pending.append(key)
+
+    def _on_poi_combat_triggered(self, event: dict) -> None:
+        """Consume a current producer activation once, retaining no-space births."""
+        self._ensure_poi_spawn_world()
+        key = event.get("poi_spawn_request_id")
+        if not isinstance(key, int):
+            return
+        request = self._poi_spawn_requests.get(key)
+        if (request is None or request["state"] != "awaiting_event"
+                or request["poi"] is not event.get("poi")
+                or request["session"] != event.get("poi_spawn_session")
+                or request["activation"] != event.get("poi_spawn_activation")):
+            return
+        request["state"] = "pending"
+        if not self._commit_poi_combat_spawn(request):
+            request["next_ms"] = self._sim_now_ms + 500
+            self._poi_spawn_pending.append(key)
 
     def setup_initial_state(self) -> None:
         """Set up initial sim state (no camera/UI side effects)."""
@@ -504,6 +617,8 @@ class SimEngine:
             rubble_records=list(getattr(self, "rubble_records", []) or []),
             lairs=list(getattr(self.lair_system, "lairs", []) or []),
             castle=castle,
+            quest_givers=self.quest_givers,
+            tax_collector=self.tax_collector,
         )
 
     def get_game_state(
@@ -567,6 +682,7 @@ class SimEngine:
         return {
             "screen_w": int(screen_w),
             "screen_h": int(screen_h),
+            "sim_now_ms": _ms,
             "display_mode": str(display_mode),
             "window_size": tuple(window_size),
             "gold": self.economy.player_gold,
@@ -840,6 +956,22 @@ class SimEngine:
         """
         return self
 
+    def _nearest_healthy_chain_hero(self, giver):
+        candidates = (
+            hero for hero in self.heroes
+            if getattr(hero, "is_alive", False)
+            and not getattr(hero, "is_captured", False)
+            and float(getattr(hero, "hp", 0)) >= 0.5 * max(1, float(getattr(hero, "max_hp", 1)))
+        )
+        return min(
+            candidates,
+            key=lambda hero: (
+                (float(hero.x) - giver.x) ** 2 + (float(hero.y) - giver.y) ** 2,
+                str(hero.hero_id),
+            ),
+            default=None,
+        )
+
     def create_quest_chain(
         self,
         giver_id,
@@ -877,8 +1009,15 @@ class SimEngine:
         if hero_id is not None:
             resolved_hero_id = str(hero_id)
             hero = self.find_hero_by_id(resolved_hero_id)
-            if hero is None:
+            if hero is None or not getattr(hero, "is_alive", False) or getattr(hero, "is_captured", False):
                 return None
+        elif auto_accept:
+            hero = self._nearest_healthy_chain_hero(giver)
+            if hero is not None:
+                resolved_hero_id = str(hero.hero_id)
+            else:
+                # An offer can wait for a recruit; an active unassigned chain fails on its first tick.
+                auto_accept = False
 
         ctx = self._build_system_context()
         launchers = {
@@ -1035,12 +1174,16 @@ class SimEngine:
         _revenge_views = self._active_revenge_opportunity_views()
         _boss_views = self._active_boss_encounter_views()
         _elite_views = self._active_elite_views()
+        def project_unit(entity, kind):
+            return unit_dto_from(entity, kind, motion=self._motion_presentation.project(
+                entity, kind, self._sim_now_ms, world=self.world))
         return RenderSnapshot(
             world=self.world,
             pois=tuple(getattr(self, 'pois', ())),
             trees=tuple(self.trees),
             log_stacks=tuple(self.log_stacks),
             fog_revision=int(getattr(self, "_fog_revision", 0)),
+            sim_time_ms=int(self._sim_now_ms),
             gold=int(getattr(self.economy, "player_gold", 0)),
             wave=int(getattr(self.spawner, "wave_number", 0)),
             buildings_construction_progress=tuple(
@@ -1060,12 +1203,12 @@ class SimEngine:
             # made per-frame DTO cost scale with total hires instead of with the living set.
             # Enemies/guards are already culled when dead (cleanup block below), but the
             # guard filter is a cheap belt-and-suspenders guard against a mid-tick death.
-            hero_dtos=tuple(unit_dto_from(h, "hero") for h in self.heroes if getattr(h, "is_alive", True)),
-            enemy_dtos=tuple(unit_dto_from(e, "enemy") for e in self.enemies),
-            peasant_dtos=tuple(unit_dto_from(p, "peasant") for p in self.peasants if getattr(p, "is_alive", True)),
-            guard_dtos=tuple(unit_dto_from(g, "guard") for g in self.guards if getattr(g, "is_alive", True)),
+            hero_dtos=tuple(project_unit(h, "hero") for h in self.heroes if getattr(h, "is_alive", True)),
+            enemy_dtos=tuple(project_unit(e, "enemy") for e in self.enemies),
+            peasant_dtos=tuple(project_unit(p, "peasant") for p in self.peasants if getattr(p, "is_alive", True)),
+            guard_dtos=tuple(project_unit(g, "guard") for g in self.guards if getattr(g, "is_alive", True)),
             tax_collector_dto=(
-                unit_dto_from(_tax, "tax_collector") if _tax is not None else None
+                project_unit(_tax, "tax_collector") if _tax is not None else None
             ),
             building_dtos=tuple(
                 building_dto_from(
@@ -1109,6 +1252,7 @@ class SimEngine:
 
     def update(self, dt: float, game_state: dict) -> None:
         """Core sim update loop (no UI/render/vfx)."""
+        self._motion_presentation.begin(self)
         # Reset per-frame pathfinding budget before any entity updates.
         from game.systems.navigation import get_pathfinding_budget
         get_pathfinding_budget().begin_frame()
@@ -1122,6 +1266,7 @@ class SimEngine:
         # exact accumulator, so the WK67 digest stays byte-identical.
         self._sim_now_ms += int(round(float(dt) * 1000.0))
         set_sim_now_ms(self._sim_now_ms)
+        self._retry_poi_combat_spawns(dt)
 
         # Ensure all buildings have event bus for interior enter/exit events.
         for building in self.buildings:
@@ -1192,6 +1337,10 @@ class SimEngine:
         # read the view in the immediately-following task; until then the AI path is
         # transitionally broken (BasicAI still expects the dict). The full-suite + AI
         # digest gate is AFTER Agent 06.
+        for hero in self.heroes:
+            bind = getattr(hero, "bind_navigation_context", None)
+            if callable(bind):
+                bind(self.world, self.buildings)
         if self.ai_controller:
             self.ai_controller.update(dt, self.heroes, self.build_ai_view())
 
@@ -1236,7 +1385,10 @@ class SimEngine:
             and self.peasant_spawn_timer >= 5.0
         ):
             self.peasant_spawn_timer = 0.0
-            self.peasants.append(Peasant(castle.center_x, castle.center_y))
+            from game.systems.navigation import repair_spawn_position
+            peasant = Peasant(castle.center_x, castle.center_y)
+            if repair_spawn_position(peasant, self.world, self.buildings, castle):
+                self.peasants.append(peasant)
         # WK67 Move 6 (L3b): build the sim-internal peasant update context. It
         # carries the typed lumber accessor (``lumber_ops``) so BuilderPeasant no
         # longer fishes the live ``sim`` out of the UI ``game_state`` dict. We
@@ -1251,6 +1403,9 @@ class SimEngine:
         enemy_ranged_events: list[dict] = []
         for enemy in self.enemies:
             enemy.update(dt, self.heroes, self.peasants, self.buildings, guards=self.guards, world=self.world)
+            drain_combat_events = getattr(enemy, "drain_combat_events", None)
+            if callable(drain_combat_events):
+                self.event_bus.emit_batch(drain_combat_events())
         for enemy in self.enemies:
             if hasattr(enemy, "_last_ranged_event") and enemy._last_ranged_event is not None:
                 enemy_ranged_events.append(enemy._last_ranged_event)
@@ -1264,7 +1419,7 @@ class SimEngine:
         alive_enemy_count = len([e for e in self.enemies if getattr(e, "is_alive", False)])
         remaining_slots = max(0, int(MAX_ALIVE_ENEMIES) - alive_enemy_count)
         if remaining_slots > 0:
-            new_enemies = self.spawner.spawn(dt)
+            new_enemies = self.spawner.spawn(dt, buildings=self.buildings)
             if new_enemies:
                 self.enemies.extend(new_enemies[:remaining_slots])
             alive_enemy_count = len([e for e in self.enemies if getattr(e, "is_alive", False)])
@@ -1293,6 +1448,10 @@ class SimEngine:
         if boss_encounter_system is not None:
             boss_encounter_system.update(system_ctx, dt)
 
+
+        # W1: capture actual death before removal, independent of gold credit.
+        from game.sim.combat_feedback import emit_new_deaths
+        emit_new_deaths(self)
 
         # R2-F: Dead-entity cleanup Ã¢â‚¬â€ only rebuild lists when something died
         # or every 60 ticks as a fallback safety net.
@@ -1324,6 +1483,7 @@ class SimEngine:
                     home = getattr(hero, "home_building", None)
                     if home is not None and hasattr(home, "on_hero_death"):
                         home.on_hero_death()
+                    # Actual death event was emitted above; guild/retention timing is unchanged.
             self.enemies = [e for e in self.enemies if getattr(e, "is_alive", False)]
             self.guards = [g for g in self.guards if getattr(g, "is_alive", False)]
             # WK123 C2: cull dead PEASANTS immediately (they have no memorial / pin /
@@ -1400,12 +1560,16 @@ class SimEngine:
                 )
 
         # Neutral systems
-        self.neutral_building_system.tick(dt, self.buildings, self.heroes, self.peasants, castle)
+        self.neutral_building_system.tick(
+            dt, self.buildings, self.heroes, self.peasants, castle,
+            placement_context=self,
+        )
         if self.tax_collector:
             self.tax_collector.update(dt, self.buildings, self.economy, world=self.world)
 
         # Buildings
         self._update_buildings(dt)
+        emit_new_deaths(self)  # Guardhouse arrows are a late damage source.
 
         # WK61-FEAT-004: Expire old rubble records (2-minute lifetime).
         if self.rubble_records:
@@ -1424,6 +1588,7 @@ class SimEngine:
         self.poi_interaction_system.check_interactions(
             self.heroes, getattr(self, 'pois', []), self.world,
             self.economy, self.event_bus, dt)
+        self._motion_presentation.finish(self)
 
     # --- Below are sim helpers copied/adapted from engine.py ---
     def _check_poi_discovery(self):
@@ -1437,6 +1602,7 @@ class SimEngine:
     def _update_buildings(self, dt: float) -> None:
         from game.sim.timebase import now_ms as sim_now_ms
 
+        from game.systems.navigation import repair_spawn_position
         now_ms = int(sim_now_ms())
         for building in self.buildings:
             if getattr(building, "research_in_progress", None):
@@ -1455,9 +1621,10 @@ class SimEngine:
                 should_spawn = building.update(dt, [g for g in self.guards if g.home_building == building], enemies=self.enemies)
                 if should_spawn:
                     g = Guard(building.center_x + TILE_SIZE, building.center_y, home_building=building)
-                    self.guards.append(g)
-                    if hasattr(building, "guards_spawned"):
-                        building.guards_spawned += 1
+                    if repair_spawn_position(g, self.world, self.buildings, building):
+                        self.guards.append(g)
+                        if hasattr(building, "guards_spawned"):
+                            building.guards_spawned += 1
             elif building.building_type == "herald_post":
                 # WK126: spawn exactly ONE Quest-Giver NPC beside a CONSTRUCTED
                 # Herald's Post (guardhouseÃ¢â€ â€™guard pattern). Cap 1 per post; the
@@ -1467,14 +1634,22 @@ class SimEngine:
                 if getattr(building, "is_constructed", False) and not any(
                     g.post is building for g in self.quest_givers
                 ):
-                    self.quest_givers.append(QuestGiver(building))
+                    if now_ms >= int(getattr(building, "_next_giver_spawn_attempt_ms", 0)):
+                        giver = QuestGiver(building)
+                        if repair_spawn_position(giver, self.world, self.buildings, building):
+                            self.quest_givers.append(giver)
+                        else:
+                            building._next_giver_spawn_attempt_ms = now_ms + 500
             elif building.building_type == "palace":
                 max_guards = getattr(building, "max_palace_guards", 0)
                 if max_guards > 0 and getattr(building, "is_constructed", True):
                     current = len([g for g in self.guards if g.home_building == building])
-                    if current < max_guards:
+                    if current < max_guards and now_ms >= int(getattr(building, "_next_palace_spawn_attempt_ms", 0)):
                         g = Guard(building.center_x + TILE_SIZE, building.center_y, home_building=building)
-                        self.guards.append(g)
+                        if repair_spawn_position(g, self.world, self.buildings, building):
+                            self.guards.append(g)
+                        else:
+                            building._next_palace_spawn_attempt_ms = now_ms + 500
 
         for building in self.buildings:
             # WK122-BUG-B1: collect ALL ranged events. Buildings that fire a
@@ -1498,7 +1673,11 @@ class SimEngine:
 
     def _apply_entity_separation(self, dt: float) -> None:
         from game.sim import separation
+        motion = getattr(self, "_motion_presentation", None)
+        before = motion.separation_start(self) if motion is not None else ()
         separation.apply_entity_separation(self, dt)
+        if motion is not None:
+            motion.separation_finish(before)
 
     def _route_combat_events(self, events: list) -> None:
         for event in events:
@@ -1543,7 +1722,9 @@ class SimEngine:
                         str(event.get("enemy", "")), killer, self.event_bus
                     )
             elif event.get("type") == GameEventType.CASTLE_DESTROYED.value:
-                self._emit_hud_message("GAME OVER - Castle Destroyed!", (255, 0, 0))
+                if not getattr(self, "_castle_loss_notified", False):
+                    self._castle_loss_notified = True
+                    self._emit_hud_message("GAME OVER - Castle Destroyed!", (255, 0, 0))
             elif event.get("type") == GameEventType.LAIR_CLEARED.value:
                 lair_name = event.get("lair_type", "lair").replace("_", " ").title()
                 gold = event.get("gold", 0)

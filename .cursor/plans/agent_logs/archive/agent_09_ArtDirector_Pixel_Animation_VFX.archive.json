@@ -5815,6 +5815,462 @@
           "notes": "Instancing reverted to opt-in; default legacy renders units; instanced texture bug deferred to interactive debugging. Did NOT commit/add/push."
         }
       }
+    },
+    "wk124_hero_kit_ai_and_ui_fixes": {
+      "sprint_meta": {
+        "created_utc": "2026-06-03T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk124_hero_kit_ai_and_ui_fixes.plan.md",
+        "notes": "WK124 Wave 1 (Agent 09): T1 tax-gold $N draw-on-top fix + T5 builder-peasant P-circle fix. Render-only/sprite-build edits in game/graphics/ursina_unit_overlays.py and game/graphics/worker_sprites.py + 2 headless tests. VFX wave-2 (T3c/T4c in vfx.py / ursina_misc_props_sync.py) intentionally NOT touched -- later message after Agent 05 lands kind:'magic' + HERO_HEAL."
+      },
+      "rounds": {
+        "r1": {
+          "sprint_id": "wk124_hero_kit_ai_and_ui_fixes",
+          "round_id": "r1",
+          "status": "done",
+          "role": "Agent 09 ArtDirector (Wave 1). Two precise, behavior-preserving fixes from the PM-diagnosed tickets: T1 (overlay render-bin ordering) and T5 (worker-sprite missing-action fallback). No VFX/vfx.py work this round.",
+          "what_i_changed": {
+            "game/graphics/ursina_unit_overlays.py": [
+              "configure_ks_overlay: fixed the SELF-CANCELLING bin. OLD order: set_bin('fixed',60) THEN always_on_top=True -- Ursina's always_on_top setter internally calls set_bin('fixed',0)+depth-off, clobbering the high bin back to sort 0, so labels ended at fixed,0 and drew UNDER buildings (fixed,1). NEW order: billboard=True; always_on_top=True FIRST (let its setter reset bin->0 + depth off); then re-assert set_depth_test(False)+set_depth_write(False); then set_bin('fixed',110) LAST so nothing clobbers it. 110 > buildings(fixed,1) AND instanced units(fixed,100).",
+              "Removed the dead `ent.render_queue = 2` line (no-op for Text -- Text has no .model; setter only acts on self.model).",
+              "Kept unchanged: the early-return _ks_overlay_cfg guard, the z>=0 -> z=-0.02 nudge, the trailing ent._ks_overlay_cfg=True. Updated the docstring to record the root cause + ordering rule. Shared helper -> HP bars, name labels, hero $N/Zzz, tax-collector gold, building tax-gold $N all now correctly draw on top (net-positive)."
+            ],
+            "game/graphics/worker_sprites.py": [
+              "clips_for: two-pass build. Pass 1 builds clips ONLY from actions with real PNG frames; actions with no art are collected into missing_actions (was: immediately filled from _procedural_frames -> the letter-on-circle 'P' placeholder). Pass 2: if missing_actions, pick base_clip = clips['idle'] (or first available clip); if base_clip is None (unit has NO real art at all) keep the legacy procedural fallback; else fill each missing action by reusing list(base_clip.frames) (this unit's real idle frames). Clips are cached -> static, not per-frame. Fixes peasant_builder hurt/dead (idle/walk/work exist, no hurt/dead folders) to show the real green builder art instead of the P-circle. Regular peasant has its own hurt/dead PNGs so it loads them in pass 1 and is unaffected."
+            ],
+            "tests/test_wk124_overlay_bin.py": [
+              "NEW. Layer 1 (no GPU, never skips): a _FakeAlwaysOnTopNode whose always_on_top setter clobbers the bin to ('fixed',0) like Ursina's; asserts configure_ks_overlay leaves the FINAL set_bin == ('fixed',110), plus depth off and idempotent-guard no-op on 2nd call. Layer 2 (real offscreen Ursina, skips cleanly if Panda3D/Ursina can't init): builds a real Text, asserts getBinName()=='fixed' and getBinDrawOrder()==110."
+            ],
+            "tests/test_wk124_peasant_builder_clips.py": [
+              "NEW. Asserts clips_for('peasant_builder')['hurt'].frames and ['dead'].frames are byte-identical to ['idle'].frames (real fallback, not the P-circle); a direct guard that the builder hurt frames are NOT equal to _procedural_frames('peasant_builder','hurt',...); and that regular clips_for('peasant')['hurt'].frames != ['idle'].frames (keeps its own hurt art). Clears WorkerSpriteLibrary._cache before/after each test; inits headless pygame."
+            ]
+          },
+          "why": "T1: tax-gold $N (and other world overlays) were occluded by tall/near buildings because the high render bin was being reset to 0 by always_on_top -- a self-cancelling sequence (continuation of WK122-BUG-A2). T5: builder peasants flashed the 'circle-with-a-P' placeholder when hit/killed because peasant_builder ships no hurt/dead PNGs and the old code synthesized those from the procedural placeholder.",
+          "how_to_test": [
+            "python -m pytest tests/test_wk124_overlay_bin.py tests/test_wk124_peasant_builder_clips.py -q",
+            "python tools/qa_smoke.py --quick",
+            "python -c \"import game.graphics.ursina_unit_overlays, game.graphics.worker_sprites\"",
+            "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > NUL"
+          ],
+          "evidence": {
+            "wk124_tests": {
+              "command": "python -m pytest tests/test_wk124_overlay_bin.py tests/test_wk124_peasant_builder_clips.py -q",
+              "exit_code": 0,
+              "status": "PASS",
+              "tail": "6 passed, 1 warning in 2.17s (incl. the real offscreen-Ursina getBinDrawOrder()==110 assertion -- NOT skipped on this GPU box)"
+            },
+            "qa_smoke": {
+              "command": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "PASS",
+              "tail": "[qa_smoke] exit_code=0 ; [qa_smoke] DONE: PASS"
+            },
+            "import_smoke": {
+              "command": "python -c \"import game.graphics.ursina_unit_overlays, game.graphics.worker_sprites\"",
+              "exit_code": 0,
+              "status": "PASS",
+              "tail": "IMPORT_SMOKE_OK"
+            },
+            "wk67_digest_confidence": {
+              "command": "python -m pytest tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "status": "PASS",
+              "tail": "10 passed -- render-only edits are inert; AI-decision digest byte-identical (not a required gate for T1/T5 but verified for confidence)"
+            },
+            "manual_probe": "Confirmed offscreen Ursina on this box: buggy order (set_bin then always_on_top) -> getBinDrawOrder()==0 (the occlusion bug); fixed order -> ==110. Confirmed on disk: peasant_builder has only idle/walk/work folders (no hurt/dead); peasant has hurt(4)/dead(1)."
+          },
+          "blockers": [],
+          "assumptions": [
+            "T5 base-clip choice is idle when present (per ticket); if idle were absent it uses the first available real clip, and only true zero-art units keep the procedural placeholder. peasant_builder has idle, so hurt/dead reuse idle.",
+            "peasant_builder idle ships a single PNG frame, so the builder's hurt/dead are 1-frame loops of that idle -- correct per the ticket (use the real idle art, not the P-circle)."
+          ],
+          "follow_ups": [
+            "Wave 2 (later message): T3c/T4c VFX in game/graphics/vfx.py + game/graphics/ursina_misc_props_sync.py (magic projectile kind:'magic'; cleric heal burst) -- depends on Agent 05 landing kind:'magic' + HERO_HEAL. NOT started this round.",
+            "PM (Agent 01) live screenshot-verify on GPU box: tax $N never occluded by tall/near buildings; HP bars / name labels still correct (not doubled / no z-fighting); builder peasant taking a hit shows green builder art, never the P-circle. (Headless agent cannot GPU-verify ursina_* render output.)"
+          ],
+          "constraints_met": "Edited ONLY game/graphics/ursina_unit_overlays.py, game/graphics/worker_sprites.py, the 2 new tests, and this log. Did NOT touch vfx.py / ursina_misc_props_sync.py (Wave 2). Did NOT run git / commit / add / push. Stayed in lane (Agent 09 owns game/graphics + tests for own tickets).",
+          "wave2": {
+            "sub_round": "r1_wave2",
+            "status": "done",
+            "role": "Agent 09 ArtDirector (Wave 2). T3c (wizard magic projectile billboard) + T4c (cleric heal VFX, visible in pygame + Ursina), consuming Agent 05's landed contracts (kind:'magic' on RANGED_PROJECTILE + new HERO_HEAL event).",
+            "contracts_verified_from_code": {
+              "projectile_kind_field": "game/systems/combat.py:199 emits event field 'projectile_kind' (value from (spec or {}).get('kind','arrow')); color via 'color' (spec 'color'); size via 'size_px'. vfx.py:_emit_event already reads event.get('projectile_kind','arrow') + 'color' + 'size_px' and passes them to _spawn_projectile. Wizard: Hero.get_ranged_spec() (game/entities/hero.py:575-580) returns {'kind':'magic','color':WIZARD_SPELL_COLOR=(170,90,230),'size_px':WIZARD_SPELL_SIZE_PX=4}; every non-wizard returns None (ranger arrow unchanged).",
+              "hero_heal_event": "game/systems/cleric_heal.py:88-95 emits {'type':GameEventType.HERO_HEAL.value=='hero_heal','x':target_x,'y':target_y,'from_x':cleric_x,'from_y':cleric_y,'amount':N}. game/events.py:24 HERO_HEAL='hero_heal'."
+            },
+            "what_i_changed": {
+              "game/graphics/vfx.py": [
+                "ProjectileVFX dataclass: added field `kind: str = 'arrow'` (additive default; 'arrow'|'magic'|'heal'). Picks the 3D billboard in the Ursina sync.",
+                "_emit_event: added a `et == 'hero_heal'` case BEFORE the hero_attack branch (after the x/y None-guard): calls _spawn_heal(x,y) for the pygame green/gold particle burst AND, when from_x/from_y present, _spawn_projectile(from_x,from_y,x,y,'heal',None,3) so a green heal bolt is also visible via the Ursina billboard path. Returns after.",
+                "_spawn_projectile: made kind-aware. For kind=='magic' honors the spec color (default (170,90,230) WIZARD_SPELL_COLOR) + lilac highlight, size clamped 2..4 (default 4). For kind=='heal' green core (default (90,220,120)) + pale-gold highlight, size 2..4 (default 3). For arrow (default/unknown) keeps the EXACT prior behavior: forced SaddleBrown (139,69,19) + near-white tip + 1->2 px upgrade clamp. Stores kind on the ProjectileVFX. Updated docstring.",
+                "_spawn_heal(x,y): NEW. Green/gold particle burst modeled on _spawn_big but lighter + biased upward (vy-45 to rise). Deterministic position-seeded random.Random((int(x)<<16)^int(y)^0x4EA1) -- no wall-clock/global randomness. 14 motes, ~70% soft green / ~30% gold, 2-3px, life 0.40-0.65s.",
+                "Added cached billboard surfaces: _make_orb_surface(core_rgb,halo_rgb) builds a 32x32 RGBA glowing orb (3 translucent halo rings -> solid core -> bright highlight). get_magic_billboard_surface() (purple core 170,90,230 / halo 200,150,255) and get_heal_billboard_surface() (green core 90,220,120 / halo 170,255,190), each module-cached in _MAGIC_BILLBOARD_CACHE / _HEAL_BILLBOARD_CACHE -> generated ONCE (FPS guardrail: no per-frame surface regeneration). Mirrors existing get_projectile_billboard_surface()."
+              ],
+              "game/graphics/ursina_misc_props_sync.py": [
+                "Import: added get_magic_billboard_surface + get_heal_billboard_surface alongside get_projectile_billboard_surface.",
+                "sync_snapshot_projectiles: cache the magic + heal textures ONCE on the renderer via getattr(r,'_magic_tex',None)/getattr(r,'_heal_tex',None) (renderer __init__ only declares _projectile_tex; getattr fallback safe since I cannot edit ursina_renderer.py this lane) using TerrainTextureBridge.surface_to_texture with cache_keys ('ursina','projectile_magic_billboard_v1') / ('ursina','projectile_heal_billboard_v1').",
+                "Per projectile: pick tex by getattr(proj,'kind','arrow') -> magic=_magic_tex, heal=_heal_tex, else arrow _projectile_tex. Threaded the chosen `tex` into BOTH get_or_create_entity(texture=tex) and sync_billboard_entity(tex=tex) (was hardcoded ptex). Arrow path is byte-identical for kind=='arrow'. No per-frame surface/texture regeneration (FPS guardrail)."
+              ]
+            },
+            "snapshot_contract_test": "NOT touched. tests/test_renderer_snapshot_contract.py does NOT pin the ProjectileVFX field shape -- it only asserts vfx_projectiles is plumbed via VFXSystem.get_active_projectiles() (line 84-96). Adding `kind` with a default is a purely additive extension; the test passed unchanged (in the 52-test subset). The other vfx_projectiles consumer, game/graphics/instanced_unit_renderer.py:575, reads only proj.x/proj.y -- not affected by the new field.",
+            "how_to_test": [
+              "python tools/qa_smoke.py --quick",
+              "python -c \"import game.graphics.vfx, game.graphics.ursina_misc_props_sync\"",
+              "python -m pytest tests/ -q -k \"vfx or projectile or renderer_snapshot or combat\"",
+              "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > NUL"
+            ],
+            "evidence": {
+              "import_smoke": {
+                "command": "python -c \"import game.graphics.vfx, game.graphics.ursina_misc_props_sync\"",
+                "exit_code": 0,
+                "status": "PASS",
+                "tail": "IMPORT_SMOKE_OK"
+              },
+              "pytest_subset": {
+                "command": "python -m pytest tests/ -q -k \"vfx or projectile or renderer_snapshot or combat\"",
+                "exit_code": 0,
+                "status": "PASS",
+                "tail": "52 passed, 1489 deselected, 1 warning in 10.07s (incl. tests/test_renderer_snapshot_contract.py 6 passed unchanged)"
+              },
+              "qa_smoke": {
+                "command": "python tools/qa_smoke.py --quick",
+                "exit_code": 0,
+                "status": "PASS",
+                "tail": "[qa_smoke] DONE: PASS ; QA_EXIT=0 (determinism_guard PASS; embedded pytest 1536 passed, 5 skipped)"
+              },
+              "json_validate": {
+                "command": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json > NUL",
+                "exit_code": 0,
+                "status": "PASS"
+              },
+              "behavior_sanity": "Standalone probe: ranged_projectile kind:'magic' color:(170,90,230) size:4 -> ProjectileVFX.kind=='magic', color preserved (170,90,230); kind:'arrow' -> color forced (139,69,19) (brown preserved); hero_heal event -> 1 heal-bolt projectile (kind=='heal', color (90,220,120)) + 14 deterministic particles; two identical heal events produce identical particle layouts (deterministic). get_magic/heal_billboard_surface() are cached (same object on 2nd call), 32x32."
+            },
+            "blockers": [],
+            "assumptions": [
+              "Renderer __init__ does not pre-declare _magic_tex/_heal_tex (only _projectile_tex at ursina_renderer.py:334). I cannot edit ursina_renderer.py this lane, so I used getattr(r,'_magic_tex',None)/getattr(r,'_heal_tex',None) lazy-init on first projectile sync -- consistent with the existing _projectile_tex None-guard pattern, zero per-frame cost after first use.",
+              "Magic/heal billboards are MVP procedural glowing orbs (purple/green) per the ticket -- the Wizard-Attack01_Effect / Priest-Heal_Effect sprite-sheet slicing is an explicit STRETCH and was NOT done (no asset files added; tools/assets_manifest.json + validate_assets NOT touched).",
+              "STRETCH '+N green flash on the healed HP bar' was SKIPPED per the ticket's 'skip if it risks the HP-bar code' guidance (HP-bar code is outside this lane).",
+              "_spawn_projectile applies particle gravity in update() (vy*0.90 + 35*dt); heal motes use vy-45 so they net-rise briefly then settle -- intended."
+            ],
+            "live_verification": "DEFERRED to PM (Agent 01) on the GPU box per feedback_ursina_deferred_screenshots: the magic-orb + heal-orb billboards and the green particle burst are ursina_*/pygame render output a headless agent cannot screenshot-verify. Shipped behind import/pytest/qa_smoke + the behavior_sanity probe + verbatim diff.",
+            "constraints_met": "Edited ONLY game/graphics/vfx.py, game/graphics/ursina_misc_props_sync.py, and this log. Did NOT touch Wave-1 files / ui / ai / sim / config / assets / manifest. No per-frame allocation (all surfaces + textures cached). Did NOT run git / commit / add / push. Did NOT iterate after reporting done."
+          }
+        }
+      }
+    },
+    "wk133_quests_vertical_slice": {
+      "sprint_meta": {
+        "created_utc": "2026-06-10T00:00:00Z"
+      },
+      "rounds": {
+        "r1_t8_quest_marker": {
+          "status": "done",
+          "ticket": "WK126-T8 (executed in WK133 wave 2): yellow ! overhead quest-giver marker, Ursina + pygame",
+          "what_i_changed": [
+            "game/graphics/ursina_unit_overlays.py: new sync_quest_giver_marker(ent, is_open) modeled EXACTLY on sync_hero_rest_label (lazy Text(!), color.rgb(1.0,0.85,0.15), y=0.8, scale=14, configure_ks_overlay -> fixed,110 WK124 bin fix; .enabled toggled per frame, text/transform set only at creation = zero per-frame re-raster). Registered _ks_quest_marker in _OVERLAY_CHILD_ATTRS (WK123 C1 leak fix). NOT added to _HERO_OVERLAY_ATTRS: giver is stationary, no facing un-mirror applies.",
+            "game/graphics/ursina_unit_sync.py: new sync_snapshot_quest_givers(r, snapshot, active_ids) modeled on sync_snapshot_tax_collector — classic (non-instanced) Entity quad billboard per WK133 PM decision; herald-gold COLOR_QUEST_GIVER, keyed quest_giver:<giver_id> (stable, never id()), underground layer gate, position/color/scale/shader dirty-gated via UrsinaEntityRenderCollab.sync_billboard_entity (_ks_last_* pattern), Herald name label, marker via sync_quest_giver_marker(ent, qg.is_open). Reads snapshot_quest_giver_states(): quest_giver_dtos first, quest_givers fallback, () when absent.",
+            "game/graphics/ursina_renderer.py: HOOKS — new _sync_snapshot_quest_givers wrapper (delegates to ursina_unit_sync, same pattern as _sync_snapshot_tax_collector); called in BOTH update branches: instanced branch right before _sync_snapshot_bounties (~:630, like bounties — Entity-based survives instancing) and legacy branch after _sync_snapshot_tax_collector (stage tag 16b). Removal path _destroy_removed_entities already frees the marker via free_entity_overlays + _OVERLAY_CHILD_ATTRS.",
+            "game/graphics/renderers/quest_giver_renderer.py (NEW): pygame QuestGiverRenderer — herald-gold diamond + white outline + H glyph (tax-collector procedural pattern), yellow ! above the sprite when is_open via render_text_cached(20,!,(255,215,0)) (cached Surface, Zzz-block precedent hero_renderer.py:197-200).",
+            "game/graphics/renderers/registry.py: one shared QuestGiverRenderer instance (stateless, like GuardRenderer) + render_quest_giver().",
+            "game/graphics/pygame_renderer.py: minimal call-site hook in _draw_world_layers after tax collector — iterates snapshot.quest_giver_dtos (tolerated-absent -> no-op).",
+            "tests/test_wk126_quest_marker_overlay.py (NEW): 9 tests — _OVERLAY_CHILD_ATTRS registration; fake-Text layer (never skips): lazy single create, is_open toggle without re-create, NO per-frame text/bin mutation over 50 frames, final bin (fixed,110) after always_on_top clobber (WK124 pattern); real offscreen-Ursina layer: getBinDrawOrder()==110 + 3-cycle scene.entities leak proof via free_entity_overlays; pygame layer: ! pixels appear only when is_open + render_text_cached identity."
+          ],
+          "contract_gap_flagged": "WAVE-1 GAP: the render snapshot does NOT carry quest givers. SimEngine.quest_givers exists and build_ai_view exports them, but RenderSnapshot (game/sim/snapshot.py) has no quest_giver_dtos field and SimEngine.build_snapshot does not populate one. Both files are sim/ (out of T8 lane: Agent 03 / Agent 05). All T8 render code is live and reads getattr(snapshot, quest_giver_dtos, ())/(quest_givers) tolerantly — empty today, zero-cost no-op, digest-safe. BEFORE the PM live capture, Agent 05 (or 03) must add: (1) quest_giver_dtos: tuple = () on RenderSnapshot, (2) in SimEngine.build_snapshot: quest_giver_dtos=tuple(g.to_ai_info() for g in self.quest_givers). build_snapshot is render-prep only (never runs in the headless digest), so this is digest-safe.",
+          "how_to_test": [
+            "python -m pytest tests/test_wk126_quest_marker_overlay.py -q",
+            "python -m pytest tests/test_mythos_instanced_overlays.py tests/test_mythos_prefab_swap_leak.py tests/test_wk124_overlay_bin.py tests/test_wk123_scene_entity_leak.py tests/test_wk61_r4_ursina_regressions.py -q",
+            "python -m pytest tests/ -q"
+          ],
+          "evidence": {
+            "new_test": "tests/test_wk126_quest_marker_overlay.py -q -> 9 passed (incl. real offscreen Ursina layer on this box)",
+            "overlay_leak_gates": "mythos_instanced_overlays + mythos_prefab_swap_leak + wk124_overlay_bin + wk123_scene_entity_leak + wk61_r4 -> 29 passed",
+            "full_suite": "PENDING_FILL"
+          },
+          "fps_rails": "Marker: lazy create once, constant ! text (no re-raster), enabled-only per-frame writes, configure_ks_overlay idempotent guard (asserted over 50 frames). Giver billboard: all transform/color/shader writes dirty-gated by sync_billboard_entity _ks_last_* compares; stationary NPC -> attribute-compare-only steady state. Pygame: render_text_cached surfaces.",
+          "do_not": "No commits made; no git run; no qa_smoke (per PM prompt)."
+        },
+        "r2_t8_quest_giver_render_fix": {
+          "status": "done",
+          "ticket": "WK133 T8 fix round: quest-giver NPC + '!' marker not rendering in Ursina (PM live-capture FAIL)",
+          "root_cause": "RenderSnapshot (game/sim/snapshot.py) has no quest-giver field and SimEngine.build_snapshot never exports self.quest_givers (the r1 handoff to Agent 05/03 was never executed). snapshot_quest_giver_states() is tolerated-absent by design, so it ALWAYS returned () and sync_snapshot_quest_givers — correctly hooked in BOTH renderer branches since r1 — iterated nothing. The QuestGiver existed sim-side with is_open=True; the data simply never crossed the render boundary.",
+          "hook_point": "game/graphics/ursina_app_frame.py run_frame(): immediately after snapshot = owner.engine.build_snapshot(), call ursina_unit_sync.attach_quest_giver_states(snapshot, owner.engine). This file is graphics-lane and is the render-boundary owner of the snapshot handoff, so the export lives render-side (sim lane untouched, WK67 digest byte-safe — the headless digest never builds render snapshots nor runs ursina_app_frame). The helper value-copies each live giver into a frozen QuestGiverRenderState NamedTuple (giver_id/x/y/is_open/is_alive — L1 no-live-object rule preserved) and object.__setattr__s the tuple as snapshot.quest_givers — the exact fallback field snapshot_quest_giver_states already reads; the sim's own quest_giver_dtos field still wins if a later wave adds it. No-op (1 getattr) when no givers exist.",
+          "what_i_changed": [
+            "game/graphics/ursina_unit_sync.py: new QuestGiverRenderState NamedTuple + attach_quest_giver_states(snapshot, engine) (render-boundary export, see hook_point).",
+            "game/graphics/ursina_unit_sync.py sync_snapshot_quest_givers(): NPC body switched from the untextured herald-gold quad to the tax-collector atlas-UV billboard (PM-designated humanoid stand-in): r._sync_unit_atlas_billboard(ent, obj_id, qg, 'worker', 'tax_collector', ...) at PEASANT_SCALE_XZ/Y (the exact sync_snapshot_tax_collector call shape); QuestGiverRenderState carries no state/anim fields so base_clip_from_dto resolves to the looping 'idle' clip; Herald label now at TAX_COLLECTOR_SPEC.label_y/scale. Marker call (sync_quest_giver_marker(ent, qg.is_open)) + quest_giver:<giver_id> keying + underground gate + _OVERLAY_CHILD_ATTRS teardown all unchanged.",
+            "game/graphics/ursina_app_frame.py: 2-line hook after build_snapshot (lazy import + attach call).",
+            "tests/test_wk126_quest_marker_overlay.py: +3 boundary tests — attach populates the REAL frozen RenderSnapshot under the field the sync reads (and is a value copy: post-attach sim mutation does not bleed); no-givers/no-sim engines are no-ops; is_open=False crosses the boundary False (ARM_QUEST=0 contract)."
+          ],
+          "evidence": {
+            "live_capture_on": "docs/screenshots/wk133_quest_giver/fix1_20260610_031522_246.png — PASS: tax-collector-sprite NPC standing beside the Herald's Post, 'Herald' label, yellow '!' floating above the head on top of the scene (sim log: quest armed=True giver_open=True). Verified full frame + PIL crop/upscale.",
+            "live_capture_off": "docs/screenshots/wk133_quest_giver/fix1_off_20260610_031610_928.png — PASS: KINGDOM_WK133_ARM_QUEST=0 — NPC + label render, NO '!' anywhere. Verified full frame + PIL crop/upscale.",
+            "gates": "python -m pytest tests/test_wk126_quest_marker_overlay.py tests/test_mythos_instanced_overlays.py -q -> 28 passed (r1's 9 + 3 new + instanced overlays)."
+          },
+          "fps_rails": "attach: zero-cost (single getattr) when no givers; ~1 NamedTuple/giver/frame otherwise. NPC billboard: dirty-gated by _sync_unit_atlas_billboard (_ks_last_appearance_key / pos compares); stationary idle NPC = compare-only steady state. Marker unchanged (lazy-once, enabled-toggle).",
+          "do_not": "No commits, no git, no sim/ai/ui/config/entities edits."
+        }
+      }
+    },
+    "wk126_urgent_font_cache_crash": {
+      "sprint_meta": {
+        "created_utc": "2026-06-10T00:00:00Z",
+        "notes": "URGENT fix round: full-suite Windows access violation (0xC0000005) killing the entire pytest process ~44% in; faulthandler pointed at font_cache.render_text_cached via quest_giver_renderer in test_wk126_quest_marker_overlay. Order-dependent: an earlier test pygame.quit() left module-level cached Font objects dangling; next native render = uncatchable AV."
+      },
+      "rounds": {
+        "wk126_urgent_w1": {
+          "sprint_id": "wk126_urgent_font_cache_crash",
+          "round_id": "wk126_urgent_w1",
+          "status": "done",
+          "role": "Make font_cache teardown-safe (generation counter + quit hooks) and make the wk126 pygame marker tests self-initializing; reproduce first, prove after.",
+          "reproducer": "python -m pytest tests/test_renderer_snapshot_contract.py tests/test_wk126_quest_marker_overlay.py -q -> access violation at font_cache.py:48 (exit -1073741819) BEFORE the fix; 18 passed AFTER. test_renderer_snapshot_contract.py drives a full renderer pass (populates _FONT_CACHE) then pygame.quit() with no cache flush; the marker test re-inits pygame and hits a stale Font (use-after-free in SDL_ttf).",
+          "what_i_changed": {
+            "game/graphics/font_cache.py": [
+              "Added _FONT_GENERATION init-cycle counter; _FONT_CACHE now maps size -> (generation, Font).",
+              "get_font returns a cached Font only if its generation matches (one int compare on the healthy hot path - per-frame HUD, FPS guardrails); on miss/stale it re-inits pygame.font if needed and rebuilds the entry.",
+              "_install_quit_hooks() (idempotent, marker attr on pygame) wraps pygame.quit AND pygame.font.quit to bump the generation and flush _FONT_CACHE/_TEXT_CACHE/_TEXT_SHADOW_CACHE before native teardown - protects EVERY font_cache caller, not just quest_giver_renderer. pygame.quit tears font down at C level without routing through pygame.font.quit, hence both wraps."
+            ],
+            "tests/test_wk126_quest_marker_overlay.py": [
+              "pygame_surface fixture now explicitly self-initializes (pygame.init() + pygame.font.init()) with a docstring pinning the order-independence requirement."
+            ]
+          },
+          "gates": [
+            "reproducer pair: 18 passed (was hard crash)",
+            "tests/test_wk126_quest_marker_overlay.py + test_mythos_text_font_cache.py + test_wk102_hud_messages.py: 38 passed",
+            "tests/test_wk66_render_boundary.py (direct _FONT_CACHE dict consumer, only .clear()s - shape-compatible): 7 passed 1 skipped",
+            "hook sanity: font.quit and pygame.quit both bump generation + flush caches; render after quit/re-init cycle works (pygame.quit may bump twice via font autoquit - harmless over-invalidation)"
+          ],
+          "handoff": "FULL SUITE MUST BE RE-RUN BY THE PM (not run here per lane). No commits made (DO NOT COMMIT honored). quest_giver_renderer.py unchanged - it uses the cache correctly; the cache itself was the hazard."
+        }
+      }
+    },
+    "wk141_blackbanners_toll_epic_boss_quest": {
+      "sprint_meta": {
+        "plan_ref": ".cursor/plans/wk141_blackbanners_toll_epic_boss_quest.plan.md",
+        "notes": "Wave 2 visual readability check; no production graphics change was needed."
+      },
+      "rounds": {
+        "r2_wave1_gate_wave2_kickoff": {
+          "sprint_id": "wk141_blackbanners_toll_epic_boss_quest",
+          "round_id": "r2_wave1_gate_wave2_kickoff",
+          "prompt_text": "Verify or add readable Rusk Blackbanner, toll-taker elite, and boss phase visual markers using WK139 visual language.",
+          "status": "partial",
+          "what_i_changed": [
+            "Added tests/test_wk141_blackbanner_visuals.py to pin the existing WK139 boss/elite language for Blackbanner: Rusk Blackbanner crown/name readability, Blackbanner Toll-Taker elite badge readability, and Toll Banner/Smoke Retreat telegraph clear-state behavior.",
+            "No production graphics changes were needed. The current WK139 renderer already makes the bandit_lord boss and bandit elite readable with crown/name/badge/telegraph markers.",
+            "Captured the requested boss showcase output in docs/screenshots/wk141_blackbanner_boss/boss_encounter_showcase.png and added focused Rusk proof renders in docs/screenshots/wk141_blackbanner_boss/rusk_toll_banner_showcase.png and docs/screenshots/wk141_blackbanner_boss/rusk_smoke_retreat_showcase.png."
+          ],
+          "commands_run": [
+            {
+              "cmd": "python -m pytest tests/test_wk141_blackbanner_visuals.py tests/test_wk139_boss_visuals.py tests/test_wk139_elite_visuals.py -q",
+              "exit_code": 0
+            },
+            {
+              "cmd": "python tools/capture_screenshots.py --scenario boss_encounter_showcase --seed 3 --out docs/screenshots/wk141_blackbanner_boss --size 1920x1080 --ticks 900",
+              "exit_code": 0
+            },
+            {
+              "cmd": "python tools/qa_smoke.py --quick",
+              "exit_code": "running in background; foreground attempts timed out at 120s and 600s",
+              "note": "background output at %TEMP%\\wk141_qa_smoke.out.txt"
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0,
+              "note": "JSON validation passed."
+            }
+          ],
+          "evidence": {
+            "visual_verdict": "Existing WK139 visuals are sufficient for Rusk and the toll-taker; the new test and focused renders show the same crown/name/badge/telegraph language clearly.",
+            "screenshot_paths_inspected": [
+              "docs/screenshots/wk141_blackbanner_boss/boss_encounter_showcase.png",
+              "docs/screenshots/wk141_blackbanner_boss/rusk_toll_banner_showcase.png",
+              "docs/screenshots/wk141_blackbanner_boss/rusk_smoke_retreat_showcase.png"
+            ],
+            "pytest": {
+              "cmd": "python -m pytest tests/test_wk141_blackbanner_visuals.py tests/test_wk139_boss_visuals.py tests/test_wk139_elite_visuals.py -q",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            "capture_screenshots": {
+              "cmd": "python tools/capture_screenshots.py --scenario boss_encounter_showcase --seed 3 --out docs/screenshots/wk141_blackbanner_boss --size 1920x1080 --ticks 900",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            "json_tool": {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0,
+              "status": "PASS"
+            }
+          },
+          "blockers": [
+            "python tools/qa_smoke.py --quick is still running in the background; final exit code is pending."
+          ],
+          "follow_ups": [
+            "Poll the background qa_smoke process and record the final exit code once it finishes."
+          ]
+        }
+      }
+    },
+    "wk142_dynamic_rescue_revenge": {
+      "sprint_meta": {
+        "created_utc": "2026-06-15T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk142_dynamic_rescue_revenge.plan.md",
+        "notes": "Wave 2 visual readability verification. Existing WK139/WK141 boss/elite language already makes Blackbanner rescue/revenge targets readable, so no renderer changes were needed."
+      },
+      "rounds": {
+        "r2_wave1_gate_wave2_kickoff": {
+          "sprint_id": "wk142_dynamic_rescue_revenge",
+          "round_id": "r2_wave1_gate_wave2_kickoff",
+          "prompt_text": "Verify whether existing WK139/WK141 boss/elite visual language already makes captive/revenge targets readable. Prefer tests/screenshots over new visuals. If minimal markers are needed, keep them deterministic and renderer-only.",
+          "status": "done",
+          "what_i_changed": [
+            "Added tests/test_wk142_rescue_visuals.py to pin the existing boss crown/name/telegraph and elite badge language for Rusk Blackbanner and the Blackbanner Toll-Taker. The test proves no new renderer markers are needed for this wave.",
+            "Captured docs/screenshots/wk142_rescue_revenge_boss/boss_encounter_showcase.png with the existing deterministic boss showcase scenario and inspected the PNG. The same boss/elite language stays readable at gameplay zoom.",
+            "Left game/graphics/** unchanged; this wave was proof-first, not a visual rewrite."
+          ],
+          "commands_run": [
+            {
+              "cmd": "python -m pytest tests/test_wk142_rescue_visuals.py tests/test_wk141_blackbanner_visuals.py -q",
+              "exit_code": 0
+            },
+            {
+              "cmd": "python tools/capture_screenshots.py --scenario boss_encounter_showcase --seed 3 --out docs/screenshots/wk142_rescue_revenge_boss --size 1920x1080 --ticks 900",
+              "exit_code": 0
+            },
+            {
+              "cmd": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "note": "Completed in a hidden background run because the foreground shell timed out; final log tail ended with '[qa_smoke] DONE: PASS'."
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "visual_verdict": "Existing WK139/WK141 visuals are sufficient: the boss crown, name plate, elite badge, and telegraph badge remain readable, so no new renderer-only markers were needed.",
+            "screenshot_paths_inspected": [
+              "docs/screenshots/wk142_rescue_revenge_boss/boss_encounter_showcase.png",
+              "docs/screenshots/wk141_blackbanner_boss/rusk_toll_banner_showcase.png",
+              "docs/screenshots/wk141_blackbanner_boss/rusk_smoke_retreat_showcase.png"
+            ],
+            "pytest": {
+              "cmd": "python -m pytest tests/test_wk142_rescue_visuals.py tests/test_wk141_blackbanner_visuals.py -q",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            "capture_screenshots": {
+              "cmd": "python tools/capture_screenshots.py --scenario boss_encounter_showcase --seed 3 --out docs/screenshots/wk142_rescue_revenge_boss --size 1920x1080 --ticks 900",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            "qa_smoke": {
+              "cmd": "python tools/qa_smoke.py --quick",
+              "exit_code": 0,
+              "status": "PASS",
+              "evidence": "[qa_smoke] DONE: PASS"
+            },
+            "json_tool": {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0,
+              "status": "PASS"
+            }
+          },
+          "blockers": [],
+          "follow_ups": []
+        }
+      }
+    },
+    "wk143_dragon_hunt_showcase": {
+      "sprint_meta": {
+        "created_utc": "2026-06-15T00:00:00Z",
+        "plan_ref": ".cursor/plans/wk143_dragon_hunt_showcase.plan.md",
+        "notes": "Wave 2 visual readability pass for Ashwing: dragon-specific sprite/aura markers, cone telegraph readability, resolved impact readability, and a render-only regression fix so the WK142 rescue visual pin still passes."
+      },
+      "rounds": {
+        "r2_wave1_gate_wave2_kickoff": {
+          "sprint_id": "wk143_dragon_hunt_showcase",
+          "round_id": "r2_wave1_gate_wave2_kickoff",
+          "prompt_text": "Make Ashwing, fire telegraph, impact, and hoard/phase visuals readable. Renderer must not mutate sim state. Screenshot loop is mandatory.",
+          "status": "partial",
+          "role": "WAVE W2 - render-only dragon readability pass: keep Ashwing distinct from WK142/Blackbanner visuals, make the fire telegraph and resolved impact easy to read, keep the dragon hoard/phase labels legible, and do not mutate sim state from the renderer.",
+          "what_i_changed": [
+            "game/graphics/enemy_sprites.py: added a procedural dragon sprite branch so Ashwing reads as a dragon body/wings/head/tail/flame silhouette instead of a generic enemy blob.",
+            "Repair: renamed the procedural sprite factory's local enemy-kind selector to `enemy_kind` / `body_kind` so the dragon path no longer depends on a shadow-prone `et` name, and added a direct regression pin for procedural dragon clip creation.",
+            "game/graphics/renderers/enemy_renderer.py: added dragon phase color mapping and a small dragon aura/phase label treatment so sleeping hoard / air and fire / wounded fury reads clearly without changing sim state.",
+            "game/graphics/vfx.py: added renderer-side dragon fire cone telegraph and impact overlays, including geometry inference from boss/hero positions, plus a render-only resolved-impact tint fix so the WK142 rescue telegraph regression stays green.",
+            "game/graphics/pygame_renderer.py: passed hero DTOs through to VFX rendering so cone direction can be inferred deterministically during captures.",
+            "tests/test_wk143_dragon_visuals.py: added proof renders for hoard phase, fire phase, telegraph, and impact plus a render-only mutation pin for the dragon DTO.",
+            "docs/screenshots/wk143_dragon_hunt_visuals/*.png and docs/screenshots/wk143_dragon_hunt_showcase/*.png: regenerated and inspected capture evidence for the dragon hunt showcase."
+          ],
+          "commands_run": [
+            {
+              "cmd": "python -m pytest tests/test_wk143_dragon_visuals.py tests/test_wk142_rescue_visuals.py -q",
+              "exit_code": 0,
+              "result": "4 passed"
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk139_boss_visuals.py tests/test_wk142_rescue_visuals.py tests/test_wk143_dragon_visuals.py tests/test_wk143_dragon_capture_scenario.py -q",
+              "exit_code": 0,
+              "result": "8 passed, 1 warning"
+            },
+            {
+              "cmd": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_showcase --size 1920x1080 --ticks 1200",
+              "exit_code": 0,
+              "result": "2 PNGs plus manifest written"
+            },
+            {
+              "cmd": "python -m pytest tests/test_wk143_dragon_visuals.py tests/test_wk142_rescue_visuals.py -q (repair rerun)",
+              "exit_code": 0,
+              "result": "5 passed, 1 warning"
+            },
+            {
+              "cmd": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_visuals --size 1920x1080 --ticks 1200 (repair rerun)",
+              "exit_code": 0,
+              "result": "2 PNGs plus manifest written"
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0,
+              "result": "JSON validation passed"
+            }
+          ],
+          "evidence": {
+            "visual_verdict": "Ashwing reads as a dragon boss, the fire cone telegraph is clearly visible before the hit, the resolved impact now reads as a deep red strike instead of another orange warning, the hoard/phase labels are legible at capture scale, and the procedural dragon clip path reran cleanly without the earlier NameError.",
+            "screenshot_paths_inspected": [
+              "docs/screenshots/wk143_dragon_hunt_showcase/dragon_hunt_showcase_world.png",
+              "docs/screenshots/wk143_dragon_hunt_showcase/dragon_hunt_showcase_ledger.png",
+              "docs/screenshots/wk143_dragon_hunt_visuals/wk143_dragon_hoard_phase.png",
+              "docs/screenshots/wk143_dragon_hunt_visuals/wk143_dragon_fire_phase.png",
+              "docs/screenshots/wk143_dragon_hunt_visuals/wk143_dragon_fire_telegraph.png",
+              "docs/screenshots/wk143_dragon_hunt_visuals/wk143_dragon_fire_impact.png"
+            ],
+            "pytest": {
+              "focused_gate": "python -m pytest tests/test_wk143_dragon_visuals.py tests/test_wk142_rescue_visuals.py -q -> 4 passed",
+              "broader_gate": "python -m pytest tests/test_wk139_boss_visuals.py tests/test_wk142_rescue_visuals.py tests/test_wk143_dragon_visuals.py tests/test_wk143_dragon_capture_scenario.py -q -> 8 passed, 1 warning"
+            },
+            "capture_screenshots": {
+              "cmd": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_showcase --size 1920x1080 --ticks 1200",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            "repair_capture": {
+              "cmd": "python tools/capture_screenshots.py --scenario dragon_hunt_showcase --seed 3 --out docs/screenshots/wk143_dragon_hunt_visuals --size 1920x1080 --ticks 1200",
+              "exit_code": 0,
+              "status": "PASS"
+            },
+            "json_tool": {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_09_ArtDirector_Pixel_Animation_VFX.json",
+              "exit_code": 0,
+              "status": "PASS"
+            }
+          },
+          "blockers": [
+            "python tools/qa_smoke.py --quick was intentionally interrupted by PM before completion, so the long-running smoke gate was not finished in this turn."
+          ],
+          "follow_ups": [
+            "Resume qa_smoke only if PM re-asks for it; otherwise wait for the next QA pass.",
+            "No additional renderer edits are needed unless a later gate shows a new regression."
+          ]
+        }
+      }
     }
   }
 }

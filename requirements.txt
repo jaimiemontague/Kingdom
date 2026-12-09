@@ -3,6 +3,7 @@ ursina>=7.0.0
 panda3d>=1.10.14
 pygame>=2.5.0
 Pillow>=10.0.0
+numpy>=1.26.0  # Optimized HUD dirty-row uploads and pygame surfarray
 
 # AI / network
 openai>=1.0.0

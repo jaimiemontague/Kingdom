@@ -113,6 +113,9 @@ class _World:
             self.visibility[10][x] = Visibility.SEEN
         self.visibility[5][18] = Visibility.VISIBLE
 
+    def is_walkable(self, x: int, y: int) -> bool:
+        return 0 <= x < self.width and 0 <= y < self.height
+
 
 class _FixedAI:
     def __init__(self) -> None:

@@ -12,7 +12,7 @@ class _Hero:
     is_alive = True
 
 
-def test_builder_peasant_constructs_plot_and_despawns() -> None:
+def test_builder_peasant_constructs_plot_and_despawns(unit_sim_frame) -> None:
     world = MagicMock()
     world.width = 128
     world.height = 128
@@ -45,28 +45,31 @@ def test_builder_peasant_constructs_plot_and_despawns() -> None:
     # Regular peasants must ignore builder-only plots.
     regular = Peasant(castle.center_x, castle.center_y)
     gs = {"castle": castle, "buildings": buildings, "world": world}
-    regular.update(0.2, gs)
+    with unit_sim_frame(0.2):
+        regular.update(0.2, gs)
     assert regular.target_building is None
 
     # Drive the builder until construction completes (includes chop+harvest time now).
     for _ in range(200):
-        for p in list(peasants):
-            p.update(0.2, gs)
+        with unit_sim_frame(0.2):
+            for p in list(peasants):
+                p.update(0.2, gs)
         if getattr(plot, "is_constructed", False):
             break
     assert plot.is_constructed is True
 
     # Drive the builder home and ensure NeutralBuildingSystem removes it once it flags despawn.
     for _ in range(120):
-        for p in list(peasants):
-            p.update(0.2, gs)
+        with unit_sim_frame(0.2):
+            for p in list(peasants):
+                p.update(0.2, gs)
         nbs.tick(0.1, buildings, heroes, peasants, castle)
         if not peasants:
             break
     assert peasants == []
 
 
-def test_builder_replaced_if_dies_mid_construction_and_plot_unblocks() -> None:
+def test_builder_replaced_if_dies_mid_construction_and_plot_unblocks(unit_sim_frame) -> None:
     world = MagicMock()
     world.width = 128
     world.height = 128
@@ -99,8 +102,9 @@ def test_builder_replaced_if_dies_mid_construction_and_plot_unblocks() -> None:
 
     # Drive until construction starts (but not finished).
     for _ in range(80):
-        for p in list(peasants):
-            p.update(0.2, gs)
+        with unit_sim_frame(0.2):
+            for p in list(peasants):
+                p.update(0.2, gs)
         if getattr(plot, "construction_started", False):
             break
     assert getattr(plot, "construction_started", False) is True
@@ -119,8 +123,9 @@ def test_builder_replaced_if_dies_mid_construction_and_plot_unblocks() -> None:
 
     # Replacement builder should be able to complete construction even with no trees available.
     for _ in range(120):
-        for p in list(peasants):
-            p.update(0.2, gs)
+        with unit_sim_frame(0.2):
+            for p in list(peasants):
+                p.update(0.2, gs)
         if getattr(plot, "is_constructed", False):
             break
     assert plot.is_constructed is True

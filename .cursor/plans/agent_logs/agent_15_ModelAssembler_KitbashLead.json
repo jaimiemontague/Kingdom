@@ -11,116 +11,6 @@
     "See .cursor/rules/agent-15-modelassembler-onboarding.mdc for role contract."
   ],
   "sprints": {
-    "wk29-first-house-playtest": {
-      "sprint_meta": {
-        "plan_ref": ".cursor/plans/wk29_first_house_playtest.plan.md",
-        "notes": "First real kitbashed prefab (peasant_house_small_v1) + gated Ursina loader (Agent 03) + playtest."
-      },
-      "rounds": {
-        "wk29_r1_execution": {
-          "round_id": "wk29_r1_execution",
-          "round_meta": {
-            "prompt_set_id": "wk29_r1",
-            "build_target": "WK29-FEAT-001 (peasant_house_small_v1 prefab)",
-            "started_at_local": "2026-04-16T00:00:00"
-          },
-          "assignment_received": {
-            "from": "agent_01_ExecutiveProducer_PM",
-            "prompt_ref": "sprints.wk29-first-house-playtest.rounds.wk29_r1_execution.pm_agent_prompts.15 (PM hub)",
-            "asks": [
-              "Kitbash assets/prefabs/buildings/peasant_house_small_v1.json via python tools/model_assembler_kenney.py --new --prefab-id peasant_house_small_v1.",
-              "Constraints: building_type=house, footprint_tiles=[1,1], ground_anchor_y=0.0, <=8 pieces.",
-              "Prefer Retro Fantasy walls/roofs; optional Nature Kit accent to exercise factor-only classifier path.",
-              "Hand-edit attribution if auto-inference is coarse; keep assets/ATTRIBUTION.md in sync.",
-              "Save, then reopen via --open peasant_house_small_v1 to confirm round-trip.",
-              "After Agent 03 lands the gated loader, confirm the prefab renders in-game with KINGDOM_URSINA_PREFAB_TEST=1.",
-              "Run python tools/qa_smoke.py --quick (must PASS) and update this log."
-            ]
-          },
-          "status": "awaiting_human_kitbash_session",
-          "what_i_changed": [],
-          "preflight_checks": {
-            "tool_present": "tools/model_assembler_kenney.py present; CLI supports --new --prefab-id <id> and --open <id>.",
-            "piece_picker_roots": [
-              "assets/models/Models/GLB format (Retro Fantasy + Survival — textured path)",
-              "assets/models/Models/GLTF format (Nature Kit — factor-only path)"
-            ],
-            "schema_doc": "assets/prefabs/schema.md v0.1 (from wk28) — fields aligned with PM acceptance.",
-            "output_dir": "assets/prefabs/buildings/ present (wk28 .gitkeep)."
-          },
-          "how_to_test": [
-            "python tools/model_assembler_kenney.py --new --prefab-id peasant_house_small_v1",
-            "python tools/model_assembler_kenney.py --open peasant_house_small_v1",
-            "python tools/qa_smoke.py --quick"
-          ],
-          "suggested_piece_loadout_for_jaimie": [
-            "Models/GLB format/wall-pane-painted-wood-door.glb (front)",
-            "Models/GLB format/wall-pane-painted-wood-window.glb (sides, 2x)",
-            "Models/GLB format/wall-pane-painted-wood.glb (back)",
-            "Models/GLB format/roof-side.glb + roof-side-corner.glb (roof)",
-            "Optional: Models/GLB format/floor-flat.glb (base)",
-            "Optional: Models/GLTF format/tree_pineSmallB.glb or flower_yellowC.glb (Nature Kit accent to exercise factor_lit_shader)"
-          ],
-          "post_save_verification_plan": [
-            "Read assets/prefabs/buildings/peasant_house_small_v1.json; assert building_type=='house', footprint_tiles==[1,1], ground_anchor_y==0.0, len(pieces)<=8.",
-            "Assert all pieces[].model paths resolve under assets/models/.",
-            "Assert attribution is non-empty and includes every pack referenced; update assets/ATTRIBUTION.md to list Kenney retro-fantasy-kit (and nature-kit if used) under used_for: 3D building prefabs.",
-            "Run python tools/qa_smoke.py --quick and record exit_code."
-          ],
-          "blockers": [],
-          "awaiting": "Jaimie kitbash session in the Ursina assembler (interactive). Once saved, Agent 15 completes post-save verification and runs qa_smoke."
-        },
-        "wk29_r1_prefab_landed": {
-          "round_id": "wk29_r1_prefab_landed",
-          "round_meta": {
-            "prompt_set_id": "wk29_r1",
-            "build_target": "WK29-FEAT-001 (peasant_house_small_v1 prefab landed)",
-            "completed_at_local": "2026-04-16T00:00:00"
-          },
-          "status": "complete_prefab_landed_awaiting_agent_03_loader",
-          "what_i_changed": [
-            "assets/prefabs/buildings/peasant_house_small_v1.json — kitbashed by Jaimie in tools/model_assembler_kenney.py; 2 Retro Fantasy pieces (wall-door.glb at base, roof.glb lifted +1.0 on Y); saved and round-trip confirmed by reopening with --open.",
-            "assets/prefabs/buildings/peasant_house_small_v1.json — Agent 15 hand-trimmed attribution from ['kenney_retro-fantasy-kit','kenney_survival-kit'] (coarse auto-inference) down to ['kenney_retro-fantasy-kit'] only, since neither piece comes from the Survival kit.",
-            "assets/ATTRIBUTION.md — added 'Kenney Retro Fantasy Kit (3D models, CC0)' entry covering the 3D model use-case (existing Kenney entry only documented sprites)."
-          ],
-          "schema_acceptance": {
-            "prefab_id": "peasant_house_small_v1 (matches filename)",
-            "building_type": "house",
-            "footprint_tiles": "[1, 1]",
-            "ground_anchor_y": 0.0,
-            "rotation_steps": 90,
-            "piece_count": 2,
-            "piece_count_le_8": true,
-            "all_model_paths_resolve_under_assets_models": true,
-            "attribution_nonempty_and_trimmed_to_packs_actually_used": true
-          },
-          "how_to_test": [
-            "python tools/model_assembler_kenney.py --open peasant_house_small_v1   # visual round-trip; confirmed by Jaimie",
-            "python tools/qa_smoke.py --quick"
-          ],
-          "evidence": {
-            "qa_smoke": {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "status": "PASS"
-            },
-            "visual_review": {
-              "reviewer": "human_playtest (Jaimie)",
-              "result": "PASS",
-              "notes": "Saved prefab re-opened cleanly; roof sits on top of wall after Y-lift; round-trip visually identical to the authored state."
-            }
-          },
-          "follow_ups_for_agent_12": [
-            "Attribution auto-inference is coarse: any piece in Models/GLB format/ currently attributes BOTH kenney_retro-fantasy-kit AND kenney_survival-kit even when only one is used. Consider resolving pack-of-origin via the Kenny raw downloads tree (each raw pack has a per-pack GLB format subdir) so saved prefabs don't need post-save hand-trimming."
-          ],
-          "handoff_to_agent_03": [
-            "Prefab ready at assets/prefabs/buildings/peasant_house_small_v1.json (building_type=house, footprint=[1,1], 2 Retro Fantasy pieces).",
-            "Loader must be gated strictly on os.environ.get('KINGDOM_URSINA_PREFAB_TEST') == '1' AND building type 'house' AND prefab file exists; otherwise existing Ursina render path is unchanged.",
-            "Apply the two-path shader classifier per piece (reuse tools.model_viewer_kenney._apply_gltf_color_and_shading). Both pieces in this prefab are textured (GLB format), so the textured/unlit path must render them with visible textures, not flat white."
-          ]
-        }
-      }
-    },
     "wk28-assembler-spike": {
       "sprint_meta": {
         "plan_ref": ".cursor/plans/wk28_assembler_spike_41c2daeb.plan.md",
@@ -563,6 +453,218 @@
           "blockers": [],
           "next_actions": [
             "Optional: build_20/build_50 staged prefabs for herald_post if construction staging is wanted (currently falls back to plot_2x2_v1)."
+          ]
+        }
+      }
+    },
+    "wk154_clipping": {
+      "sprint_meta": {
+        "notes": "W3 read-only art semantic consultation during W2 integration"
+      },
+      "rounds": {
+        "r5_motion_preparation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r5_motion_preparation",
+          "status": "complete",
+          "scope_status": "Read-only preparation complete; W3 implementation/native proof not released",
+          "launch_mode": "local_codex_fallback_not_sdk",
+          "prompt_text": "Task: Review existing attack-sheet segment and impact metadata for W3 so render variants depict the correct melee or ranged action.\n\nScope:\n- In scope: read-only15 art/asset semantic consultation on09's actual clip inventory and inspected contact sheets under evidence/wk155_render_preparation. Verify class segment boundaries and candidate impact/recovery frames; especially the guard third segment that visually uses a bow. Recommend allowed variants by actual combat role and explicit uncertainties for native review.\n- Out of scope: any asset/manifest/source/test/tool edits, re-export, new art, GPU/probes/benchmarks, simulation timing changes, W2work or git/version/provider actions.\n\nFiles you MAY edit:\n- Own15 log wk154_clipping/r5_motion_preparation and .cursor/plans/evidence/wk155_art_preparation/** only.\n\nFiles you MUST NOT edit:\n- game/**,ai/**,tools/**,tests/**,assets/**,config.py,otherlogs andPMhub.\n\nAcceptance:\n- Read09renderer_preparation.md and clip_inventory.json and inspect existing contactPNG evidence. State exact index convention, clip starts/lengths, semantic action and impact candidates; do not guess from uniform frame lengths.\n- No hero anticipation event currently precedes actual damage; recommend art pose/recovery aligned to existing actualimpact rather than changing combat. Enemy windup exists and can map to segment anticipation/deadline. Guard actual melee role must not blindlycycle a bow variant.\n- This is a reviewable proposed metadata table, not applied art or proven live animation. Flag ambiguous frames for native sequence inspection afterW3release; no source/gates beforeacceptedW2.\n\nCommands (from repo root, PowerShell, after future implementation only):\n.\\.venv\\Scripts\\python.exe tools/qa_smoke.py --quick\n.\\.venv\\Scripts\\python.exe tools/validate_assets.py --report # only if assets/manifests changed\n\nReport back with:\n- Files touched\n- Read-only commands run/exit codes\n- Own log path/round\n- Proposed metadata table, inspected evidence and risks\n",
+          "what_i_changed": [
+            ".cursor/plans/evidence/wk155_art_preparation/attack_semantic_review.md: independent exact-index action/impact/recovery table from all four existing contact PNGs; variant eligibility and native-review uncertainties.",
+            ".cursor/plans/evidence/wk155_art_preparation/review_receipt.json: inspected evidence hashes and independent source-strip dimension/segment-total consistency.",
+            "Own log only: appended wk154_clipping/r5_motion_preparation; no source/assets/manifests/tests/tools changes."
+          ],
+          "commands_run": [
+            {
+              "command": "Get-Content AGENTS.md; Get-Content .cursor/rules/agent-15-modelassembler-onboarding.mdc",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content .cursor/rules/01-studio-onboarding.mdc; Python JSON lookup of exact PM prompt 15",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content .cursor/plans/evidence/wk155_render_preparation/renderer_preparation.md; Get-Content .cursor/plans/evidence/wk155_render_preparation/clip_inventory.json; Get-Content .cursor/plans/agent_logs/agent_15_ModelAssembler_KitbashLead.json -Tail 200",
+              "exit_code": 0
+            },
+            {
+              "command": "rg --files .cursor/plans/evidence/wk155_render_preparation",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content .cursor/rules/05-agent-log-conventions.mdc",
+              "exit_code": 0
+            },
+            {
+              "command": "rg -n \"class Guard|attack_range|attack_cooldown|take_damage|def attack|on_attack_landed|HeroClass|ROGUE|RANGER|WIZARD|CLERIC\" game/entities/guard.py game/systems/combat.py game/entities/hero.py game/content",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content game/entities/hero.py | Select-Object -Skip 138 -First 22",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content game/entities/hero.py | Select-Object -Skip 811 -First 60",
+              "exit_code": 0
+            },
+            {
+              "command": "Get-Content game/entities/guard.py | Select-Object -Skip 154 -First 28",
+              "exit_code": 0
+            },
+            {
+              "command": "rg -n \"windup|resolve_ms|attack_resolve\" game/entities/enemy.py",
+              "exit_code": 0
+            },
+            {
+              "command": "Inline Python/PIL filesystem-only check of each inventory source-strip dimension, contiguous start and total frame count; no runtime imports",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "report": ".cursor/plans/evidence/wk155_art_preparation/attack_semantic_review.md",
+            "review_receipt": ".cursor/plans/evidence/wk155_art_preparation/review_receipt.json",
+            "visually_inspected": [
+              "heroes_attack_contact.png",
+              "enemies_attack_contact.png",
+              "workers_attack_contact.png",
+              "fallback_enemy_attack_contact.png"
+            ],
+            "guard": "Only (0,6,impact3) and (6,6,impact3) depict melee; (12,9,impact7) is bow release global19 and is excluded.",
+            "multi_hit_art": "Warrior segment1 and bandit segments1/2 have repeated attacks; not plain recovery after first impact.",
+            "hero_timing": "No anticipation event precedes actual damage; start at candidate actual-impact pose and use suffix/hold without modifying sim or W1 effects.",
+            "uncertainties": "Wizard flare charge/release, staff extension holds, warrior orange onset vs peak, charged bow effects, rogue melee mismatch, placeholder/procedural impact landmarks.",
+            "qa_smoke": "NOT_RUN: no code changed; W3 prep only",
+            "asset_validation": "NOT_RUN: no assets/manifests changed",
+            "native_capture": "NOT_RUN: not released; static inspection is not timing proof",
+            "json_validation": {
+              "command": "python -m json.tool .cursor/plans/agent_logs/agent_15_ModelAssembler_KitbashLead.json",
+              "exit_code": 0,
+              "status": "PASS"
+            }
+          },
+          "blockers": [],
+          "follow_ups": [
+            "09/PM review proposed eligibility and phase table before metadata implementation; guard bow and multi-strike combos excluded from initial pools.",
+            "03/05 agree actual strike/deadline primitives, especially guard; no renderer-generated hit events.",
+            "11/12 native sequence proof after accepted W2/W3 release, including first hero hit, enemy cancel, no held FX, pause/speed, multiple guard strikes and both renderer paths.",
+            "Rogue melee art mismatch remains deferred W6; no replacement art authorized by this report."
+          ]
+        },
+        "r23_temple_slope_support_consult": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r23_temple_slope_support_consult",
+          "status": "complete",
+          "launch_mode": "local_codex_fallback_not_sdk",
+          "prompt_text": "Read-only Agent15 authoring consult for09 temple slope support: exact foundation/entrance geometry, stage/shared-template constraints, smallest metadata seam if needed. No production/assets/runtime changes.",
+          "what_i_changed": [
+            "Own scoped evidence review.md/readback.json/unchanged_readback.json; own15log round only."
+          ],
+          "commands_run": [
+            {
+              "command": "Read common/Agent15/log rules, PM slope-support handoff, current own log and kit integration/mapping references",
+              "exit_code": 0
+            },
+            {
+              "command": "Filesystem-only Python JSON/GLB buffer parsing of temple final/build20/build50, half-block/road/hedge/door models, and existing09 geometry evidence",
+              "exit_code": 0
+            },
+            {
+              "command": "Read ursina_prefabs.py centering/stage/loading contracts; no imports or edits",
+              "exit_code": 0
+            },
+            {
+              "command": "view_image existing09 shot_0038_projection.png",
+              "exit_code": 0
+            },
+            {
+              "command": "Verify7 asset and2 protected renderer source hashes unchanged",
+              "exit_code": 0,
+              "result": {
+                "checked": 9,
+                "all_match": true
+              }
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_15_ModelAssembler_KitbashLead.json",
+              "exit_code": 0,
+              "sprint_id": "wk154_clipping",
+              "round_id": "r23_temple_slope_support_consult"
+            }
+          ],
+          "evidence": {
+            "report": ".cursor/plans/evidence/wk154_art/temple_slope_consult/review.md",
+            "readback": ".cursor/plans/evidence/wk154_art/temple_slope_consult/readback.json",
+            "unchanged": ".cursor/plans/evidence/wk154_art/temple_slope_consult/unchanged_readback.json",
+            "native_review": "Existingbeforeprojection inspected; no new native process and no afterapproval",
+            "qa_smoke": "NOT_RUN:no code changed",
+            "validate_assets": "NOT_RUN:no assets/manifests changed",
+            "json_validation": ".cursor/plans/evidence/wk154_art/temple_slope_consult/agent_log_validation.json"
+          },
+          "blockers": [],
+          "follow_ups": [
+            "09 should extend both main foundation and front-road support top-fixed; preserve flat door embed.",
+            "Use currentstage roles/bounds; account for stagecentroid differences and decorativeobelisk contacts.",
+            "09 nativeafter and PM finalgates remain required; no newmetadata requested."
+          ]
+        },
+        "r36_w3_art_measurement_preparation": {
+          "sprint_id": "wk154_clipping",
+          "round_id": "r36_w3_art_measurement_preparation",
+          "status": "complete",
+          "launch_mode": "local_codex_fallback_not_sdk",
+          "prompt_text": "Bounded read-only W3 art measurements for twelve kinds/five hero classes, goblin, spider, warchief, guard, peasant, builder and collector; actual renderer scales/foot-row contracts; body max/typical/interval and source pins; stride candidates only before accepted native W2 baseline. Edit own log and motion_measures evidence only. No game imports, simulation, tests, captures, benchmarks, assets/source/tools edits or W3 release claim.",
+          "what_i_changed": [
+            "Added motion_measures/review.md: 12-row body/full-resting-equipment bounds table, actual scale and foot-row tables, per-kind art-stance stride candidate bands, real Normal/Fast multiplier and historical cadence arithmetic, mask/clock/readability uncertainties and owner handoff.",
+            "Added filesystem-only Pillow/NumPy measure_motion_art.py and verify_measurements.py; raw per-frame boxes/PNG byte hashes, summary, 22 source pins, stdout and integrity receipt.",
+            "Added and inspected three idle/walk contact PNGs plus a body-selection grid; retained original source art. Own log round only outside the assigned evidence directory."
+          ],
+          "commands_run": [
+            {
+              "command": "Read AGENTS.md, common/Agent15 onboarding/log/QA/asset/ownership rules, PM latest round, own current log, W3 plan and09/03/15 preparation contracts; source-only Get-Content/rg reads",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_art_preparation/motion_measures/measure_motion_art.py (first draft)",
+              "exit_code": 1,
+              "note": "Draft asserted48x48; actual spider source32x32 discovered. Corrected evidence utility to exactly reproduce runtime integer-floor resampling; no source/asset changes."
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_art_preparation/motion_measures/measure_motion_art.py",
+              "exit_code": 0
+            },
+            {
+              "command": "Filesystem-only inline Pillow command generated body_selection_grid.png; view_image inspected heroes/enemies/workers idle-walk contacts and selection grid",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_art_preparation/motion_measures/verify_measurements.py",
+              "exit_code": 0
+            },
+            {
+              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_15_ModelAssembler_KitbashLead.json",
+              "exit_code": 0
+            }
+          ],
+          "evidence": {
+            "report": ".cursor/plans/evidence/wk155_art_preparation/motion_measures/review.md",
+            "raw": ".cursor/plans/evidence/wk155_art_preparation/motion_measures/raw_measurements.json",
+            "summary": ".cursor/plans/evidence/wk155_art_preparation/motion_measures/measurements_summary.json",
+            "receipt": ".cursor/plans/evidence/wk155_art_preparation/motion_measures/verification_receipt.json",
+            "source_pins": 22,
+            "unique_png_paths_verified_unchanged": 150,
+            "logical_idle_walk_samples": 154,
+            "visual_review": "All three generated asset contact sheets and selection grid inspected; no native screenshot or temporal foot-contact proof.",
+            "qa_smoke": "NOT_RUN:authorized static preparation only; no runtime source edits; integrated R36 gate active.",
+            "validate_assets": "NOT_RUN:no assets/manifests edited.",
+            "json_validation": ".cursor/plans/evidence/wk155_art_preparation/motion_measures/agent_log_validation.json",
+            "sdk_receipt": "NOT_APPLICABLE:local Codex fallback, no SDK receipt supplied or fabricated."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "09/03 review exact body/full-equipment distinctions and one-art-pixel semantic crop uncertainty before selecting any separation radii. Body masks are visual profiles, not approved circular colliders.",
+            "09/PM lock finite strides only after accepted native W2 movement evidence at Normal/Fast with actual displayed own travel and readability/contact review; art-stance bands and historical wall cadence are candidates/reference only.",
+            "Preserve W2 foot-row/ground-pose contracts; wizard/cleric median opaque bottom can include staff, collector walk contains4stance+6walk frames and return pixels match.",
+            "Root received owner handoff;09/03 were not live in this subagent collaboration inventory, so root should relay the report. No W3 implementation/final release claim."
           ]
         }
       }

@@ -10,6 +10,7 @@ from config import TILE_SIZE
 from game.content.bosses import BossAbilityDef, BossDef, BossPhaseDef, BOSS_DEFS, boss_def_for_enemy_type
 from game.content.elite_affixes import apply_elite_affixes, spawn_elite_enemy
 from game.entities.enemy import Goblin, scale_monster_damage
+from game.entities.combat_feedback import landed_payload
 from game.events import GameEventType
 from game.sim.contracts import (
     BossEncounterSnapshot,
@@ -21,6 +22,7 @@ from game.sim.contracts import (
 from game.sim.determinism import get_rng
 from game.sim.timebase import now_ms as sim_now_ms
 from game.systems.protocol import GameSystem, SystemContext
+from game.systems.spawner import resolve_enemy_birth_position
 
 
 @dataclass(slots=True)
@@ -860,6 +862,9 @@ class BossEncounterSystem(GameSystem):
             telegraph_ms=int(rally.telegraph_ms),
             resolve_at_ms=int(state.telegraph_resolves_at_ms),
             detail=str(rally.payload.get("spawn_enemy_type", "reinforcements")),
+            shape="circle",
+            range_tiles=float(rally.payload.get("radius_tiles", 5.0) or 5.0),
+            origin_position=self._entity_xy(boss),
             time_ms=now_ms,
         )
 
@@ -907,6 +912,9 @@ class BossEncounterSystem(GameSystem):
             spawned_count=len(spawned),
             spawned_enemy_ids=tuple(self._entity_id(enemy) for enemy in spawned),
             nearby_goblin_count=nearby_count,
+            shape="circle",
+            range_tiles=float(rally.payload.get("radius_tiles", 5.0) or 5.0),
+            origin_position=self._entity_xy(boss),
             current_phase=state.current_phase,
             current_phase_title=state.current_phase_title,
             time_ms=now_ms,
@@ -990,7 +998,15 @@ class BossEncounterSystem(GameSystem):
         spawned: list[object] = []
         for index in range(spawn_count):
             dx, dy = offsets[(start + index) % len(offsets)]
-            goblin = Goblin(max(1.0, boss_x + dx), max(1.0, boss_y + dy))
+            position = resolve_enemy_birth_position(
+                ctx.world, ctx.buildings,
+                (max(1.0, boss_x + dx), max(1.0, boss_y + dy)),
+            )
+            if position is None:
+                # Resolve this Rally on schedule; an impossible slot creates no
+                # entity/ID and is excluded from the resolved event's count.
+                continue
+            goblin = Goblin(*position)
             ctx.enemies.append(goblin)
             spawned.append(goblin)
         return spawned
@@ -1177,21 +1193,28 @@ class BossEncounterSystem(GameSystem):
             direction,
             range_tiles * TILE_SIZE,
             angle_degrees,
+            layer=int(getattr(boss, "layer", 0)),
         )
         hit_hero_ids: list[str] = []
         hit_hero_names: list[str] = []
         killed_hero_ids: list[str] = []
         killed_hero_names: list[str] = []
         for _, _, _, hero, _ in hit_heroes:
+            if int(getattr(hero, "layer", 0)) != int(getattr(boss, "layer", 0)):
+                continue
             hero_id = self._hero_id(hero) or ""
             hero_name = self._hero_name(hero)
             take_damage = getattr(hero, "take_damage", None)
             killed = False
+            hp_before = int(getattr(hero, "hp", 0) or 0)
+            damage_applied = False
             if callable(take_damage):
                 try:
                     killed = bool(take_damage(damage))
+                    damage_applied = True
                 except TypeError:
                     killed = bool(take_damage(int(damage)))
+                    damage_applied = True
                 except Exception:
                     killed = False
             else:
@@ -1199,8 +1222,13 @@ class BossEncounterSystem(GameSystem):
                     current_hp = int(getattr(hero, "hp", 0) or 0)
                     setattr(hero, "hp", max(0, current_hp - max(1, int(damage))))
                     killed = int(getattr(hero, "hp", 0) or 0) <= 0
+                    damage_applied = True
                 except Exception:
                     killed = False
+            if damage_applied:
+                hit = landed_payload(boss, hero, damage, hp_before, attack_seq=0, time_ms=now_ms)
+                hit["ability_id"] = str(ability.ability_id)
+                self._emit(event_bus, GameEventType.ENEMY_ATTACK_LANDED, **hit)
             if status:
                 try:
                     setattr(hero, "scorched", True)
@@ -1220,6 +1248,8 @@ class BossEncounterSystem(GameSystem):
                     detail=impact_event or str(ability.ability_id),
                     now_ms=now_ms,
                 )
+                if not getattr(hero, "is_alive", False):
+                    hero._last_killer_type = str(getattr(boss, "enemy_type", "dragon"))
 
         state.telegraph_resolved = True
         state.telegraph_started_at_ms = 0
@@ -1258,6 +1288,7 @@ class BossEncounterSystem(GameSystem):
             target_hero_id=self._hero_id(getattr(boss, "target", None)) or "",
             target_position=target_position,
             origin_position=origin_position,
+            direction=direction,
             time_ms=now_ms,
         )
 
@@ -1275,6 +1306,8 @@ class BossEncounterSystem(GameSystem):
 
         for index, hero in enumerate(heroes):
             if hero is None or not self._is_alive(hero) or getattr(hero, "is_captured", False):
+                continue
+            if int(getattr(hero, "layer", 0)) != int(getattr(boss, "layer", 0)):
                 continue
             hero_position = self._entity_position(hero)
             if hero_position is None:
@@ -1313,6 +1346,8 @@ class BossEncounterSystem(GameSystem):
         direction: tuple[float, float],
         range_px: float,
         angle_degrees: float,
+        *,
+        layer: int = 0,
     ) -> list[tuple[float, str, int, object, tuple[float, float]]]:
         if range_px <= 0:
             return []
@@ -1321,6 +1356,8 @@ class BossEncounterSystem(GameSystem):
         hits: list[tuple[float, str, int, object, tuple[float, float]]] = []
         for index, hero in enumerate(getattr(ctx, "heroes", None) or []):
             if hero is None or not self._is_alive(hero) or getattr(hero, "is_captured", False):
+                continue
+            if int(getattr(hero, "layer", 0)) != int(layer):
                 continue
             hero_position = self._entity_position(hero)
             if hero_position is None:
@@ -1490,6 +1527,15 @@ class BossEncounterSystem(GameSystem):
         if event_bus is None:
             return
         event = dict(payload)
+        boss_state = self._boss_states.get(str(event.get("boss_id", "")))
+        elite_state = self._elite_states.get(str(event.get("elite_id", "")))
+        source = boss_state.boss if boss_state is not None else (elite_state.enemy if elite_state is not None else None)
+        if source is not None:
+            x, y = self._entity_xy(source)
+            event.setdefault("position", (x, y))
+            event.setdefault("x", x)
+            event.setdefault("y", y)
+            event.setdefault("layer", int(getattr(source, "layer", 0)))
         event["type"] = event_type.value
         emit = getattr(event_bus, "emit", None)
         if callable(emit):
