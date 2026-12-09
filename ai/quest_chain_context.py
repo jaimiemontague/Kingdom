@@ -291,8 +291,17 @@ def summarize_quest_chains(chains: Iterable[Any] | None) -> list[dict[str, Any]]
 def select_focus_quest_chain(hero: Any, chains: Iterable[Any] | None) -> dict[str, Any] | None:
     """Pick the quest chain the AI should focus on right now.
 
-    Active chains assigned to this hero win first, then any other active chain,
-    then an offered chain not currently on this hero's local decline cooldown.
+    WK165 (audit P1-5, assignment discipline): the old "then any other active
+    chain" fallthrough made ONE live chain hijack EVERY hero in the kingdom —
+    non-assigned heroes orbited the chain target and the wounded got
+    "continue". Focus is now:
+
+    1. an ACTIVE chain assigned to THIS hero (the only active-chain focus), or
+    2. an OFFERED chain not on this hero's local decline cooldown (the bounded
+       accept-decision; ``moment_quest_chain`` additionally gates it to the
+       nearest eligible candidate).
+
+    A hero assigned to no chain gets NO active-chain focus — ever.
     """
     summaries = summarize_quest_chains(chains)
     if not summaries:
@@ -308,10 +317,6 @@ def select_focus_quest_chain(hero: Any, chains: Iterable[Any] | None) -> dict[st
                 continue
             if _norm_str(chain.get("assigned_hero_id", "")) == hero_id:
                 return chain
-
-    for chain in summaries:
-        if _norm_str(chain.get("status", "")) == "active":
-            return chain
 
     for chain in summaries:
         if _norm_str(chain.get("status", "")) != "offered":

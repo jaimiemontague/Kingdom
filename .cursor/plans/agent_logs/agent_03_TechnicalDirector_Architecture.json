@@ -2458,6 +2458,167 @@
             "Same-step net own displacement is not hidden path arc length; any late unmarked coordinate change is conservatively unavailable rather than fabricated locomotion."
           ],
           "local_codex_no_sdk_receipt": true
+        },
+        "r3_motion_behavior": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r3_motion_behavior",
+          "status": "owner_focused_ready_pending_combined_freeze",
+          "what_i_changed": [
+            "game/sim/separation.py: exact len(sim.enemies)==0 legacy branch preserved byte-for-byte in the original function frame; enemy-present calls route to new _apply_enemy_present_phase2 implementing the accepted policy (declared body-proxy radius sums, hero-hero/unmeasured 16px, smoothstep R*250*dt*s, ordinary aggregate cap min(120*dt,0.3*sum(norm(qualified own phase delta))) since prior scheduled opportunity, consume on every scheduled opportunity incl. zero-force/veto/attack-skip, no banking/speed floor, missing checkpoint = zero/unknown, stable crc32 alternating halves on the shared _separation_tick parity, W2 coincidence escape + trapped recovery + 120*dt absolute bound + legal veto/slide preserved separately, pending authoritative enemy windup skips ordinary pair force).",
+            "New authoritative sim state sim._separation_phase2 (SeparationPhaseState: per-actor incarnation token/half/return checkpoint (pos,tick)/pending own-travel sum + deterministic observational counters, read via phase2_diagnostics(sim)); never reads DTO/render/presentation history.",
+            "D2 promotion: entity._motion_transfer_seq is now an authoritative R3 physics fact (interval invalidator inside _phase_token); mark_motion_transfer API/call-sites unchanged; game/sim/motion_presentation.py docstrings state the superseded R2 presentation-only exclusion explicitly.",
+            "D1 primitive: game/sim/contracts.py committed_combat_target(entity)/CommittedCombatTarget — fact (id+xy) only on actual combat commitment (locked windup incl. windup-locked building strikes / committed attack state with live unit target); building-goal target_x never a combat target. game/sim/render_dto.py adds additive UnitDTO projections committed_target_id/x/y (R2 additive pattern) for Agent 09 facing.",
+            "Focused NEW tests: tests/test_wk155_r3_separation_policy.py, tests/test_wk155_r3_separation_safety.py, tests/test_wk155_r3_separation_committed_target.py (35 tests)."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk155_r3_separation_policy.py tests/test_wk155_r3_separation_safety.py tests/test_wk155_r3_separation_committed_target.py tests/test_wk154_qa_combat_relocation.py tests/test_wk154_qa_recovery.py tests/test_wk154_cross_layer_combat.py tests/test_wk155_motion_projection.py tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
+              "exit_code": 0,
+              "result": "93 passed; WK67 keystone digest 41502108... unchanged (verified, not assumed)."
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk155_motion_retention.py tests/test_wk154_engine.py tests/test_wk155_entity_presentation_metadata.py tests/test_wk66_render_boundary.py tests/test_wk152_engine.py tests/test_wk69_simengine_extraction.py tests/test_wk65_snapshot_no_mutation.py -q -p no:cacheprovider",
+              "exit_code": 0,
+              "result": "79 passed, 1 historical skip; test_wk155_motion_observer.py 37 passed in its own process."
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe tools/determinism_guard.py",
+              "exit_code": 0,
+              "result": "PASS: no violations."
+            },
+            {
+              "command": "SIM_SEED=3/11 DETERMINISTIC_SIM=1 subprocess .venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_separation_r3/phase2_probe.py (1200 updates, dt=0.05)",
+              "exit_code": 0,
+              "result": "Actual opportunity rate 10.0117/actor-s (seed3) and 10.0020/actor-s (seed11); attribution with exact denominators saved."
+            }
+          ],
+          "evidence": [
+            ".cursor/plans/evidence/wk155_separation_r3/contract_statement.md",
+            ".cursor/plans/evidence/wk155_separation_r3/phase2_probe.py",
+            ".cursor/plans/evidence/wk155_separation_r3/phase2_probe_seed3.json",
+            ".cursor/plans/evidence/wk155_separation_r3/phase2_probe_seed11.json",
+            ".cursor/plans/evidence/wk155_separation_r3/focused_suite.log",
+            ".cursor/plans/evidence/wk155_separation_r3/adjacent_suite.log",
+            ".cursor/plans/evidence/wk155_separation_r3/observer_module_own_process.log"
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Agent 11 (stage b): classify NEW authoritative fields exactly as listed in contract_statement.md — sim._separation_phase2 (records: entity/token/half/return_pos/return_tick/pending_own_px; last_ms; fixed counter keys) and the PROMOTED entity._motion_transfer_seq physics fact; committed_combat_target is a pure derived read-model, no stored state.",
+            "Agent 12: adapt the after-observer for phase-2 opportunity/cap/component state — apply_entity_separation frame locals (grid/alive/initial_positions) are absent during enemy-present calls (helper frame); use phase2_diagnostics(sim); no new cohort authorized.",
+            "Agent 05 (gameplay consequence review, balance-adjacent): enemy-present crowds now displace strictly within own-travel budgets; zero-own actors no longer get ordinary pushes while enemies are present (safety exceptions unchanged) — flag if any encounter spacing/feel tuning depended on the legacy always-on push.",
+            "Agent 09: consume committed_target_id/x/y for facing priority; when None fall back to bounded landed-only facing evidence; never infer a strike from target_x building goals.",
+            "PRE-EXISTING (12/11 observer lane, reproduced on clean ae802278 worktree): test_wk155_motion_observer.py::test_profiler_suspension_preserves_actual_update_and_final_flush fails when test_wk155_motion_retention.py runs first in the same pytest process; green in isolation/own module before and after R3 edits.",
+            "Ready for the single combined after-source freeze; PM serializes qa_smoke --quick, combined after measurements, native captures and quiet-stress p10."
+          ],
+          "local_codex_no_sdk_receipt": true,
+          "owner_03_resume_20261209": {
+            "resume_doc": ".cursor/plans/wk155_r3_resume_20261209.md",
+            "director_decisions_implemented": {
+              "d1_committed_target": "game/sim/contracts.py committed_combat_target + additive UnitDTO committed_target_id/x/y; building-goal target_x never a combat target; windup-locked building strike allowed via source (a) only.",
+              "d2_transfer_marker_promoted": "entity._motion_transfer_seq is an authoritative R3 physics fact read by separation phase 2 (_phase_token interval invalidator); notification API/sites unchanged; R2 presentation-only exclusion explicitly superseded in motion_presentation docstrings and contract_statement.md.",
+              "d3_phase_registry": "SeparationPhaseState reads no DTO/render/presentation history; full stage-b field list in contract_statement.md for Agent 11."
+            },
+            "policy_compliance": {
+              "radii": "exact policy_recommendation.json literals; hero-hero/unmeasured 16px; crowd proxies not colliders",
+              "cap": "min(120*dt, 0.3*sum(norm(qualified own phase delta))) since prior scheduled opportunity; consume on zero-force/veto/attack-skip; no banking; missing checkpoint zero/unknown",
+              "cadence": "stable per-incarnation alternating halves at 20Hz; measured actual rate 10.0117 (seed3) / 10.0020 (seed11) opportunities per actor-second",
+              "collector": "late movement counted at next phase by checkpoint span (test-pinned)",
+              "safety": "W2 coincidence escape + trapped recovery at accepted bounds, reported separately; coincident neighbour cannot uncap ordinary force; absolute 120*dt bound and legal veto/slide preserved; committed swept segments verified in tests",
+              "attack_skip": "pending authoritative enemy windup skips ordinary pair force; no hero swing/cosmetic/cooldown inference; Guard damage policy unchanged",
+              "legacy": "exact len(sim.enemies)==0 branch; WK67 digest 41502108... verified unchanged",
+              "hard_rates": "locked 431/350414 (seed3) / 359/350935 (seed11) are Agent 11's fixed diagnostics; not re-measured, not tuned against"
+            },
+            "baseline": "git HEAD at dispatch ae802278; concurrent wk163 commit 9a8bd486 touches only tests/test_wk155_underground_noise.py (disjoint); DO NOT COMMIT respected",
+            "files_touched": [
+              "game/sim/separation.py",
+              "game/sim/contracts.py",
+              "game/sim/render_dto.py",
+              "game/sim/motion_presentation.py",
+              "tests/test_wk155_r3_separation_policy.py",
+              "tests/test_wk155_r3_separation_safety.py",
+              "tests/test_wk155_r3_separation_committed_target.py"
+            ],
+            "sim_engine_edits": "none required — existing _apply_entity_separation seam and motion-presentation wrappers unchanged"
+          }
+        }
+      }
+    },
+    "wk165_quest_saga_a": {
+      "rounds": {
+        "r1_03_defeat_fact_plumbing": {
+          "sprint_id": "wk165_quest_saga_a",
+          "round_id": "r1_03_defeat_fact_plumbing",
+          "status": "done",
+          "what_i_changed": [
+            "game/events.py (P2-17): BOSS_DEFEATED killer contract fixed at the bus level - EventBus.emit normalizes the payload so the canonical names the quest handlers read (hero_id / hero) and the boss-encounter emitter's legacy defeated_by_hero_id / defeated_by_hero_name are BOTH present-and-equal whenever either carries a non-empty value; empty/None never overwrites a real value; single emit, no double-emission; no-op for every other event type.",
+            "game/events.py (P2-21, bounded): subscriber faults are never silent anymore - every swallowed subscriber exception latches into EventBus.subscriber_faults (bounded, cap 32: event_type/subscriber/error/critical). Subscribers registered with subscribe(..., critical=True) OR bound to an owner declared via new EventBus.mark_critical_owner(owner) RE-RAISE under DETERMINISTIC_SIM=1 / pytest (KINGDOM_EVENT_STRICT=1 forces strict, =0 forces production swallow); queue cleared before re-raise so one poisoned event cannot re-raise forever. Production swallow semantics for render/audio unchanged.",
+            "game/sim_engine.py: (a) marks quest_system + quest_chain_system as critical owners on the bus at construction (inert while they have no subscriptions - digest-safe); (b) P1-6: new _live_chain_assigned_hero_ids() seam + _nearest_healthy_chain_hero now excludes heroes already assigned to a live (offered/active) chain, so two launches can no longer double-book the nearest hero; exhausted pool falls back to the existing offer path; (c) P0-1/P0-3: the defeat-fact ordering contract vs the dead-entity cull is now documented at the emit_new_deaths seam (6-step tick-order contract; subscribers must use self-contained payloads, container lookups unsupported).",
+            "game/sim/combat_feedback.py (P0-1 second half): module docstring now carries the emission contract (exactly one ENEMY_DIED per enemy death regardless of killer, stamped pre-cull, self-contained payload, post-cull delivery at the engine frame-end flush); payload gains optional killer_kind (non-empty only when a damage source stamped _last_killer_kind on the enemy; '' otherwise - chain detection must not depend on it).",
+            "tests/test_wk165_defeat_facts_plumbing.py (NEW, 13 tests): enemy_died one-shot coverage + self-contained payload + killer_kind passthrough; BOSS_DEFEATED canonical-name contract incl. symmetric alias + never-invents-a-killer + only-BOSS_DEFEATED scoping; THE P0-3 characterization - real SimEngine.update tick kills Rusk Blackbanner with NO hero (no ENEMY_KILLED), cull rebinds sim.enemies, ctx rebuilt post-cull holds no corpse, and a minimal stub subscriber (stand-in for 05's fact stamping) still detects the death via events alone, post-cull, at flush; P2-21 loudness matrix (critical raises under tests, mark_critical_owner escalation, non-critical latched + later subscribers still run, KINGDOM_EVENT_STRICT=0 latches without raising); P1-6 double-booking end-to-end through create_quest_chain + helper contract."
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py tests/test_wk141_blackbanner_chain.py tests/test_wk142_rescue_ai_policy.py tests/test_wk143_dragon_audio.py tests/test_wk139_boss_encounters.py -q (BASELINE pre-edit)",
+              "exit_code": 0,
+              "result": "20 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk165_defeat_facts_plumbing.py -q",
+              "exit_code": 0,
+              "result": "13 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py tests/test_wk141_blackbanner_chain.py tests/test_wk142_rescue_ai_policy.py tests/test_wk143_dragon_audio.py tests/test_wk139_boss_encounters.py -q (post-change)",
+              "exit_code": 0,
+              "result": "20 passed - WK67 digest 41502108... byte-identical"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk153_combat_feedback.py tests/test_wk52_event_plumbing.py tests/test_wk126_quest_system.py tests/test_wk126_quest_completion.py tests/test_wk122_guardhouse_two_arrows.py tests/test_wk137_initial_wave.py tests/test_combat.py tests/test_wk146_quest_chain_launcher.py -q",
+              "exit_code": 0,
+              "result": "112 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk126_quest_soak.py -q",
+              "exit_code": 0,
+              "result": "7 passed in 305.37s (anti-rebaseline guard green)"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk153_audio.py tests/test_wk129_audio_frame_path.py tests/test_wk164_playtest_lab.py tests/test_wk152_gameplay.py tests/test_wk52_event_plumbing.py -q",
+              "exit_code": 0,
+              "result": "58 passed (event-consumer suites)"
+            }
+          ],
+          "evidence": [
+            ".cursor/plans/evidence/wk165_03/baseline_focused.log (pre-edit: 20 passed, exit 0 - no pre-existing failures in the focused set)",
+            ".cursor/plans/evidence/wk165_03/post_change_focused.log (20 passed, exit 0 - WK67 digest 41502108... byte-identical)",
+            ".cursor/plans/evidence/wk165_03/post_change_adjacent.log (112 passed, exit 0)",
+            ".cursor/plans/evidence/wk165_03/post_change_consumers.log (58 passed, exit 0)",
+            ".cursor/plans/evidence/wk165_03/post_change_wk126_soak.log (7 passed in 305.37s, exit 0)"
+          ],
+          "audit_items_closed": [
+            "P0-3 (characterization + ordering contract; 05 lands the consumer side)",
+            "P0-1 second half (enemy_died coverage/payload contract incl. guard/tower kills)",
+            "P2-17 (BOSS_DEFEATED killer contract)",
+            "P2-21 (bounded quest-critical loudness)",
+            "P1-6 (_nearest_healthy_chain_hero exclusion)"
+          ],
+          "emission_contract_for_record": {
+            "enemy_died": "Exactly one per enemy death, ANY killer, stamped pre-cull (one-shot _presentation_death_notified). Payload: type/time_ms/x/y/facing/layer/size/enemy_id/enemy_type/name/killer_kind ('' unless a damage source stamped _last_killer_kind). Delivered post-cull at engine frame-end flush - subscribers read the payload, never containers.",
+            "enemy_killed": "Hero kills only (unchanged), payload already carries hero/hero_id/enemy_id/enemy_type/enemy_name/x/y.",
+            "boss_defeated": "Killer canonical keys hero_id/hero; legacy defeated_by_hero_id/defeated_by_hero_name kept as equal aliases; normalization in EventBus.emit; unattributed defeats carry neither.",
+            "ordering": "combat ENEMY_KILLED -> emit_new_deaths ENEMY_DIED (pre-cull) -> cull rebinds self.enemies -> quest systems update -> tower kills in _update_buildings caught by second emit_new_deaths same tick -> bus flush once per frame AFTER update() (post-cull delivery, emission order).",
+            "loudness": "subscribe(..., critical=True) or bus.mark_critical_owner(system); faults always latch to bus.subscriber_faults (cap 32); critical re-raises when DETERMINISTIC_SIM=1 or under pytest; KINGDOM_EVENT_STRICT=1/0 overrides.",
+            "assignment": "sim._live_chain_assigned_hero_ids() = assigned_hero_id of chains with status in {offered, active}; _nearest_healthy_chain_hero excludes them; empty set when no chains (digest-inert)."
+          },
+          "api_notes_for_agent_05": "Subscribe exactly like the Blackbanner hooks (bus.subscribe in _ensure_*; sim_engine already marks QuestChainSystem/QuestSystem as critical owners, so your handlers fail loud under tests with no changes on your side - optionally pass critical=True for handlers living outside those systems). Stamp *_defeated facts from ENEMY_DIED (covers guard/tower kills; match on enemy_id first, name fallback) + ENEMY_KILLED/BOSS_DEFEATED for killer attribution (hero_id/hero now guaranteed on BOSS_DEFEATED). Do NOT read ctx.enemies for death detection - delivery is post-cull by contract.",
+          "blockers": [],
+          "follow_ups": [
+            "killer_kind is wired but nothing stamps _last_killer_kind on enemies yet - stamping at the damage call sites (combat.py hero path, guard.py, guardhouse arrows) is 05's game/systems|entities territory; payload contract is ready for it.",
+            "Headless harnesses that drive SimEngine.update directly must call event_bus.flush() themselves (engine.py flushes once per frame in real play) - relevant to Agent 11's r2 chain soak.",
+            "quest_chain.py's liveness polls (_blackbanner_enemy_defeated/_ashwing_enemy_defeated corpse lookups) remain alias-dependent until 05's event-driven detection lands - the wk165 characterization test pins the event path 05 should move onto.",
+            "EventBus.subscriber_faults is latched but nothing drains it in production - QA could assert it empty in qa_smoke/playtest telemetry (Agent 11/12)."
+          ],
+          "local_codex_no_sdk_receipt": "local fallback / no SDK receipt"
         }
       }
     }

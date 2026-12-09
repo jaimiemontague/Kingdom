@@ -3888,6 +3888,89 @@
             "Contract source_hashes still pin the R2-review source listing; they are provenance of that review and were deliberately not regenerated. The combined after-source-freeze should decide whether a fresh pin set accompanies stage (b).",
             "Orchestrator receipt: local fallback / no SDK receipt; log round written and json.tool-validated instead."
           ]
+        },
+        "r3_observer_contract_stage_b": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r3_observer_contract_stage_b",
+          "status": "done_local_fallback_no_sdk_receipt",
+          "what_i_changed": [
+            "Applied 03's contract_statement.md to tools/motion_quality_state_contract.json after the 03/05/09 freeze: PROMOTED entity._motion_transfer_seq from the stage-(a) exclusions (Hero/Peasant entries removed) to a serialized authoritative R3 physics fact in actor_external_fields (Director decision 2; phase 2 reads it in _phase_token); SimEngine._motion_presentation stays excluded per R2 semantics with the exclusion reason updated to record that stage (b) is applied and why the registry object itself remains presentation-only.",
+            "NEW authoritative state classified: SimEngine._separation_phase2 serialized; new class entries game.sim.separation.SeparationPhaseState (records, last_ms) and _PhaseRecord (entity/token/half/return_pos/return_tick/pending_own_px); SeparationPhaseState.counters classified as a documented diagnostics exclusion (fixed key set, physics never reads back, read surface phase2_diagnostics). _separation_tick semantics-only reclassification note (parity also selects the phase-2 half). committed_combat_target/CommittedCombatTarget documented as a pure derived read-model needing NO serialization entry, with the UnitDTO committed_target_* projections named as derived render outputs so future scans never flag them. entity._nonhero_plan_attribution (Enemy/Guard/TaxCollector) classified as a documented diagnostic exclusion per the 05 statement. All recorded in reviewed_discovery_fields.r3_stage_b_wk155_promotion; source_hashes re-pinned to the frozen tree (and motion_presentation.py added).",
+            "tools/motion_quality_state.py (NARROW, flag for Agent 12 review): one normalization branch in object_record for SeparationPhaseState.records - id(entity) dict keys are private address lookups, published as stable registered identities ({'address_relation': key}) in exact insertion order, with a coverage fault (never a silent drop) if an address no longer matches its retained entity.",
+            "tools/probe_motion_quality.py (NARROW, flag for Agent 12 review): (1) collector M1 goal reader normalized - _path_goal is now the tile-keyed stable goal, converted to the tile's world center before the independent route oracle; (2) separation retention adapted per Director decision 3 - phase-2 windows are detected via phase2_diagnostics(sim) counter deltas captured at the existing entry/return taps, labeled disposition 'phase2_pass' with per-window counter deltas/totals and scheduled half; legacy-frame-only facts (grid/alive lists, ordinary_loop_entered, grid_member, ordinary_application) become None for phase-2 windows, never false claims; push receipts/entry-return positions/recovery/transfer cursors stay real for both window kinds; legacy no-enemy rows unchanged apart from the added phase2_* keys. No new cohort.",
+            "FIXED DEFECT (Task B, 03's reproduced order-dependency): tests/test_wk155_motion_retention.py planned real routes on test-local FlatGrid worlds, leaving game.systems.pathfinding module-global caches (_PATH_CACHE_WORLD validity token et al.) referencing test objects; a later in-process M2 attach serialized global.game.systems.pathfinding._PATH_CACHE_WORLD and correctly faulted 'unregistered type tools.probe_motion_quality.FlatGrid'. Fix: autouse fixture in the retention module restoring the pristine import-time cache state after every test (_PATH_CACHE cleared, _PATH_CACHE_WORLD None, _BLOCKED_CACHE/_BLOCKED_CACHE_KEY reset; monotonic _BUILDINGS_REVISION left alone). Proper isolation; no reorder, no skip, no game edit."
+          ],
+          "files_touched": [
+            "tools/motion_quality_state_contract.json",
+            "tools/motion_quality_state.py",
+            "tools/probe_motion_quality.py",
+            "tests/test_wk155_motion_retention.py",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json"
+          ],
+          "commands_run": [
+            "scratch repro: retention module via pytest.main then real M2 attach -> fault global.game.systems.pathfinding._PATH_CACHE_WORLD 'unregistered type tools.probe_motion_quality.FlatGrid' (root cause evidence)",
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk155_motion_retention.py -q  # exit 0 (9 passed, alone)",
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk155_motion_observer.py -q  # exit 0 (37 passed, alone)",
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk155_motion_retention.py tests/test_wk155_motion_observer.py -q  # exit 0 (46 passed, the previously failing order)",
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk155_motion_observer.py tests/test_wk155_motion_projection.py -q  # exit 0 (62 passed)",
+            ".\\.venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q  # exit 0 (10 passed; digest 41502108... untouched)",
+            "full M2 attach, fresh subprocess, PYTHONHASHSEED=0 SIM_SEED=3 DETERMINISTIC_SIM=1 before config import: run_mixed seed3, 1200 updates WITH enemies from update 201 -> RUN_COMPLETED steps=1200, FAULTS=[], 1200 snapshots; phase-2 state demonstrably serialized (1 SeparationPhaseState + 37 _PhaseRecord registrations)  # exit 0"
+          ],
+          "evidence": [
+            "Before the classification, the same full attach faulted at completed update 201 on _separation_phase2 territory only via stage-(a) gaps; after stage (b): zero coverage faults across initial+1200 enemy-present updates.",
+            "Order-dependency fix proven in the exact failing order (retention then observer, one process) plus each module alone, all exit 0.",
+            "Contract diff is classification-tables/exclusions/discovery-notes/source-pins only; contract JSON validates (python -m json.tool exit 0).",
+            "R2 acceptance artifacts and all historical evidence untouched; thresholds untouched.",
+            "POST-ROUND LIVE-TREE NOTE (13:18 drift): after a concurrent session modified game/content/quest_chains.py and game/systems/economy.py (outside the dispatched frozen set), the observer profiler test fails again on the LIVE tree with NEW unclassified fields: QuestChainSystem._pending_escrow_refunds, QuestChainDef.launch_escrow_gold, QuestPhaseDef.skip_when_fact. tests green on the dispatched frozen tree (pre-drift runs + pinned archives prove it); wk67 remains green post-drift (10 passed). These look like authoritative economy/quest state and were deliberately NOT classified without their owner's contract statement - the trace is flagging unreviewed state exactly as designed."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "BLOCKER FOR PM FULLQUICK: the 13:18 concurrent quest-escrow edits re-fail tests/test_wk155_motion_observer.py::test_profiler_suspension on the live tree. Needs the escrow owner's state statement, then a trivial classification round (same stage-b discipline) for _pending_escrow_refunds / launch_escrow_gold / skip_when_fact.",
+            "Agent 12 review requested for the two narrow tooling edits (motion_quality_state.py records normalization; probe_motion_quality.py goal normalization + phase2 window retention).",
+            "Neutrality-mode manifests pin the adapter/contract by sha256: the next neutrality release needs fresh pins + a stage-(b) coverage-approval addendum (r1d receipt predates these edits); baseline mode is unaffected.",
+            "Same-pattern risk: any other test module that plans routes on local worlds can poison the pathfinding module caches for later in-process M2 attaches; consider a suite-level conftest isolation (12's call).",
+            "Orchestrator receipt: local fallback / no SDK receipt; log round validated with json.tool instead."
+          ]
+        },
+        "r3_after_measurements": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r3_after_measurements",
+          "status": "done_measurements_verdict_FAIL_local_fallback_no_sdk_receipt",
+          "what_i_changed": [
+            "No production/tool/test edits in this round. Built the after-arm measurement chain as evidence-only data under .cursor/plans/evidence/wk155_qa/r3_after/: frozen-source archive (375 members = accepted before lineage + motion_presentation.py + unit_motion_resolver.py), baseline manifest (same machinery as the accepted before packet: install_arm pins, asset hashes carried verbatim, harness pinned), per-workload subprocess receipts, derived metrics, fixed-30 freeze + partial cohort, M3 readback with HEAD control, and after_acceptance.md (verdict packet).",
+            "Ran against the IMMUTABLE threshold lock (read-only): M1 nine route cases, M2 seeds 3/11 observed 1200x50ms, M3 ranger rest scenario, and the accepted W2 fixed-30 cohort once via its own run_finite_balance machinery re-pinned to the frozen tree."
+          ],
+          "files_touched": [
+            ".cursor/plans/evidence/wk155_qa/r3_after/** (new evidence only)",
+            ".cursor/plans/agent_logs/agent_11_QA_TestEngineering_Lead.json"
+          ],
+          "commands_run": [
+            "11x tools/probe_motion_quality.py --root ... --manifest r3_after/after_manifest.json --arm wk155_r3_combined_after --mode baseline --case {M1 x9, M2 seed3, M2 seed11} --out r3_after/<case>  # all exit 0 (per-case .exit.json receipts)",
+            "tools/observe_sync.py --scenario ranger_guild_rest_stability --seconds 30 --seed 3 --heroes 0 --no-enemies --speed-multiplier 1 --qa --trace-out r3_after/M3/trace.json  # exit 1 (FAIL, see M3)",
+            "identical M3 command on a clean extracted HEAD 9a8bd486 tree (git archive, isolated dir)  # exit 1, byte-identical counters (attribution control)",
+            "run_finite_balance.py --freeze r3_after/fixed30/preparation_manifest.json  # exit 0",
+            "run_finite_balance.py --manifest r3_after/fixed30/runtime_manifest.json --run --arm frozen_current --release-id wk155-r3-after-fixed30  # exit 1: 16 cells exit 0, cell 17 failed closed on EXTERNAL live-source drift",
+            "scratch derivations (same math as the accepted before helpers): after_derived_metrics.json, cohort_comparison.json  # exit 0"
+          ],
+          "evidence": [
+            "VERDICT: FAIL vs the lock (full packet .cursor/plans/evidence/wk155_qa/r3_after/after_acceptance.md).",
+            "M1: ALL NINE PASS inside locked budgets with zero illegal segments; guard-home defect genuinely fixed (3550/5200/5350 ms vs budgets 9000/12314/13251; before: never arrived).",
+            "M2 scalars: 6 of 12 locked rows FAIL - seed3 warrior rev 0.5106>0.4622, ranger jerk 1589.07>1500 + rev 0.4789>0.3766, rogue rev 0.4516>0.4029, wizard jerk 2789.25>2759.67; seed11 warrior rev 0.4878>0.4212, ranger jerk 1728.85>1500 + rev 0.4354>0.1748. Exposure denominators within 0.3% of before (honest deltas, not reduced exposure).",
+            "M2 endpoint crowding: policy hard non-regression FAILS both seeds (431/350414=0.001230 -> 668/348611=0.001916; 359-basis legacy 455/350935=0.001297 -> 565/349599=0.001616 policy); legacy16 diagnostic rose and is disclosed.",
+            "Phase-2 safety/exposure PASS: zero absolute-cap violations (max push 6.0 px = cap), zero unverified endpoint commits, 9.9958/9.9926 opportunities per exterior-actor-second vs declared 10/s.",
+            "M3 FAIL: rapid rest oscillation (rest_state_toggles 227, max/1s 60 vs before 35/4); HEAD-control reproduces byte-identically -> PRE-EXISTING in committed base, not the R3 owner delta.",
+            "Fixed-30: INCOMPLETE 16/30 - concurrent session modified game/content/quest_chains.py + game/systems/economy.py at 13:18 (files OUTSIDE the frozen owner set); integrity gate failed closed, no retry/pin-loosening/source-mixing; both archives hold HEAD bytes so completed cells measured the dispatched freeze. Partial comparison on 16 identical cells: hero deaths 60->89 (+29), 12 worse/2 better/2 equal, castle losses 0->2.",
+            "SKIPPED for PM (GPU/serialized lanes): R1 native captures, R0 native stills, quiet stress p10>=40, qa_smoke fullquick, remaining 14 cohort cells."
+          ],
+          "blockers": [
+            "W3 acceptance blocked by: (1) six locked scalar regressions, (2) endpoint-overlap hard bound failed both seeds, (3) fixed-30 partial cohort casualty regression (+29 deaths, 2 castle losses on 16 cells), (4) M3 assertion failure pre-existing at committed HEAD (needs routing to the hero rest/patrol lane, not a threshold change), (5) live tree no longer matches the dispatched freeze (external edits to quest_chains.py/economy.py) - PM must serialize before any further combined measurement."
+          ],
+          "follow_ups": [
+            "PM: decide Director-level whether the zero-own-motion no-push trade (the plausible mechanism behind the overlap/reversal rises) is acceptable; the lock as written says no.",
+            "PM quiet window: rerun the 14 remaining fixed-30 cells (fresh --run release) and then the serialized fullquick/native/stress set.",
+            "Route the M3 pre-existing oscillation regression with the HEAD control evidence (M3_control_head_9a8bd486/).",
+            "Orchestrator receipt: local fallback / no SDK receipt."
+          ]
         }
       }
     },

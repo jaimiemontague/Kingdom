@@ -25,6 +25,7 @@
       "_poi_spawn_requests",
       "_poi_spawn_session",
       "_poi_spawn_world",
+      "_separation_phase2",
       "_separation_tick",
       "_sim_now_ms",
       "_tree_growth_by_tile",
@@ -813,10 +814,14 @@
       "progress",
       "quest_id",
       "quest_type",
+      "refund_gold",
       "reward",
+      "stalled_at_ms",
       "target"
     ],
     "game.systems.quest.QuestSystem": [
+      "_pending_refunds",
+      "_pending_returns",
       "quests",
       "total_completed",
       "total_failed"
@@ -833,6 +838,7 @@
       "facts",
       "failed_at_ms",
       "history",
+      "history_by_phase",
       "name",
       "offered_at_ms",
       "offered_to_hero_id",
@@ -848,6 +854,7 @@
       "_captured_heroes",
       "_event_bus",
       "_next_chain_id",
+      "_pending_escrow_refunds",
       "_rescue_chain_by_hero_id",
       "_revenge_chain_by_pair",
       "chains",
@@ -898,6 +905,8 @@
     "game.systems.poi_interaction.POIInteractionSystem": [
       "_hero_poi_cooldowns",
       "_loot_system",
+      "_organic_chain_offers_done",
+      "_organic_offer_next_attempt_ms",
       "_rng",
       "_sim_engine",
       "_underground_areas"
@@ -947,6 +956,18 @@
       "_underground_areas",
       "_world"
     ],
+    "game.sim.separation.SeparationPhaseState": [
+      "last_ms",
+      "records"
+    ],
+    "game.sim.separation._PhaseRecord": [
+      "entity",
+      "half",
+      "pending_own_px",
+      "return_pos",
+      "return_tick",
+      "token"
+    ],
     "game.content.items.ItemDef": [
       "attack",
       "buy_price",
@@ -968,6 +989,7 @@
     "game.content.quest_chains.QuestPhaseDef": [
       "objective_type",
       "phase_id",
+      "skip_when_fact",
       "target_ref",
       "title"
     ],
@@ -975,6 +997,7 @@
       "chain_type",
       "difficulty_tier",
       "display_name",
+      "launch_escrow_gold",
       "phases",
       "reward_profile",
       "tags"
@@ -1128,6 +1151,7 @@
       "max_tax_collectors"
     ],
     "game.systems.lairs.LairSystem": [
+      "_opening_spawned_alive",
       "_opening_start_ms",
       "difficulty",
       "lairs",
@@ -1217,6 +1241,8 @@
     "_ambient_defense_resume",
     "_ambient_defense_target",
     "_bounty_commit_until_ms",
+    "_chain_leg_hit_ms",
+    "_chain_leg_hp_watch",
     "_dp_explore_bearing_ready",
     "_dp_explore_extensions",
     "_dp_explore_leg_vec",
@@ -1226,7 +1252,9 @@
     "_last_bounty_pick_ms",
     "_last_killer_type",
     "_last_unstuck_attempt_ms",
+    "_llm_request_stamp",
     "_meal_service_route",
+    "_motion_transfer_seq",
     "_next_exterior_replan_ms",
     "_next_replan_ms",
     "_path_commit_until_ms",
@@ -1240,6 +1268,7 @@
     "_quest_offer_commit_until_ms",
     "_relocation_seq",
     "_shop_cooldown_until_ms",
+    "_stale_llm_replies_dropped",
     "_target_commit_until_ms",
     "_unstuck_attempts_for_target",
     "_unstuck_target_key",
@@ -1265,24 +1294,24 @@
     "y"
   ],
   "source_hashes": {
-    "game/sim_engine.py": "c42f4dd6362d2c8071438d90b49ecb9260b528da6b76db75a1b72563c6ce14d1",
+    "game/sim_engine.py": "596537b6cbd9f5ee121aae02d7f87d6a1b3eb607662f17546a7268bb84e2f48d",
     "game/world.py": "542b661e8f6915126612d38faeeef0a29e443f0e5297786f2008517de878852d",
-    "game/entities/hero.py": "07cbcf7857d2993b017f1e3f685843de807de29337886fa985d55fa17e806d06",
-    "game/entities/hero_rest.py": "41e0d7cf51c5d1742062c1fa84bc55bbfd2a058434941106ab3fbfaf40ad59dd",
+    "game/entities/hero.py": "0d17ed61b191c74d2d1ac447b032b3745ed3534dae5675f17454577a4619e445",
+    "game/entities/hero_rest.py": "746f5d930104f9f65b774fd6aefbac224fefa7c10c5895a50325f8047da9253f",
     "game/entities/hero_economy.py": "82bcfa172af44f60f9e818eac1eea393428ad4575b6f150664f820ee195c3bd9",
     "game/entities/hero_memory.py": "0e42b94f2a1aaa817eb6ab2c6c0751a8a4b2fb7b29cd8273ff0eedc8a0052673",
-    "game/entities/enemy.py": "897dd2e507e5600ad455b611a54f60e282513675496aade909e847086075fff6",
-    "game/entities/guard.py": "5455d9b33bf9a5055cc92c7aa7f21fea337a5f9e2b84beeb0544a647c529e2b1",
-    "game/entities/peasant.py": "adfb4d8fbd009252d2ee7e39f527b7500b374b25087fcd2fe16f9c10a7948b96",
+    "game/entities/enemy.py": "348cc01b360612dc5ba40de870d99c05066cfd311bab4adbb37e1ec340ccd20f",
+    "game/entities/guard.py": "8e6f3983dc9894ebdaf8e35487fcf18357b4c2d171323b2d676a8f277f2e4f3b",
+    "game/entities/peasant.py": "541a5760dcdc2631f9bfd620b1570fd6d32d48b53f1fa9c2d8a41dfc3e053ab9",
     "game/entities/builder_peasant.py": "dcc2ed462e111510928c0d9bc82359c06a5ea2c231297e04557b80294b03a1fe",
-    "game/entities/tax_collector.py": "00a49f38a97e4f93e1e43c303272fbd2a92ff8c35895cbcc18dfb9edfbb1bf68",
+    "game/entities/tax_collector.py": "5c827bd43901d7c6e6449f2de63bd3806caf58e5d768da2bd36845ecbf9a6fcf",
     "game/entities/neutral_buildings.py": "cf4da7d99552002cee8fdb4e087ff2bc3c884a631dc40900bdf3367c1b48ac48",
     "game/entities/nature.py": "5eecc87a6cd2c3a2f4f6546fa4537d268637d73d0ec3d993ae0346147657e1ed",
     "game/entities/rubble.py": "2da0650f6eb0c0676703b645fae28d993c9a788c3c7ff0945c4ead3a9fc36322",
     "game/entities/quest_giver.py": "2ea8e6fac347969763e7986117ee0f4b15adde1ec69a3a3618a79b9001d7b99a",
-    "game/sim/contracts.py": "e2f420d79921fa56f14862df97e6c6948f5cef71993e1126bcaa7d64126fdc1f",
+    "game/sim/contracts.py": "53e511e0fea0b844ecf12a290cae63d180b03637ded90c274c5f822e13a44c16",
     "game/sim/hero_profile.py": "dbcc0dc7c25c93fe42eb9e33744c384a606e556d3a400cae699c40e89831d0ec",
-    "game/systems/economy.py": "db1351f6e4f94853b4c9fd01a78cf7516ab4be3980667064080c4edfaf6db827",
+    "game/systems/economy.py": "3f5796d5329d6d29ba3ce2256b6f4be55667a730bffc2470377a066f51c353d8",
     "game/systems/combat.py": "d69c24ed170b88b0331f77eff1bb0132ba60baf89f7acb3d89d15bb964dcb376",
     "game/systems/spawner.py": "2b354dfd80d6a0c9362a61b531cbe9536eb68e1c6082485d48f5a50c18736cd3",
     "game/systems/bounty.py": "fb62ce401c148848482daffa2d4b41507594921b578e25b400bdcfb7a3aeff83",
@@ -1290,18 +1319,18 @@
     "game/systems/nature.py": "8795c683bee6c268870ae37e413ea2d0fd87662a748f9364cc8e018fa2dfd8d4",
     "game/systems/buffs.py": "8de46125c46f273f546655b1e67b1589cdb28c841e92c9ce30ce0fc6296a64c7",
     "game/systems/cleric_heal.py": "e1c70c68ac8a0efa3d2836a3c992f28ca240efab446ab1897b271aa37b1e1102",
-    "game/systems/quest.py": "dbd5b3106523443351ef27a17597f8ff7a4c79044a93a60cd476cba5b2f4222f",
-    "game/systems/quest_chain.py": "ee2fe87ae25cf64165dc9c1212102b83fd5a0143734df2f3d7e3529d81a7b3b5",
+    "game/systems/quest.py": "72d10b8b3d743912a1062236067b3b71e1c473a4d906cf82c79eead9ee7d0a26",
+    "game/systems/quest_chain.py": "081aab686737d0125448393dbb3f584d5e3164fe69efecf295f93d0db32b5b29",
     "game/systems/boss_encounter.py": "36a36c2fee43caf7ef9ac61003bbeea72246f7f93a95086cc4bb592b2df0ed78",
-    "game/systems/poi_interaction.py": "784f0e44750e525279db5640ad4814a4557fe9aad83292626c4b961b3710b030",
+    "game/systems/poi_interaction.py": "a084f3666796206055652509b9938e7454a5c8b9fae0dbfe6da0d1f989cd0323",
     "game/systems/loot.py": "441ae80a056d285ed95b5ea9d1327622cb2463627338e103e6bfdb49a7feef78",
     "game/systems/wave_events.py": "6612c952e37480233161c8ddfececb1a2b37167eb85303d671bca5d33cb59dda",
     "game/systems/difficulty.py": "dcd20305684478512f07957a74dde75d682cda062313388e4e1457db27f84d02",
-    "game/systems/navigation.py": "13d6a0a39c19a951ec6a63caf19ca5f958b0735e4015f8a4652b67e96c4c0db6",
-    "game/systems/pathfinding.py": "ff7fd267b31c958aa26545d3488f46b10106176b9125fa854af1d4eb74f826a9",
+    "game/systems/navigation.py": "7fcf2eb7100f4e2d290161d268913a35538bb1b933cce0bea37c9393b8ae5fba",
+    "game/systems/pathfinding.py": "82a1d63e6fd241cfb987e5c75939f16e06e5a9a7ca9dbfa64b5b5a680bee81f0",
     "game/building_factory.py": "1794e8cd7ab9fa967c39a02f66237fcfe41bc836825812dfd774c4c0083ec0b5",
     "game/content/items.py": "6710f80f501e13cf779826d2aeaf67ff30ee8c8c2675bab66f0fd99d30b48632",
-    "game/content/quest_chains.py": "5c5d71c4497dc6ba4a0bf4e76434725d50d1e2f09b1254e19a8457dac5db27e6",
+    "game/content/quest_chains.py": "462460368c5a2e7464bc7aa0d6bcaf171b467952d5ded9e723e82a720db993ef",
     "game/content/bosses.py": "6be2f13ab76a01cb3c695ef6d32bf64e52485aee5e938a3edc21c161736a42e8",
     "ai/basic_ai.py": "b42ad50222f2b0e6777cffafe036a4479681dcdfcedc2dbaca78a4daaa32cc39",
     "game/entities/buildings/base.py": "cd6f61dc7665d06e1445965daa8c133adbca49c2b3e5a480a7393f8e290811a0",
@@ -1317,29 +1346,29 @@
     "ai/arrival_handlers.py": "a6a9c7e5d440dae4b33ffb12ed879f5d6e9d3afacacfeb5585da30d26750db90",
     "ai/context_builder.py": "59fd1c17e77437807ec7e5bde6eb15d9ea8baa4049c3d4073da887de123832c5",
     "ai/contracts.py": "31e2caf3227f770bd55a5ff2b9bebedee480fad84522ba0ed9f8bb7688f74edd",
-    "ai/decision_moments.py": "46b7bad4c12e07e2b8f4a2f6a0b149ddd426941612268238d4364755c44eaca4",
+    "ai/decision_moments.py": "b6660532abc0e3752154f15d28af550551f35dce18eccb3e2652ed6cf34058c9",
     "ai/decision_output_validator.py": "18370e91dcb3ed876db41516bd8a61ae65942fe0f96777295e1f203c8877a5c7",
     "ai/direct_prompt_validator.py": "795efb28da4aa4ca551efb63b4c748b4453fc144e9788e906949731c487f219f",
     "ai/llm_brain.py": "3e14a4cb799db2aab255f600a4d4ac937ded2653050269f90fff0e85ce61dfb2",
     "ai/profile_context_adapter.py": "12d05ee49dbb3f11cac925f4063d436a5a52723b20a455c26cf85f880fdcf4b2",
     "ai/prompt_packs.py": "0062e46cf021f242485d100437e7abff8269d5b3323682b2b00d0e150a0316a9",
-    "ai/prompt_templates.py": "e373c0f0364ffa540e0d36accb7de764b8b36ce10217fd9cd810b50c422f2b6f",
-    "ai/quest_chain_context.py": "9c1f21d718bc3ac05d9ce19666a1c37c90d7a361e3c6b4b63f38e4d675fa15a8",
+    "ai/prompt_templates.py": "8be15853068d6c7dd9785e35506f4c8defa3e8f397bb83f1448889acb68bab2c",
+    "ai/quest_chain_context.py": "7e64b349f7ed080787865b21bfbb8ab9426a75c2c893bc997e8e04b4b5f81b4d",
     "ai/rescue_revenge_context.py": "3c2ae4ee07dd6ca6e557dfbc775ad028b71eeda8ed09044c140eb66e7068fdad",
     "ai/task_router.py": "f23a2c37294d446afd89e16e331f7e308e9ec4b48a45f447248b3455814bf9c2",
     "ai/vocab.py": "2605d3740ca1c2c3c6956907f55b95fd84ea8cbb85afc35ea7331cda0420415e",
     "ai/__init__.py": "2925434ec370eb2234828d4db92f0855162c06c135b60e339e169112193657e1",
     "ai/behaviors/bounty_pursuit.py": "e90eee70c4d955eeddc4a8eeed56d5ac14f718849dae6d27d8091a1116526ede",
     "ai/behaviors/combat.py": "f478c0d21c105602b02dee042616e2891db12295aae619fcc8099298ac044bf6",
-    "ai/behaviors/daily_life.py": "aa2fb1d2739ee6a316f388b1c674f17f41c41af85d0067bec154713e8e8abb38",
+    "ai/behaviors/daily_life.py": "e82ef14c77b4fe2830d505221aad9cbbca4a505eb304b66b58125927653a8415",
     "ai/behaviors/defense.py": "e349136c688f604ef2e7082a58c924bad5603b0542095a6ab94c3db0c1354f6c",
     "ai/behaviors/exploration.py": "bcfa9e25edf1294624bb3bea26c901e6b8c873b952a29d75f4b56d0fb8907741",
     "ai/behaviors/hunger.py": "e9537983323983fe9ca42830daede43c93ac2191bebd0362dfc930d4a38b07d8",
     "ai/behaviors/journey.py": "791853c901ceef87c8f8110570f29dd55c936ef8f33d46efeec9c14a71848f34",
-    "ai/behaviors/llm_bridge.py": "b91a1b6a2b7c9c40e964aaf0903312504b3759ea0dd44fdf28003c0bece62a9f",
-    "ai/behaviors/movement.py": "ed61b84e8773eea7a0831c488def10f78537baaba1b29d87848cd470083b46bd",
+    "ai/behaviors/llm_bridge.py": "7baf33be01f839bf33cc8183338ab76b0af62e834a705abf79127440a842c9db",
+    "ai/behaviors/movement.py": "78d08f5f276b2e464db8f8adb4eba4f005b8a0a36e8dd977ba4543efdd2c61e4",
     "ai/behaviors/poi_awareness.py": "50098ff0ec0cab91c23c0ddeaae2c5e717218c250189cf3dc427d6776bd306f5",
-    "ai/behaviors/quest_offer.py": "c01b13f4a918fa1c0a0d8de8453987926c2519a45bcc060d05d3367097bf2173",
+    "ai/behaviors/quest_offer.py": "872e97ff9082341f95a8e6df7c57ecad4aee777cb82c2f87f143a1e866ae9cce",
     "ai/behaviors/recovery.py": "117e59a1e79f15d5e8f1b105eb3fc924fcf9a9efa7faf0d969ceab7808417c40",
     "ai/behaviors/shopping.py": "d723760edc27d423f5d5e5c641a4917e518aa08ea44fb2e148d35dee5080fff5",
     "ai/behaviors/stuck_recovery.py": "31c9bf1b71deddae3035bf74deea461f604edacd3a386ceb4cd73aa932582b98",
@@ -1356,31 +1385,38 @@
     "ai/providers/mock_provider.py": "65e31967b771278296133fc948accea5ca1702749d6c3c5459fdf801485f8a74",
     "ai/providers/openai_provider.py": "39665cc25df5033d8000044862f42384cae12cbe6a7c62df17f6448800fee8e8",
     "ai/providers/__init__.py": "dbeae9319c1b98471f79c19013c5caa6c76d2b39232c10e10fa01f54f912e02b",
-    "ai/providers/mock/autonomous.py": "03c658455a3adbe891ab97bdef100563611aa6c426aaef778592f59d82b0f427",
+    "ai/providers/mock/autonomous.py": "492eb9c371fd090c20b5489f1559f293b9b9f341adfcbc607e59ef35211ed06d",
     "ai/providers/mock/conversation.py": "93a1b5fd66da13046670d51decd076794a74b46536f59298af35de8d60ef50e4",
     "ai/providers/mock/direct_prompt.py": "5ac36a66a5375c41ca5598f3871a76f1fcec5129642ad2ddb0b540e9c85c6871",
     "ai/providers/mock/legacy_decision.py": "206bd14fc495c7370b3ca211962cdf01eab2aff74ce0a5476c62f7866cb8a287",
     "ai/providers/mock/__init__.py": "0232ad539afff729809b1ad2c719bcf239bf58335a338df6fa5bdbf6b79caeca",
     "game/sim/relocation.py": "9bce2511ffed27ff1395932281345abb7e7a0e50d95c85b5128514366bfb10a8",
-    "game/sim/separation.py": "168b3a26d282d044eca734d012cd3087b095d300d20dd7280e0c098551f655ec",
-    "game/systems/lairs.py": "b8b1163370d5fcc29148c1654855be258a5cf3ad38120952833267d57c17bc55",
+    "game/sim/separation.py": "e7b687630c8c427f01cebf37c6dd495f094c38c18c2a72dc3eaafa8cb4b5bffd",
+    "game/systems/lairs.py": "8782ad58eee66f67814f82b0c4cb32df16236ab87ddb2c485dabf8fa09774561",
     "game/sim/ai_view.py": "f70f81f3c69e5a109ff65b89c1fd0770e6c2872e681c2ffb55bd11d1ab0c372f",
-    "game/underground.py": "19cf2c6c090f0ff6cda7620f0120840b37ee84b9e5eb430bcbbf4717874b1dd3",
+    "game/underground.py": "fe110fe842b293e1cdec6338a1a1b9ef2da0d8678826974d8908506390f02298",
     "game/sim/fog.py": "cab6a8839092a028b49279d6bbfb94a6b9ca2dadb6739bea550155c2901d81c4",
     "game/sim/poi_discovery.py": "fb6f63b2b927ea25f9e74d8ad774bbbec7ce21c68651a26ea560219de2ad5187",
     "game/worldgen.py": "35d6862b5ac5bf55ad7780fb33c3bae8cab72da34280b7c7c7bec4ca0f2cf249",
-    "game/sim/combat_feedback.py": "1d2194fc8dd3aa1003e364379c8608788f2a7da5ab346d542e060bb4e914d49d"
+    "game/sim/combat_feedback.py": "5cdae55ee21a5d099719bcd6765babdb06a6bb2c07a04f21c2bb92c3dfb3995a",
+    "game/sim/motion_presentation.py": "725118c998e89dcc6d74ef20facba5363cbf1ad7367d41feec9ab7768fb0bc9f"
   },
   "missing_source_paths": [],
   "exclusions": {
-    "game.entities.hero.Hero": {
-      "_motion_transfer_seq": "The actual-transfer marker: set lazily and only by game.sim.motion_presentation.mark_motion_transfer on a successful nonlocomotion boundary (layer/capture/building-exit paths in hero.py and hero_rest.py); under the accepted R2 statement it is presentation-only bookkeeping read solely by the presentation token, with no gameplay reader. STAGE-B NOTE: this is the exact field Director decision 2 (wk155_r3_resume_20261209) promotes to an authoritative R3 physics fact after the 03 owner source freeze; at stage (b) this exclusion MUST be replaced by a serialized classification - do not carry it forward silently."
+    "game.entities.enemy.Enemy": {
+      "_nonhero_plan_attribution": "WK155 R3 passive nonhero plan attribution (written by game/systems/navigation.py only on opted-in nonhero replans): generic query inputs/outcome retained on the entity for offline readback by the 12-owned observers; never read by simulation decisions; derived only from deterministic sim state (05 owner statement). Documented diagnostic exclusion; presence is still recorded."
     },
-    "game.entities.peasant.Peasant": {
-      "_motion_transfer_seq": "Same actual-transfer marker as game.entities.hero.Hero (castle enter/exit call sites in peasant.py); accepted R2 presentation-only semantics, pending the identical stage (b) promotion per Director decision 2."
+    "game.entities.guard.Guard": {
+      "_nonhero_plan_attribution": "Same WK155 R3 passive nonhero plan attribution as game.entities.enemy.Enemy (guard chase/home routes opt in via _advance_guard_route); never read by simulation decisions."
+    },
+    "game.entities.tax_collector.TaxCollector": {
+      "_nonhero_plan_attribution": "Same WK155 R3 passive nonhero plan attribution as game.entities.enemy.Enemy (collector tile-keyed replans opt in); never read by simulation decisions."
+    },
+    "game.sim.separation.SeparationPhaseState": {
+      "counters": "Deterministic OBSERVATIONAL phase-2 diagnostics with exact denominators (fixed key set _PHASE2_COUNTER_KEYS); physics never reads them back and the declared read surface is game.sim.separation.phase2_diagnostics(sim) (03 R3 contract statement). Excluded from the compared authoritative state as diagnostics; presence is still recorded."
     },
     "game.sim_engine.SimEngine": {
-      "_motion_presentation": "R2-accepted additive presentation-only motion bookkeeping (game.sim.motion_presentation.MotionPresentation): bounded displayed-motion history for renderer projection with no gameplay reader, no event, no RNG and no clock source; excluded from pre-physics authoritative state per the accepted R2 statement. STAGE-B NOTE: Director decision 2 (wk155_r3_resume_20261209) promotes the actual-transfer marker to an authoritative R3 physics fact after the 03 owner source freeze; that promotion is stage (b) and is deliberately NOT applied here - nothing is pre-promoted by this stage (a) classification."
+      "_motion_presentation": "R2-accepted additive presentation-only motion bookkeeping (game.sim.motion_presentation.MotionPresentation): bounded displayed-motion history for renderer projection with no gameplay reader, no event, no RNG and no clock source; excluded from pre-physics authoritative state per the accepted R2 statement. STAGE-B APPLIED (2026-12-09): the actual-transfer marker entity._motion_transfer_seq is now PROMOTED to a serialized authoritative R3 physics fact (actor_external_fields; Director decision 2 + 03 contract_statement.md) because separation phase 2 reads it in _phase_token; the MotionPresentation registry object itself stays excluded because motion_presentation still never reads the marker or any history for gameplay."
     },
     "game.systems.navigation.PathfindingBudget": {
       "_frame_ms_used": "Observational wall-time metric only; budget decisions use exact plan/expansion counts."
@@ -1411,7 +1447,10 @@
     "r1c_lazy_cache": "Exact cached version and ordered existing immutable record references, including stale cached values; no recompute or prewarming",
     "r1c_bounded_dynamic_writes": "Explicit hero death/inside-attack/heal counters, hostile kill provenance and building defeat/exterior-slot state from existing M2-reachable source seams; no wildcard acceptance",
     "r1d_common_death_marker": "Exact boolean one-shot event latch from actual hero/enemy rosters, retained for Hero and Enemy subclasses; no presentation-name exclusion",
-    "r3_stage_a_wk155_resume": "Guard._last_strike_time_ms and Guard.attack_seq are authoritative W1 landed-strike combat facts (set exactly when Guard damage is applied in game/entities/guard.py) and are serialized; SimEngine._motion_presentation is excluded per its accepted R2 presentation-only statement (see exclusions entry), pending the stage (b) actual-transfer-marker promotion of Director decision 2 after the 03 source freeze"
+    "r3_stage_a_wk155_resume": "Guard._last_strike_time_ms and Guard.attack_seq are authoritative W1 landed-strike combat facts (set exactly when Guard damage is applied in game/entities/guard.py) and are serialized; SimEngine._motion_presentation is excluded per its accepted R2 presentation-only statement (see exclusions entry), pending the stage (b) actual-transfer-marker promotion of Director decision 2 after the 03 source freeze",
+    "wk165_concurrent_lair_tuning": "2026-12-09, after the wk165 pass: a concurrent lair-tuning session (game/systems/lairs.py + config LAIR_OPENING_* constants, outside the dispatched wk165 quest freeze) added LairSystem._opening_spawned_alive, set in __init__ and read by the opening spawn cap - authoritative spawn bookkeeping, SERIALIZED (never excluded). Semantics taken from the code only; its owner should confirm in their round statement",
+    "wk165_quest_saga_a": "Applied 2026-12-09 after the 03/05/06 wk165 freeze (decisions_r1_05.md): serialized authoritative additions - QuestChainSystem._pending_escrow_refunds and QuestSystem._pending_refunds/_pending_returns (exactly-once D8 escrow/refund + QUEST_HERO_RETURNED pending queues, flushed on the next economy-carrying tick), Quest.refund_gold/stalled_at_ms (D8 refund stamp + one-shot stall watchdog mark), QuestChainInstance.history_by_phase (per-phase history bookkeeping), POIInteractionSystem._organic_chain_offers_done/_organic_offer_next_attempt_ms (once-per-type organic offer latch + 60s affordability retry gate), QuestChainDef.launch_escrow_gold and QuestPhaseDef.skip_when_fact (static content dataclass fields, type note only - no mutable state), actor_external_fields _chain_leg_hp_watch/_chain_leg_hit_ms (chain combat-leg evidence on heroes) and _llm_request_stamp/_stale_llm_replies_dropped (llm_bridge bookkeeping, same lane as the already-classified llm_move_request/pending_llm_decision; never present under the fixed-M2 BasicAI(None) fixture). Chain-phase watchdog budgets are module constants read against the existing current_phase_started_ms; escrow seams EconomySystem.fund_quest_chain/refund_quest_escrow add NO new stored economy fields (player_gold/transaction_log already classified); the new defeat-fact ENEMY_DIED hook registrations are captured by the existing event-bus subscriber serialization (bound-method owner refs), no table entry needed. EconomySystem/CombatSystem/SimEngine AST-scanned: no other unclassified attributes",
+    "r3_stage_b_wk155_promotion": "Applied 2026-12-09 from .cursor/plans/evidence/wk155_separation_r3/contract_statement.md after the 03/05/09 source freeze: (1) entity._motion_transfer_seq PROMOTED from the stage-(a) documented exclusion to a serialized authoritative R3 physics fact in actor_external_fields (separation phase 2 reads it in _phase_token; its R2 presentation-only exclusion is superseded, Director decision 2); (2) sim._separation_phase2 (game.sim.separation.SeparationPhaseState) serialized as authoritative phase-2 state with its dict-of-_PhaseRecord registry (id(entity) keys are private address lookups, published as stable registered identities by the serializer) and last_ms; counters stay a documented diagnostics exclusion; (3) sim._separation_tick RECLASSIFIED in semantics only: still the shared cadence counter, and phase 2 additionally uses its parity to select the scheduled half - serialization unchanged; (4) game.sim.contracts.committed_combat_target/CommittedCombatTarget is a PURE DERIVED READ-MODEL of existing authoritative entity fields with NO stored state: it requires no serialization entry, and the additive UnitDTO committed_target_id/committed_target_x/committed_target_y projections are derived render outputs, never hidden simulation state - future unclassified-field scans must not flag them; (5) entity._nonhero_plan_attribution (enemy/guard/tax_collector) is a documented diagnostic exclusion per the 05 statement"
   },
   "review_receipt": ".cursor/plans/evidence/wk155_qa/r1d/coverage_approval.json"
 }

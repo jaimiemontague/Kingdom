@@ -1,1023 +1,1151 @@
 {
-  "schema_version": "2.0",
-  "agent": {
-    "id": "06",
-    "name": "AIBehaviorDirector_LLM"
-  },
-  "notes": [
-    "This file is owned by Agent 06 only.",
-    "Structure nests rounds inside sprints to keep history organized."
-  ],
-  "sprints": {
-    "r4_final_smoke_test_isolation_repair": {
-      "round_id": "r4_final_smoke_test_isolation_repair",
-      "sprint_id": "wk144_hero_agency_content_tuning",
-      "status": "done",
-      "round_meta": {
-        "role": "Agent 06 AIBehaviorDirector_LLM",
-        "reports_to": "Agent 01 (PM)",
-        "completed_utc": "2026-06-16T01:54:44.4731141Z",
-        "phase": "Repair WK144 test isolation leak caused by shared behavior-module stubs in tests/test_wk144_bounty_commitment.py."
-      },
-      "prompt_text": "Task: Fix WK144 AI test pollution causing full qa_smoke failures. Replace direct shared-module stubs in tests/test_wk144_bounty_commitment.py with pytest-managed monkeypatching, keep the WK144 behavior assertions intact, and do not weaken older tests.",
-      "what_i_changed": {
-        "tests/test_wk144_bounty_commitment.py": [
-          "Swapped direct assignments on shared BasicAI behavior modules for monkeypatch.setattr(...) so pytest restores ai.hunger_behavior.tick_meal_hunger and ai.llm_bridge_behavior.should_consult_llm after each test."
-        ]
-      },
-      "commands_run": [
-        {
-          "command": "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk144_hero_agency_daily_life.py -q",
-          "exit_code": 0,
-          "result": "7 passed, 1 warning in 0.42s"
-        },
-        {
-          "command": "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk50_phase2a_decision_contracts.py::test_should_consult_llm_named_moment_respects_cooldown_and_pending tests/test_wk61_r11_hunger_live_path.py::test_update_hero_interrupts_shopping_move_for_hunger -q",
-          "exit_code": 0,
-          "result": "7 passed, 1 warning in 0.31s"
-        },
-        {
-          "command": "python -m pytest tests/test_wk67_ai_boundary.py -q",
-          "exit_code": 0,
-          "result": "10 passed, 1 warning in 18.07s"
-        },
-        {
-          "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-          "exit_code": 0,
-          "result": "JSON valid"
-        }
-      ],
-      "evidence": {
-        "root_cause": "The WK144 bounty test mutated shared behavior-module attributes directly on BasicAI, so later full-suite tests inherited the stubbed hunger and LLM consult functions and observed wrong behavior only when run after WK144.",
-        "fix": "Using monkeypatch.setattr(...) on ai.hunger_behavior and ai.llm_bridge_behavior keeps the WK144 assertions intact while restoring the original module functions automatically after each test.",
-        "wk144_suite": "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk144_hero_agency_daily_life.py -q -> 7 passed, 1 warning.",
-        "cross_suite_regressions": "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk50_phase2a_decision_contracts.py::test_should_consult_llm_named_moment_respects_cooldown_and_pending tests/test_wk61_r11_hunger_live_path.py::test_update_hero_interrupts_shopping_move_for_hunger -q -> 7 passed, 1 warning; python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed, 1 warning.",
-        "json_validation": "Agent 06 log validated cleanly with python -m json.tool after the new round entry was added."
-      },
-      "blockers": [],
-      "follow_ups": [
-        "Keep the WK144 pause-after-playtest instruction in force: no new quest additions until Jaimie playtests.",
-        "Agent 11 final QA can now trust the focused WK144 AI tests without the shared-module pollution leak."
-      ],
-      "recommended_next_actions": [
-        "Proceed to final WK144 QA only if the wider sprint still needs it; this repair itself is complete."
-      ]
+ "schema_version": "2.0",
+ "agent": {
+  "id": "06",
+  "name": "AIBehaviorDirector_LLM"
+ },
+ "notes": [
+  "This file is owned by Agent 06 only.",
+  "Structure nests rounds inside sprints to keep history organized."
+ ],
+ "sprints": {
+  "r4_final_smoke_test_isolation_repair": {
+   "round_id": "r4_final_smoke_test_isolation_repair",
+   "sprint_id": "wk144_hero_agency_content_tuning",
+   "status": "done",
+   "round_meta": {
+    "role": "Agent 06 AIBehaviorDirector_LLM",
+    "reports_to": "Agent 01 (PM)",
+    "completed_utc": "2026-06-16T01:54:44.4731141Z",
+    "phase": "Repair WK144 test isolation leak caused by shared behavior-module stubs in tests/test_wk144_bounty_commitment.py."
+   },
+   "prompt_text": "Task: Fix WK144 AI test pollution causing full qa_smoke failures. Replace direct shared-module stubs in tests/test_wk144_bounty_commitment.py with pytest-managed monkeypatching, keep the WK144 behavior assertions intact, and do not weaken older tests.",
+   "what_i_changed": {
+    "tests/test_wk144_bounty_commitment.py": [
+     "Swapped direct assignments on shared BasicAI behavior modules for monkeypatch.setattr(...) so pytest restores ai.hunger_behavior.tick_meal_hunger and ai.llm_bridge_behavior.should_consult_llm after each test."
+    ]
+   },
+   "commands_run": [
+    {
+     "command": "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk144_hero_agency_daily_life.py -q",
+     "exit_code": 0,
+     "result": "7 passed, 1 warning in 0.42s"
     },
-    "r1_significance_hysteresis": {
-      "round_id": "r1_significance_hysteresis",
-      "sprint_id": "wk145_hero_ai_significance_hysteresis",
-      "status": "done_pending_pm_full_smoke",
-      "round_meta": {
-        "role": "Agent 06 AIBehaviorDirector_LLM",
-        "reports_to": "Agent 01 (PM)",
-        "completed_utc": "2026-06-16T00:00:00Z",
-        "phase": "Hero AI significance and hysteresis layer for ambient daily-life decisions."
-      },
-      "prompt_text": "Task: Fix hero behavior flicker by adding deterministic significance/hysteresis so ambient behavior continues unless a new motive meaningfully overwhelms it, while critical low health can interrupt immediately.",
-      "what_i_changed": {
-        "ai/behaviors/daily_life.py": [
-          "Added bounded ambient behavior trace fields: active_significance, last_switch_ms, switch_count, behavior_trace.",
-          "Added score hysteresis around daily-life motive selection with a 6.0 significance threshold and 8000 ms minimum dwell before non-urgent switching.",
-          "Added critical health safety bypass so heroes at or below 25 percent health can switch to safe_rest immediately even during an active ambient commitment.",
-          "Preserved deterministic sim-time behavior and the existing daily-life activation gate."
-        ],
-        "tests/test_wk145_hero_ai_significance_hysteresis.py": [
-          "Added timestamped behavior-trace tests for no rapid near-tie flicker, significant-overwhelm switching, critical-health safety bypass, and WK144 spread compatibility."
-        ]
-      },
-      "commands_run": [
-        {
-          "command": "python -m py_compile ai\\behaviors\\daily_life.py tests\\test_wk145_hero_ai_significance_hysteresis.py",
-          "exit_code": 0,
-          "result": "passed"
-        },
-        {
-          "command": "python -m pytest tests\\test_wk145_hero_ai_significance_hysteresis.py -q",
-          "exit_code": 0,
-          "result": "4 passed"
-        },
-        {
-          "command": "python -m pytest tests\\test_wk144_hero_agency_daily_life.py tests\\test_wk144_bounty_commitment.py -q",
-          "exit_code": 0,
-          "result": "7 passed"
-        },
-        {
-          "command": "python -m pytest tests\\test_wk140_hero_daily_life_ai.py tests\\test_wk140_hero_ambient_distribution.py tests\\test_wk140_hero_urgent_behavior_preserved.py -q",
-          "exit_code": 0,
-          "result": "11 passed"
-        },
-        {
-          "command": "python -m pytest tests\\test_wk67_ai_boundary.py -q",
-          "exit_code": 0,
-          "result": "10 passed"
-        },
-        {
-          "command": "python tools\\qa_smoke.py --quick",
-          "exit_code": null,
-          "result": "Agent run was aborted by PM before completion; PM must rerun before commit."
-        }
-      ],
-      "evidence": {
-        "no_flicker": "Near-tie pressure test ticks from 20000 to 29500 ms and proves switch_count stays 0 while the bounded trace records deterministic same-motive hysteresis holds.",
-        "overwhelm": "Significant-overwhelm test proves a stronger revenge_hero motive switches exactly once after the dwell window and records positive significance_delta.",
-        "urgent_safety": "Critical health test proves a 24 percent HP hero switches immediately from wilderness_explore to safe_rest despite current commitment and a negative score delta.",
-        "wk144_compatibility": "Compatibility test keeps the 10-hero spread across at least five motives and clusters."
-      },
-      "blockers": [],
-      "follow_ups": [
-        "PM must rerun json validation and full qa_smoke before commit.",
-        "If live play still shows flicker outside daily-life ambient behavior, inspect non-daily-life task_router/LLM state labels next rather than adding quest content."
-      ],
-      "recommended_next_actions": [
-        "PM review, run focused gates, run qa_smoke --quick, then commit/push if green."
-      ]
+    {
+     "command": "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk50_phase2a_decision_contracts.py::test_should_consult_llm_named_moment_respects_cooldown_and_pending tests/test_wk61_r11_hunger_live_path.py::test_update_hero_interrupts_shopping_move_for_hunger -q",
+     "exit_code": 0,
+     "result": "7 passed, 1 warning in 0.31s"
     },
-    "wk147_normal_difficulty_rebalance_goto_flag": {
-      "sprint_meta": {
-        "role": "Agent 06 AIBehaviorDirector_LLM",
-        "sprint_id": "wk147_normal_difficulty_rebalance_goto_flag",
-        "title": "WK147 Normal Difficulty Rebalance + Go-To Flag",
-        "plan_ref": ".cursor/plans/wk147_normal_difficulty_rebalance_goto_flag.plan.md"
-      },
-      "rounds": {
-        "r1_kickoff": {
-          "sprint_id": "wk147_normal_difficulty_rebalance_goto_flag",
-          "round_id": "r1_kickoff",
-          "status": "blocked",
-          "what_i_changed": {
-            "summary": "Implemented Agent 06's scoped Go-To Flag AI attraction scoring slice. The AI code is complete and focused tests pass; the mandatory full smoke gate timed out in known out-of-scope red territory.",
-            "files_touched": [
-              "ai/behaviors/bounty_pursuit.py",
-              "tests/test_wk147_goto_ai.py",
-              ".cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json"
-            ],
-            "details": [
-              "Added a bounty_type='goto' branch to score_bounty that reads Agent 05's GOTO_FLAG_STRONG_RADIUS_TILES and GOTO_FLAG_ATTRACT_RADIUS_TILES constants.",
-              "Go-To scores are high inside the strong radius, moderate through the attraction band, and negative beyond the attraction radius.",
-              "FIGHTING and RETREATING heroes score Go-To flags as unattractive, preserving the combat/survival gating boundary.",
-              "Regular explore/combat bounty scoring keeps the existing reward, distance, black-fog, risk, class-bias, and small-randomness path unchanged."
-            ]
-          },
-          "commands_run": [
-            {
-              "command": "python -m pytest tests/test_wk147_goto_ai.py -v",
-              "exit_code": 0,
-              "result": "5 passed, 1 warning in 0.27s"
-            },
-            {
-              "command": "python -m pytest tests/test_ai_bounty.py -v",
-              "exit_code": 0,
-              "result": "4 passed, 1 warning in 0.25s"
-            },
-            {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 124,
-              "result": "Timed out after 1204 seconds under the tool timeout cap; no stdout was captured in this run."
-            },
-            {
-              "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0,
-              "result": "JSON valid after WK147 Agent 06 log entry."
-            }
-          ],
-          "evidence": {
-            "focused_ai_test": "tests/test_wk147_goto_ai.py covers near, moderate, far, regular distant bounty control, and fighting-hero guard cases.",
-            "regular_bounty_regression": "tests/test_ai_bounty.py passed, including the existing higher-reward-at-same-distance scoring test and bounty pursuit flow tests.",
-            "determinism": "No wall-clock time or global random calls were added. Go-To scoring is pure distance/risk math using existing sim state and config constants.",
-            "scope": "Only Agent 06-owned AI scoring/test files and this Agent 06 log were edited."
-          },
-          "blockers": [
-            "Mandatory python tools/qa_smoke.py --quick is not green. This Agent 06 run timed out after 1204 seconds with rc=124 and no captured stdout. PM context says the smoke gate is currently red due out-of-scope failures."
-          ],
-          "follow_ups": [
-            "Agent 11/PM should rerun or triage python tools/qa_smoke.py --quick after the known out-of-scope smoke failures are addressed.",
-            "If player tuning wants stronger/weaker Go-To pull, adjust GOTO_FLAG_* constants through Agent 05 rather than changing Agent 06 scoring shape."
-          ]
-        }
-      }
+    {
+     "command": "python -m pytest tests/test_wk67_ai_boundary.py -q",
+     "exit_code": 0,
+     "result": "10 passed, 1 warning in 18.07s"
     },
-    "wk148_ranger_rest_stability_monster_damage": {
-      "sprint_meta": {
-        "role": "Agent 06 AIBehaviorDirector_LLM",
-        "sprint_id": "wk148_ranger_rest_stability_monster_damage",
-        "title": "WK148 Ranger Rest Stability + Monster Damage",
-        "plan_ref": ".cursor/plans/wk148_ranger_rest_stability_monster_damage.plan.md"
-      },
-      "rounds": {
-        "r1_repro_fix_balance_qa": {
-          "sprint_id": "wk148_ranger_rest_stability_monster_damage",
-          "round_id": "r1_repro_fix_balance_qa",
-          "status": "complete",
-          "what_i_changed": {
-            "summary": "Eliminated the rapid ranger rest inside/outside oscillation by aligning BasicAI's resting safety gate with the established transient under-attack contract.",
-            "files_touched": [
-              "ai/basic_ai.py",
-              ".cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json"
-            ],
-            "details": [
-              "BasicAI.handle_resting now ejects a resting hero only when rest_building.is_under_attack is true, instead of ejecting for persistent rest_building.is_damaged chip damage.",
-              "Preserved the existing fresh-attack ejection, distance guard, healing, normal rest completion, building exit, and post-rest behavior paths.",
-              "No wall-clock time, randomness, tuning, monster damage, hero gameplay, tooling, tests, screenshots, assets, version, changelog, git commit, or push changes were made."
-            ]
-          },
-          "commands_run": [
-            {
-              "command": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out $env:TEMP\\wk148_ranger_rest_trace_seed3_after_fix.json",
-              "exit_code": 0,
-              "result": "PASS: one entry, one exit, two normal inside toggles, two normal entry/exit snaps, zero teleport violations, +12 HP healed, and zero rapid-oscillation events."
-            },
-            {
-              "command": "python tools/observe_sync.py --seconds 8 --seed 1 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
-              "exit_code": 0,
-              "result": "PASS: stable one-entry/one-exit lifecycle; +12 HP; zero rapid oscillation and teleport violations."
-            },
-            {
-              "command": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
-              "exit_code": 0,
-              "result": "PASS: repeated primary seed produced the same counters as the traced run."
-            },
-            {
-              "command": "python tools/observe_sync.py --seconds 8 --seed 7 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
-              "exit_code": 0,
-              "result": "PASS: stable one-entry/one-exit lifecycle; +12 HP; zero rapid oscillation and teleport violations."
-            },
-            {
-              "command": "python -m py_compile ai/basic_ai.py",
-              "exit_code": 0,
-              "result": "PASS"
-            },
-            {
-              "command": "python -m pytest tests/test_hero.py tests/test_wk127_midgame_idle.py -q",
-              "exit_code": 0,
-              "result": "16 passed, 1 warning in 37.73s; includes chipped-guild admission and fresh-under-attack refusal coverage."
-            },
-            {
-              "command": "python tools/determinism_guard.py",
-              "exit_code": 0,
-              "result": "PASS: no violations found."
-            },
-            {
-              "command": "python tools/qa_smoke.py --quick",
-              "exit_code": 0,
-              "result": "PASS in 1042.8s: determinism guard, 2039-test collection, and every observe_sync profile exited 0; qa_smoke reported DONE: PASS."
-            },
-            {
-              "command": "git diff --check -- ai/basic_ai.py",
-              "exit_code": 0,
-              "result": "PASS"
-            },
-            {
-              "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0,
-              "result": "PASS: valid JSON after the exact WK148 sprint/round entry was written."
-            }
-          ],
-          "evidence": {
-            "root_cause": "Rest admission and HeroRestMixin.update_resting correctly use the transient is_under_attack signal, but BasicAI.handle_resting independently used persistent is_damaged. A permanently chipped but safe guild therefore caused RESTING at center -> pop_out IDLE one tile right -> MOVING home -> RESTING every three ticks.",
-            "pre_fix_source": "Agent 12 trace docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json (SHA-256 d328f4354ef66504ae70e022280489be6ad5b0c4c97ad638eb522233fb1f20a9).",
-            "pre_fix_counters": {
-              "exit_code": 1,
-              "rest_entries": 60,
-              "rest_exits": 60,
-              "rest_inside_toggles": 120,
-              "rest_position_snaps": 120,
-              "max_inside_toggles_1s": 40,
-              "max_position_snaps_1s": 40,
-              "rest_heal_delta": 0,
-              "rest_rapid_oscillation_events": 1
-            },
-            "post_fix_counters_seeds_1_3_7": {
-              "exit_code_each": 0,
-              "rest_entries_each": 1,
-              "rest_exits_each": 1,
-              "rest_inside_toggles_each": 2,
-              "rest_position_snaps_each": 2,
-              "rest_teleport_violations_each": 0,
-              "max_inside_toggles_1s_each": 1,
-              "max_position_snaps_1s_each": 1,
-              "rest_heal_delta_each": 12,
-              "rest_rapid_oscillation_events_each": 0,
-              "resume_behavior": "After reaching 60/60 HP, the ranger exits once and resumes MOVING toward a patrol target."
-            },
-            "determinism": "The repair is a pure read of the building's deterministic transient combat-safety property; no timebase or RNG behavior changed.",
-            "scope": "Only Agent 06-owned ai/basic_ai.py and this Agent 06 log were edited; all dirty WK142/WK147/WK148 work was preserved."
-          },
-          "blockers": [],
-          "follow_ups": [
-            "Agent 11 owns the independent final seed loop and post-fix screenshot overwrite/inspection; Agent 06 intentionally did not modify Agent 12's preserved pre-fix or rolling screenshot artifacts.",
-            "No Agent 05 hero-rest integration is required. Agent 05 can proceed independently with the assigned monster-damage pass."
-          ]
-        }
-      }
-    },
-    "wk152_entertainment_overhaul": {
-      "sprint_meta": {
-        "sprint_id": "wk152_entertainment_overhaul",
-        "role": "Agent 06 AIBehaviorDirector_LLM",
-        "plan_ref": ".cursor/plans/wk152_entertainment_execution.plan.md"
-      },
-      "rounds": {
-        "r3_ai_owner_review": {
-          "sprint_id": "wk152_entertainment_overhaul",
-          "round_id": "r3_ai_owner_review",
-          "status": "done",
-          "what_i_changed": [
-            "No production, test, tooling, asset or dependency changes.",
-            "Added .cursor/plans/evidence/wd_provider_preflight.md: W0 AI source review, provider inventory, credential-presence-only matrix and WD test plan."
-          ],
-          "commands_run": [
-            {
-              "command": "Read Agent06/studio onboarding, AGENTS.md, own and Agent05 logs, PM latest round, gateway state, preexisting-worktree patch and current AI diffs.",
-              "exit_code": 0
-            },
-            {
-              "command": "Read-only rg/Get-Content inspection of provider, brain, task-router, bounty, defense, view and relevant test contracts.",
-              "exit_code": 0
-            },
-            {
-              "command": "PowerShell presence-only check for OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, GROK_API_KEY, GOOGLE_API_KEY and XAI_API_KEY in process and repository .env; no credential values emitted.",
-              "exit_code": 0
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            },
-            {
-              "command": "git diff --check -- .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json .cursor/plans/evidence/wd_provider_preflight.md",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "review": ".cursor/plans/evidence/wd_provider_preflight.md",
-            "w0_ai_verdict": "Accepted: no actionable new defect. Shared threat predicate preserves memo semantics; production bounty callers supply enemy context; retreat target clearing is appropriate.",
-            "validation_limit": "Source-only review. No heavy tests/GPU/network calls. QA11/root own final W0 quick gate and native screenshots.",
-            "execution_mode": "Local Codex fallback; not SDK-launched; no orchestrator receipt required or fabricated."
-          },
-          "blockers": [
-            "WD all-provider live smoke cannot currently cover Gemini/Grok: configured keys and common aliases absent from process and repository .env. Root has a pending user decision on acceptance; no outcome assumed."
-          ],
-          "follow_ups": [
-            "Preserve OpenAI request-parameter ladder, loud mock fallback, response validators and 5s decision/30s chat budgets when replacing SDKs.",
-            "Gemini ignores its timeout today; enforce deadline as a deliberate WD fix. Bound retry and parameter-ladder attempts by a total request budget.",
-            "Verify provider REST details/model availability at implementation; do not uninstall SDKs before the agreed live/offline gate."
-          ]
-        }
-      }
-    },
-    "wk154_clipping": {
-      "sprint_meta": {
-        "sprint_id": "wk154_clipping",
-        "role": "Agent 06 AIBehaviorDirector_LLM",
-        "plan_ref": ".cursor/plans/wk154_clipping_execution.plan.md"
-      },
-      "rounds": {
-        "r0_ai_destination_preparation": {
-          "sprint_id": "wk154_clipping",
-          "round_id": "r0_ai_destination_preparation",
-          "status": "done",
-          "what_i_changed": [
-            "Evidence only: destination_preparation.md, destination_call_sites.draft.patch and draft_manifest.json under .cursor/plans/evidence/wk154_ai/. No production/test/asset changes.",
-            "Documented provisional Agent05 repair query, exact AI destination sites, bounded no-space retry requirements, stale-route cache coordination, and PM-approved next-tick retreat/waypoint-arrival corrections."
-          ],
-          "commands_run": [
-            {
-              "command": "Read WK154 execution plan, Agent05 exit/path preparation, Agent03 legal placement design; inspect defense/movement/recovery, navigation/pathfinding, hero movement, AI task and arrival seams with Get-Content/rg.",
-              "exit_code": 0
-            },
-            {
-              "command": "Speculative rg references to nonexistent test_ai_movement.py/building_specs.py returned missing-file diagnostics; corrected with rg --files and inspected actual files.",
-              "exit_code": 1
-            },
-            {
-              "command": "Python stdlib-only draft generation: read three AI files, generate unified diff plus source SHA-256 manifest exclusively under evidence; no game imports.",
-              "exit_code": 0
-            },
-            {
-              "command": "Get-Content tests/test_wk126_quest_soak.py and targeted rg/Get-Content source-only triage of second test.",
-              "exit_code": 0
-            },
-            {
-              "command": "git diff --check -- .cursor/plans/evidence/wk154_ai",
-              "exit_code": 0
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "preparation": ".cursor/plans/evidence/wk154_ai/destination_preparation.md",
-            "patch": ".cursor/plans/evidence/wk154_ai/destination_call_sites.draft.patch",
-            "manifest": ".cursor/plans/evidence/wk154_ai/draft_manifest.json",
-            "review_findings": [
-              "recovery.py overwrites the retreat point on the next AI tick; PM authorized narrow repair there after release.",
-              "Strict center distance below2tiles is unreachable from castle3x3 perimeter centers; PM approved completion only at verified repaired waypoints, normal thresholds intact.",
-              "Clearing an invalid goal alone stalls shared route callers because stuck recovery ignores absent goals; require bounded sim-time retry and cancellation identity."
-            ],
-            "wk126_read_only_triage": "Second collected test is main-soak all-four-types completion/payout; first and second share cached main telemetry. If first passed, organic acceptance passed. Failure could be type coverage, payout amount or payout coverage; no actual cause claimed without traceback. Root informed.",
-            "execution_mode": "Local Codex fallback; no SDK receipt. No production gate, simulation/probe/GPU workload or provider call run.",
-            "wk126_telemetry_storage": "No separate artifact: child marker is parsed from captured stdout into in-memory _RUNS main cache; pytest capture/traceback is the existing evidence source."
-          },
-          "blockers": [
-            "Production remains frozen pending W1 acceptance.",
-            "Agent05 repair-query name/signature and bounded retry/cache integration remain provisional. Draft is deliberately incomplete and must not be applied as a finished fix."
-          ],
-          "follow_ups": [
-            "On W2 release coordinate Agent05 query/budget/candidate/metadata contracts, implement scoped AI callers plus no-space retry and verified repaired-waypoint completion, then focused tests and pinned WK67.",
-            "Root/11 serialize integrated quickQA and native/soak evidence. Wait for exact WK126 traceback before diagnosing or editing."
-          ]
-        },
-        "r1_implementation": {
-          "sprint_id": "wk154_clipping",
-          "round_id": "r1_implementation",
-          "status": "validation_pending",
-          "what_i_changed": [
-            "ai/behaviors/defense.py: repair-only four defense endpoints and initial retreat; preserve policy/legal legacy pixels; verified repaired-waypoint arrival.",
-            "ai/behaviors/movement.py: shared exterior query cache, 250sim-ms no-space retry, pending-task publication/binding/cancellation and safe failure fallback. Existing successful adjacency retained.",
-            "ai/behaviors/recovery.py: repair subsequent retreat overwrite; preserve nearest building/potion/center arrival, add verified repaired-waypoint completion.",
-            "tests/test_wk154_ai_destinations.py: focused geometry/retry/task/lifecycle/arrival regressions.",
-            "tests/test_wk74_ai_behavior_dedup.py: replace obsolete no-adjacency-center assertion only.",
-            "Own evidence/report/hash manifests and this log; no other owner sources edited."
-          ],
-          "commands_run": [
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_destinations.py tests/test_ai_defense.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk153_hunger_combat_target.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "result": "Initial87 passed1.27s; final91 passed1.30s after added lifecycle/arrival checks. Durable focused_initial/focused_final receipts."
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "result": "10passed7.63s; fixed golden unchanged; durable wk67_final receipt."
-            },
-            {
-              "command": "Python stdlib SHA-256 before/after final digest gate across12 listed source/test files",
-              "exit_code": 0,
-              "result": "Unchanged; source_verification.json. W1 hunger guard also byte-identical to its accepted freeze."
-            },
-            {
-              "command": "git diff --check -- ai/behaviors/defense.py ai/behaviors/movement.py ai/behaviors/recovery.py tests/test_wk154_ai_destinations.py tests/test_wk74_ai_behavior_dedup.py",
-              "exit_code": 0
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "report": ".cursor/plans/evidence/wk154_ai/implementation_report.md",
-            "focused_receipt": ".cursor/plans/evidence/wk154_ai/focused_final.exit.json",
-            "digest_receipt": ".cursor/plans/evidence/wk154_ai/wk67_final.exit.json",
-            "source_verification": ".cursor/plans/evidence/wk154_ai/source_verification.json",
-            "w1_hunger_unchanged": true,
-            "coordination": "Agent05 reviewed stable WorldView visibility token/shared blocked cache, metadata identity and legal-anchor arrival; owns minimal _ai_exterior_route lifecycle clears and seven transition tests.",
-            "execution_mode": "Local Codex fallback; no SDK receipt/provider call.",
-            "source_status": "Frozen after final focused/digest checks; no06 running process."
-          },
-          "blockers": [],
-          "follow_ups": [
-            "11/root: integrated quickQA, native clipping review and long movement/entombment soak;09 GPU lane. Headless checks do not accept final graphics.",
-            "11 owns separately assigned Agent05 builder fixture frame/clock cadence review; no waiver implied.",
-            "No further06 source edits until coordinated review/integration findings."
-          ]
-        },
-        "r15_layer_contract_completion": {
-          "sprint_id": "wk154_clipping",
-          "round_id": "r15_layer_contract_completion",
-          "status": "validation_pending",
-          "what_i_changed": [
-            "ai/task_router.py and new ai/behaviors/targeting.py: release only cross-layer live Enemy/lair pursuit and combat commitment before priority returns and intent derivation; dict tasks and unrelated timers unchanged.",
-            "ai/behaviors/defense.py and exploration.py: same-layer combat candidates and retained target commitment; legal selection order unchanged.",
-            "ai/behaviors/combat.py and movement.py: same narrow invalid-target release for direct state handlers.",
-            "ai/behaviors/daily_life.py: layer-valid live combat candidate/revenge retention; boss snapshot layer resolved using existing boss_id -> allowed view.enemies.entity_id authority. No motive/scoring/order changes.",
-            "tests/test_wk154_ai_layers.py:35 focused controls; own evidence and log only otherwise."
-          ],
-          "commands_run": [
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_layers.py -q -p no:cacheprovider",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\before.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_layers.py tests/test_wk153_hunger_combat_target.py tests/test_ai_defense.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk140_hero_daily_life_ai.py tests/test_wk144_hero_agency_daily_life.py -q -p no:cacheprovider",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\focused.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_layers.py tests/test_wk153_hunger_combat_target.py tests/test_ai_defense.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk154_ai_destinations.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\focused_final.exit.json"
-            },
-            {
-              "command": "Execute baseline_daily_life.py through python -c, replacing six AI module namespaces from immutable before copies in this subprocess only; pytest WK140/WK144 files.",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\baseline_daily_life.exit.json"
-            },
-            {
-              "command": "git diff --check -- ai/task_router.py ai/behaviors/targeting.py ai/behaviors/defense.py ai/behaviors/combat.py ai/behaviors/movement.py ai/behaviors/exploration.py ai/behaviors/daily_life.py tests/test_wk154_ai_layers.py",
-              "exit_code": 0
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            },
-            {
-              "command": [
-                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
-                "-m",
-                "pytest",
-                "tests/test_wk154_layer_producers.py",
-                "tests/test_wk154_ai_layers.py",
-                "tests/test_ai_defense.py",
-                "tests/test_wk74_ai_behavior_dedup.py",
-                "tests/test_wk82_basic_ai_handlers.py",
-                "tests/test_wk83_movement_dispatcher.py",
-                "tests/test_wk154_ai_destinations.py",
-                "tests/test_wk143_dragon_fire_telegraph.py",
-                "tests/test_wk124_cleric_heal.py",
-                "tests/test_wk122_guardhouse_two_arrows.py",
-                "tests/test_wk154_cross_layer_combat.py",
-                "tests/test_wk154_enemy_detour_commitment.py",
-                "tests/test_wk154_ordinary_enemy_path.py",
-                "tests/test_wk154_planner_consistency.py",
-                "tests/test_wk154_direct_motion.py",
-                "tests/test_wk154_gameplay.py",
-                "tests/test_wk154_terrain_recovery.py",
-                "tests/test_wk154_qa_combat_relocation.py",
-                "tests/test_wk152_gameplay.py",
-                "tests/test_wk64_pathfinding_defer.py",
-                "tests/test_pathfinding_budget.py",
-                "tests/test_wk153_combat_producers.py",
-                "tests/test_wk153_sampler.py",
-                "tests/test_wk153_hunger_combat_target.py",
-                "tests/test_wk67_ai_boundary.py",
-                "-q",
-                "-p",
-                "no:cacheprovider"
-              ],
-              "exit_code": 0,
-              "run_by": "Agent05; receipt independently read by06",
-              "receipt": ".cursor\\plans\\evidence\\wk154_gameplay\\layer_contract_completion\\regression.exit.json",
-              "result": "385 passed; includes exact unchanged WK67 and requested06 regressions."
-            }
-          ],
-          "evidence": {
-            "report": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\implementation_report.md",
-            "incremental_diff": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\implementation.patch",
-            "final_hashes": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\final_source_hashes.json",
-            "focused_result": "126 passed in1.40s, exit0; new35 actual default-AI layer controls plus W1 hunger and W2 destination/handler regressions.",
-            "initial_reproduction": "26 failed,3 passed; two new test fixture patrol-zone omissions corrected; remainder actual layer failures.",
-            "authoritative_projection": "AiGameView live enemies already expose layer. BossEncounterSnapshot.boss_id assigned from live entity_id resolves via view.enemies; no03 projection change.",
-            "w1_hunger_sha256": "767effc637f37363647aa4ad166f717727aabdfc8ba80779f9b8cb7a4133a7c1",
-            "source_status": "Frozen; combined385/regression and exactWK67 pass.05 running original balance then exact seed67;06 yielding slot.",
-            "execution_mode": "Local Codex fallback; no SDK receipt, provider or API calls.",
-            "combined_regression": "385 passed, exit0;126 producer source hashes stable per05 receipt. Exact WK67 golden unchanged.",
-            "final_hashes_verified": {
-              "ai/task_router.py": true,
-              "ai/behaviors/targeting.py": true,
-              "ai/behaviors/defense.py": true,
-              "ai/behaviors/combat.py": true,
-              "ai/behaviors/movement.py": true,
-              "ai/behaviors/exploration.py": true,
-              "ai/behaviors/daily_life.py": true,
-              "tests/test_wk154_ai_layers.py": true,
-              "ai/behaviors/hunger.py": true,
-              "tests/test_wk67_ai_boundary.py": true
-            },
-            "quick_gate_delegation": "PM explicitly delegated final quickQA to11 after integration/product decisions;06 must not run duplicate gate."
-          },
-          "blockers": [],
-          "follow_ups": [
-            "PM/05/11: combined exactWK67, unchanged balance suite and same seed67 replay; final quickQA serialized by PM. No W2 integration/visual acceptance claimed.",
-            "Owner11: pre-r15 baseline proves four existing WK140/WK144 fixture failures due missing _World.is_walkable under earlier W2 exterior-route repair. Exact files and acceptance in implementation_report.md. No06 fixture changes."
-          ]
-        },
-        "r21_exterior_motion_and_spawn": {
-          "sprint_id": "wk154_clipping",
-          "round_id": "r21_exterior_motion_and_spawn",
-          "status": "complete",
-          "what_i_changed": [
-            "Read-only frozen-r18 meal contract review and narrow owner ticket; only own evidence/log written.",
-            "Proved diagonal service-goal/proximity contradiction and premature generic arrival mismatch; source contract pre-existing in W1. Separate physical-progress cases remain Agent05; non-retaliation remains W9 policy."
-          ],
-          "commands_run": [
-            {
-              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_ai/meal_contract_review/read_evidence.py",
-              "exit_code": 0,
-              "result": "4 intervals,18 hostile hits,178 applied damage; three W1 source-mapped result hashes verified."
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "report": ".cursor/plans/evidence/wk154_ai/meal_contract_review/review.md",
-            "ticket": ".cursor/plans/evidence/wk154_ai/meal_contract_review/meal_destination_ticket.md",
-            "source_and_data_readback": ".cursor/plans/evidence/wk154_ai/meal_contract_review/readback.json",
-            "execution_mode": "Local Codex read-only fallback. No runtime/tests/provider calls. No SDK receipt.",
-            "read_failures": "One console encoding error and two guessed-path inventory misses; corrected through archive inventory/UTF8. No source was executed."
-          },
-          "blockers": [],
-          "follow_ups": [
-            "PM approved a separate r22_meal_service_contract implementation in hunger.py and focused real-class tests. Current report alone does not release or accept W2.",
-            "05 r21 movement commitment requires own evidence for distant seed11/97 cases; no duplicate AI workaround."
-          ]
-        },
-        "r22_meal_service_contract": {
-          "sprint_id": "wk154_clipping",
-          "round_id": "r22_meal_service_contract",
-          "status": "validation_pending",
-          "what_i_changed": [
-            "ai/behaviors/hunger.py: meal-only legal service points,250sim-ms bounded retry/cache and exact task/stand lifecycle; preserve32px purchase and48px generic waypoint rules.",
-            "Keep valid meal movement through premature arrival until actual service; existing purchase owns gold/tax/deadline/event once. No combat/self-defense/retreat/RNG/provider changes.",
-            "tests/test_wk154_meal_arrival.py:18 real Hero/FoodStand/BasicAI/World controls; own evidence/log."
-          ],
-          "commands_run": [
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_meal_arrival.py -q -p no:cacheprovider",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\before.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_meal_arrival.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\focused.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_meal_arrival.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r10_economy_tax_accrual.py tests/test_wk61_r11_hunger_live_path.py tests/test_wk153_hunger_combat_target.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk154_ai_destinations.py tests/test_wk154_ai_layers.py tests/test_wk154_retained_routes.py tests/test_wk154_exterior_motion.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\regression.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_meal_arrival.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r10_economy_tax_accrual.py tests/test_wk61_r11_hunger_live_path.py tests/test_wk153_hunger_combat_target.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk154_ai_destinations.py tests/test_wk154_ai_layers.py tests/test_wk154_retained_routes.py tests/test_wk154_exterior_motion.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\regression_final.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_ai/meal_service_contract/reproduce_before.py",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\before_final_controls.exit.json"
-            },
-            {
-              "command": "git diff --check -- ai/behaviors/hunger.py tests/test_wk154_meal_arrival.py",
-              "exit_code": 0
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "report": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\implementation_report.md",
-            "incremental_patch": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\implementation.patch",
-            "freeze": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\final_source_hashes.json",
-            "failed_before": "Final18 controls against saved pre-R22 hunger module:15failed3passed; isolated subprocess only. Original reproduction13failed3passed also retained.",
-            "passed_after": "211passed in2.97s including18 new controls plus WK61 hunger/economy/live path, W1 combat protection and W2 route/layer/movement dispatch regressions.",
-            "hunger_sha256": "e9537983323983fe9ca42830daede43c93ac2191bebd0362dfc930d4a38b07d8",
-            "test_sha256": "ebde18ebfb20f7960154ffb3fd13d39c5014a43f595597a048a20dce579d10cb",
-            "source_status": "Frozen for03 independent review and PM QA; no active process.",
-            "execution_mode": "Local Codex fallback; no SDK receipt/provider/GPU/cohort jobs.",
-            "quick_gate_delegation": "PM explicitly serialized final integrated quickQA after combined source review/canonical replay; no duplicate run by06."
-          },
-          "blockers": [],
-          "follow_ups": [
-            "03: independent read-only review of hunger delta against saved before source.",
-            "PM/11: source-bound canonical validation and integrated quickQA; expected WK67 remains untouched.",
-            "PM/09/11: physical/native visible validation remains separate; focused tests do not accept W2."
-          ]
-        },
-        "r26_ambient_self_defense": {
-          "sprint_id": "wk154_clipping",
-          "round_id": "r26_ambient_self_defense",
-          "status": "validation_pending",
-          "what_i_changed": [
-            "ai/behaviors/movement.py: bounded ambient reflex using actual nearest enemy within2.5tiles or actual fighting ally within6tiles; roster-order ties, layer/lifecycle/real engagement guards, existing defense.engage.",
-            "ai/task_router.py: approved reflex-only lifecycle cleanup before intent/priority; restore interrupted ambient trip only if still owned and in same layer; preserve replacement task/retreat/capture/interior transitions.",
-            "tests/test_wk154_ambient_self_defense.py:53 real-caller/contract controls; own evidence and log. No physical/entity/engine/stats/provider/baseline edits.",
-            "Independent03review identified actualacceptedquest producer gap. PM approved minimal quest_offer.py task-identity binding for find_poi/explore_far; movement protection nowrequires exactcurrenttask plus matching activequest accepted_bythishero. Dictshape/goal/commit/questsystemunchanged."
-          ],
-          "commands_run": [
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py -q -p no:cacheprovider",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\before.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\focused.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py tests/test_wk154_meal_arrival.py tests/test_wk153_hunger_combat_target.py tests/test_wk154_ai_layers.py tests/test_wk154_ai_destinations.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py tests/test_ai_defense.py tests/test_wk153_combat_producers.py tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\regression.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_ai/ambient_self_defense/reproduce_before.py",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\before_final_controls.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py tests/test_wk154_meal_arrival.py tests/test_wk153_hunger_combat_target.py tests/test_wk154_ai_layers.py tests/test_wk154_ai_destinations.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py tests/test_ai_defense.py tests/test_wk153_combat_producers.py tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\regression_final.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_ai/ambient_self_defense/reproduce_before.py",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\before_53_controls.exit.json"
-            },
-            {
-              "command": "git diff --check -- ai/behaviors/movement.py ai/task_router.py tests/test_wk154_ambient_self_defense.py",
-              "exit_code": 0
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py -q -p no:cacheprovider",
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\before.exit.json"
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py tests/test_wk126_quest_llm_decision.py tests/test_wk126_quest_approach.py tests/test_wk126_ai_view_quests.py tests/test_wk126_quest_completion.py tests/test_wk154_meal_arrival.py tests/test_wk153_hunger_combat_target.py tests/test_wk154_ai_layers.py tests/test_wk154_ai_destinations.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py tests/test_ai_defense.py tests/test_wk153_combat_producers.py tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\regression.exit.json"
-            },
-            {
-              "command": "git diff --check -- ai/behaviors/movement.py ai/task_router.py ai/behaviors/quest_offer.py tests/test_wk154_ambient_self_defense.py",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "report": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\implementation_report.md",
-            "before_scope_note": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\implementation_note.md",
-            "incremental_patch": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\implementation.patch",
-            "source_freeze": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\final_source_hashes.json",
-            "source_identity": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\before_source_identity.json",
-            "failed_before": "Final53 actual-caller controls against saved pre-R26 modules17failed36passed; isolated process, production untouched. Earlier14failed36passed/16failed36passed retained.",
-            "passed_after": "257passed9.74s exit0, including53 new controls, real combat/windup/hunger/r22meal/W2route-layer and unchanged WK67 replay tests.",
-            "canonical": "41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907 unchanged; expected test not edited.",
-            "protected_policy": "All nonambient tasks incl economic/quest/bounty/direct/rest/retreat, interior/captured/dead, live combat targets. Quest/rescue/bounty payloads protected even if visit_poi. No new HP exclusion; actual lowHP reflex then existing retreat verified.",
-            "source_status": "Corrected3AIfile+test freeze; all7boundfiles verified; initial257-pass evidence preserved. Noactiveprocess.",
-            "execution_mode": "Local Codex fallback, no SDK receipt or provider/GPU/cohort run.",
-            "quick_gate_delegation": "Final integrated quickQA and broader same-input/35-minute/native evidence held for consolidated05/06 freeze by PM.",
-            "accepted_quest_correction": {
-              "report": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\review.md",
-              "freeze": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\final_source_hashes.json",
-              "patch": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\correction.patch",
-              "preserved_initial_evidence": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\preserved_initial_evidence.json",
-              "initial_log_snapshot": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\initial_owner_log.json",
-              "before": "6failed61passed actualno-LLMoffer->realQuest.accept->_set_objective->defaultAIcontrols oninitialr26freeze.",
-              "after": "318passed13.45s exit0; final67focusedincluded. Exact41502108 canonicalunchanged.",
-              "lifecycle": "Realquest acceptance protected againstdirectandallythreats; actualQuestSystem completion/failure, activequestremoval, samegoalnewtask and previousreflexreplacement covered.",
-              "approved_scope": "Parent explicitlyapproved quest_offer.py::_set_objective_for_quest minimalproducerbinding beforeedit. Noquestsystem/entity/engine/sourceoutsideauthorizedAI."
-            }
-          },
-          "blockers": [],
-          "follow_ups": [
-            "03 independent rereview accepted-quest correction against initial freeze.",
-            "PM/11 finalconsolidated05/06+graphics/source quickQA andplannedfixed-input/35-minute/nativeevidence; noadditional06runtime.",
-            "Initial257-pass receipt didnotprove actualquestprotection; corrected318-pass receipt iscurrentowner gate. WholeW2acceptance remainspending."
-          ]
-        },
-        "r28_integration_repairs": {
-          "sprint_id": "wk154_clipping",
-          "round_id": "r28_integration_repairs",
-          "status": "validation_pending",
-          "what_i_changed": [
-            "Test-only corrections in WK134, WK138, WK140 distribution, WK142 rescue, WK145 hysteresis and two WK50 direct-prompt fixtures: explicit existing world APIs/context and authoritative live surface boss roster.",
-            "No production AI, navigation, view, replay, asset or provider changes. All279 existing assertion ASTs preserved."
-          ],
-          "commands_run": [
-            {
-              "command": [
-                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
-                "-m",
-                "pytest",
-                "tests/test_wk134_llm_e2e.py::test_e2e_retreat_via_seek_healing_without_potions",
-                "tests/test_wk138_quest_chain_ai_policy.py::test_low_health_active_chain_forces_retreat_to_heal",
-                "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_rogue_world-opportunity_check]",
-                "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_cleric_world-safe_rest]",
-                "tests/test_wk142_rescue_ai_policy.py::test_wk142_story_facts_diversify_daily_life_choices_without_stampedes",
-                "tests/test_wk145_hero_ai_significance_hysteresis.py::test_existing_wk144_spread_still_holds",
-                "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_buy_item_commits_direct_prompt",
-                "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_retreat_commits_direct_prompt",
-                "-q",
-                "-p",
-                "no:cacheprovider"
-              ],
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\before.exit.json"
-            },
-            {
-              "command": [
-                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
-                "-m",
-                "pytest",
-                "tests/test_wk134_llm_e2e.py::test_e2e_retreat_via_seek_healing_without_potions",
-                "tests/test_wk138_quest_chain_ai_policy.py::test_low_health_active_chain_forces_retreat_to_heal",
-                "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_rogue_world-opportunity_check]",
-                "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_cleric_world-safe_rest]",
-                "tests/test_wk142_rescue_ai_policy.py::test_wk142_story_facts_diversify_daily_life_choices_without_stampedes",
-                "tests/test_wk145_hero_ai_significance_hysteresis.py::test_existing_wk144_spread_still_holds",
-                "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_buy_item_commits_direct_prompt",
-                "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_retreat_commits_direct_prompt",
-                "-q",
-                "-p",
-                "no:cacheprovider"
-              ],
-              "exit_code": 1,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\after.exit.json"
-            },
-            {
-              "command": [
-                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
-                "-m",
-                "pytest",
-                "tests/test_wk134_llm_e2e.py::test_e2e_retreat_via_seek_healing_without_potions",
-                "tests/test_wk138_quest_chain_ai_policy.py::test_low_health_active_chain_forces_retreat_to_heal",
-                "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_rogue_world-opportunity_check]",
-                "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_cleric_world-safe_rest]",
-                "tests/test_wk142_rescue_ai_policy.py::test_wk142_story_facts_diversify_daily_life_choices_without_stampedes",
-                "tests/test_wk145_hero_ai_significance_hysteresis.py::test_existing_wk144_spread_still_holds",
-                "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_buy_item_commits_direct_prompt",
-                "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_retreat_commits_direct_prompt",
-                "-q",
-                "-p",
-                "no:cacheprovider"
-              ],
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\after_corrected.exit.json"
-            },
-            {
-              "command": [
-                "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
-                "-m",
-                "pytest",
-                "tests/test_wk134_llm_e2e.py",
-                "tests/test_wk138_quest_chain_ai_policy.py",
-                "tests/test_wk140_hero_ambient_distribution.py",
-                "tests/test_wk142_rescue_ai_policy.py",
-                "tests/test_wk145_hero_ai_significance_hysteresis.py",
-                "tests/test_wk50_direct_prompt_engine_resolve.py",
-                "tests/test_wk154_ai_layers.py",
-                "tests/test_wk154_ambient_self_defense.py",
-                "tests/test_wk67_ai_boundary.py",
-                "-q",
-                "-p",
-                "no:cacheprovider"
-              ],
-              "exit_code": 0,
-              "receipt": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\regression.exit.json"
-            },
-            {
-              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            },
-            {
-              "command": "git diff --check -- tests/test_wk134_llm_e2e.py tests/test_wk138_quest_chain_ai_policy.py tests/test_wk140_hero_ambient_distribution.py tests/test_wk142_rescue_ai_policy.py tests/test_wk145_hero_ai_significance_hysteresis.py tests/test_wk50_direct_prompt_engine_resolve.py",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "report": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\review.md",
-            "diff": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\fixture_only.patch",
-            "assertions": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\assertion_preservation.json",
-            "freeze": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\final_source_hashes.json",
-            "before": "8failed1.71s",
-            "after": "8passed1.42s",
-            "regression": "172passed23.25s including all6files,R15layers,correctedR26acceptedquest/reflex,WK67",
-            "intermediate": "7passed1failed retained; identical WK50 assignment initially matched neighboring test, restored before final correction.",
-            "source_drift": [],
-            "full_gate": "PM/QA11 centralized after all R28 repairs; prior r26 full gate red preserved.",
-            "execution_mode": "Local Codex fallback; no SDK receipt, live provider, GPU or asset work."
-          },
-          "blockers": [],
-          "follow_ups": [
-            "PM/QA11: consolidate remaining owner fixes, freeze new revision and run full quick gate. W2 acceptance remains pending broader measurements."
-          ]
-        },
-        "r29_profile_review": {
-          "sprint_id": "wk154_clipping",
-          "round_id": "r29_profile_review",
-          "status": "complete",
-          "what_i_changed": [
-            "Read-only AI/bounty priority consult and source comparison against complete acceptedW1 archive.",
-            "Independent readback of QA11 exact frozen-current0.1x trace; no production/test/tool edits.",
-            "Filed separate pre-existing remote-defense acquisition policy follow-up; no behavior change released."
-          ],
-          "commands_run": [
-            {
-              "command": "Read-only PowerShell Get-Content/rg and Python ZIP/hash/JSON inspection; no game imports",
-              "exit_code": 0
-            },
-            {
-              "command": "trace_profile.py --arm frozen_current --child",
-              "run_by": "QA11; Agent06 read completed result/receipt only",
-              "exit_code": 1,
-              "receipt": ".cursor/plans/evidence/wk154_qa/r29_profile_review/frozen_current.exit.json"
-            },
-            {
-              "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            }
-          ],
-          "evidence": {
-            "report": ".cursor/plans/evidence/wk154_ai/r29_profile_review/review.md",
-            "source_comparison": ".cursor/plans/evidence/wk154_ai/r29_profile_review/source_comparison.json",
-            "trace_readback": ".cursor/plans/evidence/wk154_ai/r29_profile_review/trace_readback.json",
-            "actual_calls": "79200defend_castle=11heroes×7200updates;0bountyacquisition;0ambientreflex.",
-            "bounty": "140gold explore,legal ground,valid/available,neverassigned/claimed/committed. No score evaluation.",
-            "clock": "12ssumdt;damageinjections300ms apart at0.1versus3000msat1x;postteardownclock0notduration.",
-            "navigation": "0budgetresets;8plans/86expansions frozen;71903deferredplans. NearGoblinlegal/dies3885ms;attacker4006ms; allheroesfarGoblinby4500ms.",
-            "source": "Castle/home/economic priority block exactW1; entirebountypursuit,threatpredicate,observer byte-identicalW1. CurrentAIunchanged.",
-            "execution": "LocalCodexfallback; noSDKreceipt/provider/GPU/runtimeby06.",
-            "causal_readback": ".cursor\\plans\\evidence\\wk154_ai\\r29_profile_review\\causal_readback.json",
-            "causal_controls": "IndependentreadQA11fourv2controls:W1/budgetonly0picks1incidentalclaim; cadenceonly2acceptedpicks63847deferred; both10calls2accepted1claim1deferred/7200resets. NoAIpolicyobjectiontoreleasedtoolfix; finalchangedtoolgatepending."
-          },
-          "blockers": [],
-          "follow_ups": [
-            "QA11/12: scoped observer per-update budget reset and sim-time event cadence correction, preserving meaningful profile assertions; coordinated byPM.",
-            "PM: separate existingdefend_castle globallynearesttarget ticket may merit localradius/fallbackguard change in later authorizedbehavior scope; notanR26regression.",
-            "Root/QA11: correctedprofile/fullquick and remainingW2acceptance pending; sourceconsultdoesnotacceptW2."
-          ]
-        }
-      }
-    },
-    "wk153_combat_reads": {
-      "sprint_meta": {
-        "sprint_id": "wk153_combat_reads",
-        "role": "Agent 06 AIBehaviorDirector_LLM"
-      },
-      "rounds": {
-        "r4_hunger_combat_target": {
-          "sprint_id": "wk153_combat_reads",
-          "round_id": "r4_hunger_combat_target",
-          "status": "done",
-          "what_i_changed": [
-            "ai/behaviors/hunger.py: preserve valid live enemy/lair targets in the existing discretionary-only meal redirect; dict branch unchanged.",
-            "tests/test_wk153_hunger_combat_target.py: focused representation-equivalence, invalid-target release, unchanged dict/idle hunger, real AI-to-combat regression.",
-            "Own evidence/hashes under .cursor/plans/evidence/wk153_ai/."
-          ],
-          "commands_run": [
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk153_hunger_combat_target.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py -q -p no:cacheprovider",
-              "exit_code": 1,
-              "result": "Initial fixture mistake: base Building is not a MonsterLair. 7 failed/36 passed. Corrected new fixture only."
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk153_hunger_combat_target.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "result": "43 passed in0.32s."
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
-              "exit_code": 0,
-              "result": "10 passed in7.34s; golden unchanged."
-            },
-            {
-              "command": "git diff --check -- ai/behaviors/hunger.py tests/test_wk153_hunger_combat_target.py",
-              "exit_code": 0
-            },
-            {
-              "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
-              "exit_code": 0
-            },
-            {
-              "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_gameplay/quest_soak_repro/capture_after_fix.py",
-              "run_by": "Agent05; receipt and telemetry independently read by Agent06",
-              "exit_code": 0,
-              "result": "Original seed3 fixture:1 passed in23.06s. All4 types complete by6.12sim-min; same raidhero9; payouts45/105/45/105."
-            }
-          ],
-          "evidence": {
-            "report": ".cursor/plans/evidence/wk153_ai/hunger_combat_target.md",
-            "source_freeze": ".cursor/plans/evidence/wk153_ai/hunger_source_freeze.json",
-            "diagnosis": ".cursor/plans/evidence/wk153_gameplay/quest_soak_repro/diagnosis.md",
-            "execution_mode": "Local Codex fallback; no SDK receipt or provider calls.",
-            "agent05_review": "Agent05 independently reviewed the exact guard/tests and reported no policy objection; valid roster identity/life/layer/interior exclusions and unchanged dict branch accepted.",
-            "seed3_replay": {
-              "receipt": ".cursor/plans/evidence/wk153_gameplay/quest_soak_repro/after_hunger_fix/seed3_pytest.exit.json",
-              "telemetry": ".cursor/plans/evidence/wk153_gameplay/quest_soak_repro/after_hunger_fix/seed3_telemetry.json",
-              "assertions_and_fixture": "unchanged by06/05 for this replay",
-              "implementation_status": "validated and source-frozen; W1 global acceptance remains delegated"
-            },
-            "source_freeze_verified": {
-              "ai/behaviors/hunger.py": true,
-              "tests/test_wk153_hunger_combat_target.py": true,
-              "tests/test_wk126_quest_soak.py": true
-            }
-          },
-          "blockers": [],
-          "follow_ups": [
-            "Agent11 owns reviewed fixture isolation and final integrated quickQA.",
-            "Root owns final native/performance gates. No more Agent06 code changes; W2 remains prep-only."
-          ]
-        }
-      }
+    {
+     "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+     "exit_code": 0,
+     "result": "JSON valid"
     }
+   ],
+   "evidence": {
+    "root_cause": "The WK144 bounty test mutated shared behavior-module attributes directly on BasicAI, so later full-suite tests inherited the stubbed hunger and LLM consult functions and observed wrong behavior only when run after WK144.",
+    "fix": "Using monkeypatch.setattr(...) on ai.hunger_behavior and ai.llm_bridge_behavior keeps the WK144 assertions intact while restoring the original module functions automatically after each test.",
+    "wk144_suite": "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk144_hero_agency_daily_life.py -q -> 7 passed, 1 warning.",
+    "cross_suite_regressions": "python -m pytest tests/test_wk144_bounty_commitment.py tests/test_wk50_phase2a_decision_contracts.py::test_should_consult_llm_named_moment_respects_cooldown_and_pending tests/test_wk61_r11_hunger_live_path.py::test_update_hero_interrupts_shopping_move_for_hunger -q -> 7 passed, 1 warning; python -m pytest tests/test_wk67_ai_boundary.py -q -> 10 passed, 1 warning.",
+    "json_validation": "Agent 06 log validated cleanly with python -m json.tool after the new round entry was added."
+   },
+   "blockers": [],
+   "follow_ups": [
+    "Keep the WK144 pause-after-playtest instruction in force: no new quest additions until Jaimie playtests.",
+    "Agent 11 final QA can now trust the focused WK144 AI tests without the shared-module pollution leak."
+   ],
+   "recommended_next_actions": [
+    "Proceed to final WK144 QA only if the wider sprint still needs it; this repair itself is complete."
+   ]
+  },
+  "r1_significance_hysteresis": {
+   "round_id": "r1_significance_hysteresis",
+   "sprint_id": "wk145_hero_ai_significance_hysteresis",
+   "status": "done_pending_pm_full_smoke",
+   "round_meta": {
+    "role": "Agent 06 AIBehaviorDirector_LLM",
+    "reports_to": "Agent 01 (PM)",
+    "completed_utc": "2026-06-16T00:00:00Z",
+    "phase": "Hero AI significance and hysteresis layer for ambient daily-life decisions."
+   },
+   "prompt_text": "Task: Fix hero behavior flicker by adding deterministic significance/hysteresis so ambient behavior continues unless a new motive meaningfully overwhelms it, while critical low health can interrupt immediately.",
+   "what_i_changed": {
+    "ai/behaviors/daily_life.py": [
+     "Added bounded ambient behavior trace fields: active_significance, last_switch_ms, switch_count, behavior_trace.",
+     "Added score hysteresis around daily-life motive selection with a 6.0 significance threshold and 8000 ms minimum dwell before non-urgent switching.",
+     "Added critical health safety bypass so heroes at or below 25 percent health can switch to safe_rest immediately even during an active ambient commitment.",
+     "Preserved deterministic sim-time behavior and the existing daily-life activation gate."
+    ],
+    "tests/test_wk145_hero_ai_significance_hysteresis.py": [
+     "Added timestamped behavior-trace tests for no rapid near-tie flicker, significant-overwhelm switching, critical-health safety bypass, and WK144 spread compatibility."
+    ]
+   },
+   "commands_run": [
+    {
+     "command": "python -m py_compile ai\\behaviors\\daily_life.py tests\\test_wk145_hero_ai_significance_hysteresis.py",
+     "exit_code": 0,
+     "result": "passed"
+    },
+    {
+     "command": "python -m pytest tests\\test_wk145_hero_ai_significance_hysteresis.py -q",
+     "exit_code": 0,
+     "result": "4 passed"
+    },
+    {
+     "command": "python -m pytest tests\\test_wk144_hero_agency_daily_life.py tests\\test_wk144_bounty_commitment.py -q",
+     "exit_code": 0,
+     "result": "7 passed"
+    },
+    {
+     "command": "python -m pytest tests\\test_wk140_hero_daily_life_ai.py tests\\test_wk140_hero_ambient_distribution.py tests\\test_wk140_hero_urgent_behavior_preserved.py -q",
+     "exit_code": 0,
+     "result": "11 passed"
+    },
+    {
+     "command": "python -m pytest tests\\test_wk67_ai_boundary.py -q",
+     "exit_code": 0,
+     "result": "10 passed"
+    },
+    {
+     "command": "python tools\\qa_smoke.py --quick",
+     "exit_code": null,
+     "result": "Agent run was aborted by PM before completion; PM must rerun before commit."
+    }
+   ],
+   "evidence": {
+    "no_flicker": "Near-tie pressure test ticks from 20000 to 29500 ms and proves switch_count stays 0 while the bounded trace records deterministic same-motive hysteresis holds.",
+    "overwhelm": "Significant-overwhelm test proves a stronger revenge_hero motive switches exactly once after the dwell window and records positive significance_delta.",
+    "urgent_safety": "Critical health test proves a 24 percent HP hero switches immediately from wilderness_explore to safe_rest despite current commitment and a negative score delta.",
+    "wk144_compatibility": "Compatibility test keeps the 10-hero spread across at least five motives and clusters."
+   },
+   "blockers": [],
+   "follow_ups": [
+    "PM must rerun json validation and full qa_smoke before commit.",
+    "If live play still shows flicker outside daily-life ambient behavior, inspect non-daily-life task_router/LLM state labels next rather than adding quest content."
+   ],
+   "recommended_next_actions": [
+    "PM review, run focused gates, run qa_smoke --quick, then commit/push if green."
+   ]
+  },
+  "wk147_normal_difficulty_rebalance_goto_flag": {
+   "sprint_meta": {
+    "role": "Agent 06 AIBehaviorDirector_LLM",
+    "sprint_id": "wk147_normal_difficulty_rebalance_goto_flag",
+    "title": "WK147 Normal Difficulty Rebalance + Go-To Flag",
+    "plan_ref": ".cursor/plans/wk147_normal_difficulty_rebalance_goto_flag.plan.md"
+   },
+   "rounds": {
+    "r1_kickoff": {
+     "sprint_id": "wk147_normal_difficulty_rebalance_goto_flag",
+     "round_id": "r1_kickoff",
+     "status": "blocked",
+     "what_i_changed": {
+      "summary": "Implemented Agent 06's scoped Go-To Flag AI attraction scoring slice. The AI code is complete and focused tests pass; the mandatory full smoke gate timed out in known out-of-scope red territory.",
+      "files_touched": [
+       "ai/behaviors/bounty_pursuit.py",
+       "tests/test_wk147_goto_ai.py",
+       ".cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json"
+      ],
+      "details": [
+       "Added a bounty_type='goto' branch to score_bounty that reads Agent 05's GOTO_FLAG_STRONG_RADIUS_TILES and GOTO_FLAG_ATTRACT_RADIUS_TILES constants.",
+       "Go-To scores are high inside the strong radius, moderate through the attraction band, and negative beyond the attraction radius.",
+       "FIGHTING and RETREATING heroes score Go-To flags as unattractive, preserving the combat/survival gating boundary.",
+       "Regular explore/combat bounty scoring keeps the existing reward, distance, black-fog, risk, class-bias, and small-randomness path unchanged."
+      ]
+     },
+     "commands_run": [
+      {
+       "command": "python -m pytest tests/test_wk147_goto_ai.py -v",
+       "exit_code": 0,
+       "result": "5 passed, 1 warning in 0.27s"
+      },
+      {
+       "command": "python -m pytest tests/test_ai_bounty.py -v",
+       "exit_code": 0,
+       "result": "4 passed, 1 warning in 0.25s"
+      },
+      {
+       "command": "python tools/qa_smoke.py --quick",
+       "exit_code": 124,
+       "result": "Timed out after 1204 seconds under the tool timeout cap; no stdout was captured in this run."
+      },
+      {
+       "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0,
+       "result": "JSON valid after WK147 Agent 06 log entry."
+      }
+     ],
+     "evidence": {
+      "focused_ai_test": "tests/test_wk147_goto_ai.py covers near, moderate, far, regular distant bounty control, and fighting-hero guard cases.",
+      "regular_bounty_regression": "tests/test_ai_bounty.py passed, including the existing higher-reward-at-same-distance scoring test and bounty pursuit flow tests.",
+      "determinism": "No wall-clock time or global random calls were added. Go-To scoring is pure distance/risk math using existing sim state and config constants.",
+      "scope": "Only Agent 06-owned AI scoring/test files and this Agent 06 log were edited."
+     },
+     "blockers": [
+      "Mandatory python tools/qa_smoke.py --quick is not green. This Agent 06 run timed out after 1204 seconds with rc=124 and no captured stdout. PM context says the smoke gate is currently red due out-of-scope failures."
+     ],
+     "follow_ups": [
+      "Agent 11/PM should rerun or triage python tools/qa_smoke.py --quick after the known out-of-scope smoke failures are addressed.",
+      "If player tuning wants stronger/weaker Go-To pull, adjust GOTO_FLAG_* constants through Agent 05 rather than changing Agent 06 scoring shape."
+     ]
+    }
+   }
+  },
+  "wk148_ranger_rest_stability_monster_damage": {
+   "sprint_meta": {
+    "role": "Agent 06 AIBehaviorDirector_LLM",
+    "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+    "title": "WK148 Ranger Rest Stability + Monster Damage",
+    "plan_ref": ".cursor/plans/wk148_ranger_rest_stability_monster_damage.plan.md"
+   },
+   "rounds": {
+    "r1_repro_fix_balance_qa": {
+     "sprint_id": "wk148_ranger_rest_stability_monster_damage",
+     "round_id": "r1_repro_fix_balance_qa",
+     "status": "complete",
+     "what_i_changed": {
+      "summary": "Eliminated the rapid ranger rest inside/outside oscillation by aligning BasicAI's resting safety gate with the established transient under-attack contract.",
+      "files_touched": [
+       "ai/basic_ai.py",
+       ".cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json"
+      ],
+      "details": [
+       "BasicAI.handle_resting now ejects a resting hero only when rest_building.is_under_attack is true, instead of ejecting for persistent rest_building.is_damaged chip damage.",
+       "Preserved the existing fresh-attack ejection, distance guard, healing, normal rest completion, building exit, and post-rest behavior paths.",
+       "No wall-clock time, randomness, tuning, monster damage, hero gameplay, tooling, tests, screenshots, assets, version, changelog, git commit, or push changes were made."
+      ]
+     },
+     "commands_run": [
+      {
+       "command": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120 --trace-out $env:TEMP\\wk148_ranger_rest_trace_seed3_after_fix.json",
+       "exit_code": 0,
+       "result": "PASS: one entry, one exit, two normal inside toggles, two normal entry/exit snaps, zero teleport violations, +12 HP healed, and zero rapid-oscillation events."
+      },
+      {
+       "command": "python tools/observe_sync.py --seconds 8 --seed 1 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
+       "exit_code": 0,
+       "result": "PASS: stable one-entry/one-exit lifecycle; +12 HP; zero rapid oscillation and teleport violations."
+      },
+      {
+       "command": "python tools/observe_sync.py --seconds 8 --seed 3 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
+       "exit_code": 0,
+       "result": "PASS: repeated primary seed produced the same counters as the traced run."
+      },
+      {
+       "command": "python tools/observe_sync.py --seconds 8 --seed 7 --scenario ranger_guild_rest_stability --no-enemies --qa --log-every 120",
+       "exit_code": 0,
+       "result": "PASS: stable one-entry/one-exit lifecycle; +12 HP; zero rapid oscillation and teleport violations."
+      },
+      {
+       "command": "python -m py_compile ai/basic_ai.py",
+       "exit_code": 0,
+       "result": "PASS"
+      },
+      {
+       "command": "python -m pytest tests/test_hero.py tests/test_wk127_midgame_idle.py -q",
+       "exit_code": 0,
+       "result": "16 passed, 1 warning in 37.73s; includes chipped-guild admission and fresh-under-attack refusal coverage."
+      },
+      {
+       "command": "python tools/determinism_guard.py",
+       "exit_code": 0,
+       "result": "PASS: no violations found."
+      },
+      {
+       "command": "python tools/qa_smoke.py --quick",
+       "exit_code": 0,
+       "result": "PASS in 1042.8s: determinism guard, 2039-test collection, and every observe_sync profile exited 0; qa_smoke reported DONE: PASS."
+      },
+      {
+       "command": "git diff --check -- ai/basic_ai.py",
+       "exit_code": 0,
+       "result": "PASS"
+      },
+      {
+       "command": "python -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0,
+       "result": "PASS: valid JSON after the exact WK148 sprint/round entry was written."
+      }
+     ],
+     "evidence": {
+      "root_cause": "Rest admission and HeroRestMixin.update_resting correctly use the transient is_under_attack signal, but BasicAI.handle_resting independently used persistent is_damaged. A permanently chipped but safe guild therefore caused RESTING at center -> pop_out IDLE one tile right -> MOVING home -> RESTING every three ticks.",
+      "pre_fix_source": "Agent 12 trace docs/screenshots/wk148_ranger_rest_stability/ranger_rest_trace_seed3_pre_fix.json (SHA-256 d328f4354ef66504ae70e022280489be6ad5b0c4c97ad638eb522233fb1f20a9).",
+      "pre_fix_counters": {
+       "exit_code": 1,
+       "rest_entries": 60,
+       "rest_exits": 60,
+       "rest_inside_toggles": 120,
+       "rest_position_snaps": 120,
+       "max_inside_toggles_1s": 40,
+       "max_position_snaps_1s": 40,
+       "rest_heal_delta": 0,
+       "rest_rapid_oscillation_events": 1
+      },
+      "post_fix_counters_seeds_1_3_7": {
+       "exit_code_each": 0,
+       "rest_entries_each": 1,
+       "rest_exits_each": 1,
+       "rest_inside_toggles_each": 2,
+       "rest_position_snaps_each": 2,
+       "rest_teleport_violations_each": 0,
+       "max_inside_toggles_1s_each": 1,
+       "max_position_snaps_1s_each": 1,
+       "rest_heal_delta_each": 12,
+       "rest_rapid_oscillation_events_each": 0,
+       "resume_behavior": "After reaching 60/60 HP, the ranger exits once and resumes MOVING toward a patrol target."
+      },
+      "determinism": "The repair is a pure read of the building's deterministic transient combat-safety property; no timebase or RNG behavior changed.",
+      "scope": "Only Agent 06-owned ai/basic_ai.py and this Agent 06 log were edited; all dirty WK142/WK147/WK148 work was preserved."
+     },
+     "blockers": [],
+     "follow_ups": [
+      "Agent 11 owns the independent final seed loop and post-fix screenshot overwrite/inspection; Agent 06 intentionally did not modify Agent 12's preserved pre-fix or rolling screenshot artifacts.",
+      "No Agent 05 hero-rest integration is required. Agent 05 can proceed independently with the assigned monster-damage pass."
+     ]
+    }
+   }
+  },
+  "wk152_entertainment_overhaul": {
+   "sprint_meta": {
+    "sprint_id": "wk152_entertainment_overhaul",
+    "role": "Agent 06 AIBehaviorDirector_LLM",
+    "plan_ref": ".cursor/plans/wk152_entertainment_execution.plan.md"
+   },
+   "rounds": {
+    "r3_ai_owner_review": {
+     "sprint_id": "wk152_entertainment_overhaul",
+     "round_id": "r3_ai_owner_review",
+     "status": "done",
+     "what_i_changed": [
+      "No production, test, tooling, asset or dependency changes.",
+      "Added .cursor/plans/evidence/wd_provider_preflight.md: W0 AI source review, provider inventory, credential-presence-only matrix and WD test plan."
+     ],
+     "commands_run": [
+      {
+       "command": "Read Agent06/studio onboarding, AGENTS.md, own and Agent05 logs, PM latest round, gateway state, preexisting-worktree patch and current AI diffs.",
+       "exit_code": 0
+      },
+      {
+       "command": "Read-only rg/Get-Content inspection of provider, brain, task-router, bounty, defense, view and relevant test contracts.",
+       "exit_code": 0
+      },
+      {
+       "command": "PowerShell presence-only check for OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, GROK_API_KEY, GOOGLE_API_KEY and XAI_API_KEY in process and repository .env; no credential values emitted.",
+       "exit_code": 0
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      },
+      {
+       "command": "git diff --check -- .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json .cursor/plans/evidence/wd_provider_preflight.md",
+       "exit_code": 0
+      }
+     ],
+     "evidence": {
+      "review": ".cursor/plans/evidence/wd_provider_preflight.md",
+      "w0_ai_verdict": "Accepted: no actionable new defect. Shared threat predicate preserves memo semantics; production bounty callers supply enemy context; retreat target clearing is appropriate.",
+      "validation_limit": "Source-only review. No heavy tests/GPU/network calls. QA11/root own final W0 quick gate and native screenshots.",
+      "execution_mode": "Local Codex fallback; not SDK-launched; no orchestrator receipt required or fabricated."
+     },
+     "blockers": [
+      "WD all-provider live smoke cannot currently cover Gemini/Grok: configured keys and common aliases absent from process and repository .env. Root has a pending user decision on acceptance; no outcome assumed."
+     ],
+     "follow_ups": [
+      "Preserve OpenAI request-parameter ladder, loud mock fallback, response validators and 5s decision/30s chat budgets when replacing SDKs.",
+      "Gemini ignores its timeout today; enforce deadline as a deliberate WD fix. Bound retry and parameter-ladder attempts by a total request budget.",
+      "Verify provider REST details/model availability at implementation; do not uninstall SDKs before the agreed live/offline gate."
+     ]
+    }
+   }
+  },
+  "wk154_clipping": {
+   "sprint_meta": {
+    "sprint_id": "wk154_clipping",
+    "role": "Agent 06 AIBehaviorDirector_LLM",
+    "plan_ref": ".cursor/plans/wk154_clipping_execution.plan.md"
+   },
+   "rounds": {
+    "r0_ai_destination_preparation": {
+     "sprint_id": "wk154_clipping",
+     "round_id": "r0_ai_destination_preparation",
+     "status": "done",
+     "what_i_changed": [
+      "Evidence only: destination_preparation.md, destination_call_sites.draft.patch and draft_manifest.json under .cursor/plans/evidence/wk154_ai/. No production/test/asset changes.",
+      "Documented provisional Agent05 repair query, exact AI destination sites, bounded no-space retry requirements, stale-route cache coordination, and PM-approved next-tick retreat/waypoint-arrival corrections."
+     ],
+     "commands_run": [
+      {
+       "command": "Read WK154 execution plan, Agent05 exit/path preparation, Agent03 legal placement design; inspect defense/movement/recovery, navigation/pathfinding, hero movement, AI task and arrival seams with Get-Content/rg.",
+       "exit_code": 0
+      },
+      {
+       "command": "Speculative rg references to nonexistent test_ai_movement.py/building_specs.py returned missing-file diagnostics; corrected with rg --files and inspected actual files.",
+       "exit_code": 1
+      },
+      {
+       "command": "Python stdlib-only draft generation: read three AI files, generate unified diff plus source SHA-256 manifest exclusively under evidence; no game imports.",
+       "exit_code": 0
+      },
+      {
+       "command": "Get-Content tests/test_wk126_quest_soak.py and targeted rg/Get-Content source-only triage of second test.",
+       "exit_code": 0
+      },
+      {
+       "command": "git diff --check -- .cursor/plans/evidence/wk154_ai",
+       "exit_code": 0
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      }
+     ],
+     "evidence": {
+      "preparation": ".cursor/plans/evidence/wk154_ai/destination_preparation.md",
+      "patch": ".cursor/plans/evidence/wk154_ai/destination_call_sites.draft.patch",
+      "manifest": ".cursor/plans/evidence/wk154_ai/draft_manifest.json",
+      "review_findings": [
+       "recovery.py overwrites the retreat point on the next AI tick; PM authorized narrow repair there after release.",
+       "Strict center distance below2tiles is unreachable from castle3x3 perimeter centers; PM approved completion only at verified repaired waypoints, normal thresholds intact.",
+       "Clearing an invalid goal alone stalls shared route callers because stuck recovery ignores absent goals; require bounded sim-time retry and cancellation identity."
+      ],
+      "wk126_read_only_triage": "Second collected test is main-soak all-four-types completion/payout; first and second share cached main telemetry. If first passed, organic acceptance passed. Failure could be type coverage, payout amount or payout coverage; no actual cause claimed without traceback. Root informed.",
+      "execution_mode": "Local Codex fallback; no SDK receipt. No production gate, simulation/probe/GPU workload or provider call run.",
+      "wk126_telemetry_storage": "No separate artifact: child marker is parsed from captured stdout into in-memory _RUNS main cache; pytest capture/traceback is the existing evidence source."
+     },
+     "blockers": [
+      "Production remains frozen pending W1 acceptance.",
+      "Agent05 repair-query name/signature and bounded retry/cache integration remain provisional. Draft is deliberately incomplete and must not be applied as a finished fix."
+     ],
+     "follow_ups": [
+      "On W2 release coordinate Agent05 query/budget/candidate/metadata contracts, implement scoped AI callers plus no-space retry and verified repaired-waypoint completion, then focused tests and pinned WK67.",
+      "Root/11 serialize integrated quickQA and native/soak evidence. Wait for exact WK126 traceback before diagnosing or editing."
+     ]
+    },
+    "r1_implementation": {
+     "sprint_id": "wk154_clipping",
+     "round_id": "r1_implementation",
+     "status": "validation_pending",
+     "what_i_changed": [
+      "ai/behaviors/defense.py: repair-only four defense endpoints and initial retreat; preserve policy/legal legacy pixels; verified repaired-waypoint arrival.",
+      "ai/behaviors/movement.py: shared exterior query cache, 250sim-ms no-space retry, pending-task publication/binding/cancellation and safe failure fallback. Existing successful adjacency retained.",
+      "ai/behaviors/recovery.py: repair subsequent retreat overwrite; preserve nearest building/potion/center arrival, add verified repaired-waypoint completion.",
+      "tests/test_wk154_ai_destinations.py: focused geometry/retry/task/lifecycle/arrival regressions.",
+      "tests/test_wk74_ai_behavior_dedup.py: replace obsolete no-adjacency-center assertion only.",
+      "Own evidence/report/hash manifests and this log; no other owner sources edited."
+     ],
+     "commands_run": [
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_destinations.py tests/test_ai_defense.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk153_hunger_combat_target.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "result": "Initial87 passed1.27s; final91 passed1.30s after added lifecycle/arrival checks. Durable focused_initial/focused_final receipts."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "result": "10passed7.63s; fixed golden unchanged; durable wk67_final receipt."
+      },
+      {
+       "command": "Python stdlib SHA-256 before/after final digest gate across12 listed source/test files",
+       "exit_code": 0,
+       "result": "Unchanged; source_verification.json. W1 hunger guard also byte-identical to its accepted freeze."
+      },
+      {
+       "command": "git diff --check -- ai/behaviors/defense.py ai/behaviors/movement.py ai/behaviors/recovery.py tests/test_wk154_ai_destinations.py tests/test_wk74_ai_behavior_dedup.py",
+       "exit_code": 0
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      }
+     ],
+     "evidence": {
+      "report": ".cursor/plans/evidence/wk154_ai/implementation_report.md",
+      "focused_receipt": ".cursor/plans/evidence/wk154_ai/focused_final.exit.json",
+      "digest_receipt": ".cursor/plans/evidence/wk154_ai/wk67_final.exit.json",
+      "source_verification": ".cursor/plans/evidence/wk154_ai/source_verification.json",
+      "w1_hunger_unchanged": true,
+      "coordination": "Agent05 reviewed stable WorldView visibility token/shared blocked cache, metadata identity and legal-anchor arrival; owns minimal _ai_exterior_route lifecycle clears and seven transition tests.",
+      "execution_mode": "Local Codex fallback; no SDK receipt/provider call.",
+      "source_status": "Frozen after final focused/digest checks; no06 running process."
+     },
+     "blockers": [],
+     "follow_ups": [
+      "11/root: integrated quickQA, native clipping review and long movement/entombment soak;09 GPU lane. Headless checks do not accept final graphics.",
+      "11 owns separately assigned Agent05 builder fixture frame/clock cadence review; no waiver implied.",
+      "No further06 source edits until coordinated review/integration findings."
+     ]
+    },
+    "r15_layer_contract_completion": {
+     "sprint_id": "wk154_clipping",
+     "round_id": "r15_layer_contract_completion",
+     "status": "validation_pending",
+     "what_i_changed": [
+      "ai/task_router.py and new ai/behaviors/targeting.py: release only cross-layer live Enemy/lair pursuit and combat commitment before priority returns and intent derivation; dict tasks and unrelated timers unchanged.",
+      "ai/behaviors/defense.py and exploration.py: same-layer combat candidates and retained target commitment; legal selection order unchanged.",
+      "ai/behaviors/combat.py and movement.py: same narrow invalid-target release for direct state handlers.",
+      "ai/behaviors/daily_life.py: layer-valid live combat candidate/revenge retention; boss snapshot layer resolved using existing boss_id -> allowed view.enemies.entity_id authority. No motive/scoring/order changes.",
+      "tests/test_wk154_ai_layers.py:35 focused controls; own evidence and log only otherwise."
+     ],
+     "commands_run": [
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_layers.py -q -p no:cacheprovider",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\before.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_layers.py tests/test_wk153_hunger_combat_target.py tests/test_ai_defense.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk140_hero_daily_life_ai.py tests/test_wk144_hero_agency_daily_life.py -q -p no:cacheprovider",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\focused.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_layers.py tests/test_wk153_hunger_combat_target.py tests/test_ai_defense.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk154_ai_destinations.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\focused_final.exit.json"
+      },
+      {
+       "command": "Execute baseline_daily_life.py through python -c, replacing six AI module namespaces from immutable before copies in this subprocess only; pytest WK140/WK144 files.",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\baseline_daily_life.exit.json"
+      },
+      {
+       "command": "git diff --check -- ai/task_router.py ai/behaviors/targeting.py ai/behaviors/defense.py ai/behaviors/combat.py ai/behaviors/movement.py ai/behaviors/exploration.py ai/behaviors/daily_life.py tests/test_wk154_ai_layers.py",
+       "exit_code": 0
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      },
+      {
+       "command": [
+        "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_wk154_layer_producers.py",
+        "tests/test_wk154_ai_layers.py",
+        "tests/test_ai_defense.py",
+        "tests/test_wk74_ai_behavior_dedup.py",
+        "tests/test_wk82_basic_ai_handlers.py",
+        "tests/test_wk83_movement_dispatcher.py",
+        "tests/test_wk154_ai_destinations.py",
+        "tests/test_wk143_dragon_fire_telegraph.py",
+        "tests/test_wk124_cleric_heal.py",
+        "tests/test_wk122_guardhouse_two_arrows.py",
+        "tests/test_wk154_cross_layer_combat.py",
+        "tests/test_wk154_enemy_detour_commitment.py",
+        "tests/test_wk154_ordinary_enemy_path.py",
+        "tests/test_wk154_planner_consistency.py",
+        "tests/test_wk154_direct_motion.py",
+        "tests/test_wk154_gameplay.py",
+        "tests/test_wk154_terrain_recovery.py",
+        "tests/test_wk154_qa_combat_relocation.py",
+        "tests/test_wk152_gameplay.py",
+        "tests/test_wk64_pathfinding_defer.py",
+        "tests/test_pathfinding_budget.py",
+        "tests/test_wk153_combat_producers.py",
+        "tests/test_wk153_sampler.py",
+        "tests/test_wk153_hunger_combat_target.py",
+        "tests/test_wk67_ai_boundary.py",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+       ],
+       "exit_code": 0,
+       "run_by": "Agent05; receipt independently read by06",
+       "receipt": ".cursor\\plans\\evidence\\wk154_gameplay\\layer_contract_completion\\regression.exit.json",
+       "result": "385 passed; includes exact unchanged WK67 and requested06 regressions."
+      }
+     ],
+     "evidence": {
+      "report": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\implementation_report.md",
+      "incremental_diff": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\implementation.patch",
+      "final_hashes": ".cursor\\plans\\evidence\\wk154_ai\\layer_contract\\final_source_hashes.json",
+      "focused_result": "126 passed in1.40s, exit0; new35 actual default-AI layer controls plus W1 hunger and W2 destination/handler regressions.",
+      "initial_reproduction": "26 failed,3 passed; two new test fixture patrol-zone omissions corrected; remainder actual layer failures.",
+      "authoritative_projection": "AiGameView live enemies already expose layer. BossEncounterSnapshot.boss_id assigned from live entity_id resolves via view.enemies; no03 projection change.",
+      "w1_hunger_sha256": "767effc637f37363647aa4ad166f717727aabdfc8ba80779f9b8cb7a4133a7c1",
+      "source_status": "Frozen; combined385/regression and exactWK67 pass.05 running original balance then exact seed67;06 yielding slot.",
+      "execution_mode": "Local Codex fallback; no SDK receipt, provider or API calls.",
+      "combined_regression": "385 passed, exit0;126 producer source hashes stable per05 receipt. Exact WK67 golden unchanged.",
+      "final_hashes_verified": {
+       "ai/task_router.py": true,
+       "ai/behaviors/targeting.py": true,
+       "ai/behaviors/defense.py": true,
+       "ai/behaviors/combat.py": true,
+       "ai/behaviors/movement.py": true,
+       "ai/behaviors/exploration.py": true,
+       "ai/behaviors/daily_life.py": true,
+       "tests/test_wk154_ai_layers.py": true,
+       "ai/behaviors/hunger.py": true,
+       "tests/test_wk67_ai_boundary.py": true
+      },
+      "quick_gate_delegation": "PM explicitly delegated final quickQA to11 after integration/product decisions;06 must not run duplicate gate."
+     },
+     "blockers": [],
+     "follow_ups": [
+      "PM/05/11: combined exactWK67, unchanged balance suite and same seed67 replay; final quickQA serialized by PM. No W2 integration/visual acceptance claimed.",
+      "Owner11: pre-r15 baseline proves four existing WK140/WK144 fixture failures due missing _World.is_walkable under earlier W2 exterior-route repair. Exact files and acceptance in implementation_report.md. No06 fixture changes."
+     ]
+    },
+    "r21_exterior_motion_and_spawn": {
+     "sprint_id": "wk154_clipping",
+     "round_id": "r21_exterior_motion_and_spawn",
+     "status": "complete",
+     "what_i_changed": [
+      "Read-only frozen-r18 meal contract review and narrow owner ticket; only own evidence/log written.",
+      "Proved diagonal service-goal/proximity contradiction and premature generic arrival mismatch; source contract pre-existing in W1. Separate physical-progress cases remain Agent05; non-retaliation remains W9 policy."
+     ],
+     "commands_run": [
+      {
+       "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_ai/meal_contract_review/read_evidence.py",
+       "exit_code": 0,
+       "result": "4 intervals,18 hostile hits,178 applied damage; three W1 source-mapped result hashes verified."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      }
+     ],
+     "evidence": {
+      "report": ".cursor/plans/evidence/wk154_ai/meal_contract_review/review.md",
+      "ticket": ".cursor/plans/evidence/wk154_ai/meal_contract_review/meal_destination_ticket.md",
+      "source_and_data_readback": ".cursor/plans/evidence/wk154_ai/meal_contract_review/readback.json",
+      "execution_mode": "Local Codex read-only fallback. No runtime/tests/provider calls. No SDK receipt.",
+      "read_failures": "One console encoding error and two guessed-path inventory misses; corrected through archive inventory/UTF8. No source was executed."
+     },
+     "blockers": [],
+     "follow_ups": [
+      "PM approved a separate r22_meal_service_contract implementation in hunger.py and focused real-class tests. Current report alone does not release or accept W2.",
+      "05 r21 movement commitment requires own evidence for distant seed11/97 cases; no duplicate AI workaround."
+     ]
+    },
+    "r22_meal_service_contract": {
+     "sprint_id": "wk154_clipping",
+     "round_id": "r22_meal_service_contract",
+     "status": "validation_pending",
+     "what_i_changed": [
+      "ai/behaviors/hunger.py: meal-only legal service points,250sim-ms bounded retry/cache and exact task/stand lifecycle; preserve32px purchase and48px generic waypoint rules.",
+      "Keep valid meal movement through premature arrival until actual service; existing purchase owns gold/tax/deadline/event once. No combat/self-defense/retreat/RNG/provider changes.",
+      "tests/test_wk154_meal_arrival.py:18 real Hero/FoodStand/BasicAI/World controls; own evidence/log."
+     ],
+     "commands_run": [
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_meal_arrival.py -q -p no:cacheprovider",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\before.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_meal_arrival.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\focused.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_meal_arrival.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r10_economy_tax_accrual.py tests/test_wk61_r11_hunger_live_path.py tests/test_wk153_hunger_combat_target.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk154_ai_destinations.py tests/test_wk154_ai_layers.py tests/test_wk154_retained_routes.py tests/test_wk154_exterior_motion.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\regression.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_meal_arrival.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r10_economy_tax_accrual.py tests/test_wk61_r11_hunger_live_path.py tests/test_wk153_hunger_combat_target.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk154_ai_destinations.py tests/test_wk154_ai_layers.py tests/test_wk154_retained_routes.py tests/test_wk154_exterior_motion.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\regression_final.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_ai/meal_service_contract/reproduce_before.py",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\before_final_controls.exit.json"
+      },
+      {
+       "command": "git diff --check -- ai/behaviors/hunger.py tests/test_wk154_meal_arrival.py",
+       "exit_code": 0
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      }
+     ],
+     "evidence": {
+      "report": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\implementation_report.md",
+      "incremental_patch": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\implementation.patch",
+      "freeze": ".cursor\\plans\\evidence\\wk154_ai\\meal_service_contract\\final_source_hashes.json",
+      "failed_before": "Final18 controls against saved pre-R22 hunger module:15failed3passed; isolated subprocess only. Original reproduction13failed3passed also retained.",
+      "passed_after": "211passed in2.97s including18 new controls plus WK61 hunger/economy/live path, W1 combat protection and W2 route/layer/movement dispatch regressions.",
+      "hunger_sha256": "e9537983323983fe9ca42830daede43c93ac2191bebd0362dfc930d4a38b07d8",
+      "test_sha256": "ebde18ebfb20f7960154ffb3fd13d39c5014a43f595597a048a20dce579d10cb",
+      "source_status": "Frozen for03 independent review and PM QA; no active process.",
+      "execution_mode": "Local Codex fallback; no SDK receipt/provider/GPU/cohort jobs.",
+      "quick_gate_delegation": "PM explicitly serialized final integrated quickQA after combined source review/canonical replay; no duplicate run by06."
+     },
+     "blockers": [],
+     "follow_ups": [
+      "03: independent read-only review of hunger delta against saved before source.",
+      "PM/11: source-bound canonical validation and integrated quickQA; expected WK67 remains untouched.",
+      "PM/09/11: physical/native visible validation remains separate; focused tests do not accept W2."
+     ]
+    },
+    "r26_ambient_self_defense": {
+     "sprint_id": "wk154_clipping",
+     "round_id": "r26_ambient_self_defense",
+     "status": "validation_pending",
+     "what_i_changed": [
+      "ai/behaviors/movement.py: bounded ambient reflex using actual nearest enemy within2.5tiles or actual fighting ally within6tiles; roster-order ties, layer/lifecycle/real engagement guards, existing defense.engage.",
+      "ai/task_router.py: approved reflex-only lifecycle cleanup before intent/priority; restore interrupted ambient trip only if still owned and in same layer; preserve replacement task/retreat/capture/interior transitions.",
+      "tests/test_wk154_ambient_self_defense.py:53 real-caller/contract controls; own evidence and log. No physical/entity/engine/stats/provider/baseline edits.",
+      "Independent03review identified actualacceptedquest producer gap. PM approved minimal quest_offer.py task-identity binding for find_poi/explore_far; movement protection nowrequires exactcurrenttask plus matching activequest accepted_bythishero. Dictshape/goal/commit/questsystemunchanged."
+     ],
+     "commands_run": [
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py -q -p no:cacheprovider",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\before.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\focused.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py tests/test_wk154_meal_arrival.py tests/test_wk153_hunger_combat_target.py tests/test_wk154_ai_layers.py tests/test_wk154_ai_destinations.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py tests/test_ai_defense.py tests/test_wk153_combat_producers.py tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\regression.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_ai/ambient_self_defense/reproduce_before.py",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\before_final_controls.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py tests/test_wk154_meal_arrival.py tests/test_wk153_hunger_combat_target.py tests/test_wk154_ai_layers.py tests/test_wk154_ai_destinations.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py tests/test_ai_defense.py tests/test_wk153_combat_producers.py tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\regression_final.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk154_ai/ambient_self_defense/reproduce_before.py",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\before_53_controls.exit.json"
+      },
+      {
+       "command": "git diff --check -- ai/behaviors/movement.py ai/task_router.py tests/test_wk154_ambient_self_defense.py",
+       "exit_code": 0
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py -q -p no:cacheprovider",
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\before.exit.json"
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ambient_self_defense.py tests/test_wk126_quest_llm_decision.py tests/test_wk126_quest_approach.py tests/test_wk126_ai_view_quests.py tests/test_wk126_quest_completion.py tests/test_wk154_meal_arrival.py tests/test_wk153_hunger_combat_target.py tests/test_wk154_ai_layers.py tests/test_wk154_ai_destinations.py tests/test_wk74_ai_behavior_dedup.py tests/test_wk82_basic_ai_handlers.py tests/test_wk83_movement_dispatcher.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py tests/test_ai_defense.py tests/test_wk153_combat_producers.py tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\regression.exit.json"
+      },
+      {
+       "command": "git diff --check -- ai/behaviors/movement.py ai/task_router.py ai/behaviors/quest_offer.py tests/test_wk154_ambient_self_defense.py",
+       "exit_code": 0
+      }
+     ],
+     "evidence": {
+      "report": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\implementation_report.md",
+      "before_scope_note": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\implementation_note.md",
+      "incremental_patch": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\implementation.patch",
+      "source_freeze": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\final_source_hashes.json",
+      "source_identity": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\before_source_identity.json",
+      "failed_before": "Final53 actual-caller controls against saved pre-R26 modules17failed36passed; isolated process, production untouched. Earlier14failed36passed/16failed36passed retained.",
+      "passed_after": "257passed9.74s exit0, including53 new controls, real combat/windup/hunger/r22meal/W2route-layer and unchanged WK67 replay tests.",
+      "canonical": "41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907 unchanged; expected test not edited.",
+      "protected_policy": "All nonambient tasks incl economic/quest/bounty/direct/rest/retreat, interior/captured/dead, live combat targets. Quest/rescue/bounty payloads protected even if visit_poi. No new HP exclusion; actual lowHP reflex then existing retreat verified.",
+      "source_status": "Corrected3AIfile+test freeze; all7boundfiles verified; initial257-pass evidence preserved. Noactiveprocess.",
+      "execution_mode": "Local Codex fallback, no SDK receipt or provider/GPU/cohort run.",
+      "quick_gate_delegation": "Final integrated quickQA and broader same-input/35-minute/native evidence held for consolidated05/06 freeze by PM.",
+      "accepted_quest_correction": {
+       "report": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\review.md",
+       "freeze": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\final_source_hashes.json",
+       "patch": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\correction.patch",
+       "preserved_initial_evidence": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\preserved_initial_evidence.json",
+       "initial_log_snapshot": ".cursor\\plans\\evidence\\wk154_ai\\ambient_self_defense\\accepted_quest_correction\\initial_owner_log.json",
+       "before": "6failed61passed actualno-LLMoffer->realQuest.accept->_set_objective->defaultAIcontrols oninitialr26freeze.",
+       "after": "318passed13.45s exit0; final67focusedincluded. Exact41502108 canonicalunchanged.",
+       "lifecycle": "Realquest acceptance protected againstdirectandallythreats; actualQuestSystem completion/failure, activequestremoval, samegoalnewtask and previousreflexreplacement covered.",
+       "approved_scope": "Parent explicitlyapproved quest_offer.py::_set_objective_for_quest minimalproducerbinding beforeedit. Noquestsystem/entity/engine/sourceoutsideauthorizedAI."
+      }
+     },
+     "blockers": [],
+     "follow_ups": [
+      "03 independent rereview accepted-quest correction against initial freeze.",
+      "PM/11 finalconsolidated05/06+graphics/source quickQA andplannedfixed-input/35-minute/nativeevidence; noadditional06runtime.",
+      "Initial257-pass receipt didnotprove actualquestprotection; corrected318-pass receipt iscurrentowner gate. WholeW2acceptance remainspending."
+     ]
+    },
+    "r28_integration_repairs": {
+     "sprint_id": "wk154_clipping",
+     "round_id": "r28_integration_repairs",
+     "status": "validation_pending",
+     "what_i_changed": [
+      "Test-only corrections in WK134, WK138, WK140 distribution, WK142 rescue, WK145 hysteresis and two WK50 direct-prompt fixtures: explicit existing world APIs/context and authoritative live surface boss roster.",
+      "No production AI, navigation, view, replay, asset or provider changes. All279 existing assertion ASTs preserved."
+     ],
+     "commands_run": [
+      {
+       "command": [
+        "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_wk134_llm_e2e.py::test_e2e_retreat_via_seek_healing_without_potions",
+        "tests/test_wk138_quest_chain_ai_policy.py::test_low_health_active_chain_forces_retreat_to_heal",
+        "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_rogue_world-opportunity_check]",
+        "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_cleric_world-safe_rest]",
+        "tests/test_wk142_rescue_ai_policy.py::test_wk142_story_facts_diversify_daily_life_choices_without_stampedes",
+        "tests/test_wk145_hero_ai_significance_hysteresis.py::test_existing_wk144_spread_still_holds",
+        "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_buy_item_commits_direct_prompt",
+        "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_retreat_commits_direct_prompt",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+       ],
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\before.exit.json"
+      },
+      {
+       "command": [
+        "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_wk134_llm_e2e.py::test_e2e_retreat_via_seek_healing_without_potions",
+        "tests/test_wk138_quest_chain_ai_policy.py::test_low_health_active_chain_forces_retreat_to_heal",
+        "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_rogue_world-opportunity_check]",
+        "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_cleric_world-safe_rest]",
+        "tests/test_wk142_rescue_ai_policy.py::test_wk142_story_facts_diversify_daily_life_choices_without_stampedes",
+        "tests/test_wk145_hero_ai_significance_hysteresis.py::test_existing_wk144_spread_still_holds",
+        "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_buy_item_commits_direct_prompt",
+        "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_retreat_commits_direct_prompt",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+       ],
+       "exit_code": 1,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\after.exit.json"
+      },
+      {
+       "command": [
+        "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_wk134_llm_e2e.py::test_e2e_retreat_via_seek_healing_without_potions",
+        "tests/test_wk138_quest_chain_ai_policy.py::test_low_health_active_chain_forces_retreat_to_heal",
+        "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_rogue_world-opportunity_check]",
+        "tests/test_wk140_hero_ambient_distribution.py::test_class_bias_selects_the_expected_daily_life_motive[_cleric_world-safe_rest]",
+        "tests/test_wk142_rescue_ai_policy.py::test_wk142_story_facts_diversify_daily_life_choices_without_stampedes",
+        "tests/test_wk145_hero_ai_significance_hysteresis.py::test_existing_wk144_spread_still_holds",
+        "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_buy_item_commits_direct_prompt",
+        "tests/test_wk50_direct_prompt_engine_resolve.py::test_apply_validated_retreat_commits_direct_prompt",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+       ],
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\after_corrected.exit.json"
+      },
+      {
+       "command": [
+        "C:\\Users\\Jaimie\\OneDrive\\Documents\\Kingdom\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_wk134_llm_e2e.py",
+        "tests/test_wk138_quest_chain_ai_policy.py",
+        "tests/test_wk140_hero_ambient_distribution.py",
+        "tests/test_wk142_rescue_ai_policy.py",
+        "tests/test_wk145_hero_ai_significance_hysteresis.py",
+        "tests/test_wk50_direct_prompt_engine_resolve.py",
+        "tests/test_wk154_ai_layers.py",
+        "tests/test_wk154_ambient_self_defense.py",
+        "tests/test_wk67_ai_boundary.py",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+       ],
+       "exit_code": 0,
+       "receipt": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\regression.exit.json"
+      },
+      {
+       "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      },
+      {
+       "command": "git diff --check -- tests/test_wk134_llm_e2e.py tests/test_wk138_quest_chain_ai_policy.py tests/test_wk140_hero_ambient_distribution.py tests/test_wk142_rescue_ai_policy.py tests/test_wk145_hero_ai_significance_hysteresis.py tests/test_wk50_direct_prompt_engine_resolve.py",
+       "exit_code": 0
+      }
+     ],
+     "evidence": {
+      "report": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\review.md",
+      "diff": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\fixture_only.patch",
+      "assertions": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\assertion_preservation.json",
+      "freeze": ".cursor\\plans\\evidence\\wk154_ai\\r28_integration\\final_source_hashes.json",
+      "before": "8failed1.71s",
+      "after": "8passed1.42s",
+      "regression": "172passed23.25s including all6files,R15layers,correctedR26acceptedquest/reflex,WK67",
+      "intermediate": "7passed1failed retained; identical WK50 assignment initially matched neighboring test, restored before final correction.",
+      "source_drift": [],
+      "full_gate": "PM/QA11 centralized after all R28 repairs; prior r26 full gate red preserved.",
+      "execution_mode": "Local Codex fallback; no SDK receipt, live provider, GPU or asset work."
+     },
+     "blockers": [],
+     "follow_ups": [
+      "PM/QA11: consolidate remaining owner fixes, freeze new revision and run full quick gate. W2 acceptance remains pending broader measurements."
+     ]
+    },
+    "r29_profile_review": {
+     "sprint_id": "wk154_clipping",
+     "round_id": "r29_profile_review",
+     "status": "complete",
+     "what_i_changed": [
+      "Read-only AI/bounty priority consult and source comparison against complete acceptedW1 archive.",
+      "Independent readback of QA11 exact frozen-current0.1x trace; no production/test/tool edits.",
+      "Filed separate pre-existing remote-defense acquisition policy follow-up; no behavior change released."
+     ],
+     "commands_run": [
+      {
+       "command": "Read-only PowerShell Get-Content/rg and Python ZIP/hash/JSON inspection; no game imports",
+       "exit_code": 0
+      },
+      {
+       "command": "trace_profile.py --arm frozen_current --child",
+       "run_by": "QA11; Agent06 read completed result/receipt only",
+       "exit_code": 1,
+       "receipt": ".cursor/plans/evidence/wk154_qa/r29_profile_review/frozen_current.exit.json"
+      },
+      {
+       "command": ".\\.venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      }
+     ],
+     "evidence": {
+      "report": ".cursor/plans/evidence/wk154_ai/r29_profile_review/review.md",
+      "source_comparison": ".cursor/plans/evidence/wk154_ai/r29_profile_review/source_comparison.json",
+      "trace_readback": ".cursor/plans/evidence/wk154_ai/r29_profile_review/trace_readback.json",
+      "actual_calls": "79200defend_castle=11heroes×7200updates;0bountyacquisition;0ambientreflex.",
+      "bounty": "140gold explore,legal ground,valid/available,neverassigned/claimed/committed. No score evaluation.",
+      "clock": "12ssumdt;damageinjections300ms apart at0.1versus3000msat1x;postteardownclock0notduration.",
+      "navigation": "0budgetresets;8plans/86expansions frozen;71903deferredplans. NearGoblinlegal/dies3885ms;attacker4006ms; allheroesfarGoblinby4500ms.",
+      "source": "Castle/home/economic priority block exactW1; entirebountypursuit,threatpredicate,observer byte-identicalW1. CurrentAIunchanged.",
+      "execution": "LocalCodexfallback; noSDKreceipt/provider/GPU/runtimeby06.",
+      "causal_readback": ".cursor\\plans\\evidence\\wk154_ai\\r29_profile_review\\causal_readback.json",
+      "causal_controls": "IndependentreadQA11fourv2controls:W1/budgetonly0picks1incidentalclaim; cadenceonly2acceptedpicks63847deferred; both10calls2accepted1claim1deferred/7200resets. NoAIpolicyobjectiontoreleasedtoolfix; finalchangedtoolgatepending."
+     },
+     "blockers": [],
+     "follow_ups": [
+      "QA11/12: scoped observer per-update budget reset and sim-time event cadence correction, preserving meaningful profile assertions; coordinated byPM.",
+      "PM: separate existingdefend_castle globallynearesttarget ticket may merit localradius/fallbackguard change in later authorizedbehavior scope; notanR26regression.",
+      "Root/QA11: correctedprofile/fullquick and remainingW2acceptance pending; sourceconsultdoesnotacceptW2."
+     ]
+    }
+   }
+  },
+  "wk153_combat_reads": {
+   "sprint_meta": {
+    "sprint_id": "wk153_combat_reads",
+    "role": "Agent 06 AIBehaviorDirector_LLM"
+   },
+   "rounds": {
+    "r4_hunger_combat_target": {
+     "sprint_id": "wk153_combat_reads",
+     "round_id": "r4_hunger_combat_target",
+     "status": "done",
+     "what_i_changed": [
+      "ai/behaviors/hunger.py: preserve valid live enemy/lair targets in the existing discretionary-only meal redirect; dict branch unchanged.",
+      "tests/test_wk153_hunger_combat_target.py: focused representation-equivalence, invalid-target release, unchanged dict/idle hunger, real AI-to-combat regression.",
+      "Own evidence/hashes under .cursor/plans/evidence/wk153_ai/."
+     ],
+     "commands_run": [
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk153_hunger_combat_target.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py -q -p no:cacheprovider",
+       "exit_code": 1,
+       "result": "Initial fixture mistake: base Building is not a MonsterLair. 7 failed/36 passed. Corrected new fixture only."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk153_hunger_combat_target.py tests/test_wk61_r10_hunger_ai.py tests/test_wk61_r11_hunger_live_path.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "result": "43 passed in0.32s."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q -p no:cacheprovider",
+       "exit_code": 0,
+       "result": "10 passed in7.34s; golden unchanged."
+      },
+      {
+       "command": "git diff --check -- ai/behaviors/hunger.py tests/test_wk153_hunger_combat_target.py",
+       "exit_code": 0
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0
+      },
+      {
+       "command": ".\\.venv\\Scripts\\python.exe .cursor/plans/evidence/wk153_gameplay/quest_soak_repro/capture_after_fix.py",
+       "run_by": "Agent05; receipt and telemetry independently read by Agent06",
+       "exit_code": 0,
+       "result": "Original seed3 fixture:1 passed in23.06s. All4 types complete by6.12sim-min; same raidhero9; payouts45/105/45/105."
+      }
+     ],
+     "evidence": {
+      "report": ".cursor/plans/evidence/wk153_ai/hunger_combat_target.md",
+      "source_freeze": ".cursor/plans/evidence/wk153_ai/hunger_source_freeze.json",
+      "diagnosis": ".cursor/plans/evidence/wk153_gameplay/quest_soak_repro/diagnosis.md",
+      "execution_mode": "Local Codex fallback; no SDK receipt or provider calls.",
+      "agent05_review": "Agent05 independently reviewed the exact guard/tests and reported no policy objection; valid roster identity/life/layer/interior exclusions and unchanged dict branch accepted.",
+      "seed3_replay": {
+       "receipt": ".cursor/plans/evidence/wk153_gameplay/quest_soak_repro/after_hunger_fix/seed3_pytest.exit.json",
+       "telemetry": ".cursor/plans/evidence/wk153_gameplay/quest_soak_repro/after_hunger_fix/seed3_telemetry.json",
+       "assertions_and_fixture": "unchanged by06/05 for this replay",
+       "implementation_status": "validated and source-frozen; W1 global acceptance remains delegated"
+      },
+      "source_freeze_verified": {
+       "ai/behaviors/hunger.py": true,
+       "tests/test_wk153_hunger_combat_target.py": true,
+       "tests/test_wk126_quest_soak.py": true
+      }
+     },
+     "blockers": [],
+     "follow_ups": [
+      "Agent11 owns reviewed fixture isolation and final integrated quickQA.",
+      "Root owns final native/performance gates. No more Agent06 code changes; W2 remains prep-only."
+     ]
+    }
+   }
+  },
+  "wk165_quest_saga_a": {
+   "sprint_meta": {
+    "sprint_id": "wk165_quest_saga_a",
+    "role": "Agent 06 AIBehaviorDirector_LLM"
+   },
+   "rounds": {
+    "r1_06_pursuit_discipline": {
+     "sprint_id": "wk165_quest_saga_a",
+     "round_id": "r1_06_pursuit_discipline",
+     "status": "done",
+     "what_i_changed": [
+      "P1-5 assignment discipline: ai/quest_chain_context.py select_focus_quest_chain no longer falls through to 'any active chain' - an ACTIVE chain focuses only its assigned hero; ai/decision_moments.py gates OFFERED chains to the single nearest eligible candidate (alive, not fighting/retreating/captured, health >= 0.5, not assigned to another live chain, not on decline cooldown; deterministic (distance, hero_id) tie-break) and drops the offered accept-decision below post-combat-injured/rested/shopping in determine_decision_moment (assigned-chain moments keep their WK138 slot). ai/prompt_templates.py fallback branch is assignment-aware (no more quest_chains[0]): active chain only when assigned to this hero; offered accept only healthy+out-of-combat and only for the QUEST_CHAIN moment when the moment type is known.",
+      "W9 deterministic pursuit: ai/behaviors/llm_bridge.py _deterministic_chain_pursuit - an assigned, healthy (>=0.5 hp) chain hero whose QUEST_CHAIN moment offers plain pursuit (continue_phase without prepare_supplies) commits continue_phase toward the LIVE phase target immediately (source='system', no async round-trip, last_llm_decision_time stamped for the 8s cadence). LLM/mock stays the decider at real decision points (offered accept/decline, resupply, survival retreat). ai/providers/mock/autonomous.py pick() fallback changed from next(iter(set)) to sorted()[0] - removed cross-process hash-randomization nondeterminism.",
+      "P1-4 zombie giver: ai/behaviors/quest_offer.py - approach candidate filter skips open givers with no open simple quest (chain-only '!'), still zero RNG draws when filtered; begin_quest_offer_decision staging guard returns before staging when no open quest backs the giver - no phantom reward-0 offers, no decline cooldowns from them, no wasted consults.",
+      "P2-15 stale-decision hygiene: request_llm_decision stamps each in-flight request with {moment_type, requested_ms} (hero._llm_request_stamp); apply_llm_decision consumes the stamp for llm/mock sources and drops replies older than the moment's validity window LOUDLY (debug log + hero._stale_llm_replies_dropped counter + record_decision action='drop_stale_reply', source='system') before any action/verdict dispatch; maybe_apply_quest_offer_decision(moment_type=...) never consumes a non-quest_offer reply as the quest verdict; stamp-less calls (fallback source, legacy/direct callers, tests) keep the historic contract. Windows in ai/decision_moments.py MOMENT_VALIDITY_WINDOW_MS.",
+      "P1-8 chain-leg self-defense: ai/behaviors/movement.py - quest-chain visit_poi legs lose the blanket reflex exemption; under LANDED attacks (HP drop watched per (chain_id, phase_id), 4000ms sim window) the hero engages direct threats <= 2.5 tiles (no ally-assist detours) and resumes the leg via the existing _ambient_defense_resume machinery; below the chain survival floor (_quest_chain_forced_retreat: hp<=0.25, or hp<0.5 + no potions + danger/no safety) the leg breaks into retreat_to_heal (source='system') via defense.start_retreat. Bounty/rescue/simple-quest commitments keep the wk154 protection byte-for-byte (R3 Agent 05's resumable-route work untouched).",
+      "New tests: tests/test_wk165_ai_pursuit_discipline.py (16) and tests/test_wk165_ai_chain_defense_and_giver.py (10). ai/task_router.py NOT touched: the priority change lives in determine_decision_moment ordering, which task_router already consumes."
+     ],
+     "n_values_chosen": {
+      "moment_validity_window_ms": {
+       "low_health_combat": 12000,
+       "quest_offer": 15000,
+       "quest_chain": 20000,
+       "post_combat_injured": 20000,
+       "rested_and_ready": 20000,
+       "shopping_opportunity": 20000,
+       "idle_seeking_activity": 20000,
+       "default": 20000,
+       "rationale": "floor >= LLM_TIMEOUT 5s wall ~10s sim at 2x FAST; ceiling = WK134 pending watchdog 20s"
+      },
+      "deterministic_pursuit_health_floor": 0.5,
+      "deterministic_pursuit_cadence_ms": 8000,
+      "offer_candidate_health_floor": 0.5,
+      "chain_leg_landed_hit_window_ms": 4000,
+      "chain_leg_engage_radius_tiles": 2.5
+     },
+     "commands_run": [
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q",
+       "exit_code": 0,
+       "result": "10 passed in 6.57s - digest 41502108 byte-identical after all edits (enemy present at update 300; no pre-gate RNG reordering)."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk138_quest_chain_ai_policy.py tests/test_wk134_llm_e2e.py tests/test_wk144_bounty_commitment.py tests/test_wk145_hero_ai_significance_hysteresis.py tests/test_wk154_ambient_self_defense.py -q",
+       "exit_code": 1,
+       "result": "2 failed/107 passed - BOTH failures were Agent 05's quest_chain.py mid-edit (missing _refresh_live_target_positions), not ai/**; green on re-run after 05 landed it."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk126_quest_llm_decision.py tests/test_wk141_blackbanner_ai_policy.py tests/test_wk141_blackbanner_prompt_context.py tests/test_wk142_rescue_ai_policy.py tests/test_wk143_dragon_ai_policy.py tests/test_wk143_dragon_prompt_context.py tests/test_wk138_quest_prompt_context.py tests/test_wk50_phase2a_decision_contracts.py tests/test_wk65_ai_characterization.py -q",
+       "exit_code": 0,
+       "result": "62 passed - no adaptation of any existing pin was needed."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk138_quest_chain_ai_policy.py tests/test_wk134_llm_e2e.py tests/test_wk144_bounty_commitment.py tests/test_wk145_hero_ai_significance_hysteresis.py tests/test_wk154_ambient_self_defense.py tests/test_wk67_ai_boundary.py tests/test_wk165_ai_pursuit_discipline.py tests/test_wk165_ai_chain_defense_and_giver.py -q",
+       "exit_code": 0,
+       "result": "145 passed in 19.80s (handoff verification line + 26 new WK165 tests)."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk126_quest_soak.py -q",
+       "exit_code": 0,
+       "result": "7 passed in 249s - anti-rebaseline guard + realistic quest loop green."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe tools\\playtest_session.py --seed 3 --minutes 35 --script quest_focused --out .cursor\\plans\\evidence\\wk165_06\\soak_seed3\\timeline.jsonl",
+       "exit_code": 0,
+       "result": "status ok, 6.19 sim-min, end castle_destroyed_pause (NORMAL pressure), 17 commands ok."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe tools\\playtest_session.py --seed 3 --minutes 35 --script .cursor\\plans\\evidence\\wk165_06\\wk165_chain_discipline.json --out .cursor\\plans\\evidence\\wk165_06\\soak_seed3_chain_discipline\\timeline.jsonl",
+       "exit_code": 0,
+       "result": "status ok, 7.41 sim-min, chain assigned h00000009; per-minute telemetry in SOAK_SUMMARY.md; quest_chain_stalled (05's watchdog) fired at 7.2min while assignee pinned in combat."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe tools\\playtest_session.py --seed 3 --minutes 35 --script .cursor\\plans\\evidence\\wk165_06\\wk165_early_pursuit.json --out .cursor\\plans\\evidence\\wk165_06\\soak_seed3_early_pursuit\\timeline.jsonl",
+       "exit_code": 0,
+       "result": "status ok, 3.11 sim-min; chain re-offered to h00000004 after assignee death (05's hero_lost re-offer observed); chain hero FIGHTING 3 of 4 minutes."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe tools\\playtest_session.py --matrix \"11,23,41\" --minutes 35 --script .cursor\\plans\\evidence\\wk165_06\\wk165_chain_discipline.json --out-root .cursor\\plans\\evidence\\wk165_06\\matrix_chain_discipline --no-report",
+       "exit_code": 0,
+       "result": "seed 11: 1.11 min castle lost; seed 23: 3.95 min castle lost; SEED 41: FULL 35.0 sim-min completed (126,000 ticks, 3,351 enemies killed, 3 hero deaths) - the WK127-standard realistic soak. Assigned hero moved 31/32 assigned minutes, FIGHTING minutes sampled, hp 120->260 under hits; P1-5 PASS all 35 min across 9 heroes; 05's quest_chain_stalled watchdog fired every 4 min and re-pinned."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -I .cursor\\plans\\evidence\\wk165_06\\analyze_timeline.py <each timeline.jsonl>",
+       "exit_code": 0,
+       "result": "PASS P1-5 in every session (no non-assigned hero ever sampled on a chain verb/intent); assigned-hero per-minute movement + FIGHTING minutes printed; details in SOAK_SUMMARY.md."
+      },
+      {
+       "command": ".venv\\Scripts\\python.exe -m json.tool .cursor/plans/agent_logs/agent_06_AIBehaviorDirector_LLM.json",
+       "exit_code": 0,
+       "result": "validated after this entry was written."
+      }
+     ],
+     "evidence": {
+      "soak_summary": ".cursor/plans/evidence/wk165_06/SOAK_SUMMARY.md",
+      "timelines": [
+       ".cursor/plans/evidence/wk165_06/soak_seed3/timeline.jsonl",
+       ".cursor/plans/evidence/wk165_06/soak_seed3_chain_discipline/timeline.jsonl",
+       ".cursor/plans/evidence/wk165_06/soak_seed3_early_pursuit/timeline.jsonl",
+       ".cursor/plans/evidence/wk165_06/matrix_chain_discipline/"
+      ],
+      "scripts": [
+       ".cursor/plans/evidence/wk165_06/wk165_chain_discipline.json",
+       ".cursor/plans/evidence/wk165_06/wk165_early_pursuit.json",
+       ".cursor/plans/evidence/wk165_06/analyze_timeline.py"
+      ],
+      "audit_items_closed": [
+       "P1-5 (incl. fallback + moment priority)",
+       "P1-4 (approach filter + staging guard)",
+       "P1-8 (landed-attack reflex + mid-leg retreat_to_heal)",
+       "P2-15 (AI-side stamps/windows/verdict guard)"
+      ],
+      "execution_mode": "local fallback / no SDK receipt"
+     },
+     "blockers": [],
+     "findings_for_other_owners": [
+      "For r2 (Agent 11) + PM: seed survival under NORMAL is brutal - seeds 3/11/23 lose the castle at 1.1-7.4 sim-min in every 35-min attempt (incl. 11-hero garrison + 5k gold); only seed 41 of the 4 tried completes 35 min. The r2 chain soak should pick seeds accordingly and treat castle loss as the wk137 H6 pressure-band lever (quantified in SOAK_SUMMARY.md), not a quest regression.",
+      "For PM/02/05 (policy, data-backed, NOT changed here): in the full 35-min seed-41 run, scout_fortress never completes because the task_router castle-defense priority recalls the chain assignee from anywhere on every wave - the hero twice got within ~4 tiles of the fortress (31-tile sprints) and was pulled home. Chain pursuit vs defend-castle-from-anywhere needs a design decision (e.g. radius-limit the rally for chain-assigned heroes unless the castle is critical)."
+     ],
+     "follow_ups": [
+      "Agent 12: playtest_session.py MinuteSampler reads hero.current_intent, which Hero does not define - the per-hero intent telemetry column is always empty. Should read hero.intent.",
+      "Residual P2-15 race (documented, narrow): a reply computed for request R1 landing after the 20s watchdog abandoned R1 and a new R2 was issued can be attributed to R2's stamp. Full fix needs a request-id round-trip through ai/llm_brain.py + decision_output_validator (outside this round's MAY list).",
+      "Mid-leg re-point of a MOVING chain hero to a target that moved needs a handle_moving hook (movement.py beyond the reflex scope this round); currently bounded by arrival -> 8s-cadence re-decision against 05's live target facts.",
+      "Agent 05/03 note: soak confirms their quest_chain_stalled watchdog + hero_lost re-offer fire correctly against the 06-side discipline; no API friction found. moment/fallback read assigned_hero_id + target_position from the existing chain snapshots - no new contract surface."
+     ]
+    }
+   }
   }
+ }
 }

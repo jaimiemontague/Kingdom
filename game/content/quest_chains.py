@@ -42,17 +42,32 @@ class QuestRewardProfile:
 
 @dataclass(frozen=True, slots=True)
 class QuestPhaseDef:
-    """Immutable definition for one quest-chain phase."""
+    """Immutable definition for one quest-chain phase.
+
+    ``skip_when_fact`` (WK165, audit P0-1): when this phase is current and the
+    named chain fact is truthy, the phase auto-completes — used so an
+    out-of-phase kill (e.g. Ashwing slain during PREPARE_HUNT) can never leave
+    a preparation leg pointlessly blocking the chain.
+    """
 
     phase_id: str
     title: str
     objective_type: str
     target_ref: str
+    skip_when_fact: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class QuestChainDef:
-    """Immutable chain definition shared by gameplay and future UI."""
+    """Immutable chain definition shared by gameplay and future UI.
+
+    ``launch_escrow_gold`` (WK165, audit P2-13): treasury escrow debited when
+    the chain is OFFERED through a player-facing launch path (Herald's Post UI
+    or the organic POI-discovery hook). Combat-spawned chains (rescue/revenge)
+    carry 0 and stay free. D8 refund policy: 50% back on no-fault failure
+    (giver_destroyed / target_missing / captured_target_missing / expired);
+    hero death forfeits; completion consumes the escrow.
+    """
 
     chain_type: str
     display_name: str
@@ -60,6 +75,7 @@ class QuestChainDef:
     phases: tuple[QuestPhaseDef, ...]
     reward_profile: QuestRewardProfile
     tags: tuple[str, ...] = ()
+    launch_escrow_gold: int = 0
 
 
 RELIC_OF_THE_OLD_SHRINE = QuestChainDef(
@@ -88,6 +104,7 @@ RELIC_OF_THE_OLD_SHRINE = QuestChainDef(
     ),
     reward_profile=QuestRewardProfile(gold=180),
     tags=("relic", "expedition", "shrine"),
+    launch_escrow_gold=60,
 )
 
 
@@ -129,6 +146,7 @@ BLACKBANNERS_TOLL = QuestChainDef(
     ),
     reward_profile=QuestRewardProfile(gold=260),
     tags=("bandit", "siege", "blackbanner"),
+    launch_escrow_gold=100,
 )
 
 
@@ -182,6 +200,9 @@ ASHWINGS_HOARD = QuestChainDef(
             title="Prepare Against Ashwing's Fire",
             objective_type=PREPARE_HUNT,
             target_ref="prep_target",
+            # WK165 audit P0-1: if Ashwing already fell (out-of-phase kill by
+            # guards/towers/another hero), preparation is moot — skip-complete.
+            skip_when_fact="boss_target_defeated",
         ),
         QuestPhaseDef(
             phase_id=SLAY_ASHWING,
@@ -198,6 +219,7 @@ ASHWINGS_HOARD = QuestChainDef(
     ),
     reward_profile=QuestRewardProfile(gold=520),
     tags=("dragon", "hoard", "ashwing"),
+    launch_escrow_gold=150,
 )
 
 

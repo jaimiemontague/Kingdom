@@ -48,6 +48,34 @@ _FIND_POI_ARRIVAL_PX = TILE_SIZE * 2
 # the tiles flip SEEN — "nearby" = within (reveal radius + hero vision slack).
 _EXPLORE_HERO_NEARBY_PX = TILE_SIZE * (QUEST_EXPLORE_REVEAL_RADIUS_TILES + 5)
 
+# ---------------------------------------------------------------------------
+# WK165 (audit P1-9): accepted-quest stall watchdog + timeout. Raw string event
+# type until GameEventType grows a member (Agent 03 owns game/events.py; the
+# EventBus normalizes plain strings already).
+# ---------------------------------------------------------------------------
+QUEST_STALLED_EVENT = "quest_stalled"
+
+# Per-type sim-time budgets for an ACCEPTED quest before the watchdog emits
+# QUEST_STALLED and re-pins the hero; after the grace window the quest fails
+# with reason "expired" (D8: 50% escrow refund — no-fault for the player).
+_QUEST_STALL_BUDGET_MS = {
+    "raid_lair": 360_000,
+    "slay_enemy_type": 600_000,
+    "find_poi": 300_000,
+    "explore_far": 480_000,
+}
+_QUEST_EXPIRE_GRACE_MS = 120_000
+
+# D8 refund policy (audit P2-13): no-fault failures refund 50% of the escrow.
+# Hero death/capture forfeits (the player's champion failed on the job).
+_REFUND_REASONS = frozenset({"target_gone", "giver_destroyed", "expired"})
+
+# QUEST_HERO_RETURNED bookkeeping (audit P2-14): emitted for real when the
+# completing hero next arrives home (bounded list; stale entries dropped).
+_RETURN_HOME_RADIUS_PX = TILE_SIZE * 2
+_RETURN_TRACK_TTL_MS = 180_000
+_RETURN_TRACK_CAP = 8
+
 
 # ---------------------------------------------------------------------------
 # Plain-data AI snapshots (the T4 boundary contract — immutable, no live refs).
@@ -109,6 +137,9 @@ class Quest:
         self.created_time_ms = (
             int(created_time_ms) if created_time_ms is not None else int(sim_now_ms())
         )
+        # WK165 watchdog/refund bookkeeping.
+        self.stalled_at_ms = None       # set once when QUEST_STALLED fires
+        self.refund_gold = 0            # D8 refund decided at failure (paid once)
 
     @property
     def is_open(self) -> bool:
@@ -187,6 +218,11 @@ class QuestSystem(GameSystem):
         self.quests: list[Quest] = []
         self.total_completed = 0
         self.total_failed = 0
+        # WK165: refunds decided in bus-hook failure paths (no economy in
+        # scope) are queued and paid on the next update() tick, exactly once.
+        self._pending_refunds: list[tuple[int, int]] = []  # (quest_id, amount)
+        # WK165 (audit P2-14): completing heroes tracked until they get home.
+        self._pending_returns: list[dict] = []
 
     # ------------------------------------------------------------------
     # Creation / lookup (escrow is debited by the caller — SimEngine.create_quest
@@ -202,10 +238,24 @@ class QuestSystem(GameSystem):
         return any(q.is_open and q.giver_id == gid for q in self.quests)
 
     def open_quest_for(self, giver_id) -> Quest | None:
-        """The first open offer on this giver (what a hero is shown on arrival)."""
+        """The first open offer on this giver (what a hero is shown on arrival).
+
+        Ordering guarantee (WK165, audit P2-19): ``self.quests`` is append-only
+        creation-ordered, so this is deterministically the OLDEST open offer.
+        """
         gid = str(giver_id)
         for q in self.quests:
             if q.is_open and q.giver_id == gid:
+                return q
+        return None
+
+    def get_quest(self, quest_id) -> Quest | None:
+        """WK165 (audit P2-19): stable id lookup so the accept path can bind
+        the exact quest that was SHOWN to the hero, not whichever offer happens
+        to be first-open by the time the decision arrives (Agent 06 consumes)."""
+        qid = int(quest_id)
+        for q in self.quests:
+            if int(q.quest_id) == qid:
                 return q
         return None
 
@@ -216,20 +266,27 @@ class QuestSystem(GameSystem):
     # Tick (GameSystem protocol)
     # ------------------------------------------------------------------
     def update(self, ctx: SystemContext, dt: float) -> None:
-        if not self.quests:
-            return  # DIGEST GUARD #2 — complete no-op when there are no quests.
+        # DIGEST GUARD #2 — complete no-op when there are no quests (and no
+        # deferred bookkeeping, which can only exist after quests existed).
+        if not self.quests and not self._pending_refunds and not self._pending_returns:
+            return
         _ = dt
 
         heroes = ctx.heroes or []
         buildings = ctx.buildings or []
+        now = int(sim_now_ms())
+
+        self._flush_pending_refunds(ctx.economy)
+        self._tick_pending_returns(heroes, getattr(ctx, "castle", None), ctx.event_bus, now)
 
         for quest in self.quests:
             if quest.completed or quest.failed:
                 continue
 
-            # Target gone before/after acceptance -> fail (escrow consumed).
+            # Target gone before/after acceptance -> fail (D8: 50% refund —
+            # the objective was cleared/removed through no fault of the hero).
             if not quest.is_target_alive(buildings):
-                self._fail(quest, ctx.event_bus, reason="target_gone")
+                self._fail(quest, ctx.event_bus, reason="target_gone", economy=ctx.economy)
                 continue
 
             if quest.accepted_by is None:
@@ -237,7 +294,17 @@ class QuestSystem(GameSystem):
 
             hero = _find_hero(heroes, quest.accepted_by)
             if hero is None or not getattr(hero, "is_alive", True):
-                self._fail(quest, ctx.event_bus, reason="hero_died")
+                self._fail(quest, ctx.event_bus, reason="hero_died", economy=ctx.economy)
+                continue
+            if getattr(hero, "is_captured", False):
+                # WK165 (audit P1-9): capture keeps is_alive True — a captured
+                # hero can never finish the job; fail loudly instead of dangling.
+                self._fail(quest, ctx.event_bus, reason="hero_captured", economy=ctx.economy)
+                continue
+
+            # WK165 (audit P1-9): accepted-quest watchdog — stall event +
+            # re-pin at the budget, hard "expired" failure after the grace.
+            if self._tick_quest_watchdog(quest, hero, ctx, now):
                 continue
 
             if quest.quest_type == "find_poi":
@@ -262,6 +329,106 @@ class QuestSystem(GameSystem):
         # re-armable because has_open_quest_for / open_quest_for no longer match.
         if any(q.completed or q.failed for q in self.quests):
             self.quests = [q for q in self.quests if not q.completed and not q.failed]
+
+    # ------------------------------------------------------------------
+    # WK165 watchdog / refunds / hero-returned tracking
+    # ------------------------------------------------------------------
+    def _tick_quest_watchdog(self, quest: Quest, hero, ctx: SystemContext, now: int) -> bool:
+        """Stall + expiry for an accepted quest. True -> quest was failed."""
+        accepted_ms = quest.accepted_time_ms
+        if accepted_ms is None:
+            return False
+        budget = int(_QUEST_STALL_BUDGET_MS.get(quest.quest_type, 360_000))
+        age = now - int(accepted_ms)
+        if age <= budget:
+            return False
+        if quest.stalled_at_ms is None:
+            quest.stalled_at_ms = int(now)
+            if ctx.event_bus is not None:
+                ctx.event_bus.emit(
+                    {
+                        "type": QUEST_STALLED_EVENT,
+                        "quest_id": int(quest.quest_id),
+                        "quest_type": str(quest.quest_type),
+                        "giver_id": str(quest.giver_id),
+                        "reason": "quest_timeout",
+                        "hero": str(quest.accepted_by_name or ""),
+                        "hero_id": str(quest.accepted_by or ""),
+                        "time_ms": int(now),
+                    }
+                )
+            # Remediation: the raid_lair-style re-pin, generalized (P1-9).
+            self._repin_hero_toward_goal(quest, hero)
+            return False
+        if age > budget + _QUEST_EXPIRE_GRACE_MS:
+            self._fail(quest, ctx.event_bus, reason="expired", economy=ctx.economy)
+            return True
+        return False
+
+    @staticmethod
+    def _repin_hero_toward_goal(quest: Quest, hero) -> None:
+        """Point a fit, idle/roaming accepted hero back at the objective.
+
+        slay_enemy_type has no fixed goal position — no re-pin (the timeout
+        alone bounds it). Wounded heroes keep their retreat/rest cycle."""
+        if quest.quest_type == "slay_enemy_type":
+            return
+        from game.entities.hero import HeroState  # lazy: avoid entity import cycle
+
+        max_hp = float(getattr(hero, "max_hp", 0) or 0)
+        if max_hp > 0 and float(getattr(hero, "hp", 0) or 0) < 0.6 * max_hp:
+            return
+        if getattr(hero, "is_inside_building", False):
+            return
+        if getattr(hero, "state", None) not in (HeroState.IDLE, HeroState.MOVING):
+            return
+        set_target_position = getattr(hero, "set_target_position", None)
+        if not callable(set_target_position):
+            return
+        gx, gy = quest.get_goal_position()
+        set_target_position(float(gx), float(gy))
+        hero.state = HeroState.MOVING
+
+    def _flush_pending_refunds(self, economy) -> None:
+        if not self._pending_refunds:
+            return
+        pay = getattr(economy, "refund_quest_escrow", None)
+        if not callable(pay):
+            return
+        pending, self._pending_refunds = self._pending_refunds, []
+        for quest_id, amount in pending:
+            pay(amount, kind="quest", reference=f"quest:{int(quest_id)}")
+
+    def _tick_pending_returns(self, heroes: list, castle, event_bus, now: int) -> None:
+        """Audit P2-14: emit QUEST_HERO_RETURNED when the hero really gets home."""
+        if not self._pending_returns:
+            return
+        kept: list[dict] = []
+        for entry in self._pending_returns:
+            if now - int(entry.get("completed_ms", 0)) > _RETURN_TRACK_TTL_MS:
+                continue
+            hero = _find_hero(heroes, entry.get("hero_id", ""))
+            if hero is None or not getattr(hero, "is_alive", True) or getattr(hero, "is_captured", False):
+                continue
+            home = getattr(hero, "home_building", None) or castle
+            if home is None:
+                continue
+            hx = float(getattr(home, "center_x", getattr(home, "x", 0.0)))
+            hy = float(getattr(home, "center_y", getattr(home, "y", 0.0)))
+            if _dist_sq(hero, hx, hy) <= _RETURN_HOME_RADIUS_PX * _RETURN_HOME_RADIUS_PX:
+                if event_bus is not None:
+                    event_bus.emit(
+                        {
+                            "type": GameEventType.QUEST_HERO_RETURNED.value,
+                            "quest_id": int(entry.get("quest_id", 0)),
+                            "hero": str(entry.get("hero_name", "") or ""),
+                            "hero_id": str(entry.get("hero_id", "") or ""),
+                            "time_ms": int(now),
+                        }
+                    )
+                continue
+            kept.append(entry)
+        self._pending_returns = kept
 
     # ------------------------------------------------------------------
     # Event-routing hooks (called from SimEngine._route_combat_events)
@@ -399,6 +566,18 @@ class QuestSystem(GameSystem):
             hero.add_gold(quest.reward)
         else:  # pragma: no cover — prototype-friendly fallback (mirrors Bounty.claim)
             hero.gold += quest.reward
+        # WK165 (audit P2-14): track the hero until they really arrive home,
+        # then QUEST_HERO_RETURNED fires for its (previously dead) consumer.
+        self._pending_returns.append(
+            {
+                "quest_id": int(quest.quest_id),
+                "hero_id": str(getattr(hero, "hero_id", "") or ""),
+                "hero_name": str(getattr(hero, "name", "") or ""),
+                "completed_ms": int(sim_now_ms()),
+            }
+        )
+        if len(self._pending_returns) > _RETURN_TRACK_CAP:
+            del self._pending_returns[: len(self._pending_returns) - _RETURN_TRACK_CAP]
         if event_bus is not None:
             hero_name = str(getattr(hero, "name", "") or "")
             event_bus.emit(
@@ -420,10 +599,23 @@ class QuestSystem(GameSystem):
                 }
             )
 
-    def _fail(self, quest: Quest, event_bus, *, reason: str) -> None:
-        """Escrow stays consumed (PM decision); the giver becomes re-armable."""
+    def _fail(self, quest: Quest, event_bus, *, reason: str, economy=None) -> None:
+        """WK165 D8 refund policy (supersedes the WK133 all-forfeit decision):
+        no-fault failures (target_gone / giver_destroyed / expired) refund 50%
+        of the escrow, exactly once; hero death/capture forfeits. The giver
+        becomes re-armable either way. Legacy reason strings ("target_gone",
+        "hero_died") are kept — HUD copy and wk126 pins consume them — with the
+        WK165 additions ("hero_captured", "expired") joining the taxonomy."""
         quest.failed = True
         self.total_failed += 1
+        refund = (quest.reward // 2) if str(reason) in _REFUND_REASONS else 0
+        if refund > 0:
+            quest.refund_gold = int(refund)
+            pay = getattr(economy, "refund_quest_escrow", None)
+            if callable(pay):
+                pay(refund, kind="quest", reference=f"quest:{int(quest.quest_id)}")
+            else:
+                self._pending_refunds.append((int(quest.quest_id), int(refund)))
         if event_bus is not None:
             event_bus.emit(
                 {
@@ -433,12 +625,20 @@ class QuestSystem(GameSystem):
                     "giver_id": str(quest.giver_id),
                     "reward": int(quest.reward),
                     "reason": str(reason),
+                    # WK165 reason-rich payload: names + refund decision.
+                    "hero": str(quest.accepted_by_name or ""),
+                    "hero_id": str(quest.accepted_by or ""),
+                    "refund": int(refund),
                 }
             )
             event_bus.emit(
                 {
                     "type": GameEventType.HUD_MESSAGE.value,
-                    "text": "A quest failed — the reward is forfeit.",
+                    "text": (
+                        "A quest failed — half the reward was returned."
+                        if refund > 0
+                        else "A quest failed — the reward is forfeit."
+                    ),
                     "color": (220, 20, 60),
                 }
             )

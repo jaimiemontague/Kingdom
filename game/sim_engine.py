@@ -186,6 +186,14 @@ class SimEngine:
         # no chains are live, so wiring it here keeps the cadence/read-model
         # surface available without changing the empty/default path.
         self.quest_chain_system = QuestChainSystem()
+        # WK165 P2-21: quest/chain event subscribers are quest-critical — their
+        # faults latch on the bus (and RE-RAISE under DETERMINISTIC_SIM/tests)
+        # instead of vanishing in the subscriber sandbox, because a silently
+        # disabled defeat hook stalls a chain forever. Render/audio subscribers
+        # keep production swallow semantics. Inert while neither system
+        # subscribes (no chains live) — digest-safe in the WK67 scenario.
+        self.event_bus.mark_critical_owner(self.quest_system)
+        self.event_bus.mark_critical_owner(self.quest_chain_system)
         # WK139: boss/elite encounter runtime registration. The system itself
         # early-returns when no bosses/elites are active, so registering it here
         # keeps the read-model surface available without changing the empty/default path.
@@ -956,11 +964,34 @@ class SimEngine:
         """
         return self
 
+    def _live_chain_assigned_hero_ids(self) -> set[str]:
+        """Hero ids already booked by a live (offered/active) quest chain.
+
+        WK165 P1-6 seam: the auto-accept launcher consults this so one hero can
+        never be double-booked across two live chains. Empty (and RNG-free)
+        whenever no chains exist — digest-inert in the WK67 scenario.
+        """
+        system = getattr(self, "quest_chain_system", None)
+        if system is None:
+            return set()
+        assigned: set[str] = set()
+        for chain in list(getattr(system, "chains", []) or []):
+            if str(getattr(chain, "status", "") or "") not in ("offered", "active"):
+                continue
+            hero_id = str(getattr(chain, "assigned_hero_id", "") or "")
+            if hero_id:
+                assigned.add(hero_id)
+        return assigned
+
     def _nearest_healthy_chain_hero(self, giver):
+        # WK165 P1-6: exclude heroes already assigned to another live chain —
+        # two back-to-back launches used to auto-book the same nearest hero.
+        assigned = self._live_chain_assigned_hero_ids()
         candidates = (
             hero for hero in self.heroes
             if getattr(hero, "is_alive", False)
             and not getattr(hero, "is_captured", False)
+            and str(getattr(hero, "hero_id", "") or "") not in assigned
             and float(getattr(hero, "hp", 0)) >= 0.5 * max(1, float(getattr(hero, "max_hp", 1)))
         )
         return min(
@@ -1450,6 +1481,28 @@ class SimEngine:
 
 
         # W1: capture actual death before removal, independent of gold credit.
+        #
+        # WK165 defeat-fact ordering contract (audit P0-1/P0-3 — pinned by
+        # tests/test_wk165_defeat_facts_plumbing.py). Within one tick:
+        #   1. combat_system.update queued ENEMY_KILLED on the bus (hero kills
+        #      only, with killer hero/hero_id);
+        #   2. emit_new_deaths (here) queues exactly one ENEMY_DIED per enemy
+        #      death — ANY killer (hero/guard/other) — while the corpse is
+        #      still in self.enemies;
+        #   3. the cull below REBINDS self.enemies: a ctx built before it
+        #      (line ~1276) keeps aliasing the stale pre-cull list, a ctx built
+        #      after it has no corpse. Subscribers must not rely on either —
+        #      the event payloads are self-contained (enemy_id/enemy_type/
+        #      name/x/y [+ killer fields]) and are the ONLY supported way to
+        #      detect chain-relevant deaths;
+        #   4. quest/chain systems update with the tick ctx;
+        #   5. guardhouse-arrow (tower) kills land later in _update_buildings —
+        #      the second emit_new_deaths call there catches them the same
+        #      tick, and the next tick's cull (always after that tick's
+        #      emit_new_deaths) can never outrun the one-shot emission;
+        #   6. the engine flushes the bus once per frame AFTER update()
+        #      returns, so subscribers always receive death events post-cull,
+        #      in emission order.
         from game.sim.combat_feedback import emit_new_deaths
         emit_new_deaths(self)
 

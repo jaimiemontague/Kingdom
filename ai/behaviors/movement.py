@@ -42,6 +42,9 @@ from ai.behaviors.targeting import release_cross_layer_target, same_layer
 _UNBOUND_ROUTE_TASK = object()
 _EXTERIOR_RETRY_MS = 250  # Same sim-time retry cadence as building exits.
 _AMBIENT_DEFENSE_TASKS = frozenset({"patrol", "explore_frontier", "journey_explore", "visit_poi"})
+# WK165 (audit P1-8): how long after a LANDED hit a quest-chain visit_poi leg
+# stays reflex-eligible (sim-ms). Chain legs are otherwise protected travel.
+_CHAIN_LEG_HIT_WINDOW_MS = 4_000
 
 
 def _active_exterior_actor(actor: Any) -> bool:
@@ -79,6 +82,36 @@ def release_invalid_ambient_defense_target(hero: Any, view: Any) -> None:
         hero.state = HeroState.MOVING if hero.target_position is not None else HeroState.IDLE
 
 
+def _chain_leg_under_landed_attack(hero: Any, task: dict) -> bool:
+    """WK165 (audit P1-8): True while this quest-chain leg is taking real hits.
+
+    Pure deterministic reads/writes on hero-private fields, no RNG: the leg's
+    (chain_id, phase_id) keys an HP watch; any HP DROP observed while the key
+    matches counts as a landed attack and opens a short reflex window
+    (``_CHAIN_LEG_HIT_WINDOW_MS``). A new leg (or chain phase) resets the
+    watch. Inert unless the hero carries a quest_chain task (never true in the
+    WK67 digest scenario — no chains exist there).
+    """
+    key = (str(task.get("quest_chain_id") or ""), str(task.get("quest_chain_phase_id") or ""))
+    try:
+        hp = int(getattr(hero, "hp", 0) or 0)
+    except (TypeError, ValueError):
+        hp = 0
+    watch = getattr(hero, "_chain_leg_hp_watch", None)
+    if not (isinstance(watch, tuple) and len(watch) == 2 and watch[0] == key):
+        hero._chain_leg_hp_watch = (key, hp)
+        hero._chain_leg_hit_ms = 0
+        return False
+    last_hp = int(watch[1])
+    hero._chain_leg_hp_watch = (key, hp)
+    now = int(sim_now_ms())
+    if hp < last_hp:
+        hero._chain_leg_hit_ms = now
+        return True
+    hit_ms = int(getattr(hero, "_chain_leg_hit_ms", 0) or 0)
+    return hit_ms > 0 and (now - hit_ms) <= _CHAIN_LEG_HIT_WINDOW_MS
+
+
 def _try_ambient_self_defense(ai: Any, hero: Any, view: Any) -> bool:
     """Interrupt ordinary travel for a local enemy or an ally's actual fight."""
     if hero.state != HeroState.MOVING or not _active_exterior_actor(hero):
@@ -101,7 +134,18 @@ def _try_ambient_self_defense(ai: Any, hero: Any, view: Any) -> bool:
         hero._accepted_quest_trip = None
     # POI travel also carries player quest-chain/rescue commitments. These are
     # not discretionary scouting, even though they share a movement primitive.
-    if any(key.startswith(("quest", "bounty", "rescue")) for key in task):
+    # WK165 (audit P1-8): quest-CHAIN visit_poi legs lose the blanket exemption
+    # — heroes no longer stroll through goblins while "on a quest". A chain leg
+    # honors the reflex ONLY under LANDED attacks (HP actually dropping), with
+    # direct threats <= 2.5 tiles; no ally-assist detours; below the survival
+    # floor the leg breaks into retreat_to_heal instead of engaging. The leg
+    # itself resumes through the existing _ambient_defense_resume machinery.
+    # Bounty/rescue/simple-quest commitments keep the wk154 protection intact.
+    chain_leg = "quest_chain_id" in task
+    if chain_leg:
+        if not _chain_leg_under_landed_attack(hero, task):
+            return False
+    elif any(key.startswith(("quest", "bounty", "rescue")) for key in task):
         return False
     nearby = [enemy for enemy in view.enemies
               if getattr(enemy, "enemy_type", None) is not None
@@ -110,6 +154,8 @@ def _try_ambient_self_defense(ai: Any, hero: Any, view: Any) -> bool:
     target = min(nearby, key=lambda e: hero.distance_to(e.x, e.y), default=None)
     reason = "nearby enemy during ambient travel"
     if target is None:
+        if chain_leg:
+            return False  # chain heroes defend themselves; no assist detours
         allies = [ally for ally in view.heroes
                   if ally is not hero and _active_exterior_actor(ally)
                   and ally.state == HeroState.FIGHTING and same_layer(hero, ally)
@@ -121,6 +167,28 @@ def _try_ambient_self_defense(ai: Any, hero: Any, view: Any) -> bool:
             return False
         target = ally.target
         reason = "nearby ally in active combat"
+    elif chain_leg:
+        reason = "landed attack during quest-chain travel"
+        # WK165 (audit P1-8): retreat_to_heal stays reachable MID-LEG — below
+        # the quest-chain survival floor (same gate the QUEST_CHAIN moment
+        # uses) the hero breaks off to heal instead of engaging. Lazy import:
+        # decision_moments reaches this module via ai.behaviors.shopping.
+        from ai.decision_moments import _quest_chain_forced_retreat
+        if _quest_chain_forced_retreat(
+            hero, {"enemies": view.enemies, "buildings": view.buildings}
+        ):
+            from ai.behaviors.defense import start_retreat
+            hero._ambient_defense_target = None
+            hero._ambient_defense_resume = None
+            ai.set_intent(hero, "returning_to_safety")
+            ai.record_decision(
+                hero, action="retreat_to_heal",
+                reason="chain leg under landed attack below survival floor",
+                intent="returning_to_safety", source="system",
+                inputs_summary={"chain_id": str(task.get("quest_chain_id") or "")},
+            )
+            start_retreat(ai, hero, view)
+            return True
     # Reuse the combat commitment/transition; only CombatSystem applies hits.
     from ai.behaviors.defense import engage
     hero._ambient_defense_resume = (task, hero.target_position, int(getattr(hero, "layer", 0)))

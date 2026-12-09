@@ -51,6 +51,20 @@ _WELL_GOLD_CUM = 0.40
 _WELL_ITEM_CUM = 0.65
 _WELL_MONSTER_CUM = 0.85
 
+# WK165 (audit #7 / W9): organic quest-chain offers. Discovering one of these
+# POI types while a constructed Herald's Post stands auto-OFFERS the matching
+# story chain once per type ("!" lights via the existing giver.is_open sync).
+# Deterministic: list-ordered scans, no RNG; digest-inert (no POIs/givers in
+# the WK67 scenario, and check_interactions early-returns without POIs).
+_ORGANIC_CHAIN_BY_POI_TYPE = {
+    "poi_bandit_fortress": "blackbanners_toll",
+    "poi_dragon_cave": "ashwings_hoard",
+    "poi_ancient_ruins": "relic_of_the_old_shrine",
+}
+# Retry pacing when an offer could not be made yet (e.g. treasury cannot fund
+# the launch escrow right now) — one attempt per type per sim-minute.
+_ORGANIC_OFFER_RETRY_MS = 60_000
+
 
 def _tier_enemy_types(tier: int) -> list:
     """Enemy mix for a POI combat encounter, by difficulty tier (WK132:
@@ -77,6 +91,10 @@ class POIInteractionSystem:
         self._underground_areas: dict = {}
         # WK57 Wave 5: sim engine reference for enemy spawning
         self._sim_engine = None
+        # WK165: organic chain-offer bookkeeping (once per chain type, with a
+        # sim-time retry gate while an attempt cannot be made yet).
+        self._organic_chain_offers_done: set[str] = set()
+        self._organic_offer_next_attempt_ms: dict[str, int] = {}
 
     # ------------------------------------------------------------------
     # Public API
@@ -113,6 +131,9 @@ class POIInteractionSystem:
         """Check if any hero is close enough to interact with a discovered POI."""
         if not heroes or not pois:
             return
+
+        # WK165 (audit #7): organic chain offers from POI discovery.
+        self._check_organic_chain_offers(pois, event_bus)
 
         interaction_range_px = _INTERACTION_RANGE_TILES * TILE_SIZE
         # Squared distance for fast rejection (avoids math.hypot for most pairs).
@@ -158,6 +179,80 @@ class POIInteractionSystem:
 
                 interaction_type = getattr(poi_def, "interaction_type", "")
                 self._resolve(interaction_type, hero, poi, world, economy, event_bus, cooldown_key, pois)
+
+    # ------------------------------------------------------------------
+    # WK165: organic quest-chain offers from POI discovery (audit #7 / W9)
+    # ------------------------------------------------------------------
+
+    def _check_organic_chain_offers(self, pois: list, event_bus: object) -> None:
+        """Auto-OFFER the matching story chain when its anchor POI is
+        discovered and a constructed Herald's Post stands (once per type).
+
+        Goes through the existing ``SimEngine.create_quest_chain`` launcher
+        seam (escrow, duplicate guard, giver_id stamping, "!" sync) with
+        ``auto_accept=False`` — heroes still choose to take the offer. No RNG;
+        a no-op without the sim engine reference, givers, or matching POIs.
+        """
+        _ = event_bus
+        sim = self._sim_engine
+        if sim is None:
+            return
+        quest_givers = getattr(sim, "quest_givers", None) or []
+        if not quest_givers:
+            return
+        if len(self._organic_chain_offers_done) >= len(_ORGANIC_CHAIN_BY_POI_TYPE):
+            return
+
+        giver = self._first_live_giver(sim, quest_givers)
+        if giver is None:
+            return
+
+        now = int(_sim_now_ms())
+        for poi in pois:
+            if not getattr(poi, "is_discovered", False):
+                continue
+            poi_type = str(getattr(getattr(poi, "poi_def", None), "poi_type", "") or "")
+            chain_type = _ORGANIC_CHAIN_BY_POI_TYPE.get(poi_type)
+            if chain_type is None or chain_type in self._organic_chain_offers_done:
+                continue
+            if now < int(self._organic_offer_next_attempt_ms.get(chain_type, 0)):
+                continue
+            # Affordability pre-check: never spam a broke treasury with
+            # refused launches (retry quietly once per sim-minute).
+            try:
+                from game.content.quest_chains import QUEST_CHAIN_DEFS
+
+                escrow = int(getattr(QUEST_CHAIN_DEFS.get(chain_type), "launch_escrow_gold", 0) or 0)
+            except Exception:
+                escrow = 0
+            economy = getattr(sim, "economy", None)
+            if escrow > 0 and int(getattr(economy, "player_gold", 0) or 0) < escrow:
+                self._organic_offer_next_attempt_ms[chain_type] = now + _ORGANIC_OFFER_RETRY_MS
+                continue
+            create = getattr(sim, "create_quest_chain", None)
+            if not callable(create):
+                return
+            chain = create(giver.giver_id, chain_type, auto_accept=False)
+            if chain is not None:
+                self._organic_chain_offers_done.add(chain_type)
+            else:
+                self._organic_offer_next_attempt_ms[chain_type] = now + _ORGANIC_OFFER_RETRY_MS
+
+    @staticmethod
+    def _first_live_giver(sim: object, quest_givers: list) -> object | None:
+        buildings = getattr(sim, "buildings", None) or []
+        for giver in quest_givers:
+            post = getattr(giver, "post", None)
+            if post is None or post not in buildings:
+                continue
+            if str(getattr(post, "building_type", "") or "") != "herald_post":
+                continue
+            if getattr(post, "is_constructed", True) is not True:
+                continue
+            if int(getattr(post, "hp", 1) or 0) <= 0:
+                continue
+            return giver
+        return None
 
     # ------------------------------------------------------------------
     # Interaction resolution (private)

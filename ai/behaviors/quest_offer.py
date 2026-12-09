@@ -167,6 +167,18 @@ def maybe_approach_quest_giver(ai: Any, hero: Any, view: Any) -> bool:
 
     # (d) Candidate list: open givers, not on this hero's 15-min decline
     # cooldown, within a sane range. Pure reads only.
+    # WK165 (audit P1-4): a giver whose '!' is lit ONLY by an offered quest
+    # chain has NO open simple quest to stage — walking up produced a phantom
+    # reward-0 offer, a mock decline (0 < 50) and a 15-min decline cooldown
+    # that blocked later REAL quests. Chain-only open givers are therefore not
+    # approach candidates at all (chain accept decisions ride the QUEST_CHAIN
+    # moment, not a walk-up). Digest-safe: this runs after guard (a), which
+    # already returned when no givers exist, and adds no RNG draw.
+    open_offer_giver_ids = {
+        str(getattr(q, "giver_id", "") or "")
+        for q in (getattr(view, "quests", ()) or ())
+        if getattr(q, "is_open", False)
+    }
     decline_map = getattr(hero, "_quest_decline_until_ms", None) or {}
     max_range_px = float(TILE_SIZE) * float(QUEST_APPROACH_MAX_RANGE_TILES)
     candidates: list[tuple[float, str, Any]] = []
@@ -174,6 +186,8 @@ def maybe_approach_quest_giver(ai: Any, hero: Any, view: Any) -> bool:
         if not getattr(giver, "is_open", False):
             continue
         gid = str(getattr(giver, "giver_id", "") or "")
+        if gid not in open_offer_giver_ids:
+            continue  # WK165 P1-4: chain-only open state, nothing to offer
         if now < int(decline_map.get(gid, 0) or 0):
             continue  # the 15-min "don't come back" skip
         dist = float(hero.distance_to(float(giver.x), float(giver.y)))
@@ -241,6 +255,18 @@ def begin_quest_offer_decision(ai: Any, hero: Any, giver_id: str, view: Any) -> 
             offer_info = q
             break
 
+    # WK165 (audit P1-4) — STAGING GUARD: no open simple quest behind this
+    # giver (its open state is chain-only, or the offer vanished mid-walk).
+    # NEVER stage a phantom reward-0 offer and NEVER arm a decline cooldown
+    # from one; clear and walk away. The approach cooldown (armed at commit
+    # time) already prevents instant re-pathing.
+    if offer_info is None:
+        _clear_pending_offer(hero)
+        ai._debug_log(
+            f"{hero.name} -> quest-giver {gid} has no open quest to offer (chain-only?); skipping"
+        )
+        return
+
     hero._pending_quest_offer = {
         "giver_id": gid,
         "quest_id": int(getattr(offer_info, "quest_id", 0) or 0),
@@ -282,6 +308,7 @@ def maybe_apply_quest_offer_decision(
     view: Any,
     *,
     source: str = "llm",
+    moment_type: str | None = None,
 ) -> bool:
     """Consume an arriving LLM decision as the quest accept/decline verdict.
 
@@ -293,9 +320,19 @@ def maybe_apply_quest_offer_decision(
       * anything else (incl. the ``QUEST_OFFER_ACCEPT_ACTION`` carrier and any
         fallback-munged action) → ACCEPT — the documented deterministic-accept
         bias on ambiguity, consistent with the ``llm_brain=None`` choice.
+
+    WK165 (audit P2-15): ``moment_type`` is the moment stamped on the in-flight
+    request by ``request_llm_decision`` (threaded through
+    ``apply_llm_decision``). A reply that answers a NON-``quest_offer`` moment
+    is never consumed as the quest verdict — the old behavior read ANY
+    in-flight decision at the giver as accept-biased verdict. ``None`` (no
+    stamp: fallback source, direct/legacy callers, tests) keeps the historic
+    consume-anything contract.
     """
     offer = getattr(hero, "_pending_quest_offer", None)
     if not isinstance(offer, dict):
+        return False
+    if moment_type is not None and str(moment_type) != "quest_offer":
         return False
     # A hero pulled into combat resolves the fight first; the staged offer
     # waits (and expires) rather than consuming a combat decision.

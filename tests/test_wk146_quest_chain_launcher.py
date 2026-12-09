@@ -34,6 +34,14 @@ def _sim_with_post(*, constructed: bool = True, with_giver: bool = True):
     giver = QuestGiver(post)
     if with_giver:
         sim.quest_givers.append(giver)
+    # WK165 ADAPTATION (audit P1-11): Ashwing's Hoard now REQUIRES a real
+    # Dragon Cave POI (no fallback spawn at shrine/castle) — give the fixture
+    # one so the launcher can still offer all three player chain types.
+    from game.entities.poi import POI_DEFINITIONS, PointOfInterest
+
+    cave = PointOfInterest(20, 12, POI_DEFINITIONS["poi_dragon_cave"])
+    cave.is_discovered = True
+    sim.pois.append(cave)
     return sim, post, giver
 
 

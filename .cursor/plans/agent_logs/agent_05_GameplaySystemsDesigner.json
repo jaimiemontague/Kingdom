@@ -3903,6 +3903,250 @@
             "full_parity_pending": true,
             "final_w3_quick_pending": true
           }
+        },
+        "r3_motion_behavior": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r3_motion_behavior",
+          "status": "ready_for_combined_after_freeze",
+          "prompt_text": "05 scope of wk155_r3_motion_behavior_handoff.md per the r1l path handoff and the 2026-12-09 resume addendum: explicit nonhero octile/string-pull goals/cache/replan work and the reproduced Guard-home fix, preserving normal hero defaults and strict movement contracts.",
+          "what_i_changed": [
+            "game/systems/pathfinding.py: octile_heuristic (max+0.414*min, EXACT 1.414 diagonal cost, admissible/consistent) behind explicit octile= opt-in on find_path/_find_path_legacy; isolated ('octile'|'octile_strict', start, goal) cache keys so nonhero requests never seed/serve hero routes; legacy Manhattan default, tie order, caps, partial/remapped-goal distinctions and cardinal find_path_to_any recovery unchanged.",
+            "game/systems/navigation.py: string_pull_worldpoints (supercover, every traversed tile + both orthogonal building-corner cells, bounded 16-waypoint lookahead, fail-closed to original, final waypoint always preserved, fresh per-call lists); compute_path_worldpoints(nonhero_profile=) = octile + string-pull with None(deferred)/[](failure)/8-plan/8000-expansion budget untouched; advance_along_path_to(nonhero_profile=) passes the opt-in only when set (wk154 kwarg pins intact) and writes the passive _nonhero_plan_attribution record on opted-in replans only.",
+            "game/entities/enemy.py: the three declared call sites (ordinary advance, _advance_obstacle_route, Archer approach) opt in via nonhero_profile=True; kite block, commits, throttles, bands and attempt limits unchanged.",
+            "game/entities/guard.py: W3-GUARD-HOME fix — Guard-local _advance_guard_route extracted from the existing strict chase block (NOT the enemy helper) and used by both chase and the previously motionless no-target home branch; purpose-tagged tile goal keys ('home'|'chase',gx,gy) with stale-purpose invalidation; measured 150/800ms replan throttle + 500ms commit; preserved exterior_destination_for legal home point, blocked-home IDLE wait, 2-tile arrival band (path exhaustion is never arrival), target acquisition/combat priority, 1.4-tile attack range, cooldown/strike stamping, no-world move_towards fallback.",
+            "game/entities/tax_collector.py: both call sites tile-keyed goals + nonhero opt-in + the same measured 150/800ms throttle; deferred/failure semantics and safe_exterior_step fallback unchanged.",
+            "NEW focused tests (36): tests/test_wk155_r3_paths_octile.py, tests/test_wk155_r3_paths_guard_home.py, tests/test_wk155_r3_paths_callers.py — octile admissibility/optimal cost/determinism, cache isolation both directions, budget/None/[] semantics, string-pull certify/corner/fail-closed/endpoint retention, hero byte-identity, all three Guard M1 arrivals in frozen bounds with per-step legality, no-target real-step regression, enemy-engagement control with preserved hit timing, purpose invalidation, deferred retention, throttled failure wait, collector tile keys/throttle, goblin+collector M1 bounds, attribution contracts.",
+            "ADAPTED own wk154 regressions (fixtures byte-identical): test_wk154_bounded_route_progress.py now branches on whether the capture's cap binds (octile completes seed11 fully within cap at 887<1320; seed53 keeps exact capped-partial pins 960/960) and asserts pulled-route legality on actual motion segments; its partial-release test forces a genuine capped partial via shared-budget pre-spend. test_wk154_exterior_motion.py retained-route seeds updated to the current guard purpose-key/collector tile-key formats.",
+            "Did NOT touch: hero.py (guarded hero-vs-Enemy trim already exists, not duplicated; hero paths byte-identical), game/systems or game/sim separation (03), ai/**, tools/**, config.py. e66: passive attribution capability only, limitation retained, no fix claim, no new cohort or budget."
+          ],
+          "commands_run": [
+            {
+              "cmd": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_gameplay_r3/route_case_harness.py --label before_fix",
+              "exit_code": 0,
+              "note": "Pre-edit reproduction on the fixed M1 geometries: all three Guard cases zero travel, 60s censor (matches 12-owned before records exactly: goblin 5300/7650/8350ms, collector 5350/7550/8150ms)."
+            },
+            {
+              "cmd": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_gameplay_r3/route_case_harness.py --label after_fix",
+              "exit_code": 0,
+              "note": "Guard arrivals 3550/5200/5350ms vs frozen bounds 9000/12314/13251ms; goblin 5300/7650/8050 and collector 5300/7500/7700 within frozen bounds; every step segment-legal; expansions recorded (not uniformly fewer)."
+            },
+            {
+              "cmd": ".venv\\Scripts\\python.exe -m pytest tests/test_wk155_r3_paths_octile.py tests/test_wk155_r3_paths_guard_home.py tests/test_wk155_r3_paths_callers.py -q",
+              "exit_code": 0,
+              "note": "36 passed."
+            },
+            {
+              "cmd": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_destinations.py tests/test_wk154_bounded_route_progress.py tests/test_wk154_ordinary_enemy_path.py tests/test_wk154_enemy_detour_commitment.py tests/test_wk154_retained_routes.py tests/test_wk154_planner_consistency.py tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "note": "Required verification: 132 passed. WK67 keystone digest 41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907 unchanged — verified (update-300 enemy inert to the hero-only hash), not assumed."
+            },
+            {
+              "cmd": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -v",
+              "exit_code": 0,
+              "note": "10 passed including both subprocess digest pins."
+            },
+            {
+              "cmd": ".venv\\Scripts\\python.exe -m pytest <24-file focused movement/gameplay batch>",
+              "exit_code": 0,
+              "note": "553 passed (wk154 motion/gameplay + wk148 + guard/collector selection + new r3 files)."
+            },
+            {
+              "cmd": ".venv\\Scripts\\python.exe -m pytest <11-file engine/QA-adjacent batch>",
+              "exit_code": 0,
+              "note": "177 passed (qa_observer/qa_recovery/qa_combat_relocation/motion_observer/engine/spawn/poi/rally/creation/layer/neutral)."
+            },
+            {
+              "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+              "exit_code": 0,
+              "note": "Validated after this append."
+            }
+          ],
+          "evidence": [
+            ".cursor/plans/evidence/wk155_gameplay_r3/owner_05_r3_summary.md",
+            ".cursor/plans/evidence/wk155_gameplay_r3/route_case_harness.py",
+            ".cursor/plans/evidence/wk155_gameplay_r3/m1_focused_before_fix.json",
+            ".cursor/plans/evidence/wk155_gameplay_r3/m1_focused_after_fix.json",
+            "tests/test_wk155_r3_paths_octile.py",
+            "tests/test_wk155_r3_paths_guard_home.py",
+            "tests/test_wk155_r3_paths_callers.py"
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "12/11 (decision 3 after-observer adaptation): collector _path_goal is now a TILE key and guard _path_goal is ('home'|'chase',gx,gy); the before-arm probe read collector _path_goal as pixels — after adapters must normalize (conversion shown in route_case_harness.py).",
+            "03 cross-review of the shared planner contract additions: find_path(octile=), compute_path_worldpoints(nonhero_profile=), advance_along_path_to(nonhero_profile=) — defaults byte-identical; no DTO/render reads anywhere in these paths; _nonhero_plan_attribution is passive sim-derived metadata never read by simulation decisions.",
+            "e66 W3-RANGED-APPROACH stays an attributed limitation, not a fix claim; if the fixed after cohort reproduces it, _nonhero_plan_attribution supplies endpoint/termination/topology readback for offline reachability.",
+            "No CPU-improvement claim is made; if one is wanted later it needs an isolated benchmark on matched input.",
+            "Multi-seed subprocess matrices not run: no new seeded engine scenario introduced; the WK67 digest already runs in fresh subprocesses with SIM_SEED in the child env."
+          ],
+          "owner_05_resume_20261209": {
+            "sprint_id": "wk155_smooth_motion",
+            "round_id": "r3_motion_behavior",
+            "status": "ready_for_combined_after_freeze",
+            "resumed_utc": "2026-12-09",
+            "receipt": "local fallback / no SDK receipt",
+            "baseline_git_head": "ae802278",
+            "what_i_changed": [
+              "game/systems/pathfinding.py: octile_heuristic (max+0.414*min, EXACT 1.414 diagonal cost, admissible/consistent) behind explicit octile= opt-in on find_path/_find_path_legacy; isolated ('octile'|'octile_strict', start, goal) cache keys so nonhero requests never seed/serve hero routes; legacy Manhattan default, tie order, caps, partial/remapped-goal distinctions and cardinal find_path_to_any recovery unchanged.",
+              "game/systems/navigation.py: string_pull_worldpoints (supercover, every traversed tile + both orthogonal building-corner cells, bounded 16-waypoint lookahead, fail-closed to original, final waypoint always preserved, fresh per-call lists); compute_path_worldpoints(nonhero_profile=) = octile + string-pull with None(deferred)/[](failure)/8-plan/8000-expansion budget untouched; advance_along_path_to(nonhero_profile=) passes the opt-in only when set (wk154 kwarg pins intact) and writes the passive _nonhero_plan_attribution record on opted-in replans only.",
+              "game/entities/enemy.py: the three declared call sites (ordinary advance, _advance_obstacle_route, Archer approach) opt in via nonhero_profile=True; kite block, commits, throttles, bands and attempt limits unchanged.",
+              "game/entities/guard.py: W3-GUARD-HOME fix — Guard-local _advance_guard_route extracted from the existing strict chase block (NOT the enemy helper) and used by both chase and the previously motionless no-target home branch; purpose-tagged tile goal keys ('home'|'chase',gx,gy) with stale-purpose invalidation; measured 150/800ms replan throttle + 500ms commit; preserved exterior_destination_for legal home point, blocked-home IDLE wait, 2-tile arrival band (path exhaustion is never arrival), target acquisition/combat priority, 1.4-tile attack range, cooldown/strike stamping, no-world move_towards fallback.",
+              "game/entities/tax_collector.py: both call sites tile-keyed goals + nonhero opt-in + the same measured 150/800ms throttle; deferred/failure semantics and safe_exterior_step fallback unchanged.",
+              "NEW focused tests (36): tests/test_wk155_r3_paths_octile.py, tests/test_wk155_r3_paths_guard_home.py, tests/test_wk155_r3_paths_callers.py — octile admissibility/optimal cost/determinism, cache isolation both directions, budget/None/[] semantics, string-pull certify/corner/fail-closed/endpoint retention, hero byte-identity, all three Guard M1 arrivals in frozen bounds with per-step legality, no-target real-step regression, enemy-engagement control with preserved hit timing, purpose invalidation, deferred retention, throttled failure wait, collector tile keys/throttle, goblin+collector M1 bounds, attribution contracts.",
+              "ADAPTED own wk154 regressions (fixtures byte-identical): test_wk154_bounded_route_progress.py now branches on whether the capture's cap binds (octile completes seed11 fully within cap at 887<1320; seed53 keeps exact capped-partial pins 960/960) and asserts pulled-route legality on actual motion segments; its partial-release test forces a genuine capped partial via shared-budget pre-spend. test_wk154_exterior_motion.py retained-route seeds updated to the current guard purpose-key/collector tile-key formats.",
+              "Did NOT touch: hero.py (guarded hero-vs-Enemy trim already exists, not duplicated; hero paths byte-identical), game/systems or game/sim separation (03), ai/**, tools/**, config.py. e66: passive attribution capability only, limitation retained, no fix claim, no new cohort or budget."
+            ],
+            "commands_run": [
+              {
+                "cmd": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_gameplay_r3/route_case_harness.py --label before_fix",
+                "exit_code": 0,
+                "note": "Pre-edit reproduction on the fixed M1 geometries: all three Guard cases zero travel, 60s censor (matches 12-owned before records exactly: goblin 5300/7650/8350ms, collector 5350/7550/8150ms)."
+              },
+              {
+                "cmd": ".venv\\Scripts\\python.exe .cursor/plans/evidence/wk155_gameplay_r3/route_case_harness.py --label after_fix",
+                "exit_code": 0,
+                "note": "Guard arrivals 3550/5200/5350ms vs frozen bounds 9000/12314/13251ms; goblin 5300/7650/8050 and collector 5300/7500/7700 within frozen bounds; every step segment-legal; expansions recorded (not uniformly fewer)."
+              },
+              {
+                "cmd": ".venv\\Scripts\\python.exe -m pytest tests/test_wk155_r3_paths_octile.py tests/test_wk155_r3_paths_guard_home.py tests/test_wk155_r3_paths_callers.py -q",
+                "exit_code": 0,
+                "note": "36 passed."
+              },
+              {
+                "cmd": ".venv\\Scripts\\python.exe -m pytest tests/test_wk154_ai_destinations.py tests/test_wk154_bounded_route_progress.py tests/test_wk154_ordinary_enemy_path.py tests/test_wk154_enemy_detour_commitment.py tests/test_wk154_retained_routes.py tests/test_wk154_planner_consistency.py tests/test_wk67_ai_boundary.py -q",
+                "exit_code": 0,
+                "note": "Required verification: 132 passed. WK67 keystone digest 41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907 unchanged — verified (update-300 enemy inert to the hero-only hash), not assumed."
+              },
+              {
+                "cmd": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -v",
+                "exit_code": 0,
+                "note": "10 passed including both subprocess digest pins."
+              },
+              {
+                "cmd": ".venv\\Scripts\\python.exe -m pytest <24-file focused movement/gameplay batch>",
+                "exit_code": 0,
+                "note": "553 passed (wk154 motion/gameplay + wk148 + guard/collector selection + new r3 files)."
+              },
+              {
+                "cmd": ".venv\\Scripts\\python.exe -m pytest <11-file engine/QA-adjacent batch>",
+                "exit_code": 0,
+                "note": "177 passed (qa_observer/qa_recovery/qa_combat_relocation/motion_observer/engine/spawn/poi/rally/creation/layer/neutral)."
+              },
+              {
+                "cmd": "python -m json.tool .cursor/plans/agent_logs/agent_05_GameplaySystemsDesigner.json",
+                "exit_code": 0,
+                "note": "Validated after this append."
+              }
+            ],
+            "evidence": [
+              ".cursor/plans/evidence/wk155_gameplay_r3/owner_05_r3_summary.md",
+              ".cursor/plans/evidence/wk155_gameplay_r3/route_case_harness.py",
+              ".cursor/plans/evidence/wk155_gameplay_r3/m1_focused_before_fix.json",
+              ".cursor/plans/evidence/wk155_gameplay_r3/m1_focused_after_fix.json",
+              "tests/test_wk155_r3_paths_octile.py",
+              "tests/test_wk155_r3_paths_guard_home.py",
+              "tests/test_wk155_r3_paths_callers.py"
+            ],
+            "blockers": [],
+            "follow_ups": [
+              "12/11 (decision 3 after-observer adaptation): collector _path_goal is now a TILE key and guard _path_goal is ('home'|'chase',gx,gy); the before-arm probe read collector _path_goal as pixels — after adapters must normalize (conversion shown in route_case_harness.py).",
+              "03 cross-review of the shared planner contract additions: find_path(octile=), compute_path_worldpoints(nonhero_profile=), advance_along_path_to(nonhero_profile=) — defaults byte-identical; no DTO/render reads anywhere in these paths; _nonhero_plan_attribution is passive sim-derived metadata never read by simulation decisions.",
+              "e66 W3-RANGED-APPROACH stays an attributed limitation, not a fix claim; if the fixed after cohort reproduces it, _nonhero_plan_attribution supplies endpoint/termination/topology readback for offline reachability.",
+              "No CPU-improvement claim is made; if one is wanted later it needs an isolated benchmark on matched input.",
+              "Multi-seed subprocess matrices not run: no new seeded engine scenario introduced; the WK67 digest already runs in fresh subprocesses with SIM_SEED in the child env."
+            ],
+            "guard_home_case_timings_ms": {
+              "cardinal": {
+                "before": null,
+                "after": 3550,
+                "frozen_bound": 9000
+              },
+              "diagonal": {
+                "before": null,
+                "after": 5200,
+                "frozen_bound": 12314
+              },
+              "detour": {
+                "before": null,
+                "after": 5350,
+                "frozen_bound": 13251
+              }
+            },
+            "state_classification": "entity._nonhero_plan_attribution: passive, deterministic-sim-derived, never read by simulation decisions or rendering; written only on opted-in nonhero replans for 12-owned offline readback; 'recovery' endpoints not distinguishable at this level (recorded as planned).",
+            "readiness": "05 source scope frozen and green on focused suites; WK67 digest exact; ready for the single combined after-source freeze (root/11/12 serialize after-measurements, fullquick, native captures, quiet stress p10>=40). No unsupported FPS/footplant/all-kind exposure claim."
+          }
+        }
+      }
+    },
+    "wk165_quest_saga_a": {
+      "rounds": {
+        "r1_05_lifecycle_overhaul": {
+          "sprint_id": "wk165_quest_saga_a",
+          "round_id": "r1_05_lifecycle_overhaul",
+          "status": "done",
+          "receipt": "local fallback / no SDK receipt",
+          "what_i_changed": [
+            "game/systems/quest_chain.py: uniform kill-time defeat facts for ALL chains (ENEMY_KILLED + ENEMY_DIED + BOSS_DEFEATED subscriptions via _ensure_defeat_event_hooks on every chain creation; stamps *_defeated regardless of current phase; liberal killer attribution incl. defeated_by_* — audit P0-1/P0-3/P2-16/P2-17 consumer side; corpse polling demoted to fallback only)",
+            "quest_chain.py: stall watchdog — per-objective sim-time budgets (travel 240s / combat 360s / rescue 300s), breach emits 'quest_chain_stalled'{chain_id, reason} + auto re-pin of the assigned hero at the live target; bounded re-emission (once per budget window, history records first stall per phase only)",
+            "quest_chain.py: hero-loss re-offer — one re-offer per chain, 60s window, deterministic next-best hero (nearest healthy unassigned, (dist,hero_id) tie-break, zero RNG), accept_chain RESUMES the phase (progress never reset); rescue chains release the captive walking home after the re-offer is spent or the offer expires ('Rescued/Escaped' facts captive_released/captive_escaped + history) — audit P0-2, NO permanent statues",
+            "quest_chain.py: offered chains expire after 300s re-offerable (audit P1-10); live *_target_position refresh each tick while targets live (audit P1-7); content-declared skip_when_fact phase skip (PREPARE_HUNT skips when boss already dead)",
+            "quest_chain.py: launch escrow + D8 settlement exactly-once (escrow_settled fact + pending-refund queue for ctx-less failure paths); revenge accept re-checks boss-alive via the defeat fact even with ctx None (audit P2-16); Ashwing launch REQUIRES a real dragon-cave POI — honest HUD refusal, no shrine/castle fallback spawn (audit P1-11)",
+            "quest_chain.py: payoffs — Blackbanner reward_title 'Bane of Blackbanner', Relic 'Blessing of the Old Shrine' completion buff fact (+3 atk/+2 def/240s), rescued-hero 'Rescued Resolve' buff (+2 atk/120s; release_capture already writes the memory line); reason-rich QUEST_CHAIN_FAILED payloads (hero/hero_id/refund_gold) through the one _emit helper (now accepts string event types + extra fields)",
+            "quest_chain.py: bounded growth (audit P2-18) — history_by_phase index maintained at record time (snapshots stop rescanning full history per phase), completed/failed archives capped at 20 oldest-drop for the wk166 Chronicle",
+            "game/systems/quest.py: accepted-quest watchdog (budgets raid 360s/slay 600s/find_poi 300s/explore 480s; 'quest_stalled' once + generalized raid_lair-style re-pin for find_poi/explore_far; +120s grace then fail 'expired'); captured heroes fail 'hero_captured' (audit P1-9); D8 refunds 50% on target_gone/giver_destroyed/expired with pending-queue for bus-hook paths, exactly-once; QUEST_HERO_RETURNED now EMITTED FOR REAL on post-completion home arrival (decision: emit, not delete — audit P2-14; cap 8 / TTL 180s); get_quest(quest_id) lookup for 06 to bind the SHOWN offer (audit P2-19)",
+            "game/systems/economy.py: fund_quest_chain + refund_quest_escrow seams (transaction-logged)",
+            "game/content/quest_chains.py: QuestChainDef.launch_escrow_gold (Relic 60 / Toll 100 / Hoard 150; rescue/revenge 0), QuestPhaseDef.skip_when_fact (PREPARE_HUNT='boss_target_defeated')",
+            "game/systems/poi_interaction.py: organic chain offers (audit #7/W9) — discovery of fortress/cave/ruins with a built Herald Post auto-offers toll/hoard/relic once per type via the existing SimEngine.create_quest_chain seam (auto_accept=False, '!' via existing is_open sync, affordability pre-check + 60s retry gate, zero RNG, digest-inert)",
+            "tests: NEW test_wk165_quest_chain_lifecycle.py (18), test_wk165_quest_simple_lifecycle.py (6), test_wk165_quest_organic_offers.py (4); ADAPTED (audited-broken pins only, documented): test_wk126_quest_completion.py (P2-13/D8 refund supersedes WK133 all-forfeit — 2 tests), test_wk146_quest_chain_launcher.py (P1-11 fixture gains a real dragon-cave POI)"
+          ],
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk165_quest_chain_lifecycle.py tests/test_wk165_quest_simple_lifecycle.py tests/test_wk165_quest_organic_offers.py tests/test_wk138_quest_chain_ai_policy.py tests/test_wk141_blackbanner_chain.py tests/test_wk142_rescue_ai_policy.py tests/test_wk142_rescue_ui.py tests/test_wk143_dragon_hunt.py tests/test_wk146_quest_chain_launcher.py tests/test_wk126_quest_soak.py tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "result_tail": "67 passed in 243.05s (0:04:03) — includes test_wk126_quest_soak.py (anti-rebaseline guard) + test_wk67_ai_boundary.py, both green",
+              "evidence": ".cursor/plans/evidence/wk165_05/focused_pytest.log"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest <all quest-adjacent suites: wk126*, wk138*, wk141-143, wk146-147, wk165*> -q",
+              "exit_code": 1,
+              "result_tail": "155 passed, 4 failed — ALL 4 failures in tests/test_wk126_quest_approach.py from Agent 06's in-flight P1-4 zombie-giver guard in ai/behaviors/quest_offer.py (parallel round, not a 05 regression; 06 owns the fixture adaptation)"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk152_hud_feedback.py tests/test_wk164_playtest_lab.py -q",
+              "exit_code": 0,
+              "result_tail": "17 passed / 9 passed (event-payload consumers unaffected)"
+            }
+          ],
+          "evidence": [
+            ".cursor/plans/evidence/wk165_05/focused_pytest.log",
+            ".cursor/plans/evidence/wk165_05/decisions_r1_05.md"
+          ],
+          "audit_items_closed": [
+            "P0-1 (05 side: uniform defeat facts incl. Ashwing; out-of-phase kills complete-when-current or skip per def)",
+            "P0-2 (rescuer death: one re-offer then captive release walking home; rescue offer expiry releases too)",
+            "P0-3 (consumer side: detection cull-order independent — tests kill via bus with corpse removed)",
+            "P1-7 (live target positions)",
+            "P1-9 (timeouts + capture check + generalized re-pin)",
+            "P1-10 (offer expiry, re-offerable)",
+            "P1-11 (caveless Ashwing honest refusal)",
+            "P2-13 (escrow Relic 60/Toll 100/Hoard 150 + D8 refunds, exactly-once per ordering with a test each)",
+            "P2-14 (QUEST_HERO_RETURNED emitted for real)",
+            "P2-16 (revenge accept ctx-None re-check)",
+            "P2-17 (consumer side killer mapping)",
+            "P2-18 (history index + capped archives)",
+            "P2-19 (oldest-first guarantee documented + get_quest(quest_id) for 06's bind-the-shown fix)",
+            "Top-10 #7 (organic offers from POI discovery)"
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Agent 03: add QUEST_CHAIN_STALLED='quest_chain_stalled' and QUEST_STALLED='quest_stalled' GameEventType members (I emit raw strings; EventBus normalizes them today).",
+            "Agent 06: consume QuestSystem.get_quest(quest_id) in the accept path to bind the SHOWN quest (P2-19 remainder); adapt the 4 test_wk126_quest_approach.py fixtures to the P1-4 guard (their round).",
+            "Agent 08 (wk166): FAILURE_REASONS copy for hero_captured/target_missing/captured_target_missing (P2-20); surface quest_chain_stalled/quest_stalled + refund_gold payloads; chains have no giver-destroyed failure path (offers simply expire) — if wk166 wants an immediate fail-on-post-destruction, it needs a sim_engine seam (03).",
+            "Playtest Lab (balance-adjacent, flag for after-matrix): escrow 60/100/150, 50% refund rate, phase budgets 240/360/300s, offer expiry 300s, quest budgets 300-600s +120s grace, buffs (Blessing +3/+2 240s, Rescued Resolve +2 120s), 'Bane of Blackbanner' title — all first-pass numbers.",
+            "Agent 11 r2 soak: out-of-phase kills / guard kills / rescuer death / expiry / refund-ledger assertions are unit-covered; the 35-sim-min engine-level chain soak remains the integration gate."
+          ],
+          "recommended_next_actions": [
+            "PM: serialize the integrated gate (qa_smoke) after 03/06 freeze; my files are disjoint from theirs except the shared event contract coded to spec."
+          ]
         }
       }
     }

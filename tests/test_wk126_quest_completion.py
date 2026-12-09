@@ -258,7 +258,10 @@ def test_explore_far_partial_reveal_not_done():
 # Failure paths (escrow consumed, giver re-armable, QUEST_FAILED)
 # ---------------------------------------------------------------------------
 
-def test_target_gone_before_acceptance_fails_and_consumes_escrow():
+def test_target_gone_before_acceptance_fails_and_refunds_half_escrow():
+    """WK165 ADAPTATION (audit P2-13, D8 refund policy): target cleared by
+    others is a NO-FAULT failure — 50% of the escrow is refunded exactly once.
+    (Supersedes the WK133 all-forfeit pin this test used to carry.)"""
     qs = QuestSystem()
     bus, events = _recording_bus()
     economy = EconomySystem()
@@ -278,7 +281,13 @@ def test_target_gone_before_acceptance_fails_and_consumes_escrow():
 
     failed = _failed_events(events)
     assert len(failed) == 1 and failed[0]["reason"] == "target_gone"
-    assert economy.player_gold == gold_after_escrow, "escrow is CONSUMED on failure (no refund)"
+    assert failed[0]["refund"] == 70
+    assert economy.player_gold == gold_after_escrow + 70, (
+        "D8: no-fault failure refunds 50% of the escrow"
+    )
+    # Exactly-once: further updates must not refund again.
+    qs.update(ctx, 1 / 60)
+    assert economy.player_gold == gold_after_escrow + 70
     # Giver re-armable: the failed quest no longer blocks a new offer.
     assert qs.quests == [] and qs.has_open_quest_for("b1") is False
 
@@ -302,8 +311,12 @@ def test_accepting_hero_death_fails_quest():
 
 
 def test_giver_destroyed_fails_open_quest_and_clears_it():
-    """WK133 QA fix: post destroyed -> its OPEN offer fails (escrow consumed,
-    QUEST_FAILED, dropped from the active set so view.quests stops carrying it)."""
+    """WK133 QA fix: post destroyed -> its OPEN offer fails (QUEST_FAILED,
+    dropped from the active set so view.quests stops carrying it).
+
+    WK165 ADAPTATION (audit P2-13, D8): giver_destroyed is NO-FAULT — 50% of
+    the escrow comes back. The bus hook has no economy in scope, so the refund
+    is queued and paid on the next update() tick, exactly once."""
     qs = QuestSystem()
     bus, events = _recording_bus()
     economy = EconomySystem()
@@ -320,9 +333,19 @@ def test_giver_destroyed_fails_open_quest_and_clears_it():
     failed = _failed_events(events)
     assert len(failed) == 1 and failed[0]["reason"] == "giver_destroyed"
     assert failed[0]["quest_id"] == quest.quest_id
-    assert economy.player_gold == gold_after_escrow, "escrow is CONSUMED (PM decision)"
+    assert failed[0]["refund"] == 70
+    assert economy.player_gold == gold_after_escrow, "hook path defers the refund"
     assert qs.quests == [], "the zombie open quest must be dropped immediately"
     assert qs.get_active_quests() == [], "view.quests must stop carrying it"
+
+    # The deferred refund pays once on the next economy-carrying tick.
+    ctx = SystemContext(
+        heroes=[], enemies=[], buildings=[], world=None, economy=economy, event_bus=bus
+    )
+    qs.update(ctx, 1 / 60)
+    assert economy.player_gold == gold_after_escrow + 70
+    qs.update(ctx, 1 / 60)
+    assert economy.player_gold == gold_after_escrow + 70, "refund is exactly-once"
 
 
 def test_giver_destroyed_accepted_quest_survives_and_completes():

@@ -44,7 +44,13 @@ def mock_autonomous_decision(provider: "MockProvider", user_prompt: str) -> str:
         for p in preferences:
             if p in allowed_set:
                 return p
-        return next(iter(allowed_set)) if allowed_set else "explore"
+        # WK165 (audit #3 / P1-5 discipline): the old `next(iter(allowed_set))`
+        # fallback iterated a str SET — per-process hash randomization made the
+        # picked verb vary ACROSS RUNS when no preference matched. Sorted pick
+        # removes the last mock randomness from the autonomous responder
+        # (chain-assigned heroes additionally bypass the mock entirely via the
+        # WK165 deterministic-pursuit rail in ai.behaviors.llm_bridge).
+        return sorted(allowed_set)[0] if allowed_set else "explore"
 
     action = "explore"
     target = ""

@@ -60,6 +60,62 @@ from game.systems.protocol import GameSystem, SystemContext
 _LIVE_CHAIN_STATUSES = ("offered", "active")
 _TARGET_REACH_RADIUS_PX = TILE_SIZE * 2
 
+# ---------------------------------------------------------------------------
+# WK165 stall watchdog + lifecycle budgets (sim-ms; audit P0-2, P1-9, P1-10).
+# Raw string event types until GameEventType grows matching members (Agent 03
+# owns game/events.py; EventBus normalizes plain strings already).
+# ---------------------------------------------------------------------------
+QUEST_CHAIN_STALLED_EVENT = "quest_chain_stalled"
+
+# Per-objective sim-time budgets before the watchdog emits QUEST_CHAIN_STALLED
+# and auto-remediates (re-pin the assigned hero at the live target). Travel
+# legs get 4 sim-min; combat legs 6 sim-min; the rescue walk 5 sim-min.
+_PHASE_BUDGETS_MS: dict[str, int] = {
+    SCOUT_LOCATION: 240_000,
+    SCOUT_FORTRESS: 240_000,
+    PREPARE_HUNT: 240_000,
+    COLLECT_ITEM: 240_000,
+    DELIVER_ITEM: 240_000,
+    CLAIM_REWARD: 240_000,
+    CLAIM_HOARD: 240_000,
+    RESCUE_HERO: 300_000,
+    INTERCEPT_TOLL_TAKER: 360_000,
+    ASSAULT_GATE: 360_000,
+    SLAY_BLACKBANNER: 360_000,
+    SLAY_NAMED_BOSS: 360_000,
+}
+_DEFAULT_PHASE_BUDGET_MS = 300_000
+
+# Offered chains expire after 5 sim-min (re-offerable; audit P1-10). Expired
+# rescue offers RELEASE the captive (no permanent statues — audit P0-2).
+_OFFER_EXPIRY_MS = 300_000
+
+# After the assigned hero is lost, the chain is re-offered and self-assigns the
+# next-best healthy hero within this window before failing hero_lost.
+_HERO_LOSS_REOFFER_WINDOW_MS = 60_000
+
+# D8 refund policy (audit P2-13): no-fault failure reasons refund 50% of the
+# launch escrow; anything else (hero death/capture/abandon) forfeits it.
+_NO_FAULT_FAILURE_REASONS = frozenset(
+    {"giver_destroyed", "target_missing", "captured_target_missing", "expired"}
+)
+
+# Honest refusal copy for a caveless Ashwing launch (audit P1-11).
+ASHWING_LAUNCH_REFUSAL_TEXT = (
+    "No Dragon Cave has been discovered — Ashwing's Hoard cannot be launched."
+)
+
+# Defeat-fact prefixes consumed uniformly at kill time (audit P0-1):
+# chain_type -> fact prefixes that may refer to a slayable entity.
+_DEFEAT_FACT_PREFIXES: dict[str, tuple[str, ...]] = {
+    BLACKBANNERS_TOLL.chain_type: ("elite_target", "boss_target"),
+    ASHWINGS_HOARD.chain_type: ("boss_target",),
+    BLACKBANNER_REVENGE.chain_type: ("boss_target",),
+}
+
+# Archive caps (audit P2-18): wk166's Chronicle reads these lists; oldest drop.
+_ARCHIVED_CHAIN_CAP = 20
+
 
 @dataclass(slots=True)
 class QuestChainInstance:
@@ -81,6 +137,9 @@ class QuestChainInstance:
     current_phase_started_ms: int = 0
     facts: dict[str, object] = field(default_factory=dict)
     history: list[dict[str, object]] = field(default_factory=list)
+    # WK165 (audit P2-18): per-phase history index maintained at record time so
+    # snapshots stop rescanning the whole history list per phase per frame.
+    history_by_phase: dict[str, list] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +162,11 @@ class QuestChainSystem(GameSystem):
         self._revenge_chain_by_pair: dict[tuple[str, str], int] = {}
         self._next_chain_id = 1
         self._event_bus: object | None = None
+        # WK165: escrow settlements deferred until an update tick carries a live
+        # economy (fail paths from event handlers have no ctx). Entries are
+        # (chain, refund_amount). Exactly-once: guarded by facts["escrow_settled"]
+        # plus removal from this queue.
+        self._pending_escrow_refunds: list[tuple[QuestChainInstance, int]] = []
 
     # ------------------------------------------------------------------
     # Creation / acceptance
@@ -148,6 +212,9 @@ class QuestChainSystem(GameSystem):
     ) -> QuestChainInstance:
         definition = self.get_definition(chain_type)
         now = int(sim_now_ms() if now_ms is None else now_ms)
+        # WK165 (audit P0-1): every chain gets the defeat-fact subscription, not
+        # just Blackbanner — Ashwing/rescue/revenge consume the same bus facts.
+        self._ensure_defeat_event_hooks(event_bus)
         offered_to_hero_id = _hero_id(hero, hero_id)
         origin_info = self._capture_target(origin_target)
         delivery_info = self._capture_target(delivery_target)
@@ -206,7 +273,10 @@ class QuestChainSystem(GameSystem):
         hero_id: str | None = None,
         event_bus: object | None = None,
         now_ms: int | None = None,
-    ) -> QuestChainInstance:
+    ) -> QuestChainInstance | None:
+        escrow = self._fund_launch_escrow(BLACKBANNERS_TOLL, ctx)
+        if escrow is None:
+            return None
         fortress_target = self._find_blackbanner_fortress_target(ctx)
         reward_target = getattr(ctx, "castle", None) if ctx is not None else None
         now = int(sim_now_ms() if now_ms is None else now_ms)
@@ -216,7 +286,8 @@ class QuestChainSystem(GameSystem):
             reward_target=reward_target,
             now_ms=now,
         )
-        self._ensure_blackbanner_event_hooks(event_bus if event_bus is not None else getattr(ctx, "event_bus", None))
+        facts.update(self._escrow_facts(escrow))
+        self._ensure_defeat_event_hooks(event_bus if event_bus is not None else getattr(ctx, "event_bus", None))
         return self.create_chain(
             BLACKBANNERS_TOLL.chain_type,
             hero=hero,
@@ -235,13 +306,32 @@ class QuestChainSystem(GameSystem):
         hero_id: str | None = None,
         event_bus: object | None = None,
         now_ms: int | None = None,
-    ) -> QuestChainInstance:
+    ) -> QuestChainInstance | None:
         dragon_cave_target = self._find_first_target(ctx, preferred_ids=("poi_dragon_cave",))
+        if dragon_cave_target is None:
+            # WK165 (audit P1-11): Ashwing's Hoard REQUIRES a real Dragon Cave
+            # POI. No fallback spawn at shrine/castle — refuse honestly instead.
+            bus = event_bus if event_bus is not None else getattr(ctx, "event_bus", None)
+            if bus is not None:
+                try:
+                    bus.emit(
+                        {
+                            "type": GameEventType.HUD_MESSAGE.value,
+                            "text": ASHWING_LAUNCH_REFUSAL_TEXT,
+                            "color": (220, 120, 60),
+                        }
+                    )
+                except Exception:
+                    pass
+            return None
+        escrow = self._fund_launch_escrow(ASHWINGS_HOARD, ctx)
+        if escrow is None:
+            return None
         prep_target = self._find_first_target(ctx, preferred_ids=("poi_shrine", "poi_ancient_ruins", "castle"))
         if prep_target is None and ctx is not None:
             prep_target = getattr(ctx, "castle", None) or dragon_cave_target
-        if dragon_cave_target is None and prep_target is not None:
-            dragon_cave_target = prep_target
+        if prep_target is None:
+            prep_target = dragon_cave_target
         now = int(sim_now_ms() if now_ms is None else now_ms)
         facts = self._ashwing_base_facts(
             chain_id=self._next_chain_id,
@@ -249,6 +339,7 @@ class QuestChainSystem(GameSystem):
             prep_target=prep_target,
             now_ms=now,
         )
+        facts.update(self._escrow_facts(escrow))
         return self.create_chain(
             ASHWINGS_HOARD.chain_type,
             hero=hero,
@@ -267,7 +358,7 @@ class QuestChainSystem(GameSystem):
         hero_id: str | None = None,
         event_bus: object | None = None,
         now_ms: int | None = None,
-    ) -> QuestChainInstance:
+    ) -> QuestChainInstance | None:
         chain = self.offer_blackbanners_toll(
             ctx=ctx,
             hero=hero,
@@ -275,6 +366,8 @@ class QuestChainSystem(GameSystem):
             event_bus=event_bus,
             now_ms=now_ms,
         )
+        if chain is None:
+            return None
         self.accept_chain(
             chain.chain_id,
             hero=hero,
@@ -298,7 +391,7 @@ class QuestChainSystem(GameSystem):
         hero_id: str | None = None,
         event_bus: object | None = None,
         now_ms: int | None = None,
-    ) -> QuestChainInstance:
+    ) -> QuestChainInstance | None:
         chain = self.offer_ashwings_hoard(
             ctx=ctx,
             hero=hero,
@@ -306,6 +399,8 @@ class QuestChainSystem(GameSystem):
             event_bus=event_bus,
             now_ms=now_ms,
         )
+        if chain is None:
+            return None
         self.accept_chain(
             chain.chain_id,
             hero=hero,
@@ -587,17 +682,31 @@ class QuestChainSystem(GameSystem):
         hero_id: str | None = None,
         event_bus: object | None = None,
         now_ms: int | None = None,
-    ) -> QuestChainInstance:
+    ) -> QuestChainInstance | None:
+        escrow = self._fund_launch_escrow(RELIC_OF_THE_OLD_SHRINE, ctx)
+        if escrow is None:
+            return None
         origin_target = self._find_first_target(ctx, preferred_ids=("poi_ancient_ruins",))
         delivery_target = self._find_first_target(ctx, preferred_ids=("poi_shrine", "castle"))
         if delivery_target is None and ctx is not None:
             delivery_target = getattr(ctx, "castle", None)
+        facts: dict[str, object] = {
+            # WK165 payoff (audit P2-13/UX-6): delivering the relic blesses the
+            # courier — complete_chain applies this as a timed buff fact.
+            "reward_buff_name": "Blessing of the Old Shrine",
+            "reward_buff_atk": 3,
+            "reward_buff_def": 2,
+            "reward_buff_duration_s": 240.0,
+            "reward_memory_summary": "Delivered the Relic of the Old Shrine",
+        }
+        facts.update(self._escrow_facts(escrow))
         return self.create_chain(
             RELIC_OF_THE_OLD_SHRINE.chain_type,
             hero=hero,
             hero_id=hero_id,
             origin_target=origin_target,
             delivery_target=delivery_target,
+            facts=facts,
             event_bus=event_bus if event_bus is not None else getattr(ctx, "event_bus", None),
             now_ms=now_ms,
         )
@@ -624,24 +733,33 @@ class QuestChainSystem(GameSystem):
             capture_state = self._captured_heroes.get(captured_hero_id)
             if capture_state is None or str(getattr(capture_state, "status", "")) != "captured":
                 return False
-        if chain.chain_type == BLACKBANNER_REVENGE.chain_type and ctx is not None:
-            boss_target_id = str(
-                chain.facts.get("boss_target_entity_id", "")
-                or chain.facts.get("boss_target_id", "")
-                or ""
-            )
-            boss_target = self._find_target_by_id(ctx, boss_target_id) if boss_target_id else None
-            if boss_target is None or not bool(getattr(boss_target, "is_alive", True)):
+        if chain.chain_type == BLACKBANNER_REVENGE.chain_type:
+            # WK165 (audit P2-16): the boss-alive re-check must hold even with
+            # ctx None — the kill-time defeat fact is authoritative either way.
+            if bool(chain.facts.get("boss_target_defeated", False)):
                 return False
+            if ctx is not None:
+                boss_target_id = str(
+                    chain.facts.get("boss_target_entity_id", "")
+                    or chain.facts.get("boss_target_id", "")
+                    or ""
+                )
+                boss_target = self._find_target_by_id(ctx, boss_target_id) if boss_target_id else None
+                if boss_target is None or not bool(getattr(boss_target, "is_alive", True)):
+                    return False
 
         now = int(sim_now_ms() if now_ms is None else now_ms)
+        # WK165: a chain re-offered after hero loss RESUMES at its current
+        # phase — progress made by the fallen hero is never thrown away.
+        resume = bool(chain.facts.pop("reoffer_pending", False))
         chain.status = "active"
         chain.assigned_hero_id = resolved_hero_id
         chain.accepted_at_ms = now
         chain.current_phase_started_ms = now
-        chain.current_phase_index = 0
         definition = self.get_definition(chain.chain_type)
-        chain.current_phase_id = str(definition.phases[0].phase_id) if definition.phases else ""
+        if not resume:
+            chain.current_phase_index = 0
+            chain.current_phase_id = str(definition.phases[0].phase_id) if definition.phases else ""
         self._record_history(
             chain,
             event="chain_accepted",
@@ -693,7 +811,7 @@ class QuestChainSystem(GameSystem):
         hero_id: str | None = None,
         event_bus: object | None = None,
         now_ms: int | None = None,
-    ) -> QuestChainInstance:
+    ) -> QuestChainInstance | None:
         chain = self.offer_relic_of_the_old_shrine(
             ctx=ctx,
             hero=hero,
@@ -701,6 +819,8 @@ class QuestChainSystem(GameSystem):
             event_bus=event_bus,
             now_ms=now_ms,
         )
+        if chain is None:
+            return None
         self.accept_chain(chain.chain_id, hero=hero, hero_id=hero_id, event_bus=event_bus, now_ms=now_ms)
         return chain
 
@@ -730,10 +850,20 @@ class QuestChainSystem(GameSystem):
         now = int(sim_now_ms() if now_ms is None else now_ms)
         chain.status = "failed"
         chain.failed_at_ms = now
+        failed_hero_id = chain.assigned_hero_id
+        failed_hero = (
+            _find_hero(getattr(ctx, "heroes", None) or [], failed_hero_id)
+            if ctx is not None
+            else None
+        )
+        # WK165 (audit P2-13): settle the launch escrow exactly once BEFORE the
+        # failure event so the payload can carry the refund decision.
+        refund_gold = self._settle_escrow(chain, outcome="failed", reason=str(reason), ctx=ctx)
         self._record_history(
             chain,
             event="chain_failed",
             status="failed",
+            hero_id=failed_hero_id,
             now_ms=now,
             reason=str(reason),
         )
@@ -742,7 +872,10 @@ class QuestChainSystem(GameSystem):
             GameEventType.QUEST_CHAIN_FAILED,
             chain=chain,
             now_ms=now,
+            hero=failed_hero,
+            hero_id=failed_hero_id,
             reason=str(reason),
+            extra={"refund_gold": int(refund_gold)} if refund_gold else None,
         )
         self._cleanup_blackbanner_chain_runtime_state(chain, ctx=ctx, completed=False, reason=str(reason))
         if chain.chain_type == BLACKBANNERS_TOLL.chain_type:
@@ -835,8 +968,27 @@ class QuestChainSystem(GameSystem):
                         )
                     except Exception:
                         pass
+        # WK165 payoff: content-declared completion buff (e.g. the Relic
+        # blessing) applied to the completing hero as a timed buff fact.
+        reward_buff_name = str(chain.facts.get("reward_buff_name", "") or "")
+        if reward_buff_name:
+            apply_buff = getattr(hero, "apply_or_refresh_buff", None)
+            if callable(apply_buff):
+                try:
+                    apply_buff(
+                        name=reward_buff_name,
+                        atk_delta=int(chain.facts.get("reward_buff_atk", 0) or 0),
+                        def_delta=int(chain.facts.get("reward_buff_def", 0) or 0),
+                        duration_s=float(chain.facts.get("reward_buff_duration_s", 120.0) or 120.0),
+                        now_ms=now,
+                    )
+                except Exception:
+                    pass
+
         chain.status = "completed"
         chain.completed_at_ms = now
+        # WK165 (audit P2-13): completion consumes the escrow exactly once.
+        self._settle_escrow(chain, outcome="completed", reason="completed", ctx=ctx)
         self._record_history(
             chain,
             event="chain_completed",
@@ -865,15 +1017,25 @@ class QuestChainSystem(GameSystem):
     # ------------------------------------------------------------------
 
     def update(self, ctx: SystemContext, dt: float) -> None:
-        if not self.chains:
+        # DIGEST RAIL: a chain-free system (and an empty refund queue — refunds
+        # only ever exist after a chain existed) is a complete no-op: no ctx
+        # reads, no events, no RNG (this module never draws RNG at all).
+        if not self.chains and not self._pending_escrow_refunds:
             return
         _ = dt
         event_bus = getattr(ctx, "event_bus", None)
         now = int(sim_now_ms())
+        self._ensure_defeat_event_hooks(event_bus)
+        self._flush_pending_escrow_refunds(ctx)
 
         for chain in list(self.chains):
             if chain.status not in _LIVE_CHAIN_STATUSES:
                 continue
+
+            # WK165 (audit P1-7): refresh *_target_position facts from live
+            # entities every tick while the target lives, so pursuit/tracker/
+            # radar stop walking heroes to stale spawn-time spots.
+            self._refresh_live_target_positions(chain, ctx)
 
             # Ordinary offers have no assigned hero yet. Rescue/revenge offers retain
             # their target-liveness checks below even while waiting for acceptance.
@@ -882,6 +1044,12 @@ class QuestChainSystem(GameSystem):
                 BLACKBANNERS_TOLL.chain_type,
                 ASHWINGS_HOARD.chain_type,
             }:
+                if self._tick_reoffer_window(chain, ctx, now):
+                    continue
+                # WK165 (audit P1-10): offers are not immortal — expire
+                # re-offerable after the budget (50% escrow refund, D8).
+                if now - int(chain.offered_at_ms or 0) > _OFFER_EXPIRY_MS:
+                    self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="expired")
                 continue
 
             definition = self.get_definition(chain.chain_type)
@@ -907,11 +1075,23 @@ class QuestChainSystem(GameSystem):
                     self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="target_missing")
                     continue
                 if chain.status == "offered":
+                    if self._tick_reoffer_window(chain, ctx, now):
+                        continue
+                    # WK165 (audit P0-2/P1-10): an unanswered rescue offer may
+                    # not strand the captive forever — on expiry the captive
+                    # escapes on their own and walks home (no statues).
+                    if now - int(chain.offered_at_ms or 0) > _OFFER_EXPIRY_MS:
+                        chain.facts["release_captive_on_fail"] = True
+                        self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="expired")
                     continue
                 hero = _find_hero(ctx.heroes or [], chain.assigned_hero_id)
-                if hero is None or not getattr(hero, "is_alive", True):
-                    self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="hero_lost")
+                loss_reason = self._hero_loss_reason(hero)
+                if loss_reason:
+                    # WK165 (audit P0-2): rescuer death re-offers once, then the
+                    # captive is released walking home ("Rescued/Escaped").
+                    self._handle_hero_loss(chain, ctx, reason=loss_reason, now=now)
                     continue
+                self._check_phase_watchdog(chain, hero, target_info.position, ctx, now)
                 if self._hero_reached_target(hero, target_info.position):
                     self.complete_chain(chain, hero, ctx=ctx, event_bus=event_bus, now_ms=now)
                 continue
@@ -923,22 +1103,36 @@ class QuestChainSystem(GameSystem):
                     or ""
                 )
                 boss_target = self._find_target_by_id(ctx, boss_target_id) if boss_target_id else None
-                boss_alive = boss_target is not None and bool(getattr(boss_target, "is_alive", True))
+                # Kill-time fact first (audit P0-3: cull-order independent);
+                # the live poll stays as fallback for bus-less unit drives.
+                boss_dead = bool(chain.facts.get("boss_target_defeated", False)) or (
+                    boss_target is None or not bool(getattr(boss_target, "is_alive", True))
+                )
                 if chain.status == "offered":
-                    if not boss_alive:
+                    if boss_dead:
                         self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="target_missing")
+                    elif self._tick_reoffer_window(chain, ctx, now):
+                        pass
+                    elif now - int(chain.offered_at_ms or 0) > _OFFER_EXPIRY_MS:
+                        self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="expired")
                     continue
                 hero = _find_hero(ctx.heroes or [], chain.assigned_hero_id)
-                if hero is None or not getattr(hero, "is_alive", True):
-                    self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="hero_lost")
+                loss_reason = self._hero_loss_reason(hero)
+                if loss_reason:
+                    self._handle_hero_loss(chain, ctx, reason=loss_reason, now=now)
                     continue
-                if not boss_alive:
+                if boss_dead:
                     self.complete_chain(chain, hero, ctx=ctx, event_bus=event_bus, now_ms=now)
+                    continue
+                self._check_phase_watchdog(
+                    chain, hero, chain.facts.get("boss_target_position", None), ctx, now
+                )
                 continue
 
             hero = _find_hero(ctx.heroes or [], chain.assigned_hero_id)
-            if hero is None or not getattr(hero, "is_alive", True):
-                self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="hero_lost")
+            loss_reason = self._hero_loss_reason(hero)
+            if loss_reason:
+                self._handle_hero_loss(chain, ctx, reason=loss_reason, now=now)
                 continue
 
             allow_missing = objective_type in (INTERCEPT_TOLL_TAKER, ASSAULT_GATE, SLAY_BLACKBANNER, SLAY_NAMED_BOSS)
@@ -946,6 +1140,18 @@ class QuestChainSystem(GameSystem):
             if target_info is None:
                 self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason="target_missing")
                 continue
+
+            # WK165 (audit P0-1): content-declared skip — a phase whose
+            # skip_when_fact is already true auto-completes (e.g. PREPARE_HUNT
+            # after an out-of-phase Ashwing kill).
+            skip_fact = str(getattr(phase, "skip_when_fact", "") or "")
+            if skip_fact and bool(chain.facts.get(skip_fact, False)):
+                self._complete_phase(chain, phase, hero, target_info, ctx)
+                continue
+
+            # WK165 (audit P0-2/P1-9): per-objective sim-time watchdog with
+            # auto-remediation (re-pin the assigned hero at the live target).
+            self._check_phase_watchdog(chain, hero, target_info.position, ctx, now)
 
             if objective_type == SCOUT_LOCATION:
                 if self._hero_reached_target(hero, target_info.position):
@@ -984,6 +1190,219 @@ class QuestChainSystem(GameSystem):
             elif objective_type == CLAIM_HOARD:
                 if chain.facts.get("boss_target_defeated", False) and self._hero_reached_target(hero, target_info.position):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
+
+    # ------------------------------------------------------------------
+    # WK165 stall watchdog / hero-loss re-offer / live-target refresh
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _hero_loss_reason(hero: object | None) -> str:
+        """'' while the hero can still carry the chain, else the failure reason."""
+        if hero is None or not getattr(hero, "is_alive", True):
+            return "hero_lost"
+        if getattr(hero, "is_captured", False):
+            return "hero_captured"
+        return ""
+
+    def _handle_hero_loss(self, chain: QuestChainInstance, ctx: SystemContext, *, reason: str, now: int) -> None:
+        """Audit P0-2/handoff #2: hero loss re-offers once before failing."""
+        event_bus = getattr(ctx, "event_bus", None) if ctx is not None else None
+        if self._begin_reoffer_after_hero_loss(chain, ctx, reason=reason, now=now):
+            return
+        if chain.chain_type == BLACKBANNER_RESCUE.chain_type:
+            # Re-offer already spent: the captive escapes and walks home.
+            chain.facts["release_captive_on_fail"] = True
+        self.fail_chain(chain, ctx=ctx, event_bus=event_bus, now_ms=now, reason=str(reason))
+
+    def _begin_reoffer_after_hero_loss(
+        self,
+        chain: QuestChainInstance,
+        ctx: SystemContext | None,
+        *,
+        reason: str,
+        now: int,
+    ) -> bool:
+        used = int(chain.facts.get("hero_loss_reoffers_used", 0) or 0)
+        if used >= 1:
+            return False
+        lost_hero_id = chain.assigned_hero_id
+        chain.facts["hero_loss_reoffers_used"] = used + 1
+        chain.facts["reoffer_pending"] = True
+        chain.facts["reoffer_deadline_ms"] = int(now) + _HERO_LOSS_REOFFER_WINDOW_MS
+        chain.facts["reoffer_reason"] = str(reason)
+        chain.status = "offered"
+        chain.assigned_hero_id = None
+        chain.offered_to_hero_id = None
+        self._record_history(
+            chain,
+            event="chain_reoffered",
+            status="offered",
+            hero_id=lost_hero_id,
+            reason=str(reason),
+            now_ms=now,
+        )
+        event_bus = getattr(ctx, "event_bus", None) if ctx is not None else None
+        self._emit(
+            event_bus,
+            QUEST_CHAIN_STALLED_EVENT,
+            chain=chain,
+            now_ms=now,
+            reason=str(reason),
+            hero_id=lost_hero_id,
+        )
+        return True
+
+    def _tick_reoffer_window(self, chain: QuestChainInstance, ctx: SystemContext, now: int) -> bool:
+        """Drive a post-hero-loss re-offer. True -> caller continues this chain."""
+        if not bool(chain.facts.get("reoffer_pending", False)):
+            return False
+        if self._try_reassign_next_best(chain, ctx, now):
+            return True
+        if now >= int(chain.facts.get("reoffer_deadline_ms", 0) or 0):
+            reason = str(chain.facts.get("reoffer_reason", "hero_lost") or "hero_lost")
+            if chain.chain_type == BLACKBANNER_RESCUE.chain_type:
+                chain.facts["release_captive_on_fail"] = True
+            self.fail_chain(
+                chain,
+                ctx=ctx,
+                event_bus=getattr(ctx, "event_bus", None),
+                now_ms=now,
+                reason=reason,
+            )
+        return True
+
+    def _try_reassign_next_best(self, chain: QuestChainInstance, ctx: SystemContext, now: int) -> bool:
+        """Deterministically self-assign the nearest healthy unassigned hero."""
+        heroes = getattr(ctx, "heroes", None) or []
+        if not heroes:
+            return False
+        assigned_elsewhere = {
+            str(other.assigned_hero_id)
+            for other in self.chains
+            if other is not chain and other.status == "active" and other.assigned_hero_id
+        }
+        anchor = self._current_target_position(chain) or (0.0, 0.0)
+        best = None
+        best_key: tuple[float, str] | None = None
+        for hero in heroes:
+            if not getattr(hero, "is_alive", False) or getattr(hero, "is_captured", False):
+                continue
+            hero_id = str(getattr(hero, "hero_id", "") or "")
+            if not hero_id or hero_id in assigned_elsewhere:
+                continue
+            max_hp = float(getattr(hero, "max_hp", 1) or 1)
+            if float(getattr(hero, "hp", 0) or 0) < 0.5 * max(1.0, max_hp):
+                continue
+            dx = float(getattr(hero, "x", 0.0)) - float(anchor[0])
+            dy = float(getattr(hero, "y", 0.0)) - float(anchor[1])
+            key = (dx * dx + dy * dy, hero_id)
+            if best_key is None or key < best_key:
+                best, best_key = hero, key
+        if best is None:
+            return False
+        return self.accept_chain(
+            chain.chain_id,
+            ctx,
+            hero=best,
+            event_bus=getattr(ctx, "event_bus", None),
+            now_ms=now,
+        )
+
+    def _check_phase_watchdog(
+        self,
+        chain: QuestChainInstance,
+        hero: object,
+        target_position: tuple[float, float] | None,
+        ctx: SystemContext,
+        now: int,
+    ) -> None:
+        definition = self.get_definition(chain.chain_type)
+        if chain.current_phase_index >= len(definition.phases):
+            return
+        phase = definition.phases[chain.current_phase_index]
+        budget = int(_PHASE_BUDGETS_MS.get(str(phase.objective_type), _DEFAULT_PHASE_BUDGET_MS))
+        started = max(
+            int(chain.current_phase_started_ms or 0),
+            int(chain.facts.get("watchdog_rearm_ms", 0) or 0),
+        )
+        if now - started <= budget:
+            return
+        chain.facts["watchdog_rearm_ms"] = int(now)
+        chain.facts["stall_count"] = int(chain.facts.get("stall_count", 0) or 0) + 1
+        chain.facts["last_stall_reason"] = "phase_timeout"
+        chain.facts["last_stall_phase_id"] = str(phase.phase_id)
+        chain.facts["last_stall_at_ms"] = int(now)
+        # History records only the FIRST stall per phase (bounded growth).
+        if str(chain.facts.get("stall_recorded_phase_id", "")) != str(phase.phase_id):
+            chain.facts["stall_recorded_phase_id"] = str(phase.phase_id)
+            self._record_history(
+                chain,
+                event="chain_stalled",
+                phase_id=str(phase.phase_id),
+                phase_title=str(phase.title),
+                status="active",
+                hero_id=chain.assigned_hero_id,
+                reason="phase_timeout",
+                now_ms=now,
+            )
+        self._emit(
+            getattr(ctx, "event_bus", None),
+            QUEST_CHAIN_STALLED_EVENT,
+            chain=chain,
+            now_ms=now,
+            reason="phase_timeout",
+            phase=phase,
+        )
+        self._repin_hero_toward(hero, target_position)
+
+    @staticmethod
+    def _repin_hero_toward(hero: object, target_position: tuple[float, float] | None) -> None:
+        """Remediation: point a fit, idle/roaming hero back at the live target.
+
+        Mirrors the raid_lair re-pin: wounded heroes keep their retreat cycle;
+        FIGHTING/SHOPPING/etc. states are never interrupted. Duck-typed so
+        plain test stubs without a state machine are untouched.
+        """
+        if hero is None or target_position is None:
+            return
+        set_target_position = getattr(hero, "set_target_position", None)
+        if not callable(set_target_position):
+            return
+        max_hp = float(getattr(hero, "max_hp", 0) or 0)
+        if max_hp > 0 and float(getattr(hero, "hp", 0) or 0) < 0.6 * max_hp:
+            return
+        if getattr(hero, "is_inside_building", False):
+            return
+        try:
+            from game.entities.hero import HeroState  # lazy: avoid import cycle
+
+            if getattr(hero, "state", None) not in (HeroState.IDLE, HeroState.MOVING):
+                return
+            set_target_position(float(target_position[0]), float(target_position[1]))
+            hero.state = HeroState.MOVING
+        except Exception:
+            pass
+
+    def _refresh_live_target_positions(self, chain: QuestChainInstance, ctx: SystemContext) -> None:
+        definition = self.get_definition(chain.chain_type)
+        for phase in definition.phases:
+            prefix = str(phase.target_ref)
+            live_id = str(chain.facts.get(f"{prefix}_entity_id", "") or "")
+            if not live_id:
+                continue
+            entity = self._find_target_by_id(ctx, live_id)
+            if entity is None or not bool(getattr(entity, "is_alive", True)):
+                continue
+            position = self._entity_position(entity)
+            if position is not None:
+                chain.facts[f"{prefix}_position"] = position
+
+    def _current_target_position(self, chain: QuestChainInstance) -> tuple[float, float] | None:
+        definition = self.get_definition(chain.chain_type)
+        if not definition.phases:
+            return None
+        phase = definition.phases[min(chain.current_phase_index, len(definition.phases) - 1)]
+        return self._snapshot_target(chain, phase).position
 
     # ------------------------------------------------------------------
     # Read model
@@ -1150,10 +1569,11 @@ class QuestChainSystem(GameSystem):
         for index, phase in enumerate(definition.phases):
             phase_status = self._phase_status(chain, index)
             target_info = self._snapshot_target(chain, phase)
+            # WK165 (audit P2-18): read the per-phase index — value-identical
+            # to the old full-history filter (records are appended in order).
             phase_history = tuple(
                 self._history_summary(record)
-                for record in chain.history
-                if str(record.get("phase_id", "")) == str(phase.phase_id)
+                for record in chain.history_by_phase.get(str(phase.phase_id), ())
             )
             phases.append(
                 QuestChainPhaseSnapshot(
@@ -1288,7 +1708,87 @@ class QuestChainSystem(GameSystem):
                         return obj
         return None
 
-    def _ensure_blackbanner_event_hooks(self, event_bus: object | None) -> None:
+    # ------------------------------------------------------------------
+    # WK165 launch escrow (audit P2-13)
+    # ------------------------------------------------------------------
+
+    def _fund_launch_escrow(self, definition: QuestChainDef, ctx: SystemContext | None) -> int | None:
+        """Debit the chain's launch escrow from the treasury when reachable.
+
+        Returns the escrowed amount (0 when no economy seam is wired — unit
+        tests and combat-spawned chains), or None when the treasury refused
+        the debit (launch must be refused).
+        """
+        amount = int(getattr(definition, "launch_escrow_gold", 0) or 0)
+        if amount <= 0:
+            return 0
+        economy = getattr(ctx, "economy", None) if ctx is not None else None
+        fund = getattr(economy, "fund_quest_chain", None)
+        if not callable(fund):
+            return 0
+        if not fund(amount):
+            return None
+        return amount
+
+    @staticmethod
+    def _escrow_facts(escrow_gold: int) -> dict[str, object]:
+        if int(escrow_gold) <= 0:
+            return {}
+        return {
+            "escrow_gold": int(escrow_gold),
+            "escrow_settled": False,
+            "escrow_refund_gold": 0,
+        }
+
+    def _settle_escrow(
+        self,
+        chain: QuestChainInstance,
+        *,
+        outcome: str,
+        reason: str,
+        ctx: SystemContext | None,
+    ) -> int:
+        """Exactly-once escrow settlement at a terminal transition.
+
+        completion -> escrow consumed; no-fault failure -> 50% refund (D8);
+        at-fault failure -> forfeit. When no economy is reachable the refund is
+        queued and paid on the next update() tick. Returns the refund amount
+        decided (0 for consume/forfeit).
+        """
+        escrow = int(chain.facts.get("escrow_gold", 0) or 0)
+        if escrow <= 0 or bool(chain.facts.get("escrow_settled", False)):
+            return 0
+        chain.facts["escrow_settled"] = True
+        refund = 0
+        if outcome == "failed" and str(reason) in _NO_FAULT_FAILURE_REASONS:
+            refund = escrow // 2
+        chain.facts["escrow_refund_gold"] = int(refund)
+        if refund <= 0:
+            return 0
+        economy = getattr(ctx, "economy", None) if ctx is not None else None
+        pay = getattr(economy, "refund_quest_escrow", None)
+        if callable(pay):
+            pay(refund, kind="chain", reference=f"chain:{int(chain.chain_id)}")
+        else:
+            self._pending_escrow_refunds.append((chain, int(refund)))
+        return int(refund)
+
+    def _flush_pending_escrow_refunds(self, ctx: SystemContext | None) -> None:
+        if not self._pending_escrow_refunds:
+            return
+        economy = getattr(ctx, "economy", None) if ctx is not None else None
+        pay = getattr(economy, "refund_quest_escrow", None)
+        if not callable(pay):
+            return
+        pending, self._pending_escrow_refunds = self._pending_escrow_refunds, []
+        for chain, refund in pending:
+            pay(refund, kind="chain", reference=f"chain:{int(chain.chain_id)}")
+
+    # ------------------------------------------------------------------
+    # WK165 defeat-fact stamping (audit P0-1 / P0-3 / P2-16 / P2-17)
+    # ------------------------------------------------------------------
+
+    def _ensure_defeat_event_hooks(self, event_bus: object | None) -> None:
         if event_bus is None or event_bus is self._event_bus:
             return
         subscribe = getattr(event_bus, "subscribe", None)
@@ -1296,46 +1796,87 @@ class QuestChainSystem(GameSystem):
             self._event_bus = event_bus
             return
         try:
-            subscribe(GameEventType.ENEMY_KILLED, self._on_blackbanner_enemy_killed_event)
-            subscribe(GameEventType.BOSS_DEFEATED, self._on_blackbanner_boss_defeated_event)
+            subscribe(GameEventType.ENEMY_KILLED, self._on_enemy_killed_event)
+            subscribe(GameEventType.ENEMY_DIED, self._on_enemy_died_event)
+            subscribe(GameEventType.BOSS_DEFEATED, self._on_boss_defeated_event)
         except Exception:
             pass
         self._event_bus = event_bus
 
+    # Back-compat alias (pre-WK165 name).
+    def _ensure_blackbanner_event_hooks(self, event_bus: object | None) -> None:
+        self._ensure_defeat_event_hooks(event_bus)
+
+    def _on_enemy_killed_event(self, event: dict) -> None:
+        self._handle_defeat_event(event, id_key="enemy_id", name_key="enemy_name")
+
+    def _on_enemy_died_event(self, event: dict) -> None:
+        # Guard/tower kills emit no ENEMY_KILLED; the one-shot enemy_died fact
+        # (emitted pre-cull) is the uniform coverage for every death.
+        self._handle_defeat_event(event, id_key="enemy_id", name_key="name")
+
+    def _on_boss_defeated_event(self, event: dict) -> None:
+        self._handle_defeat_event(event, id_key="boss_id", name_key="name")
+
+    # Back-compat aliases (pre-WK165 names kept for existing callers/tests).
     def _on_blackbanner_enemy_killed_event(self, event: dict) -> None:
-        self._handle_blackbanner_defeat_event(event, kind="elite")
+        self._on_enemy_killed_event(event)
 
     def _on_blackbanner_boss_defeated_event(self, event: dict) -> None:
-        self._handle_blackbanner_defeat_event(event, kind="boss")
+        self._on_boss_defeated_event(event)
 
-    def _handle_blackbanner_defeat_event(self, event: dict, *, kind: str) -> None:
-        if kind not in {"elite", "boss"}:
+    def _handle_defeat_event(self, event: dict, *, id_key: str, name_key: str) -> None:
+        """Stamp ``*_defeated`` facts on every live chain whose target died.
+
+        Runs at kill time REGARDLESS of the chain's current phase (audit P0-1:
+        out-of-phase kills previously recorded nothing and stalled the chain
+        forever) and regardless of cull order (audit P0-3: no reliance on the
+        stale pre-cull ctx alias). Idempotent: first stamp wins timestamps;
+        killer attribution fills in when it arrives (ENEMY_KILLED carries the
+        hero, enemy_died does not; BOSS_DEFEATED uses defeated_by_* — P2-17).
+        """
+        if not self.chains or not isinstance(event, dict):
             return
-        if not isinstance(event, dict):
+        entity_id = str(event.get(id_key, "") or "")
+        entity_name = str(event.get(name_key, "") or "")
+        if not entity_id and not entity_name:
             return
-        entity_id_key = "enemy_id" if kind == "elite" else "boss_id"
-        entity_name_key = "enemy_name" if kind == "elite" else "name"
-        entity_id = str(event.get(entity_id_key, "") or "")
-        entity_name = str(event.get(entity_name_key, "") or "")
-        hero_id = str(event.get("hero_id", "") or "")
-        hero_name = str(event.get("hero", "") or "")
+        hero_id = str(
+            event.get("defeated_by_hero_id", "") or event.get("hero_id", "") or ""
+        )
+        hero_name = str(
+            event.get("defeated_by_hero_name", "") or event.get("hero", "") or ""
+        )
         at_ms = int(event.get("time_ms", 0) or sim_now_ms())
-        fact_prefix = "elite_target" if kind == "elite" else "boss_target"
         for chain in self.chains:
-            if chain.chain_type != BLACKBANNERS_TOLL.chain_type or chain.status != "active":
+            if chain.status not in _LIVE_CHAIN_STATUSES:
                 continue
-            live_entity_id = str(chain.facts.get(f"{fact_prefix}_entity_id", "") or "")
-            story_name = str(chain.facts.get(f"{fact_prefix}_name", "") or "")
-            if entity_id and live_entity_id and entity_id != live_entity_id:
+            prefixes = _DEFEAT_FACT_PREFIXES.get(chain.chain_type)
+            if not prefixes:
                 continue
-            if not entity_id and entity_name and story_name and entity_name != story_name:
-                continue
-            chain.facts[f"{fact_prefix}_defeated"] = True
-            chain.facts[f"{fact_prefix}_defeated_at_ms"] = at_ms
-            if hero_id:
-                chain.facts[f"{fact_prefix}_defeated_by_hero_id"] = hero_id
-            if hero_name:
-                chain.facts[f"{fact_prefix}_defeated_by_hero_name"] = hero_name
+            for fact_prefix in prefixes:
+                live_entity_id = str(chain.facts.get(f"{fact_prefix}_entity_id", "") or "")
+                story_name = str(
+                    chain.facts.get(f"{fact_prefix}_name", "")
+                    or chain.facts.get(f"{fact_prefix}_story_name", "")
+                    or ""
+                )
+                if entity_id and live_entity_id:
+                    if entity_id != live_entity_id:
+                        continue
+                elif entity_name and story_name:
+                    if entity_name != story_name:
+                        continue
+                else:
+                    continue
+                already = bool(chain.facts.get(f"{fact_prefix}_defeated", False))
+                if not already:
+                    chain.facts[f"{fact_prefix}_defeated"] = True
+                    chain.facts[f"{fact_prefix}_defeated_at_ms"] = at_ms
+                if hero_id and not chain.facts.get(f"{fact_prefix}_defeated_by_hero_id"):
+                    chain.facts[f"{fact_prefix}_defeated_by_hero_id"] = hero_id
+                if hero_name and not chain.facts.get(f"{fact_prefix}_defeated_by_hero_name"):
+                    chain.facts[f"{fact_prefix}_defeated_by_hero_name"] = hero_name
 
     def _active_blackbanner_chain_for_hero(self, hero_id: str) -> QuestChainInstance | None:
         if not hero_id:
@@ -1576,6 +2117,7 @@ class QuestChainSystem(GameSystem):
         *,
         ctx: SystemContext | None,
         release_captive: bool,
+        rescued: bool = False,
     ) -> None:
         hero_id = str(chain.facts.get("captured_hero_id", "") or "")
         if hero_id:
@@ -1583,15 +2125,42 @@ class QuestChainSystem(GameSystem):
         if not release_captive:
             return
         capture = self._captured_heroes.pop(hero_id, None)
-        if capture is None or ctx is None:
+        if capture is None:
+            return
+        released_at = int(chain.completed_at_ms or chain.failed_at_ms or sim_now_ms())
+        # WK165 (audit P0-2): the outcome fact is stamped even when the hero
+        # object is unreachable — no silent statue outcomes.
+        chain.facts["captive_released"] = True
+        chain.facts["captive_escaped"] = not bool(rescued)
+        self._record_history(
+            chain,
+            event="captive_rescued" if rescued else "captive_escaped",
+            status=str(chain.status),
+            hero_id=hero_id,
+            now_ms=released_at,
+        )
+        if ctx is None:
             return
         hero = _find_hero(ctx.heroes or [], hero_id)
         if hero is None:
             return
         try:
-            hero.release_capture(rescued_at_ms=int(chain.completed_at_ms or chain.failed_at_ms or sim_now_ms()))
+            hero.release_capture(rescued_at_ms=released_at)
         except Exception:
             pass
+        if rescued:
+            # WK165 payoff: a freshly rescued hero fights with renewed resolve.
+            apply_buff = getattr(hero, "apply_or_refresh_buff", None)
+            if callable(apply_buff):
+                try:
+                    apply_buff(
+                        name="Rescued Resolve",
+                        atk_delta=2,
+                        duration_s=120.0,
+                        now_ms=released_at,
+                    )
+                except Exception:
+                    pass
 
     def _clear_blackbanner_revenge_state_for_chain(
         self,
@@ -1642,8 +2211,19 @@ class QuestChainSystem(GameSystem):
         reason: str,
     ) -> None:
         if chain.chain_type == BLACKBANNER_RESCUE.chain_type:
-            release_captive = bool(completed or reason in {"target_missing", "captured_target_missing", "target_lost", "invalid_target"})
-            self._clear_blackbanner_rescue_state(chain, ctx=ctx, release_captive=release_captive)
+            release_captive = bool(
+                completed
+                or reason in {"target_missing", "captured_target_missing", "target_lost", "invalid_target"}
+                # WK165 (audit P0-2): expiry and exhausted re-offers release the
+                # captive walking home — permanent statues are forbidden.
+                or chain.facts.get("release_captive_on_fail", False)
+            )
+            self._clear_blackbanner_rescue_state(
+                chain,
+                ctx=ctx,
+                release_captive=release_captive,
+                rescued=bool(completed),
+            )
             return
         if chain.chain_type == BLACKBANNER_REVENGE.chain_type:
             self._clear_blackbanner_revenge_state_for_chain(chain, ctx=ctx)
@@ -1699,6 +2279,9 @@ class QuestChainSystem(GameSystem):
             "reward_target_name": reward_info.name or "Castle",
             "reward_target_position": reward_info.position,
             "reward_target_story_name": reward_info.name or "Castle",
+            # WK165 payoff (audit UX-6): breaking the Toll earns a title.
+            "reward_title": "Bane of Blackbanner",
+            "reward_memory_summary": "Broke Blackbanner's Toll and slew Rusk Blackbanner",
         }
 
     def _ashwing_base_facts(
@@ -2030,8 +2613,14 @@ class QuestChainSystem(GameSystem):
             pass
         if failed:
             self.failed_chains.append(chain)
+            # WK165 (audit P2-18): bounded archives — wk166's Chronicle reads
+            # the most recent ~20; older entries drop oldest-first.
+            if len(self.failed_chains) > _ARCHIVED_CHAIN_CAP:
+                del self.failed_chains[: len(self.failed_chains) - _ARCHIVED_CHAIN_CAP]
         else:
             self.completed_chains.append(chain)
+            if len(self.completed_chains) > _ARCHIVED_CHAIN_CAP:
+                del self.completed_chains[: len(self.completed_chains) - _ARCHIVED_CHAIN_CAP]
 
     def _record_history(
         self,
@@ -2065,6 +2654,10 @@ class QuestChainSystem(GameSystem):
         if reward_gold:
             record["reward_gold"] = int(reward_gold)
         chain.history.append(record)
+        # WK165 (audit P2-18): maintain the per-phase index at record time so
+        # snapshots never rescan the full history per phase per frame.
+        if phase_id:
+            chain.history_by_phase.setdefault(str(phase_id), []).append(record)
 
     @staticmethod
     def _history_summary(record: dict[str, object]) -> QuestChainHistorySummary:
@@ -2083,7 +2676,7 @@ class QuestChainSystem(GameSystem):
     def _emit(
         self,
         event_bus: object | None,
-        event_type: GameEventType,
+        event_type: GameEventType | str,
         *,
         chain: QuestChainInstance,
         now_ms: int,
@@ -2093,11 +2686,12 @@ class QuestChainSystem(GameSystem):
         target_info: _TargetInfo | None = None,
         reason: str = "",
         reward_gold: int = 0,
+        extra: dict[str, object] | None = None,
     ) -> None:
         if event_bus is None:
             return
         payload: dict[str, object] = {
-            "type": event_type.value,
+            "type": event_type.value if isinstance(event_type, GameEventType) else str(event_type),
             "chain_id": int(chain.chain_id),
             "chain_type": str(chain.chain_type),
             "name": str(chain.name),
@@ -2132,6 +2726,8 @@ class QuestChainSystem(GameSystem):
             payload["reason"] = str(reason)
         if reward_gold:
             payload["reward_gold"] = int(reward_gold)
+        if extra:
+            payload.update(extra)
         try:
             event_bus.emit(payload)
         except Exception:

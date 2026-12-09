@@ -39,6 +39,33 @@ class DecisionMomentType(str, Enum):
     QUEST_CHAIN = "quest_chain"  # WK138: active quest-chain decision point
 
 
+# WK165 (audit P2-15): per-moment reply validity windows, SIM-time ms. An async
+# LLM/mock reply older than its moment's window is dropped loudly by
+# ai.behaviors.llm_bridge.apply_llm_decision instead of being consumed as a
+# (possibly quest) verdict. Floors sit well above LLM_TIMEOUT (5s wall ~ 10s
+# sim at 2x FAST speed) so legitimate replies are never dropped; the ceiling is
+# the WK134 pending-decision watchdog (20s), which abandons anything slower.
+MOMENT_VALIDITY_WINDOW_MS: dict[str, int] = {
+    DecisionMomentType.LOW_HEALTH_COMBAT.value: 12_000,
+    DecisionMomentType.QUEST_OFFER.value: 15_000,
+    DecisionMomentType.QUEST_CHAIN.value: 20_000,
+    DecisionMomentType.POST_COMBAT_INJURED.value: 20_000,
+    DecisionMomentType.RESTED_AND_READY.value: 20_000,
+    DecisionMomentType.SHOPPING_OPPORTUNITY.value: 20_000,
+    DecisionMomentType.IDLE_SEEKING_ACTIVITY.value: 20_000,
+}
+DEFAULT_MOMENT_VALIDITY_WINDOW_MS = 20_000
+
+
+def moment_validity_window_ms(moment_type_value: str) -> int:
+    """Sim-ms a reply to this moment type stays consumable (WK165 / P2-15)."""
+    return int(
+        MOMENT_VALIDITY_WINDOW_MS.get(
+            str(moment_type_value or ""), DEFAULT_MOMENT_VALIDITY_WINDOW_MS
+        )
+    )
+
+
 # WK126-T6 action carriers for the QUEST_OFFER moment. The semantic verbs
 # accept_quest/decline_quest cannot transit ai.llm_brain._parse_response (it
 # hard-rejects any action outside the seven ai.vocab.ToolAction strings) nor
@@ -175,6 +202,93 @@ def _quest_chain_needs_supplies(hero: Any) -> bool:
     return pots <= 0
 
 
+def _chain_value(chain: Any, key: str, default: Any = None) -> Any:
+    if isinstance(chain, dict):
+        return chain.get(key, default)
+    return getattr(chain, key, default)
+
+
+def _active_chain_assigned_hero_ids(chains: Any) -> set[str]:
+    out: set[str] = set()
+    for chain in chains or ():
+        status = str(_chain_value(chain, "status", "") or "").lower()
+        if status != "active":
+            continue
+        assigned = _chain_value(chain, "assigned_hero_id", None)
+        if assigned not in (None, ""):
+            out.add(str(assigned))
+    return out
+
+
+def _hero_id_of(candidate: Any) -> str:
+    return str(getattr(candidate, "hero_id", getattr(candidate, "id", "")) or "")
+
+
+def _offer_candidate_eligible(
+    candidate: Any, *, chain_id: Any, assigned_ids: set[str], now_ms: int
+) -> bool:
+    """WK165 (audit P1-5): who may receive an offered-chain accept decision."""
+    if not getattr(candidate, "is_alive", False):
+        return False
+    if getattr(candidate, "is_captured", False):
+        return False
+    state = getattr(candidate, "state", None)
+    if state in {HeroState.FIGHTING, HeroState.RETREATING, HeroState.CAPTURED, HeroState.DEAD}:
+        return False
+    if _health_fraction(candidate) < _MOMENT_LOW_HP:
+        return False
+    cid = _hero_id_of(candidate)
+    if cid and cid in assigned_ids:
+        return False  # already committed to a live chain — no double-booking
+    decline_map = getattr(candidate, "_quest_chain_decline_until_ms", None) or {}
+    try:
+        until = int(decline_map.get(chain_id, decline_map.get(str(chain_id), 0)) or 0)
+    except (TypeError, ValueError):
+        until = 0
+    return int(now_ms) >= until
+
+
+def _hero_is_nearest_offer_candidate(
+    hero: Any, focus: dict, game_state: dict, now_ms: int
+) -> bool:
+    """WK165 (audit P1-5): an offered chain triggers at most ONE bounded
+    accept-decision — for the nearest eligible candidate — instead of firing
+    kingdom-wide for every non-fighting hero. Deterministic: pure reads,
+    distance then hero_id tie-break, no RNG.
+    """
+    chains = game_state.get("quest_chains", ()) or ()
+    assigned_ids = _active_chain_assigned_hero_ids(chains)
+    chain_id = focus.get("chain_id", 0)
+
+    target = focus.get("target_position")
+    anchor: tuple[float, float] | None = None
+    if isinstance(target, (list, tuple)) and len(target) == 2:
+        try:
+            anchor = (float(target[0]), float(target[1]))
+        except (TypeError, ValueError):
+            anchor = None
+
+    best: tuple[float, str] | None = None
+    best_is_hero = False
+    for candidate in game_state.get("heroes", []) or []:
+        if not _offer_candidate_eligible(
+            candidate, chain_id=chain_id, assigned_ids=assigned_ids, now_ms=now_ms
+        ):
+            continue
+        if anchor is None:
+            dist = 0.0
+        else:
+            try:
+                dist = float(candidate.distance_to(anchor[0], anchor[1]))
+            except Exception:
+                continue
+        key = (dist, _hero_id_of(candidate))
+        if best is None or key < best:
+            best = key
+            best_is_hero = candidate is hero
+    return best_is_hero
+
+
 def _near_marketplace(hero: Any, game_state: dict) -> bool:
     for b in game_state.get("buildings", []) or []:
         if getattr(b, "building_type", None) != "marketplace":
@@ -260,6 +374,15 @@ def moment_quest_chain(hero: Any, game_state: dict, now_ms: int) -> DecisionMome
 
     status = str(focus.get("status", "") or "").lower()
     if status not in {"active", "offered"}:
+        return None
+
+    # WK165 (audit P1-5): select_focus_quest_chain only returns an ACTIVE chain
+    # when it is assigned to THIS hero. An OFFERED chain is a bounded
+    # accept-decision for the single nearest eligible candidate — never a
+    # kingdom-wide moment.
+    if status == "offered" and not _hero_is_nearest_offer_candidate(
+        hero, focus, game_state, int(now_ms)
+    ):
         return None
 
     forced_retreat = _quest_chain_forced_retreat(hero, game_state)
@@ -432,8 +555,17 @@ def determine_decision_moment(hero: Any, game_state: dict, *, now_ms: int) -> De
     """
     Return the highest-priority decision moment for this hero, or None.
 
-    Ordering: low-health combat > quest offer (WK126) > quest chain (WK138) >
-    post-combat injured > rested-and-ready > shopping > idle activity.
+    Ordering: low-health combat > quest offer (WK126) > quest chain for the
+    ASSIGNED hero (WK138/WK165) > post-combat injured > rested-and-ready >
+    shopping > offered-chain accept decision (WK165, non-assigned heroes) >
+    idle activity.
+
+    WK165 (audit P1-5): ``moment_quest_chain`` now only fires for the hero's
+    OWN assigned chain or as the single nearest-candidate accept decision for
+    an offered chain. The accept decision (``accept_chain`` offered) ranks
+    BELOW post-combat-injured/shopping — a wounded or restocking hero recovers
+    before taking on a new chain. Assigned-chain moments (continue/resupply/
+    survival retreat) keep their WK138 priority slot.
     """
     if getattr(hero, "is_captured", False) or _hero_state(hero) == HeroState.CAPTURED:
         return None
@@ -446,9 +578,10 @@ def determine_decision_moment(hero: Any, game_state: dict, *, now_ms: int) -> De
     m = moment_quest_offer(hero, now_ms=now_ms)
     if m is not None:
         return m
-    m = moment_quest_chain(hero, game_state, now_ms)
-    if m is not None:
-        return m
+    m_chain = moment_quest_chain(hero, game_state, now_ms)
+    offer_decision = m_chain is not None and "accept_chain" in m_chain.allowed_actions_set()
+    if m_chain is not None and not offer_decision:
+        return m_chain
     m = moment_post_combat_injured(hero, game_state, now_ms)
     if m is not None:
         return m
@@ -458,6 +591,8 @@ def determine_decision_moment(hero: Any, game_state: dict, *, now_ms: int) -> De
     m = moment_shopping_opportunity(hero, game_state)
     if m is not None:
         return m
+    if m_chain is not None:
+        return m_chain
     return moment_idle_seeking_activity(hero, game_state)
 
 

@@ -9,8 +9,11 @@ from ai.behaviors import hunger
 from ai.behaviors.view_compat import as_ai_view, view_to_legacy_context
 from ai.context_builder import ContextBuilder
 from ai.decision_moments import (
+    _MOMENT_LOW_HP,
+    DecisionMomentType,
     consult_suppressed_by_request_state,
     determine_decision_moment,
+    moment_validity_window_ms,
 )
 from ai.quest_chain_context import select_focus_quest_chain
 from ai.profile_context_adapter import build_llm_context_for_moment
@@ -198,6 +201,59 @@ def _decline_quest_chain(ai: Any, hero: Any, focus: dict, *, source: str, reason
     )
 
 
+def _deterministic_chain_pursuit(ai: Any, hero: Any, legacy: dict, moment: Any, now: int) -> bool:
+    """WK165 (audit P1-5 / W9): assigned, healthy chain heroes never wait on
+    the model to keep walking.
+
+    When the QUEST_CHAIN moment offers plain pursuit (``continue_phase``
+    without a resupply branch) for the hero's OWN active chain, apply
+    ``continue_phase`` toward the LIVE phase target deterministically
+    (``source="system"``) instead of queueing an async consult — a committed
+    MOVING hero would drop the reply anyway (task_router clears pending while
+    committed), so the round-trip was pure stall + cost. The LLM remains
+    optional flavor at the real decision points: offered accept/decline,
+    resupply (``prepare_supplies`` offered), and survival retreat.
+
+    Digest-inert: only reachable when a QUEST_CHAIN moment fired, which
+    requires live quest chains (none exist in the WK67 digest scenario). Draws
+    no RNG. Returns True iff the hero committed to the phase target.
+    """
+    if getattr(moment, "moment_type", None) != DecisionMomentType.QUEST_CHAIN:
+        return False
+    allowed = moment.allowed_actions_set()
+    if "continue_phase" not in allowed or "prepare_supplies" in allowed:
+        return False
+    if float(getattr(hero, "health_percent", 0.0) or 0.0) < _MOMENT_LOW_HP:
+        return False
+    focus = select_focus_quest_chain(hero, legacy.get("quest_chains") or ())
+    if focus is None or str(focus.get("status", "") or "").lower() != "active":
+        return False
+    hero_id = str(getattr(hero, "hero_id", "") or "")
+    if not hero_id or str(focus.get("assigned_hero_id") or "") != hero_id:
+        return False
+    if not _quest_chain_move_to_phase(ai, hero, focus):
+        return False
+    # Keep the moment cadence: without this stamp the rail would re-fire every
+    # tick whenever the move is interrupted before the MOVING commit engages.
+    hero.last_llm_decision_time = int(now)
+    chain_name = str(focus.get("name", "") or focus.get("chain_type", "") or "quest chain")
+    phase_title = str(
+        focus.get("current_phase_title", "") or focus.get("current_phase_id", "") or "current phase"
+    )
+    ai.record_decision(
+        hero,
+        action="continue_phase",
+        reason=f"Deterministic pursuit: {chain_name} ({phase_title})",
+        intent="pursuing_quest_chain",
+        inputs_summary={
+            "chain_id": str(focus.get("chain_id", "") or ""),
+            "phase_id": str(focus.get("current_phase_id", "") or ""),
+        },
+        source="system",
+    )
+    return True
+
+
 def should_consult_llm(ai: Any, hero: Any, view: Any) -> bool:
     """Determine if we should ask the LLM for a decision (WK50: named decision moments)."""
     view = as_ai_view(view)
@@ -220,6 +276,10 @@ def request_llm_decision(ai: Any, hero: Any, view: Any) -> None:
         moment = determine_decision_moment(hero, legacy, now_ms=now)
         if moment is None:
             return
+        # WK165 (audit P1-5 / W9): plain chain pursuit for the assigned hero is
+        # deterministic — no async round-trip, no mock/LLM variance, no stall.
+        if _deterministic_chain_pursuit(ai, hero, legacy, moment, now):
+            return
         base_context = ContextBuilder.build_hero_context(hero, legacy)
         autonomous = build_llm_context_for_moment(hero, legacy, moment, now_ms=now)
         context = {**base_context, "wk50_autonomous": autonomous}
@@ -230,6 +290,13 @@ def request_llm_decision(ai: Any, hero: Any, view: Any) -> None:
         ai.llm_brain.request_decision(hero.name, context)
         hero.pending_llm_decision = True
         hero.last_llm_decision_time = now
+        # WK165 (audit P2-15): stamp the in-flight request with its moment type
+        # + sim-time so the arriving reply can be age-checked (and never
+        # consumed as a quest verdict for a non-quest_offer moment).
+        hero._llm_request_stamp = {
+            "moment_type": moment.moment_type.value,
+            "requested_ms": int(now),
+        }
         ai.record_decision(
             hero,
             action="request_llm",
@@ -257,6 +324,46 @@ def apply_llm_decision(
     form to the view surface the migrated behaviors read.
     """
     view = as_ai_view(view)
+
+    # WK165 (audit P2-15): stale-decision hygiene. Async replies (llm/mock)
+    # consume the request stamp written by request_llm_decision; a reply older
+    # than its moment's validity window is dropped LOUDLY — logged, traced on
+    # the hero, recorded with source="system" — and never applied (so it can
+    # never become a quest verdict or any other action). Stamp-less calls
+    # (fallback source, direct/legacy callers, tests) behave exactly as before.
+    request_moment_type: str | None = None
+    if source in ("llm", "mock"):
+        stamp = getattr(hero, "_llm_request_stamp", None)
+        if isinstance(stamp, dict):
+            hero._llm_request_stamp = None
+            request_moment_type = str(stamp.get("moment_type", "") or "")
+            requested_ms = int(stamp.get("requested_ms", 0) or 0)
+            now = int(sim_now_ms())
+            window = moment_validity_window_ms(request_moment_type)
+            age = now - requested_ms
+            if age > window:
+                hero._stale_llm_replies_dropped = (
+                    int(getattr(hero, "_stale_llm_replies_dropped", 0) or 0) + 1
+                )
+                ai._debug_log(
+                    f"{hero.name} DROPPED stale {source} reply to "
+                    f"{request_moment_type or 'unknown'} moment "
+                    f"(age {age}ms > window {window}ms)",
+                    throttle_key=f"{hero.name}_stale_llm_reply",
+                )
+                ai.record_decision(
+                    hero,
+                    action="drop_stale_reply",
+                    reason=(
+                        f"Dropped stale {source} reply to "
+                        f"{request_moment_type or 'unknown'} moment "
+                        f"(age {age}ms > window {window}ms)"
+                    ),
+                    intent=getattr(hero, "intent", "idle") or "idle",
+                    source="system",
+                )
+                return
+
     action = decision.get("action", "")
     target = decision.get("target", "")
     tool_action = decision.get("tool_action") or action
@@ -283,7 +390,9 @@ def apply_llm_decision(
     # surprise for the direct-prompt chat path.
     from ai.behaviors import quest_offer as _quest_offer
 
-    if _quest_offer.maybe_apply_quest_offer_decision(ai, hero, decision, view, source=source):
+    if _quest_offer.maybe_apply_quest_offer_decision(
+        ai, hero, decision, view, source=source, moment_type=request_moment_type
+    ):
         return
 
     if action in {"accept_chain", "continue_phase", "decline_chain", "retreat_to_heal", "prepare_supplies"}:

@@ -89,6 +89,41 @@ class EconomySystem:
             return True
         return False
 
+    def fund_quest_chain(self, amount: int) -> bool:
+        """WK165 (audit P2-13): escrow a quest-chain launch (mirrors fund_quest).
+
+        Debited when a chain is OFFERED through a player-facing launch path.
+        Settlement is exactly-once in QuestChainSystem: completion consumes the
+        escrow; no-fault failure refunds 50% via ``refund_quest_escrow``.
+        """
+        amount = int(amount)
+        if amount > 0 and self.player_gold >= amount:
+            self.player_gold -= amount
+            self.transaction_log.append({
+                "type": "quest_chain_funded",
+                "amount": amount,
+            })
+            return True
+        return False
+
+    def refund_quest_escrow(self, amount: int, *, kind: str = "quest", reference: str = "") -> int:
+        """WK165 D8 refund seam: credit a partial escrow refund back to the treasury.
+
+        Called exactly once per quest/chain by the owning system (guarded by
+        per-instance settlement flags there). Returns the amount credited.
+        """
+        amount = int(amount)
+        if amount <= 0:
+            return 0
+        self.player_gold += amount
+        self.transaction_log.append({
+            "type": "quest_refund",
+            "kind": str(kind),
+            "reference": str(reference),
+            "amount": amount,
+        })
+        return amount
+
     def claim_bounty(self, hero_name: str, amount: int):
         """Hero claims a bounty reward."""
         self.transaction_log.append({

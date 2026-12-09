@@ -121,9 +121,40 @@ def get_fallback_decision(context: dict) -> dict:
     if sit.get("hunger_urgent") and sit.get("can_afford_meal") and not sit["critical_health"]:
         return FALLBACK_DECISIONS["hunger_seek_meal"]
 
+    # WK165 (audit P1-5): the old branch used quest_chains[0] with NO
+    # assignment check, so one live chain issued "continue" to every hero in
+    # the kingdom (including the wounded, via non-chain moments). Focus rules:
+    #   * an ACTIVE chain only when it is assigned to THIS hero;
+    #   * an OFFERED chain only for a healthy, out-of-combat hero, and only
+    #     when the firing moment (if known via wk50_autonomous) was the
+    #     QUEST_CHAIN accept decision itself.
     quest_chains = list(context.get("quest_chains") or [])
+    focus = None
     if quest_chains:
-        focus = quest_chains[0]
+        hero_id = str((context.get("hero") or {}).get("id") or "")
+        moment_type = str(
+            (((context.get("wk50_autonomous") or {}).get("moment")) or {}).get("type") or ""
+        )
+        if hero_id:
+            for chain in quest_chains:
+                if (
+                    str(chain.get("status", "") or "").lower() == "active"
+                    and str(chain.get("assigned_hero_id") or "") == hero_id
+                ):
+                    focus = chain
+                    break
+        if (
+            focus is None
+            and moment_type in ("", "quest_chain")
+            and not sit["critical_health"]
+            and not sit["low_health"]
+            and not sit["in_combat"]
+        ):
+            for chain in quest_chains:
+                if str(chain.get("status", "") or "").lower() == "offered":
+                    focus = chain
+                    break
+    if focus is not None:
         status = str(focus.get("status", "") or "").lower()
         chain_target = str(
             focus.get("target_id")
