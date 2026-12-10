@@ -245,6 +245,41 @@ def run_frame(owner: "UrsinaApp", dt) -> None:
             owner._cam_rig_error_logged = True
             print(f"[wk156-camera] update_camera_rig error: {_cam_exc!r}", flush=True)
 
+    # WK158 W6: publish the zone-fog lerp's current color to the shared
+    # ``u_horizonColor`` render-root uniform, the clear color, and the sky
+    # card. Cheap per frame (one tuple compare); the set_shader_input /
+    # texture regen only fire when the color moves > 1/255 on a channel
+    # (zone transitions). update_zone_fog_color itself ran inside
+    # update_camera_rig above; this block only CONSUMES its output, so the
+    # frozen wk156 camera files stay untouched.
+    try:
+        _zc = getattr(owner, "_zone_fog_current", None)
+        _applied = getattr(owner, "_horizon_applied", None)
+        if _zc is not None and (
+            _applied is None
+            or abs(_zc[0] - _applied[0]) > (1.0 / 255.0)
+            or abs(_zc[1] - _applied[1]) > (1.0 / 255.0)
+            or abs(_zc[2] - _applied[2]) > (1.0 / 255.0)
+        ):
+            owner._horizon_applied = (_zc[0], _zc[1], _zc[2])
+            from game.graphics import env_grade as _env_grade
+            from game.graphics import ursina_sky as _ursina_sky
+
+            # Round 2: ONE display pipeline — the desaturated haze horizon
+            # feeds the fog target, the sky card AND the clear color, so the
+            # terrain/foliage fade and the sky backdrop stay seamless.
+            _disp = _env_grade.display_horizon_rgb(*_zc)
+            _env_grade.set_global_horizon_color(*_disp)
+            _ursina_sky.update_sky_card(getattr(owner, "_sky_card", None), _disp)
+            try:
+                from panda3d.core import LVecBase4f as _LV4
+
+                owner.app.setBackgroundColor(_LV4(_disp[0], _disp[1], _disp[2], 1))
+            except Exception:
+                pass
+    except Exception:
+        pass
+
     if _timing:  # close cam sub-block 2
         _d_cam += (pytime.perf_counter() - _cam_t0) * 1000.0
 

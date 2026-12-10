@@ -25,9 +25,9 @@
     },
     {
       "model": "Models/GLB format/windmill-fantasy-town.glb",
-      "pos": [0.28, 0.55, -0.32],
-      "rot": [65.0, 15.0, 10.0],
-      "scale": [0.85, 0.85, 0.85]
+      "pos": [0.26, 1.07, -0.2],
+      "rot": [18.0, 35.0, 8.0],
+      "scale": [0.5, 0.5, 0.5]
     },
     {
       "model": "Models/GLB format/debris-wood-graveyard.glb",
@@ -84,5 +84,5 @@
       "scale": [1.2, 1.2, 1.2]
     }
   ],
-  "notes": "Windmill ruin (2x2): kitbashed mill body — retro tower-base + a squashed tower section with no top (the kit's windmill.glb is BLADES ONLY, found at the WK132 fix round) — with the blade cross fallen and leaning against the mill's south-west face; scattered wood debris, three broken fence segments, a fallen log, an abandoned open barrel, and overgrowth. Piece positions follow the tile-center convention (max |pos| = (footprint-1)/2) so the renderer's footprint fit applies no XZ squeeze. Repair-quest POI per pois_proposal.md section 4.2."
+  "notes": "Windmill ruin (2x2): kitbashed mill body — retro tower-base + a squashed tower section with no top (the kit's windmill.glb is BLADES ONLY, found at the WK132 fix round) — with the blade cross dismounted and leaning near-upright against the mill's face; scattered wood debris, three broken fence segments, a fallen log, an abandoned open barrel, and overgrowth. Piece positions follow the tile-center convention (max |pos| = (footprint-1)/2) so the renderer's footprint fit applies no XZ squeeze. WK158 W6: blade-cross transform retuned honestly (scale 0.85->0.5, tilt 65->18, raised to ground contact) to clear the WK150-class validator findings (was 1.19-tile structural overhang + 1.39u below ground; now 0.09 tiles / -0.02u, bounds validator clean) — collision/footprint untouched. Repair-quest POI per pois_proposal.md section 4.2."
 }

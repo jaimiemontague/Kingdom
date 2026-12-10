@@ -1591,6 +1591,24 @@ def _seed_tax_gold_for_capture(engine) -> list[str]:
 
 
 URSINA_CAPTURE_SCENARIOS: dict[str, dict[str, object]] = {
+    # WK158 W6 (Agent 09; tools/ is Agent 12's lane — flagged for review): the
+    # default capture framing is ~39deg top-down and never shows the W6 sky
+    # card / horizon fog / world-edge fade. This scenario tilts the wk156 rig
+    # to a low pitch + widens the lens (patch re-stamps the pose each tick).
+    # PM framing knobs: KINGDOM_WK158_SKY_PITCH (13), KINGDOM_WK158_SKY_YAW
+    # (25), KINGDOM_WK158_SKY_ZOOM (0.6). For the fogged "floating void"
+    # comparison leg, run with KINGDOM_URSINA_REVEAL_ON_START=0. A/B the sky
+    # itself with KINGDOM_ENV_SKY/KINGDOM_ENV_FOG/KINGDOM_ENV_EDGE_FADE=0.
+    "wk158_sky_horizon": {
+        "patch_path": "tools/wk158_sky_horizon_capture_patch.py",
+        "default_ticks": 480,
+        "default_out_subdir": "wk158_sky_horizon",
+        "stem": "sky_horizon",
+        "env": {
+            "KINGDOM_URSINA_REVEAL_ON_START": "1",
+            "KINGDOM_URSINA_FPS_OVERLAY": "0",
+        },
+    },
     "wk61_hold_g_tax_overlay": {
         "patch_path": "tools/wk61_r10_capture_patch.py",
         "default_ticks": 5400,
@@ -3814,6 +3832,236 @@ def scenario_wk166_quest_journal(engine, *, seed: int) -> list[Shot]:
     ]
 
 
+def scenario_wk159_sovereign_ui(engine, *, seed: int) -> list[Shot]:
+    """WK159 W7 (Agent 08): sovereign-verb UI states.
+
+    Stages the armed-bounty tier picker + pending-type cursor labels (attack /
+    defend / can't-afford / duplicate through the REAL sim resolver), the
+    castle card (live seams + seam-absent pending state), the Royal Decrees
+    panel (ready / active-burning / cooldown / pending) and the income/stash +
+    coin-toast legibility readouts. Seam-absent states are staged by shadowing
+    the sim instance attributes (staged LAST so live shots stay live).
+    """
+    import os
+
+    from game.entities.lair import GoblinCamp
+
+    _clear_dynamic_entities(engine)
+    _clear_non_castle_buildings(engine)
+    _reveal_all(engine.world)
+
+    castle = next((b for b in engine.buildings if getattr(b, "building_type", "") == "castle"), None)
+    if castle is None:
+        castle = _place_building(engine, "castle", MAP_WIDTH // 2 - 1, MAP_HEIGHT // 2 - 1)
+    cgx = int(getattr(castle, "grid_x", MAP_WIDTH // 2))
+    cgy = int(getattr(castle, "grid_y", MAP_HEIGHT // 2))
+
+    lair = GoblinCamp(cgx + 9, cgy - 2)
+    engine.buildings.append(lair)
+    goblin = _place_enemy(engine, "goblin", (cgx - 3) * TILE_SIZE, (cgy + 1) * TILE_SIZE)
+    goblin.hp = max(1, int(getattr(goblin, "hp", 1)))
+    try:
+        engine.ai_controller = None
+        engine.sim.spawner.set_enabled(False)
+    except Exception:
+        pass
+
+    def _screen_pos(eng: Any, wx: float, wy: float) -> tuple[int, int]:
+        z = float(getattr(eng, "zoom", 1.0) or 1.0)
+        return (int((wx - float(eng.camera_x)) * z), int((wy - float(eng.camera_y)) * z))
+
+    def _base(eng: Any, *, gold: int = 1000) -> None:
+        eng.screenshot_hide_ui = False
+        eng.selected_hero = None
+        eng.selected_peasant = None
+        eng.selected_enemy = None
+        eng.selected_building = None
+        if hasattr(eng, "building_panel"):
+            eng.building_panel.deselect()
+        if hasattr(eng, "debug_panel"):
+            eng.debug_panel.visible = False
+        eng.show_perf = False
+        eng.input_handler.cancel_bounty_placement()
+        eng.hud.decree_panel.close()
+        eng.hud._coin_toasts = []
+        eng.hud._wave_toast_text = None
+        eng.economy.player_gold = int(gold)
+        os.environ.pop("KINGDOM_ROYAL_DECREES", None)
+        # Keep the W10 pre-wave hire nudge out of the non-W10 shots (this
+        # scenario stages no heroes, which would otherwise arm it everywhere).
+        nudge = getattr(eng.hud, "_hire_nudge", None)
+        if nudge is not None:
+            nudge._hired_latched = True
+        # The W10 welcome card auto-shows on a fresh capture profile and dims
+        # the whole frame — close it so the wk159 states are visible.
+        wc = getattr(eng, "welcome_card", None)
+        if wc is not None:
+            wc.visible = False
+            for attr, value in (("_shown_once", True), ("begin_completed", True)):
+                try:
+                    setattr(wc, attr, value)
+                except Exception:
+                    pass
+        # The welcome card holds the realm paused until Begin — unpause so the
+        # captures show live-play chrome, not the PAUSED overlay.
+        eng.paused = False
+
+    def _armed(eng: Any, reward: int, world_xy: tuple[float, float], *, gold: int = 1000) -> None:
+        _base(eng, gold=gold)
+        eng.input_handler.arm_bounty_placement(int(reward))
+        eng._last_ui_cursor_pos = _screen_pos(eng, world_xy[0], world_xy[1])
+
+    def _show_castle_live(eng: Any) -> None:
+        _base(eng)
+        eng.selected_building = castle
+        eng.building_panel.select_building(castle, eng.heroes)
+
+    def _show_decree(eng: Any, mode: str) -> None:
+        _base(eng)
+        os.environ["KINGDOM_ROYAL_DECREES"] = "1"
+        sim = eng.sim
+        if mode == "active":
+            sim.activate_decree("call_to_arms")
+        elif mode == "cooldown":
+            sim._active_decree = None
+            sim._decree_cooldown_until_ms = int(sim._sim_now_ms) + 55_000
+        eng.hud.decree_panel.open()
+
+    def _show_decree_pending(eng: Any) -> None:
+        _base(eng)
+        # Seam-absence staging: shadow the instance attrs the read-models probe.
+        eng.sim.decree_state = lambda *a, **k: None
+        eng.sim.activate_decree = None
+        eng.hud.decree_panel.open()
+
+    def _show_castle_pending(eng: Any) -> None:
+        _base(eng)
+        eng.sim.castle_tier_state = lambda *a, **k: None
+        eng.sim.upgrade_castle = None
+        eng.sim.set_tax_stance = None
+        eng.sim.tax_stance_state = lambda *a, **k: None
+        eng.economy.set_tax_stance = None
+        eng.selected_building = castle
+        eng.building_panel.select_building(castle, eng.heroes)
+
+    def _show_income(eng: Any) -> None:
+        _base(eng)
+        now = int(eng.sim._sim_now_ms)
+        for offset, amount in ((50_000, 14), (30_000, 11), (8_000, 12)):
+            try:
+                eng.economy.note_income(max(0, now - offset), "tax", amount)
+            except Exception:
+                break
+        try:
+            castle.stored_tax_gold = 23
+        except Exception:
+            pass
+
+    def _show_coin_toast(eng: Any) -> None:
+        _show_income(eng)
+        eng.hud._coin_toasts = [{
+            "amount": 36,
+            "x": float(castle.center_x),
+            "y": float(castle.center_y) - 24.0,
+            "start_ms": int(eng.sim._sim_now_ms),
+        }]
+
+    def _place_duplicate_then_hover(eng: Any) -> None:
+        _armed(eng, 60, (float(lair.center_x), float(lair.center_y)))
+        eng.sim.place_player_bounty(float(lair.center_x), float(lair.center_y), reward=60)
+
+    def _show_w10_onboarding(eng: Any) -> None:
+        # WK159 fold-in (wk162): objectives checklist + '?' chip + hire nudge.
+        _base(eng)
+        nudge = getattr(eng.hud, "_hire_nudge", None)
+        if nudge is not None:
+            nudge._hired_latched = False
+        eng.hud._session_start_ms = int(eng.sim._sim_now_ms) - 10_000
+
+    def _show_boss_bar(eng: Any) -> None:
+        # WK159 fold-in: legacy top-bar boss text panel retired — prove the
+        # W8 alert-pack top-center HP bar is the only boss display and the
+        # income/stash chips stay clear of its zone. Staged LAST (replaces
+        # the sim's boss system for the shot).
+        _base(eng)
+        dragon = Dragon(cx + 10 * TILE_SIZE, cy - 6 * TILE_SIZE)
+        eng.enemies.append(dragon)
+        boss_system = BossEncounterSystem(definitions={"dragon": ASHWING_BOSS_DEF})
+        eng.sim.boss_encounter_system = boss_system
+        boss_system.register_boss(
+            dragon, boss_def=ASHWING_BOSS_DEF, event_bus=eng.event_bus,
+            now_ms=int(eng.sim._sim_now_ms),
+        )
+
+    cx, cy = float(castle.center_x), float(castle.center_y)
+    ground = (cx - 6 * TILE_SIZE, cy - 4 * TILE_SIZE)
+    meta = {"scenario": "wk159_sovereign_ui", "seed": int(seed)}
+    return [
+        Shot(filename="wk159_tier_picker_explore.png",
+             label="WK159: armed $25 — tier picker chips + Explore cursor label",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=lambda eng: _armed(eng, 25, ground), meta={**meta, "shot": "tier_picker"}),
+        Shot(filename="wk159_armed_attack_lair.png",
+             label="WK159: armed over discovered lair — ATTACK label + tier-scaled cost",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=lambda eng: _armed(eng, 60, (float(lair.center_x), float(lair.center_y))),
+             meta={**meta, "shot": "armed_attack"}),
+        Shot(filename="wk159_armed_defend_castle.png",
+             label="WK159: armed over own threatened building — DEFEND label",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=lambda eng: _armed(eng, 60, (cx, cy)), meta={**meta, "shot": "armed_defend"}),
+        Shot(filename="wk159_armed_cant_afford.png",
+             label="WK159: armed $150 with $10 — Can't afford reason",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=lambda eng: _armed(eng, 150, ground, gold=10),
+             meta={**meta, "shot": "cant_afford"}),
+        Shot(filename="wk159_armed_duplicate_bounty.png",
+             label="WK159: lair already carries an attack bounty — duplicate reason",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=_place_duplicate_then_hover, meta={**meta, "shot": "duplicate"}),
+        Shot(filename="wk159_castle_panel_live.png",
+             label="WK159: castle card — tier line, Upgrade Castle $500, tax-stance chips (live seams)",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=_show_castle_live, meta={**meta, "shot": "castle_live"}),
+        Shot(filename="wk159_decree_ready.png",
+             label="WK159: Decrees panel — Call to Arms ready (threat present, flag on)",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=lambda eng: _show_decree(eng, "ready"), meta={**meta, "shot": "decree_ready"}),
+        Shot(filename="wk159_decree_active_burning.png",
+             label="WK159: Call to Arms ACTIVE — burning banner + top-bar chip countdown",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=lambda eng: _show_decree(eng, "active"), meta={**meta, "shot": "decree_active"}),
+        Shot(filename="wk159_decree_cooldown.png",
+             label="WK159: Call to Arms on cooldown — disabled with countdown reason",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=lambda eng: _show_decree(eng, "cooldown"), meta={**meta, "shot": "decree_cooldown"}),
+        Shot(filename="wk159_income_stash_readout.png",
+             label="WK159: top-bar income/min + pending-stash readouts (live read-models)",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=_show_income, meta={**meta, "shot": "income"}),
+        Shot(filename="wk159_coin_toast.png",
+             label="WK159: +$36 coin toast at the castle on tax delivery",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=_show_coin_toast, meta={**meta, "shot": "coin_toast"}),
+        Shot(filename="wk159_w10_onboarding.png",
+             label="WK159 fold-in: Royal Objectives + '?' chip + pre-wave hire nudge (W10 wiring)",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=_show_w10_onboarding, meta={**meta, "shot": "w10_onboarding"}),
+        Shot(filename="wk159_decree_pending.png",
+             label="WK159: decree seam absent — pending/disabled-with-reason (staged last)",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=_show_decree_pending, meta={**meta, "shot": "decree_pending"}),
+        Shot(filename="wk159_castle_panel_pending.png",
+             label="WK159: castle card with seams absent — Upgrade (pending) + disabled chips (staged last)",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=_show_castle_pending, meta={**meta, "shot": "castle_pending"}),
+        Shot(filename="wk159_boss_bar_retired_top_bar.png",
+             label="WK159 fold-in: boss active — alert-pack top-center HP bar only; legacy top-bar text panel retired",
+             center_x=cx, center_y=cy, zoom=1.0, ticks=0,
+             apply=_show_boss_bar, meta={**meta, "shot": "boss_bar_retired"}),
+    ]
+
+
 SCENARIO_REGISTRY: dict[str, Callable[..., list[Shot]]] = {
     'building_catalog': scenario_building_catalog,
     'enemy_catalog': scenario_enemy_catalog,
@@ -3850,6 +4098,7 @@ SCENARIO_REGISTRY: dict[str, Callable[..., list[Shot]]] = {
     'wk133_quest_ui': scenario_wk133_quest_ui,
     'wk135_inventory_ui': scenario_wk135_inventory_ui,
     'wk166_quest_journal': scenario_wk166_quest_journal,
+    'wk159_sovereign_ui': scenario_wk159_sovereign_ui,
 }
 
 

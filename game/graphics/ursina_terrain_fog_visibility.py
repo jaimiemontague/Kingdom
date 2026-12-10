@@ -213,6 +213,17 @@ def cull_terrain_chunks(owner, visible_rect: tuple[int, int, int, int], world) -
 
     Called every frame from renderer.update().
     """
+    # WK158 W6 stretch: advance the merged-water ripple clock (one scalar
+    # shader input on one entity; pause-consistent presentation clock) and
+    # lazily bind the live fog texture. No-op when KINGDOM_ENV_WATER is off
+    # or the map has no water.
+    try:
+        from game.graphics import ursina_water as _water_mod
+
+        _water_mod.update_water(owner._r)
+    except Exception:
+        pass
+
     if not getattr(owner, '_chunks_built', False):
         return
 

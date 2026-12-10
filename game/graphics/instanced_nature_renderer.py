@@ -45,6 +45,7 @@ from panda3d.core import (
 from ursina.shader import Shader
 
 import config
+from game.graphics import env_grade
 
 
 # RGBA32F: each texel is 4 floats = 16 bytes. We pack (world_x, world_y, world_z, scale)
@@ -78,10 +79,45 @@ DEFAULT_MAX_INSTANCES_PER_MODEL = 1024
 #     guard anyway — leaves with alpha-cut textures could appear in future packs).
 # -------------------------------------------------------------------------
 
+# WK158 W6: one documented sun (env_grade.SUN_DIR_WORLD) when
+# KINGDOM_ENV_LIGHTING is on — replaces the near-identical ad-hoc
+# (0.35, 0.85, 0.40); with the knob off the legacy constant is kept so the
+# A/B capture is exact. Exponential distance fog toward the shared
+# ``u_horizonColor`` (render-root input, zone-fog retargeted) is compile-time
+# gated on KINGDOM_ENV_FOG. See env_grade.py for every constant.
+_NAT_SUN = env_grade.SUN_DIR_WORLD if env_grade.ENV_LIGHTING_ON else (0.35, 0.85, 0.40)
+_NAT_FOG = bool(env_grade.ENV_FOG_ON)
+
+_nat_vert_fog_decl = (
+    "uniform mat4 p3d_ModelViewMatrix;\nout float v_fog_factor;\n" if _NAT_FOG else ""
+)
+_nat_vert_fog_body = (
+    f"""
+    vec3 viewPos = (p3d_ModelViewMatrix * vec4(worldPos, 1.0)).xyz;
+    float fog_d = max(0.0, length(viewPos) - {env_grade.ENV_FOG_START:.2f});
+    float ff = 1.0 - exp(-{env_grade.ENV_FOG_DENSITY:.6f} * fog_d);
+    /* WK158 round 2: squared response (env_grade.NATURE_FOG_EXPONENT) —
+       foliage keeps its graded hue through the midfield instead of washing
+       to mint against the blue horizon; terrain keeps the linear factor.
+       Fog starts past the gameplay camera range (ENV_FOG_START). */
+    v_fog_factor = ff * ff;
+"""
+    if _NAT_FOG
+    else ""
+)
+_nat_frag_fog_decl = (
+    "in float v_fog_factor;\nuniform vec3 u_horizonColor;\n" if _NAT_FOG else ""
+)
+_nat_frag_fog_body = (
+    "    fragColor.rgb = mix(fragColor.rgb, u_horizonColor, v_fog_factor);\n"
+    if _NAT_FOG
+    else ""
+)
+
 instanced_nature_shader = Shader(
     name="instanced_nature_shader",
     language=Shader.GLSL,
-    vertex="""#version 330
+    vertex=f"""#version 330
 
 uniform mat4 p3d_ModelViewProjectionMatrix;
 
@@ -94,8 +130,8 @@ uniform samplerBuffer instanceData;
 
 out vec3 v_normal_world;
 out vec4 v_vertex_color;
-
-void main() {
+{_nat_vert_fog_decl}
+void main() {{
     vec4 posScale = texelFetch(instanceData, gl_InstanceID);
 
     vec3 instancePos = posScale.xyz;
@@ -115,13 +151,13 @@ void main() {
        use them directly — no ``p3d_Material`` lookup needed (which only auto-
        populates under Panda's auto-shader-generator, NOT custom shaders). */
     v_vertex_color = p3d_Color;
-}
+{_nat_vert_fog_body}}}
 """,
-    fragment="""#version 330
+    fragment=f"""#version 330
 
 in vec3 v_normal_world;
 in vec4 v_vertex_color;
-
+{_nat_frag_fog_decl}
 /* Per-model base color extracted from the GLB material at load time. The
    instanced renderer binds this once per model NodePath (16 trees in the
    Kenney pack ⇒ 16 distinct values). When the model has per-vertex colors
@@ -131,13 +167,12 @@ uniform vec4 u_modelColor;
 
 out vec4 fragColor;
 
-void main() {
-    /* Fixed warm-sun direction matches the directional light Agent 03 set up in
-       ``UrsinaRenderer._setup_scene_lighting`` (down-and-right). Keeping the math
-       in the shader (vs. binding a uniform) means the instanced path stays
-       self-contained when shadows are off (the common URSINA_DIRECTIONAL_SHADOWS
-       =False default). */
-    vec3 sunDir = normalize(vec3(0.35, 0.85, 0.40));
+void main() {{
+    /* WK158 W6: the one documented world sun (env_grade.SUN_DIR_WORLD,
+       derived from the scene DirectionalLight placement) — shared with the
+       terrain lambert and the factor-lit shader when KINGDOM_ENV_LIGHTING
+       is on; legacy (0.35, 0.85, 0.40) otherwise. */
+    vec3 sunDir = normalize(vec3({_NAT_SUN[0]:.4f}, {_NAT_SUN[1]:.4f}, {_NAT_SUN[2]:.4f}));
     float ndotl = max(dot(normalize(v_normal_world), sunDir), 0.0);
 
     /* Ambient lift so non-lit faces aren't black — matches the AmbientLight
@@ -153,10 +188,10 @@ void main() {
     float alpha = v_vertex_color.a * u_modelColor.a;
     fragColor = vec4(albedo * light, alpha);
 
-    if (fragColor.a < 0.05) {
+    if (fragColor.a < 0.05) {{
         discard;
-    }
-}
+    }}
+{_nat_frag_fog_body}}}
 """,
 )
 instanced_nature_shader.compile(shader_includes=False)
@@ -317,6 +352,20 @@ def _load_geom_node_for_model(
         return None, None, fallback_color
 
 
+def _resolve_geom_material_name(geom_state) -> str:
+    """Material name on a GeomState (for the WK158 grade name denylist)."""
+    try:
+        from panda3d.core import MaterialAttrib as _MA
+
+        if geom_state.has_attrib(_MA):
+            mat = geom_state.get_attrib(_MA).get_material()
+            if mat is not None:
+                return str(mat.get_name() or "")
+    except Exception:
+        pass
+    return ""
+
+
 def _resolve_geom_color(geom_state) -> tuple[float, float, float, float]:
     """Pull the (r,g,b,a) base color off a Panda3D GeomState (material/color attribs)."""
     from panda3d.core import ColorAttrib as _CA, MaterialAttrib as _MA
@@ -381,6 +430,19 @@ def _bake_per_geom_material_to_vertex_colors(geom_node: GeomNode) -> None:
     for gi in range(geom_node.get_num_geoms()):
         gs = geom_node.get_geom_state(gi)
         color = _resolve_geom_color(gs)
+        # WK158 W6 (KINGDOM_ENV_GRADE, default on): the documented nature
+        # grade — remap the authored Kenney teal foliage band to Majesty
+        # green and apply the ONE nature value constant (replaces the legacy
+        # 0.65/0.75/1.2 multiplier stack, which this instanced path never
+        # received at all — root-cause record in env_grade.py). Bark colors
+        # sit outside the band; water/ice/snow/stone families are protected
+        # by the material-name denylist (capture round 1 iteration).
+        color = env_grade.maybe_grade_nature_color(
+            color, _resolve_geom_material_name(gs)
+        )
+        _vmul = env_grade.nature_value_multiplier()
+        if _vmul is not None:
+            color = (color[0] * _vmul, color[1] * _vmul, color[2] * _vmul, color[3])
         geom = geom_node.modify_geom(gi)
         old_vd = geom.get_vertex_data()
         # If a color column already exists, just overwrite it.
@@ -531,6 +593,13 @@ class InstancedNatureRenderer:
                 pass
         try:
             geom_np.set_shader_input("instanceData", buf)
+        except Exception:
+            pass
+        # WK158 W6: the fog-enabled shader variant reads the shared
+        # ``u_horizonColor`` from the render root — make sure it exists
+        # before the first instanced draw (idempotent; zone-fog retargets it).
+        try:
+            env_grade.apply_global_shader_inputs()
         except Exception:
             pass
         # WK58 W7 BUG FIX (Agent 03): bind a neutral white per-model uniform.

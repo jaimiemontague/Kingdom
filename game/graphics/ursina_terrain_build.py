@@ -214,8 +214,24 @@ def build_3d_terrain(owner, world, buildings) -> None:
     Replaces the flat ground plane with a vertex-displaced mesh whose Y values come from
     the world's heightmap (Perlin noise, generated in World.generate_heightmap).
     Props (trees, grass, rocks, paths) are placed at the correct terrain height.
+
+    WK158 W6 (env-gated, see env_grade.py):
+    * KINGDOM_ENV_SPLAT — per-tile surface splat (dirt roads / worn ground /
+      shoreline sand / zone tint) composed + bound after the ground mesh.
+      On the per-frame early-return path only a cheap O(buildings) signature
+      check runs; the splat repaints exclusively on building-set changes.
+    * KINGDOM_ENV_ROADS — PATH tiles become dirt road (splat) with SPARSE
+      stones (1 in 4, same tile hash family) instead of a stone hex per tile.
+    * KINGDOM_ENV_ZONE_SCATTER — world.rock_tiles (WK132, previously
+      unconsumed) drives rock placement, and tree/doodad/rock model choice is
+      keyed by zone palette (env_grade.ZONE_*_STEMS). Tile positions and the
+      per-tile hash selection are unchanged — only the candidate model list
+      narrows, so placement stays deterministic and sim-identical.
     """
     if owner._r._terrain_entity is not None:
+        # WK158 W6: event-driven worn-ground repaint (building placement).
+        from game.graphics import ursina_terrain_splat as _splat
+        _splat.maybe_refresh_buildings(owner, buildings)
         return
 
     from game.graphics.terrain_height import get_terrain_height, init_heightmap, is_initialized
@@ -269,6 +285,51 @@ def build_3d_terrain(owner, world, buildings) -> None:
     # --- Build heightmap-displaced terrain mesh (or flat fallback) ---
     owner._build_terrain_ground_mesh(root, world, tw, th, ts, w_world, d_world, has_heightmap)
 
+    # --- WK158 W6: surface splat + zone grids (env-gated; no-ops when off) ---
+    from game.graphics import env_grade as _env_grade
+    from game.graphics import ursina_terrain_splat as _splat
+
+    _splat.build_and_bind(owner, world, buildings)
+    from game.graphics import ursina_water as _water_mod
+
+    _water_on = bool(_water_mod.water_env_enabled())
+    _zone_scatter_on = bool(_env_grade.ENV_ZONE_SCATTER_ON)
+    _roads_on = bool(_env_grade.ENV_ROADS_ON)
+    _zone_idx = _zone_ids = None
+    _zone_tree_lists: dict[int, list[str]] = {}
+    _zone_doodad_lists: dict[int, list[str]] = {}
+    _zone_rock_lists: dict[int, list[str]] = {}
+    _rock_tiles = getattr(world, "rock_tiles", None)
+    if _zone_scatter_on:
+        try:
+            _zone_idx, _zone_blend, _zone_ids = _splat.get_zone_grids(world, buildings)
+        except Exception:
+            _zone_idx = _zone_ids = None
+    # Zone-filtered rock models (rock_tiles pass): reuse the doodad list's
+    # rock/stone stems so no new model files are involved.
+    _all_rock_models = [
+        m for m in doodad_models
+        if Path(m).stem.lower().startswith(("rock", "stone"))
+    ] or [rock_model]
+
+    def _zone_id_at(tx: int, ty: int) -> str:
+        if _zone_idx is None or _zone_ids is None:
+            return ""
+        zi = int(_zone_idx[ty][tx])
+        if zi < 0 or zi >= len(_zone_ids):
+            return ""
+        return _zone_ids[zi]
+
+    def _models_for_zone(cache: dict, stems_map: dict, zone_id: str, base: list[str]) -> list[str]:
+        key = zone_id or "__none__"
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        stems = stems_map.get(zone_id)
+        out = _env_grade.filter_models_by_stems(base, stems) if stems else list(base)
+        cache[key] = out
+        return out
+
     # --- Per-tile props with terrain Y ---
     for ty in range(th):
         for tx in range(tw):
@@ -279,6 +340,14 @@ def build_3d_terrain(owner, world, buildings) -> None:
             prop_y = get_terrain_height(wx, wz) if has_heightmap else 0.0
 
             if tile == TileType.PATH:
+                # WK158 W6 (KINGDOM_ENV_ROADS): the splat layer paints the
+                # road as dirt; keep only SPARSE stones (1 in 4, graphics-
+                # local tile hash) embedded in it instead of a floating stone
+                # hex per tile. Legacy (knob off): stone on every PATH tile.
+                if _roads_on:
+                    _ph = (tx * 92837111 ^ ty * 689287499 ^ 0x158AD) & 0xFFFFFFFF
+                    if _ph % 4 != 0:
+                        continue
                 path_ent = Entity(
                     parent=root,
                     model=path_model,
@@ -296,6 +365,12 @@ def build_3d_terrain(owner, world, buildings) -> None:
                 # (~996 always-on props on a 250x250 map).
                 owner.track_visibility_gated_terrain(path_ent, tx, ty)
             elif tile == TileType.WATER:
+                # WK158 W6 stretch (KINGDOM_ENV_WATER, default on): all WATER
+                # tiles merge into ONE shader-driven mesh built after this
+                # loop (ripple/depth/foam/FoW in ursina_water.py) — skip the
+                # per-tile flat quad. Legacy quads return with the knob off.
+                if _water_on:
+                    continue
                 water_y = float(getattr(config, "TERRAIN_WATER_LEVEL", 1.0)) if has_heightmap else 0.005
                 tile_w = (float(ts) / SCALE) * m
                 water_ent = Entity(
@@ -352,8 +427,18 @@ def build_3d_terrain(owner, world, buildings) -> None:
                     owner.track_visibility_gated_terrain(g_ent, tx, ty)
 
             if tile == TileType.TREE:
-                ti = _scatter_model_index(tx, ty, len(tree_models), salt=41)
-                tree_model = tree_models[ti]
+                # WK158 W6 (KINGDOM_ENV_ZONE_SCATTER): zone-keyed tree palette
+                # (Darkwood tall pines, Mountains small pines, meadow oaks).
+                # Same tile-hash selection over a narrowed list — positions
+                # and determinism unchanged.
+                _tile_tree_models = tree_models
+                if _zone_scatter_on and _zone_idx is not None:
+                    _tile_tree_models = _models_for_zone(
+                        _zone_tree_lists, _env_grade.ZONE_TREE_STEMS,
+                        _zone_id_at(tx, ty), tree_models,
+                    )
+                ti = _scatter_model_index(tx, ty, len(_tile_tree_models), salt=41)
+                tree_model = _tile_tree_models[ti]
                 # WK58 Phase 4: route into the instanced renderer when the env
                 # flag is on. We deliberately skip the individual Entity
                 # creation AND the visibility/chunk tracking — the instanced
@@ -416,8 +501,16 @@ def build_3d_terrain(owner, world, buildings) -> None:
                 and not in_occ
                 and ((tx * 131 + ty * 17) % 11 == 0)
             ):
-                di = _scatter_model_index(tx, ty, len(doodad_models), salt=29)
-                dm = doodad_models[di]
+                # WK158 W6 (KINGDOM_ENV_ZONE_SCATTER): zone-keyed doodads
+                # (Darkwood mushrooms/logs, Mountains stones, town bushes).
+                _tile_doodads = doodad_models
+                if _zone_scatter_on and _zone_idx is not None:
+                    _tile_doodads = _models_for_zone(
+                        _zone_doodad_lists, _env_grade.ZONE_DOODAD_STEMS,
+                        _zone_id_at(tx, ty), doodad_models,
+                    )
+                di = _scatter_model_index(tx, ty, len(_tile_doodads), salt=29)
+                dm = _tile_doodads[di]
                 jx, jz, yaw = _grass_scatter_jitter(tx + 101, ty + 67)
                 dstem = Path(dm).stem
                 dm_scale = rm * (0.85 if "bush" in dstem.lower() else 1.0)
@@ -437,7 +530,47 @@ def build_3d_terrain(owner, world, buildings) -> None:
                 )
                 _finalize_kenney_scatter_entity(doodad_ent, dm)
                 owner.track_visibility_gated_terrain(doodad_ent, tx, ty)
-            elif tile == TileType.GRASS and on_scatter_grid and not in_occ:
+            elif (
+                tile == TileType.GRASS
+                and not in_occ
+                and _zone_scatter_on
+                and _rock_tiles
+                and (tx, ty) in _rock_tiles
+            ):
+                # WK158 W6 (KINGDOM_ENV_ZONE_SCATTER): consume the orphaned
+                # ``world.rock_tiles`` (WK132 — zone-biased, dedicated RNG
+                # stream, generated but never rendered; renderer READS the set
+                # only). No scatter-stride gate: the set is already sparse
+                # (~1/503 x zone rock_density <= 3), so Mountains/Canyon rocks
+                # finally show at their authored density. Rock MODEL is keyed
+                # by zone (Mountains/Canyon spires, town pebbles) via the same
+                # deterministic tile hash.
+                _rock_opts = _models_for_zone(
+                    _zone_rock_lists, _env_grade.ZONE_ROCK_STEMS,
+                    _zone_id_at(tx, ty), _all_rock_models,
+                )
+                _tile_rock_model = _rock_opts[
+                    _scatter_model_index(tx, ty, len(_rock_opts), salt=132)
+                ]
+                rock_ent = Entity(
+                    parent=root,
+                    model=_tile_rock_model,
+                    position=(wx, prop_y, wz),
+                    scale=(rm, rm, rm),
+                    color=color.white,
+                    collision=False,
+                    double_sided=True,
+                    add_to_scene_entities=False,
+                )
+                _finalize_kenney_scatter_entity(rock_ent, _tile_rock_model)
+                owner.track_visibility_gated_terrain(rock_ent, tx, ty)
+            elif (
+                tile == TileType.GRASS
+                and on_scatter_grid
+                and not in_occ
+                and not (_zone_scatter_on and _rock_tiles)
+            ):
+                # Legacy rock gate (knob off or world lacks rock_tiles).
                 h = (tx * 92837111 ^ ty * 689287499) & 0xFFFFFFFF
                 if h % 503 == 0:
                     rock_ent = Entity(
@@ -452,6 +585,16 @@ def build_3d_terrain(owner, world, buildings) -> None:
                     )
                     _finalize_kenney_scatter_entity(rock_ent, rock_model)
                     owner.track_visibility_gated_terrain(rock_ent, tx, ty)
+
+    # WK158 W6 stretch: the merged water mesh (one draw for the whole lake).
+    if _water_on:
+        _water_y = (
+            float(getattr(config, "TERRAIN_WATER_LEVEL", 1.0)) if has_heightmap else 0.005
+        ) + 0.005
+        try:
+            _water_mod.build_water(owner, world, _water_y)
+        except Exception:
+            pass
 
     owner._r._terrain_entity = root
     # WK58 Phase 3: merge static terrain props (grass / doodads / paths /

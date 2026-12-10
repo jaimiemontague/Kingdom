@@ -64,7 +64,16 @@ class MaterialDebugStats:
             self.ambiguous_textured += 1
 
 
-_FACTOR_LIT_VERT = """
+# WK158 W6 (KINGDOM_ENV_LIGHTING, default on): factor-lit moves from a
+# VIEW-space key light (shading swam as the EditorCamera orbited) to the one
+# documented WORLD sun shared with the terrain lambert and the instanced
+# nature shader (env_grade.SUN_DIR_WORLD, derived from the scene
+# DirectionalLight placement). The 0.38/0.48/0.18 response curve is kept so
+# overall brightness is unchanged — only the light's anchor moves from the
+# camera to the world. Normals transform by mat3(p3d_ModelMatrix) +
+# normalize (approximate under non-uniform piece scale; fine for shading).
+# KINGDOM_ENV_LIGHTING=0 restores the legacy view-space strings bit-for-bit.
+_FACTOR_LIT_VERT_LEGACY = """
 #version 150
 uniform mat4 p3d_ModelViewProjectionMatrix;
 uniform mat3 p3d_NormalMatrix;
@@ -80,7 +89,7 @@ void main() {
 }
 """
 
-_FACTOR_LIT_FRAG = """
+_FACTOR_LIT_FRAG_LEGACY = """
 #version 150
 uniform vec4 p3d_ColorScale;
 in vec3 vNormal;
@@ -97,6 +106,45 @@ void main() {
 }
 """
 
+_FACTOR_LIT_VERT_WORLD_SUN = """
+#version 150
+uniform mat4 p3d_ModelViewProjectionMatrix;
+uniform mat4 p3d_ModelMatrix;
+in vec4 p3d_Vertex;
+in vec3 p3d_Normal;
+in vec4 p3d_Color;
+out vec3 vNormal;
+out vec4 vColor;
+void main() {
+    gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
+    vNormal = normalize(mat3(p3d_ModelMatrix) * p3d_Normal);
+    vColor = p3d_Color;
+}
+"""
+
+
+def _factor_lit_frag_world_sun() -> str:
+    from game.graphics import env_grade as _eg
+
+    sun = _eg.SUN_DIR_WORLD
+    fill = _eg.FILL_DIR_WORLD
+    return f"""
+#version 150
+uniform vec4 p3d_ColorScale;
+in vec3 vNormal;
+in vec4 vColor;
+out vec4 fragColor;
+void main() {{
+    vec3 N = normalize(vNormal);
+    vec3 keyDir  = vec3({sun[0]:.4f}, {sun[1]:.4f}, {sun[2]:.4f});
+    vec3 fillDir = vec3({fill[0]:.4f}, {fill[1]:.4f}, {fill[2]:.4f});
+    float key  = max(dot(N, keyDir),  0.0);
+    float fill = max(dot(N, fillDir), 0.0);
+    float shade = 0.38 + 0.48 * key + 0.18 * fill;
+    fragColor = vec4(vColor.rgb * p3d_ColorScale.rgb * shade, vColor.a * p3d_ColorScale.a);
+}}
+"""
+
 _factor_lit_shader_cache: list[Any] = []
 
 
@@ -104,9 +152,72 @@ def _get_factor_lit_shader() -> Any:
     if _factor_lit_shader_cache:
         return _factor_lit_shader_cache[0]
     from panda3d.core import Shader
-    s = Shader.make(Shader.SL_GLSL, vertex=_FACTOR_LIT_VERT, fragment=_FACTOR_LIT_FRAG)
+
+    try:
+        from game.graphics import env_grade as _eg
+
+        _world_sun = bool(_eg.ENV_LIGHTING_ON)
+    except Exception:
+        _world_sun = False
+    if _world_sun:
+        s = Shader.make(
+            Shader.SL_GLSL,
+            vertex=_FACTOR_LIT_VERT_WORLD_SUN,
+            fragment=_factor_lit_frag_world_sun(),
+        )
+    else:
+        s = Shader.make(
+            Shader.SL_GLSL, vertex=_FACTOR_LIT_VERT_LEGACY, fragment=_FACTOR_LIT_FRAG_LEGACY
+        )
     _factor_lit_shader_cache.append(s)
     return s
+
+
+def _grade_vertex_colors_in_place(geom_node: Any, geom_index: int, *, model_label: str = "") -> None:
+    """WK158 W6: run baked per-vertex colors through the nature grade.
+
+    Covers the legacy ``vertex`` branch (ursina-imported OBJ nature models
+    bake MTL Kd into vertex colors, which the flat-branch grade never saw —
+    the pale/teal escapees from capture round 1). Qualification is the same
+    pure function as everywhere else (env_grade.grade_nature_color: band +
+    pale-neutral guard + name denylist via ``model_label``), applied per
+    DISTINCT color (memoized — Kenney meshes carry a handful of flat colors
+    across hundreds of vertices). Idempotent: graded greens land outside the
+    qualification band, so re-running on shared geometry is a no-op. Gated by
+    the caller on ``nature_grade=True`` (scatter only, never prefab pieces)
+    and internally on KINGDOM_ENV_GRADE via ``maybe_grade_nature_color``.
+    """
+    from panda3d.core import GeomVertexReader, GeomVertexWriter, InternalName
+
+    from game.graphics import env_grade as _eg
+
+    if not _eg.ENV_GRADE_ON or _eg.grade_name_denied(model_label):
+        return
+    geom = geom_node.modify_geom(geom_index)
+    vdata = geom.modify_vertex_data()
+    if not vdata.has_column(InternalName.get_color()):
+        return
+    # Explicit row addressing + write ONLY rows the grade changed: packed
+    # uint8 color columns TRUNCATE on write, so unconditionally rewriting
+    # pass-through colors would ratchet them down a byte per application.
+    # Skipping unchanged rows keeps bark/stone byte-identical and makes the
+    # pass exactly idempotent (graded greens re-read outside the band).
+    reader = GeomVertexReader(vdata, InternalName.get_color())
+    writer: GeomVertexWriter | None = None
+    memo: dict[tuple[float, float, float, float], tuple[float, float, float, float]] = {}
+    for row in range(vdata.get_num_rows()):
+        reader.set_row(row)
+        c = reader.get_data4f()
+        key = (float(c[0]), float(c[1]), float(c[2]), float(c[3]))
+        out = memo.get(key)
+        if out is None:
+            out = _eg.maybe_grade_nature_color(key, model_label)
+            memo[key] = out
+        if out != key:
+            if writer is None:
+                writer = GeomVertexWriter(vdata, InternalName.get_color())
+            writer.set_row(row)
+            writer.set_data4f(out[0], out[1], out[2], out[3])
 
 
 def _apply_gltf_color_and_shading(
@@ -115,6 +226,7 @@ def _apply_gltf_color_and_shading(
     debug_materials: bool = False,
     model_label: str = "",
     aggregate_stats: MaterialDebugStats | None = None,
+    nature_grade: bool = False,
 ) -> bool:
     """Classify each geom and select the correct shading path.
 
@@ -124,6 +236,12 @@ def _apply_gltf_color_and_shading(
     a lightweight custom lit shader that reads ``p3d_Color`` (from ``ColorAttrib``)
     and applies key+fill Lambert lighting via vertex normals.  This avoids both the
     flat-unlit look **and** the ``setShaderAuto`` black-silhouette regression.
+
+    WK158 W6: ``nature_grade=True`` (passed ONLY by the environment scatter
+    path — never by prefab buildings) routes flat material colors through the
+    documented teal→green nature grade (env_grade.maybe_grade_nature_color,
+    gated on KINGDOM_ENV_GRADE). Vertex-color geoms are left ungraded — the
+    shipped Kenney env models carry no COLOR_0, so the flat branch covers them.
 
     Returns True if any geom was factor-only (i.e. lit shading was enabled).
     """
@@ -207,8 +325,38 @@ def _apply_gltf_color_and_shading(
                             branch = "vertex"
                             local["vertex"] += 1
                             node_needs_lit_shader = True
+                            # WK158 W6 capture round 1: baked VERTEX colors
+                            # (e.g. ursina-imported OBJ meadow trees) escaped
+                            # the flat-branch grade and rendered the authored
+                            # teal — regrade the color column in place.
+                            # Idempotent (graded greens fall outside the
+                            # qualification band), so shared/cached geometry
+                            # and repeated Entity creation are safe.
+                            if nature_grade:
+                                try:
+                                    _grade_vertex_colors_in_place(
+                                        node, gi, model_label=model_label
+                                    )
+                                except Exception:
+                                    pass
                         else:
                             bc = material_base_color(mat)
+                            if nature_grade:
+                                try:
+                                    from game.graphics import env_grade as _eg
+
+                                    _mat_name = ""
+                                    try:
+                                        _mat_name = str(mat.get_name() or "") if mat is not None else ""
+                                    except Exception:
+                                        _mat_name = ""
+                                    gr = _eg.maybe_grade_nature_color(
+                                        (bc[0], bc[1], bc[2], bc[3] if len(bc) > 3 else 1.0),
+                                        f"{_mat_name} {model_label}",
+                                    )
+                                    bc = LColor(gr[0], gr[1], gr[2], gr[3])
+                                except Exception:
+                                    pass
                             new_state = state.set_attrib(ColorAttrib.make_flat(bc))
                             branch = "flat"
                             local["flat"] += 1

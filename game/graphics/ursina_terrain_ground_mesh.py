@@ -104,22 +104,51 @@ def _build_terrain_ground_mesh(
             pass
 
     if not has_heightmap or hmap is None or gw < 2 or gh < 2:
-        # Flat fallback — identical to old ground plane
-        base_wx, base_wz = sim_px_to_world_xz(cx_px, cy_px)
-        ground_ent = Entity(
-            parent=root,
-            model="quad",
-            color=color.white,
-            scale=(w_world, d_world, 1),
-            rotation=(90, 0, 0),
-            position=(base_wx, -0.05, base_wz),
-            collision=False,
-            double_sided=True,
-            shader=unlit_shader,
-            add_to_scene_entities=False,
-        )
-        _apply_grass_texture(owner, ground_ent, tw, th)
-        return
+        # WK158 round 2 (GPU-loop root cause): on boxes where the `noise`
+        # package cannot load (Application Control policy blocks _perlin.pyd
+        # on the current GPU box) the world has NO heightmap and this flat
+        # fallback used to build a plain unlit quad — which silently dropped
+        # the ENTIRE W6 terrain pipeline (lambert/fog/splat/edge fade + the
+        # in-shader FoW). With any W6 terrain knob on, synthesize a ZERO
+        # heightmap and run the exact shader-mesh path below instead: same
+        # UV/fog conventions, normals all-up (lambert == 1.0 everywhere, so
+        # a flat world keeps today's brightness), splat/fog/edge fade live.
+        # All knobs off -> the legacy unlit quad, bit-for-bit.
+        try:
+            from game.graphics import env_grade as _env_grade
+            _w6_flat = (
+                _env_grade.ENV_LIGHTING_ON or _env_grade.ENV_FOG_ON
+                or _env_grade.ENV_SPLAT_ON or _env_grade.ENV_EDGE_FADE_ON
+            )
+        except Exception:
+            _w6_flat = False
+        if _w6_flat:
+            # The mesh/UV/fog convention below is 2 grid samples per tile
+            # (tile_x = gx/2; fog_uv reaches 1.0 at gx = 2*tw). The zero
+            # heightmap MUST match it or the grass tiling stretches and the
+            # fog/splat textures sample only the map corner.
+            _gw = 2 * int(tw) + 1
+            _gh = 2 * int(th) + 1
+            _zero_row = [0.0] * _gw
+            hmap = [list(_zero_row) for _ in range(_gh)]
+            gw, gh = _gw, _gh
+        else:
+            # Flat fallback — identical to old ground plane
+            base_wx, base_wz = sim_px_to_world_xz(cx_px, cy_px)
+            ground_ent = Entity(
+                parent=root,
+                model="quad",
+                color=color.white,
+                scale=(w_world, d_world, 1),
+                rotation=(90, 0, 0),
+                position=(base_wx, -0.05, base_wz),
+                collision=False,
+                double_sided=True,
+                shader=unlit_shader,
+                add_to_scene_entities=False,
+            )
+            _apply_grass_texture(owner, ground_ent, tw, th)
+            return
 
     # --- Heightmap-displaced mesh ---
     try:
@@ -223,6 +252,15 @@ def _build_terrain_ground_mesh(
     )
     _apply_grass_texture(owner, ground_ent, tw, th, use_texture_scale=False)
 
+    # WK158 W6: bind the shared horizon/fog uniform at the render root BEFORE
+    # the first terrain draw (the shader declares u_horizonColor when the fog/
+    # edge-fade knobs are on). Idempotent; the zone-fog lerp retargets it.
+    try:
+        from game.graphics import env_grade as _env_grade
+        _env_grade.apply_global_shader_inputs()
+    except Exception:
+        pass
+
     # WK53 R3: Set fog UV transform so the shader can derive fog-of-war UVs from
     # the tiled grass UVs. fog_uv = grass_uv * fog_uv_scale + fog_uv_offset maps
     # tiled UVs back to [0,1] across the full map extent. write_fog_rgba
@@ -305,7 +343,23 @@ def _apply_grass_texture(owner, ground_ent, tw: int, th: int, use_texture_scale:
             )
             if p.is_file():
                 img = Image.open(p).convert("RGBA")
-                owner._r._ks_ground_tex = Texture(img, filtering=None)
+                tex = Texture(img, filtering=None)
+                # WK158 W6 (KINGDOM_ENV_GROUND_MIPS, default on): mip chain for
+                # the ground albedo — LINEAR_MIPMAP_LINEAR min + NEAREST mag +
+                # anisotropy 4 kills the zoomed-out pan shimmer while keeping
+                # pixels crisp up close. Render-state only; no pixel change.
+                try:
+                    from game.graphics import env_grade as _env_grade
+                    if _env_grade.ENV_GROUND_MIPS_ON:
+                        from panda3d.core import SamplerState as _SS
+                        p3d_tex = getattr(tex, "_texture", None)
+                        if p3d_tex is not None:
+                            p3d_tex.set_minfilter(_SS.FT_linear_mipmap_linear)
+                            p3d_tex.set_magfilter(_SS.FT_nearest)
+                            p3d_tex.set_anisotropic_degree(4)
+                except Exception:
+                    pass
+                owner._r._ks_ground_tex = tex
             else:
                 owner._r._ks_ground_tex = None
 

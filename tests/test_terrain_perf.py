@@ -191,7 +191,17 @@ class TestTerrainEntityTracking:
         Today this test FAILS — the PATH branch (lines 552-563 of
         ``ursina_terrain_fog_collab.py``) creates the entity but never calls
         ``self.track_visibility_gated_terrain(path_ent, tx, ty)``.
+
+        WK158 W6 (Agent 09, flagged for Agent 11 review): KINGDOM_ENV_ROADS
+        (default on) deliberately replaces the per-tile stone hex with dirt
+        road + SPARSE stones (1 in 4), so "every PATH tile has an entity" is
+        now a LEGACY-mode invariant. Pin the legacy knob state here — the
+        tracked-entity guarantee for the stones that DO spawn is unchanged,
+        and the roads-on composition is covered by tests/test_wk158_render_
+        splat.py.
         """
+        from game.graphics import env_grade as _env_grade
+
         renderer = _FakeRenderer()
         collab = UrsinaTerrainFogCollab(renderer)
 
@@ -237,6 +247,8 @@ class TestTerrainEntityTracking:
             ttb,
             "_batch_static_terrain_for_chunks",
             lambda *a, **kw: None,
+        ), patch.object(
+            _env_grade, "ENV_ROADS_ON", False
         ):
             collab.build_3d_terrain(world, [])
 

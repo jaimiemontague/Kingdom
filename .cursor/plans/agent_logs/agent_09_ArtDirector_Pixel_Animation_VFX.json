@@ -2206,6 +2206,152 @@
             "If stronger per-alias native claims are later required, root must declare a separate paired fixed-view control before either arm; no silent baseline replacement/fixture extension.",
             "Yield slot; future09 source work only on explicit implementation release."
           ]
+        },
+        "r3_motion_behavior": {
+          "sprint_id": "wk155_smooth_motion",
+          "round_id": "r3_motion_behavior",
+          "status": "done_owner_scope_frozen",
+          "date": "2026-12-09",
+          "machine": "DESKTOP-JS0N089",
+          "receipt": "local fallback / no SDK receipt",
+          "binding_refs": [
+            ".cursor/plans/wk155_r3_motion_behavior_handoff.md",
+            ".cursor/plans/wk155_r3_resume_20261209.md",
+            ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/implementation_handoff.md",
+            ".cursor/plans/evidence/wk155_render_preparation/r1k_native_review/before_art_inputs.json (SHA b867a4a9a0a5d9a4ac38c414ade93bb1c0da133ce1ff61b324f6fd1b9a11ba83)",
+            ".cursor/plans/wk155_threshold_lock_accepted.json (immutable, untouched)"
+          ],
+          "what_i_changed": [
+            "NEW game/graphics/unit_motion_resolver.py — one shared render-only gait/facing/strike resolver for BOTH native unit paths; identity = entity_id + (kind, class_key, layer, motion_epoch) token; session/time-regression resets; bounded self-pruning state; no live-entity reads, no sim mutation, no RNG, no wall clock.",
+            "LIVE gait: min(norm(displayed own delta), norm(displayed ground delta))/stride with fractional accumulation on the actual latest consecutive-step window (previous_ground_sample alignment when multiple ticks drain), sharing the engine blend; pure shove/stuck/repeated-pause advances neither gait nor movement facing; snap thresholds = sim-px equivalents of display interp thresholds; epoch/hide-reveal resets never credit transfer distance. DETERMINISTIC gait = separately declared completed-sim-ms branch gated on nonzero own motion (config.DETERMINISTIC_SIM).",
+            "Facing: committed-combat-target DTO fact first (Agent 03's committed_target_id/x/y per Director decision 1; consumed, not edited), locked-windup DTO fields as bridge where the projection is absent, bounded landed-only W1 hold (hero_attack/hero_attack_lair/enemy_attack_landed target positions, held for the strike window) where no committed coordinate exists, then movement facing with 3 distinct actual own-motion samples, consistent sign, 0.5 sim-px cumulative deadband, 150 sim-ms dwell on the pause-frozen presentation clock. target_x is NEVER facing or strike evidence (building-goal ambiguity).",
+            "Strikes: locked single-hit pool from the b867a4a9 art table (warrior 0/7/3/6; ranger+rogue 0/9/6/8; wizard 0/6/2/5 hold5; cleric 0/9/4/None finite-suffix-then-idle; goblin+warchief+guard (0,6,3,5)+(6,6,3,5), guard sword segments 0/1 only — bow frames 12+ never shown). Hero/Guard landed evidence (attack_seq advance; guard last_strike_time_ms; W1 event coordinate) begins AT impact; enemy anticipation maps the segment prefix onto the actual windup interval and reaches impact only on the enemy_attack_landed event; variants from windup trigger seq (enemy) / landed attack_seq (guard, its only authoritative per-strike sequence); playback frame-time scaled to fit the real cooldown; bounded 2-step hold (no full-cooldown freeze); 0/invalid timestamps, skipped/stale events, cancels, pause and speed changes handled honestly; hurt never restarts or interrupts a swing; Spider/unmeasured kinds keep the bounded W1 half-clip windup fallback with no invented impact index.",
+            "game/graphics/ursina_units_anim.py — legacy path consumes the resolver (facing_from_dto, compute_anim_frame: strike override, attack/hurt trigger filtering, walk/return gait override); guard ATTACKING base clip -> ready/idle (merged 21-frame sheet loop incl. bow removed); non-resolver fixtures keep legacy behavior.",
+            "game/graphics/instanced_unit_renderer.py — identical integration on the instanced path (_motion_resolver slot+init+begin_frame, _facing_for_dto, _resolve_unit_anim_clip_frame, _guard_base_clip_dto, update() gains default-safe presentation_events/presentation_session_id kwargs, destroy() clears resolver state).",
+            "game/graphics/ursina_renderer.py — creates/begins the resolver per frame from PresentationFrameState (tick/blend/render_time_ms/sim_time_ms/paused/session/events) and forwards events+session to the instanced update.",
+            "NEW focused tests: tests/test_wk155_r3_render_gait.py (9), tests/test_wk155_r3_render_facing.py (7), tests/test_wk155_r3_render_strikes.py (13), tests/test_wk155_r3_render_paths.py (5).",
+            "PRESERVED untouched: ground-pose interpolation (body/overlays/bars/picking still one blended pose), W1 expiry/ghosts, W2 anchors/depth/occupancy/picking, forced snap/reset/hidden/layer/session/identity behavior, WK128 UV math, shaders, scales, anchors. No second interpolator/trailing filter, no reversing-heading mean, no future extrapolation."
+          ],
+          "state_classification": "Resolver state is presentation-only render cache (never read by simulation). Consumed authoritative inputs: W3-R2 motion projections (own_motion_samples/motion_epoch/previous_ground_sample), Agent 03's committed_target_* fact, locked windup fields, attack_seq/last_strike_time_ms/cooldown facts, W1 presentation events. The actual-transfer marker remains 03's authoritative R3 physics fact; 09 only inherits its effect through motion_epoch.",
+          "commands_run": [
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk128_instanced_v_orientation.py tests/test_wk61_r4_ursina_regressions.py tests/test_wk155_entity_presentation_metadata.py tests/test_wk155_motion_retention.py -q",
+              "exit_code": 0,
+              "result": "25 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk155_r3_render_gait.py tests/test_wk155_r3_render_facing.py tests/test_wk155_r3_render_strikes.py tests/test_wk155_r3_render_paths.py -q",
+              "exit_code": 0,
+              "result": "34 passed"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q",
+              "exit_code": 0,
+              "result": "10 passed — WK67 digest 41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d87374907 unmoved"
+            },
+            {
+              "command": ".venv\\Scripts\\python.exe -m pytest tests/test_wk89_ursina_anim.py tests/test_wk92_ursina_unit_sync.py tests/test_wk129_inside_hero_pin.py tests/test_wk153_combat_feedback.py tests/test_wk152_renderer.py tests/test_wk154_render_alignment.py tests/test_wk154_zero_instances.py tests/test_wk66_render_boundary.py tests/test_mythos_instanced_overlays.py -q",
+              "exit_code": 0,
+              "result": "126 passed, 1 historical skip"
+            }
+          ],
+          "evidence": {
+            "dir": ".cursor/plans/evidence/wk155_render_r3/",
+            "files": [
+              "owner09_summary.md",
+              "dispatch_listed_gate.log",
+              "new_focused_tests.log",
+              "wk67_boundary.log",
+              "adjacent_regressions.log"
+            ],
+            "qa_smoke": "NOT RUN by owner — PM serializes the mandatory integrated fullquick + quiet stress raw p10>=40 per the resume addendum.",
+            "native_captures": "NONE claimed — headless owner; PM runs live Ursina captures on the GPU after the combined source freeze."
+          },
+          "pm_capture_list": [
+            "Gait at Normal AND Fast: hero + goblin + peasant walking spans (L1/L2 closeup presets) — cadence proportional to displayed travel, no treadmill while shoved/stuck (crowd scrum), Collector walk/return phase continuity.",
+            "Facing in a melee scrum: no flip-flicker under separation jitter; enemies/guards face their committed target during windup/engagement; hero faces landed target during swing.",
+            "Strike segments per class: warrior/ranger/rogue/wizard impact->suffix->short hold then release (no merged-sheet spill, no full-cooldown freeze); cleric suffix then ordinary idle (explicit after-review per the before-review hold decision); guard sword-only strikes + ready stance between strikes (NO bow frames); goblin/warchief windup prefix -> impact only on landed, cancel returns to idle; spider unchanged bounded fallback.",
+            "Pause freeze at Normal and FAST: gait, windup pose and strike playback all frozen; resume without jump.",
+            "Existing env-knob capture presets suffice; no new tooling required from 12 for these checks."
+          ],
+          "blockers": [],
+          "follow_ups": [
+            "Cross-owner review (03): resolver CONSUMES the in-flight committed_target_id/x/y DTO projection + game.sim.contracts.committed_combat_target as the facing primitive (Director decision 1). A locked-windup bridge keeps 09's scope behavior-safe if 03's projection lands later/changed; confirm both freeze together in the combined after-source.",
+            "No remaining missing facing primitive for heroes once 03's projection is in the freeze; if the PM freezes WITHOUT it, heroes rely on the bounded landed-only hold exactly as the Director decision anticipates (recorded here, not guessed).",
+            "Strides for unmeasured enemy kinds (wolf/skeleton/skeleton_archer/bandit/bosses) are NOT in the locked art table — those kinds keep time-based walk by design; Agent 15 measurement follow-up if distance gait is wanted there.",
+            "tests/test_wk152_renderer.py facing test (09-authored, wk152) now pins the non-resolver fallback seam; production facing is pinned by the new R3 suites. If the PM prefers, 09 can retitle that test in a later round — not changed now to keep the diff minimal.",
+            "Wizard impact local2 remains a low-confidence art landmark and the cleric finite-suffix-then-idle decision requires the explicit after native review (already scheduled to the PM capture list).",
+            "Rogue bow-art-on-melee mismatch remains labeled and unchanged until W6 per the lock."
+          ]
+        }
+      }
+    },
+    "wk158_living_kingdom": {
+      "rounds": {
+        "r2_09_w6_render_wave": {
+          "sprint_id": "wk158_living_kingdom",
+          "round_id": "r2_09_w6_render_wave",
+          "status": "done",
+          "receipt": "local fallback / no SDK receipt command in dispatch (PM: 'no ceremony')",
+          "what_i_changed": [
+            "NEW game/graphics/env_grade.py: the single documented W6 environment grade — one world sun SUN_DIR_WORLD=(0.4707,0.8131,0.3424) derived from the scene DirectionalLight (+55,+95,+40), terrain lambert response normalized so flat ground keeps today's brightness, sky/horizon/FoW palette, the teal->green nature grade (hue band 150-200deg sat>=0.4 -> 95-135deg, value-preserving), the ONE nature value constant (0.85) replacing the 0.65/0.75/1.2 stack, zone ground-tint + zone scatter palettes, and every KINGDOM_ENV_* knob (all documented in the module docstring, all default ON, legacy restored at =0).",
+            "CYAN-CONIFER ROOT CAUSE (evidence, headless): the teal is AUTHORED — Kenney Nature Kit foliage baseColorFactors are literally teal (leafsDark #2AA6AA hue 182, leafsGreen/grass #29C8AB/#2BD8B8 hue 169); Kenney's own isometric renders of tree_pineTallA show lit foliage #2EB1B5; our 2026-10-24 live capture samples lit tree faces at ~#219185 (hue ~174) = authored factor x the lambert term. NOT a color-space bug; the legacy 0.65/0.75/1.2 multipliers were brightness patches on a hue that was never green, and the instanced tree path never applied them at all. Fix = deliberate documented hue grade applied identically on both tree paths (KINGDOM_ENV_GRADE).",
+            "MODIFIED game/graphics/terrain_fog_shader.py: vertex-stage lambert from the existing (previously unconsumed) mesh normals vs the one sun; per-vertex exp distance fog mixed to shared u_horizonColor (render-root input); world-edge fade over the outer ~6 tiles; surface-splat sampling (dirt/sand/tint, custom sampler names only — rule 11). ALL compile-time gated: knobs off => functionally identical GLSL to WK53.",
+            "NEW game/graphics/ursina_terrain_splat.py: per-tile RGBA surface splat + zone-tint textures (numpy compose -> pygame -> TerrainTextureBridge, same proven fog-overlay upload pattern incl. row flip); dirt roads along PATH tiles w/ soft blurred shoulders, worn ground under+around building footprints, 2-ring shoreline sand, zone-palette tint broken up by deterministic graphics-local macro noise; vectorized zone grid exactly mirroring world_zones.get_zone; repaints ONLY on building-set changes (O(buildings) int signature per frame); neutral 1x1 fallback bindings so splat-enabled shaders never draw unbound.",
+            "MODIFIED game/graphics/ursina_terrain_build.py: splat build+bind; KINGDOM_ENV_ROADS sparse path stones (1-in-4, tile hash) over the dirt road; KINGDOM_ENV_ZONE_SCATTER consumes the orphaned world.rock_tiles (WK132) with zone-keyed rock models + zone-keyed tree/doodad palettes (hash selection over narrowed lists — placement unchanged); merged-water branch; building-wear refresh hook on the per-frame early-return.",
+            "MODIFIED game/graphics/ursina_terrain_ground_mesh.py: render-root horizon input applied pre-first-draw; KINGDOM_ENV_GROUND_MIPS mip chain (LINEAR_MIPMAP_LINEAR min / NEAREST mag / aniso 4) on the ground albedo.",
+            "MODIFIED game/graphics/ursina_fog_overlay.py: write_fog_rgba gains optional unseen/seen RGB params (defaults = legacy charcoal, existing callers/tests byte-identical); ensure_fog_overlay passes env_grade.fow_colors() — charcoal -> blue-slate (40,48,66)/(56,66,88) behind KINGDOM_ENV_FOW_TINT.",
+            "MODIFIED game/graphics/instanced_nature_renderer.py: shader uses the shared sun under KINGDOM_ENV_LIGHTING (legacy constant kept at =0); exp fog to u_horizonColor after the alpha discard; bake-time nature grade + the single value constant on the per-geom baked vertex colors (fixes the legacy/instanced tint inconsistency).",
+            "MODIFIED game/graphics/kenney_material.py: factor_lit world-sun variant (mat3(p3d_ModelMatrix) normals; VIEW-space legacy strings kept verbatim behind KINGDOM_ENV_LIGHTING=0) — building shading no longer swims with camera orbit; _apply_gltf_color_and_shading(nature_grade=...) grades flat material colors ONLY for the env scatter path (prefab buildings never pass the flag).",
+            "MODIFIED game/graphics/ursina_environment.py: scatter finalize collapses pack-tint(0.65/0.75) x scatter-brightness(1.2) into env_grade.nature_value_multiplier() when the grade is on; legacy stack + old knobs intact at KINGDOM_ENV_GRADE=0.",
+            "NEW game/graphics/ursina_sky.py + MODIFIED ursina_app.py/ursina_app_frame.py: gradient sky card (camera-parented quad, background bin, zenith->horizon 1x128 gradient; retextures only on >1/255 zone-fog change) behind KINGDOM_ENV_SKY; run_frame publishes the zone-fog lerp's current color to u_horizonColor + clear color + sky card (tuple compare per frame; writes only on perceptible change). The frozen wk156 camera files were NOT touched — the sync consumes update_zone_fog_color's existing output.",
+            "PREFAB FLIP (Agent 15's wk158 content, per proposed_mappings_for_09): MODIFIED game/graphics/ursina_prefabs.py — typed lair mapping lair_{bts}_v1.json w/ lair_v1 fallback (all five: goblin_camp/wolf_den/skeleton_crypt/spider_nest/bandit_camp), guild _v2 identity variants, deterministic house pick over [v1,b,c] hashed from building grid pos (graphics-local, never sim RNG), single-letter variants share the base construction-stage ladder; all behind KINGDOM_ENV_PREFAB_VARIANTS (default on).",
+            "MODIFIED assets/prefabs/buildings/poi_windmill_ruin_v1.json: blade-cross transform retuned honestly (scale 0.85->0.5, X-tilt 65->18, raised to ground contact) — bounds validator now 0 errors/0 warnings for the prefab (was 1.19-tile structural overhang + 1.39u below ground; now 0.09 tiles / -0.02u). Collision/footprint untouched. FLAGGED to Agent 15 (assets/prefabs is 15's lane; fix was explicitly assigned to this round).",
+            "STRETCH (landed): NEW game/graphics/ursina_water.py + wiring — merged one-draw lake mesh (existing WATER tiles only, zero worldgen change), scrolling 2-layer ripple from the previously-unreferenced floor_ground_water.png on the shared presentation clock (anim_clock_seconds — pause-consistent, deterministic under captures), per-vertex depth tint from the heightmap delta, shore-foam mask, FoW conformance by sampling the same fog texture, distance fog; OPAQUE (no blend states — avoids the WK128 alpha pitfall class); KINGDOM_ENV_WATER=0 restores legacy per-tile quads.",
+            "STRETCH (deferred): 'buildings alive' (chimney smoke / dusk glow / banner ColorScale) — not attempted; dusk glow depends on time-of-day (out per D12) and smoke/banners overlap the W5 flatten-template work. Honest defer, see follow_ups.",
+            "MODIFIED tests/test_terrain_perf.py (minimal, FLAGGED to Agent 11): test_path_entities_are_tracked pins the WK58 every-PATH-tile invariant, which KINGDOM_ENV_ROADS deliberately changes; the test now pins the legacy knob state (ENV_ROADS_ON=False) with a WK158 comment. Roads-on composition covered by tests/test_wk158_render_splat.py.",
+            "NEW tests: test_wk158_render_env.py (grade math incl. authored-teal evidence colors, one-sun constants across all three lighting models, shader-source contracts incl. the no-p3d_*-sampler guardrail, FoW retint), test_wk158_render_splat.py (roads/shore/wear compose, determinism, tint bounds, building signature, vectorized-zone-grid parity vs get_zone, roads-knob-off), test_wk158_render_prefab_map.py (all five lairs + fallback, guild v2, house determinism/coverage/no-global-RNG, stage-ladder sharing, knob-off legacy, windmill validator --strict subprocess), test_wk158_render_water.py (merged mesh geometry/shore mask/fog-uv convention/shader contract).",
+            "CAPTURE ROUND 1 ITERATION (PM: pale mint/aqua foliage escaped band v1): env_grade band v2 — hue 140-205, sat >= 0.15, NAME denylist (water/pond/lake/river/ice/snow/stone — ponds and the merged lake are teal BY DESIGN; the lake never passes the grade anyway, its palette is explicit) + pale-neutral guard (val>=0.88 AND sat<=0.30 protects unnamed stone #B8E2E7 / near-white). Names threaded through: instanced bake (new _resolve_geom_material_name), flat branch (material name + model label), and the actual escape path: NEW _grade_vertex_colors_in_place regrades baked VERTEX colors (ursina-imported OBJ meadow trees bake MTL Kd into vertex colors; the flat-branch grade never saw them). Explicit row addressing + write-only-changed-rows because packed uint8 color writes TRUNCATE (unconditional rewrite would ratchet pass-through bark down a byte per application) — proven byte-idempotent.",
+            "MODIFIED game/graphics/ursina_app.py: KINGDOM_URSINA_FPS_OVERLAY=0 suppresses the on-screen window.fps_counter for presentation captures (default unchanged; exit [fps-probe] stats unaffected).",
+            "NEW tools/wk158_sky_horizon_capture_patch.py + URSINA_CAPTURE_SCENARIOS entry 'wk158_sky_horizon' in tools/screenshot_scenarios.py (coordinator-authorized; tools/ flagged to Agent 12): low-pitch rig pose (KINGDOM_WK158_SKY_PITCH=13 / _YAW=25 / _ZOOM=0.6 env knobs, re-stamped per tick) so the sky card / horizon fog / edge fade are actually in frame; scenario env sets REVEAL_ON_START=1 + FPS_OVERLAY=0.",
+            "EXTENDED tests/test_wk158_render_env.py: pale-mint family fixtures graded, water/stone name-deny fixtures, unnamed stone/snow protected, grade idempotency, and a GeomNode-level vertex-regrade integration test (foliage greens, bark byte-identical, repeat pass byte no-op, pond-named model denied).",
+            "CAPTURE ROUND 2 (GPU loop, self-driven): THE REAL ROOT CAUSE of 'identical before/after' was found with live A/B pixel-diff + an offscreen GPU shader probe + a temporary fog-field debug view (removed after use): the `noise` package DLL (_perlin.pyd) is BLOCKED by an Application Control policy on this box -> world.heightmap is None -> build_3d_terrain took the WK53-era FLAT fallback (plain unlit quad) -> the ENTIRE W6 terrain shader (lambert/fog/splat/edge fade/in-shader FoW) never ran on the ground; only the nature/tree path was live. FIX (render lane): the flat fallback now synthesizes a zero heightmap and runs the exact shader-mesh path when any W6 terrain knob is on (ursina_terrain_ground_mesh.py; all-knobs-off keeps the legacy unlit quad bit-for-bit), and ensure_fog_overlay keys the shader fog path on _terrain_ground_entity instead of the heightmap (ursina_fog_overlay.py). Fog-field debug verified live after the fix: monotonic 0.12 (near) -> 0.45 (far edge) at density 0.0030.",
+            "Round 2 perceptual fix (the mint wash itself): pixel analysis of the PM's crops proved 23.9k of 27.3k mint px CHANGED with KINGDOM_ENV_GRADE (grade live; residual = ground texture + ponds + name-denied stone props) -> the mint was fog-mix hue rotation (green -> cyan toward the saturated blue horizon), not a grade bypass. Levers: fog density 0.0038->0.0030, NEW KINGDOM_ENV_HORIZON_DESAT=0.35 (display horizon eased toward luminance, applied consistently to fog target + clear color + sky card), nature-shader fog response squared (foliage keeps hue through midfield). Receipts: docs/screenshots/wk158_w6_captures/iter3_fogfix/before_after_upperleft.png (mint in forest quadrant 1.89% -> 0.35%; residual = dark stone props, by design).",
+            "ENV PASSTHROUGH AUDIT (PM question): tools/run_ursina_capture_once.py line 196 and tools/mythos_fps_soak.py line 929 both do env = os.environ.copy() -> parent KINGDOM_* vars DO reach game children; no sanitization, no fix needed. The PM's 59.3-on/51.8-off soak pair was a real A/B at the env-plumbing level. CAVEAT: with the noise DLL blocked, BOTH soak legs ran the unlit flat ground, so the terrain-shader fragment cost was in NEITHER leg; re-run the stress soak after this fix for the W6 perf claim.",
+            "ENVIRONMENT REGRESSION FLAGGED (not render-lane): the blocked noise DLL also means the LIVE GAME on this box generates no terrain relief (flat world, heightmap None) - the W2-accepted elevation/depth look is silently degraded at the worldgen level. Needs an ops/packaging decision (unblock the DLL or ship a pure-python noise fallback).",
+            "Round 2 live-loop iterations 5-7 (self-driven on the GPU box): (a) zero-heightmap flat mesh synthesis fixed to the worldgen convention gw=2*tw+1 (a coarser grid stretched the grass tiling ~10x and sampled FoW/splat from the map corner - the iter5 whole-frame wash); (b) NEW KINGDOM_ENV_FOG_START=60wu - exp fog begins past the gameplay camera range (f = 1-exp(-density*max(0, dist-start)) in terrain/nature/water shaders), killing the flat ~0.15 haze veil over the top-down view while keeping the horizon haze; (c) FOW_SEEN_SLATE darkened (56,66,88)->(46,54,70) so the 50%-alpha explored veil reads as a dark blue memory veil, not a pale wash.",
+            "FINAL LIVE RECEIPTS (docs/screenshots/wk158_w6_captures/): iter7/ + iter7_sky/ show the complete W6 pipeline live for the first time on this box - dirt roads w/ soft shoulders + sparse stones, worn ground at buildings, macro-noise ground breakup, green forests near AND far, teal lake, horizon haze, sky card; receipt_before_vs_iter7.png + iter3_fogfix/before_after_upperleft.png are the before/afters. Mint-mask metric (hue 150-205, sat .15-.6) foliage-class (v>0.55): PM-before 0.716% of frame -> iter7 0.092% full / 0.048% evidence crop; residual mask hits = the intended SEEN blue-slate veil + name-denied grey stone props + ponds (by design)."
+          ],
+          "commands_run": [
+            ".venv\\Scripts\\python.exe -m pytest tests/test_wk67_ai_boundary.py -q (exit 0; 10 passed — digest untouched)",
+            ".venv\\Scripts\\python.exe -m pytest tests/test_wk128_instanced_v_orientation.py tests/test_wk61_r4_ursina_regressions.py tests/test_wk154_render_alignment.py tests/test_wk154_rubble_grounding.py tests/test_wk155_motion_retention.py tests/test_wk156_frame_order.py tests/test_wk152_renderer.py tests/test_mythos_prefab_swap_leak.py tests/test_wk104..108 terrain suites + tests/test_wk154_temple_slope_support.py tests/test_wk132_pois.py + all new test_wk158_render_*.py + test_wk158_prefab_bounds.py -q (exit 0; 191 passed)",
+            ".venv\\Scripts\\python.exe -m pytest tests/test_terrain_perf.py -q (exit 0; 7 passed after the flagged legacy-pin)",
+            ".venv\\Scripts\\python.exe tools/validate_prefab_bounds.py --report (exit 0; 0 errors / 4 warnings — both windmill warnings cleared, remaining 4 are the pre-existing legacy findings)",
+            ".venv\\Scripts\\python.exe tools/validate_assets.py --report (exit 0; SUMMARY errors=0 warns=46 — baseline-identical)",
+            ".venv\\Scripts\\python.exe tools/qa_smoke.py --quick (see evidence; running at log-write time, result appended to report-out)",
+            ".venv\\Scripts\\python.exe -m pytest tests/test_wk158_render_*.py tests/test_wk158_prefab_bounds.py tests/test_wk67_ai_boundary.py -q (exit 0; 56 passed — post-iteration)",
+            ".venv\\Scripts\\python.exe -m pytest <render battery + terrain suites + terrain_perf + wk132 + temple_slope> -q (exit 0; 156 passed — post-iteration)",
+            "Live GPU loop: run_ursina_capture_once x6 (iter3 fogfix + sky + fog on/off/x16 A/Bs + iter4 fog-field debug); offscreen Panda shader compile+readback probe; full render battery 210 passed. WK67 digest: GREEN on my changes at 16:00; went red at 17:03 with the concurrent sim lane's half-landed tax_stance_state edits (sim_engine.py/economy.py, also crashes the game child) - not render-lane.",
+            "Final battery: 220 passed, 1 skipped (incl. WK67 digest 10 passed - re-green after the concurrent sim lane landed its tax_stance_state method; the earlier red was theirs)."
+          ],
+          "evidence": {
+            "cyan_conifer_attribution": "GLB baseColorFactor extraction (stdlib GLB parse) + Kenney official isometric render pixel sample (#2EB1B5) + live capture pixel sample (docs/screenshots/evaluation_polish_20261024/final_live, lit faces ~#219185). Authored teal, faithfully rendered; multipliers only darkened it.",
+            "windmill_fix": "tools/validate_prefab_bounds.py --prefab poi_windmill_ruin_v1 --report: 0 errors/0 warnings, overhang 0.09 tiles, y_min -0.02 (was 1.19 / -1.39).",
+            "per_frame_costs": "terrain lambert: vertex-stage only (+~6 ALU/vert on 62.5k verts, 0 extra fragment ALU beyond 1 mul); distance fog: 1 exp/vert + 1 mix/frag; splat: +3 texture taps + ~8 ALU/frag on the single ground draw, compile-time removed when off; splat repaint: event-driven (building placement), O(buildings) int signature per frame otherwise; sky card: 1 full-screen quad ~0.1-0.3ms iGPU fill, texture regen only on zone change; water: replaces N per-tile quads with 1 draw, 2 taps + ~12 ALU over water pixels only, 1 scalar shader input/frame; horizon sync: 1 tuple compare/frame. No per-frame full-window uploads, no uncached get_game_state, no density changes.",
+            "visual_review": "pending_native_captures — headless agent; PM runs the capture matrix (in report-out) and iterates with me.",
+            "capture_round_1": "PM verdict: roads/splat/prefab variants/A-B all correct; pale-mint foliage split fixed by band v2 + vertex-branch regrade (headless byte-level verification in test_wk158_render_env.py); sky framing + fps-overlay suppression delivered as scenario wk158_sky_horizon + KINGDOM_URSINA_FPS_OVERLAY."
+          },
+          "blockers": [],
+          "follow_ups": [
+            "PM/Jaimie: native capture matrix + taste A/B (knob list in the report-out); palette defaults (GRADE hue targets, GRADE_VALUE 0.85, fog density 0.0038, FoW slate, water palette) are capture-tunable via env without code edits.",
+            "Agent 15: review the windmill-ruin transform retune (assets/prefabs is your lane; validator-clean, silhouette slightly more upright).",
+            "Agent 11: review the flagged legacy-pin in tests/test_terrain_perf.py::test_path_entities_are_tracked.",
+            "Agent 10: stress soak (tools/mythos_fps_soak.py) at FAST/max-zoom/80-enemy with knobs on vs off — the added fragment work sits on the terrain draw; budget expectation raw p10>=40 unchanged.",
+            "Stretch 6 (buildings alive: chimney smoke cap ~30, banner p3d_ColorScale reach) deferred — needs the W5 flatten templates; dusk window glow blocked on D12 (time-of-day out)."
+          ],
+          "recommended_next_actions": [
+            "After Jaimie's capture pass: fold any accepted palette retunes back into env_grade constants and re-pin the wk158 tests."
+          ]
         }
       }
     }

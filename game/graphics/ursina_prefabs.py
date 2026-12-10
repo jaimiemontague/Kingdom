@@ -47,6 +47,51 @@ _PREFAB_BUILDING_TYPE_TO_FILE: dict[str, str] = {
     "guardhouse": "guardhouse_v1.json",
 }
 
+# WK158 W6 (KINGDOM_ENV_PREFAB_VARIANTS, default on — Agent 15's frozen
+# wk158 deliverable, round r1_15_prefab_authoring): guild identity variants
+# (_v2 = v1 pieces verbatim + appended identity props). Construction stages
+# resolve through the shared *_build_20/50_v1 ladders via the existing
+# ``_stage_prefab_path_candidates`` core fallback (warrior_guild_v2 ->
+# warrior_guild_build_20_v1.json).
+_PREFAB_GUILD_V2_OVERRIDES: dict[str, str] = {
+    "warrior_guild": "warrior_guild_v2.json",
+    "rogue_guild": "rogue_guild_v2.json",
+    "ranger_guild": "ranger_guild_v2.json",
+    "wizard_guild": "wizard_guild_v2.json",
+}
+
+# Deterministic peasant-house variants (same 1x1 footprint). Picked by a
+# graphics-local hash of the building GRID position — render-only, never sim
+# RNG — so a given house keeps its look for the whole session and across
+# re-syncs.
+_PREFAB_HOUSE_VARIANTS: tuple[str, ...] = (
+    "peasant_house_small_v1.json",
+    "peasant_house_small_b_v1.json",
+    "peasant_house_small_c_v1.json",
+)
+
+_ENV_PREFAB_VARIANTS_ON: bool | None = None
+
+
+def _prefab_variants_enabled() -> bool:
+    """KINGDOM_ENV_PREFAB_VARIANTS (default on), read once per process."""
+    global _ENV_PREFAB_VARIANTS_ON
+    if _ENV_PREFAB_VARIANTS_ON is None:
+        try:
+            from game.graphics.env_grade import ENV_PREFAB_VARIANTS_ON as _flag
+            _ENV_PREFAB_VARIANTS_ON = bool(_flag)
+        except Exception:
+            _ENV_PREFAB_VARIANTS_ON = True
+    return _ENV_PREFAB_VARIANTS_ON
+
+
+def _house_variant_index(grid_x: int, grid_y: int, n: int) -> int:
+    """Graphics-local position hash -> stable variant index (never sim RNG)."""
+    if n <= 1:
+        return 0
+    h = (int(grid_x) * 92837111 ^ int(grid_y) * 689287499 ^ 0x9E3779B9) & 0xFFFFFFFF
+    return int(h % n)
+
 
 def _building_type_str(bt) -> str:
     if bt is None:
@@ -146,6 +191,15 @@ def _stage_prefab_path_candidates(base_prefab: Path, stage: str) -> list[Path]:
         # Some assets were authored as v1 even when the "final" prefab is v2+.
         # Example: farm_v2.json uses farm_build_20_v1.json / farm_build_50_v1.json.
         add(_PREFAB_BUILDINGS_DIR / f"{core}_build_{stage}_v1.json")
+        # WK158 W6: single-letter identity variants (peasant_house_small_b_v1)
+        # share the base family's construction-stage ladder
+        # (peasant_house_small_build_20_v1.json) — a variant without its own
+        # stage files must never skip construction staging.
+        mv = re.match(r"^(.+)_[a-z]$", core)
+        if mv:
+            base_core = mv.group(1)
+            add(_PREFAB_BUILDINGS_DIR / f"{base_core}_build_{stage}_v{ver}.json")
+            add(_PREFAB_BUILDINGS_DIR / f"{base_core}_build_{stage}_v1.json")
     return out
 
 
@@ -228,14 +282,47 @@ def _resolve_construction_staged_prefab(
 
 
 def _resolve_prefab_path(bts: str, building) -> Path | None:
-    """WK30: default-on prefab resolution by ``building_type``."""
+    """WK30: default-on prefab resolution by ``building_type``.
+
+    WK158 W6 (KINGDOM_ENV_PREFAB_VARIANTS, default on — Agent 15's wk158
+    prefab deliverable):
+
+    * lairs resolve per monster type: ``lair_<building_type>_v1.json``
+      (goblin_camp / wolf_den / skeleton_crypt / spider_nest / bandit_camp)
+      when the file exists, else the legacy ``lair_v1.json`` (unknown/future
+      lair types keep working).
+    * guilds resolve to their ``_v2`` identity variants.
+    * houses pick deterministically over the three variants via a graphics-
+      local hash of the building grid position (never sim RNG).
+    """
     if os.environ.get("KINGDOM_URSINA_PREFAB_TEST") == "0":
         return None
     if not bts:
         return None
+    variants_on = _prefab_variants_enabled()
     if _building_is_lair(building):  # WK68 R2: DTO-safe lair check (see _building_is_lair)
+        if variants_on and bts:
+            typed = _PREFAB_BUILDINGS_DIR / f"lair_{bts}_v1.json"
+            if typed.is_file():
+                return typed
         p = _PREFAB_BUILDINGS_DIR / "lair_v1.json"
         return p if p.is_file() else None
+    if variants_on:
+        if bts == "house":
+            gx = int(getattr(building, "grid_x", 0) or 0)
+            gy = int(getattr(building, "grid_y", 0) or 0)
+            filename = _PREFAB_HOUSE_VARIANTS[
+                _house_variant_index(gx, gy, len(_PREFAB_HOUSE_VARIANTS))
+            ]
+            path = _PREFAB_BUILDINGS_DIR / filename
+            if path.is_file():
+                return path
+            # fall through to the legacy mapping if a variant file is missing
+        v2 = _PREFAB_GUILD_V2_OVERRIDES.get(bts)
+        if v2 is not None:
+            path = _PREFAB_BUILDINGS_DIR / v2
+            if path.is_file():
+                return path
     filename = _PREFAB_BUILDING_TYPE_TO_FILE.get(bts) or f"{bts}_v1.json"
     path = _PREFAB_BUILDINGS_DIR / filename
     return path if path.is_file() else None

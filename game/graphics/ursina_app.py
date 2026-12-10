@@ -130,7 +130,13 @@ class UrsinaApp:
             flush=True,
         )
         window.exit_button.visible = False
-        window.fps_counter.enabled = True
+        # WK158 W6: presentation captures can suppress the on-screen FPS /
+        # frame-time debug counter with KINGDOM_URSINA_FPS_OVERLAY=0 (the
+        # exit-summary [fps-probe] stats are unaffected — this only hides the
+        # on-screen text). Default unchanged (enabled).
+        window.fps_counter.enabled = (
+            os.environ.get("KINGDOM_URSINA_FPS_OVERLAY", "1").strip() != "0"
+        )
         # Mythos S1 (`scene-entities-ignore`): Kingdom has ZERO world colliders (picking
         # is analytic — ursina_pick.py), yet ursina's mouse.update runs two
         # CollisionTraverser passes + an unhover scan per frame. ``traverse_target=None``
@@ -188,6 +194,25 @@ class UrsinaApp:
             # If exponential fog setup fails (driver/API issue), fall back to no fog.
             # The sky clear color alone still eliminates the dark void.
             scene.clearFog()
+
+        # WK158 W6: shared horizon/fog uniform at the render root (consumed by
+        # the terrain + nature shaders when KINGDOM_ENV_FOG is on) + gradient
+        # sky card (KINGDOM_ENV_SKY). Both idempotent/no-op when knobs are off.
+        from game.graphics import env_grade as _env_grade
+        from game.graphics import ursina_sky as _ursina_sky
+
+        _env_grade.apply_global_shader_inputs()
+        self._sky_card = _ursina_sky.create_sky_card()
+        self._horizon_applied: tuple[float, float, float] = (_sky_r, _sky_g, _sky_b)
+        # Round 2: the initial clear color must match the DISPLAY horizon the
+        # fog/sky use (desaturated haze), or the first frames show a band at
+        # the map edge until the first zone transition re-syncs it.
+        if _env_grade.ENV_FOG_ON or _env_grade.ENV_SKY_ON:
+            try:
+                _dr, _dg, _db = _env_grade.display_horizon_rgb(_sky_r, _sky_g, _sky_b)
+                base.setBackgroundColor(LVecBase4f(_dr, _dg, _db, 1))
+            except Exception:
+                pass
 
         # WK57/58: Zone-specific fog color — current lerp target and state
         self._zone_fog_current = (_sky_r, _sky_g, _sky_b)

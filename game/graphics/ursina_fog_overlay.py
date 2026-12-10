@@ -35,17 +35,32 @@ if TYPE_CHECKING:
 FOG_TEX_BRIDGE_KEY = "kingdom_ursina_fog_overlay"
 
 
-def write_fog_rgba(buf: bytearray, visibility, width: int, height: int, seen_alpha: int) -> None:
+def write_fog_rgba(
+    buf: bytearray,
+    visibility,
+    width: int,
+    height: int,
+    seen_alpha: int,
+    unseen_rgb: tuple[int, int, int] = (51, 51, 58),
+    seen_rgb: tuple[int, int, int] = (51, 51, 58),
+) -> None:
     """Fill the reusable RGBA buffer, byte-identical to the former tile loop.
 
     Texture row zero is map-south because sim Y maps to negative world Z.
-    Unknown visibility values retain opaque charcoal, as the old lookup did.
-    NumPy performs the two masks in bulk; no Python work per tile on fog changes.
+    Unknown visibility values retain the opaque UNSEEN color, as the old
+    lookup did. NumPy performs the two masks in bulk; no Python work per tile
+    on fog changes.
+
+    WK158 W6: callers may retint UNSEEN/SEEN (``env_grade.fow_colors()`` —
+    charcoal -> blue-slate behind KINGDOM_ENV_FOW_TINT). Defaults keep the
+    legacy charcoal so existing callers/tests are unchanged.
     """
     pixels = np.frombuffer(buf, dtype=np.uint8).reshape(height, width, 4)
     rows = np.asarray(visibility, dtype=np.int16)[::-1]
-    pixels[:] = (51, 51, 58, 255)
-    pixels[rows == int(Visibility.SEEN)] = (51, 51, 58, max(0, min(255, seen_alpha)))
+    ur, ug, ub = unseen_rgb
+    sr, sg, sb = seen_rgb
+    pixels[:] = (ur, ug, ub, 255)
+    pixels[rows == int(Visibility.SEEN)] = (sr, sg, sb, max(0, min(255, seen_alpha)))
     pixels[rows == int(Visibility.VISIBLE)] = (0, 0, 0, 0)
 
 
@@ -98,7 +113,12 @@ def ensure_fog_overlay(owner, world, fog_revision: int) -> None:
         seen_a = int(getattr(config, "URSINA_FOG_SEEN_ALPHA", 0x80))
     except (TypeError, ValueError):
         seen_a = 0x80
-    write_fog_rgba(buf, world.visibility, tw, th, seen_a)
+    # WK158 W6: fog-of-war retint (KINGDOM_ENV_FOW_TINT, default on) —
+    # charcoal -> blue-slate harmonized with the horizon color.
+    from game.graphics import env_grade as _env_grade
+
+    _unseen_rgb, _seen_rgb = _env_grade.fow_colors()
+    write_fog_rgba(buf, world.visibility, tw, th, seen_a, _unseen_rgb, _seen_rgb)
 
     surf = pygame.image.frombuffer(buf, (tw, th), "RGBA")
     owner._r._fog_full_surf = surf
@@ -126,7 +146,13 @@ def ensure_fog_overlay(owner, world, fog_revision: int) -> None:
     hmap = getattr(world, "heightmap", None)
     terrain_ground_ent = getattr(owner._r, "_terrain_ground_entity", None)
 
-    if hmap is not None and terrain_ground_ent is not None:
+    # WK158 round 2: ``_terrain_ground_entity`` is set EXACTLY when the
+    # shader-mesh ground exists (heightmap path, or the W6 zero-heightmap
+    # flat path on boxes where the `noise` DLL is blocked). The shader
+    # samples ``fog_texture``, so the upload must follow the entity — not
+    # the heightmap. The legacy fog quad remains for the knobs-off flat
+    # fallback, which leaves ``_terrain_ground_entity`` None.
+    if terrain_ground_ent is not None:
         # Shader-based fog path: upload fog texture to the terrain mesh's shader.
         # Enable bilinear filtering for smooth mist transitions.
         if ftex is not None:
