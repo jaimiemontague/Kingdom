@@ -31,6 +31,7 @@ from config import (
     LAIR_RAID_RELEASE_TILES,
     LAIR_RAID_TRACK_MAX_SEC,
     LAIR_RAID_HOLD_WHILE_CASTLE_UNDER_ATTACK,
+    LAIR_RAID_MIN_PARTY_FRACTION,
 )
 from game.entities.lair import (
     GoblinCamp, WolfDen, SkeletonCrypt, SpiderNest, BanditCamp, MonsterLair,
@@ -103,8 +104,10 @@ _REGROWTH_PLACEMENT_TRIES = 120
 #     inside the town, or after LAIR_RAID_TRACK_MAX_SEC.
 # Destroying a lair drops its un-departed members and ends its schedule.
 # Bounded by LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY and the global MAX_ALIVE_ENEMIES
-# (see _RAID_RELEASE_PER_CALL). Zero RNG draws; inert before
-# LAIR_RAID_START_SECONDS (900 s >> the WK67 300-tick digest window).
+# (see _RAID_RELEASE_PER_CALL); near the cap a pulse that cannot field at least
+# LAIR_RAID_MIN_PARTY_FRACTION of its party is held, so top-ups stay waves.
+# Zero RNG draws; inert before LAIR_RAID_START_SECONDS (900 s >> the WK67
+# 300-tick digest window).
 # ---------------------------------------------------------------------------
 
 # Correctness guarantee, not a tuning knob: SimEngine only calls spawn_enemies
@@ -193,6 +196,7 @@ class LairSystem(GameSystem):
         self._raiders_released_total: int = 0
         self._raid_announced: bool = False
         self._raid_pulses_held_siege: int = 0
+        self._raid_pulses_held_cap: int = 0
 
     def _distance_tiles(self, ax: int, ay: int, bx: int, by: int) -> float:
         dx = ax - bx
@@ -476,9 +480,11 @@ class LairSystem(GameSystem):
             room = alive_cap - len(self._raiders) - len(self._raid_pending)
             if cap_window and cap > 0:
                 room = min(room, cap - len(self._opening_spawned_alive) - len(self._raid_pending))
+            min_party = max(1, _round_half_up(size * float(LAIR_RAID_MIN_PARTY_FRACTION)))
+            if size <= 0 or room < min_party:
+                self._raid_pulses_held_cap += 1
+                continue  # held pulse (cap): no debt, the next one stays on schedule
             size = min(size, room)
-            if size <= 0:
-                continue  # held pulse: no debt, the next one stays on schedule
             objective = self._pick_raid_objective(lair.center_x, lair.center_y, buildings)
             if objective is None:
                 continue

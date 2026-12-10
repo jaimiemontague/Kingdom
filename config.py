@@ -356,20 +356,39 @@ ROGUE_LAIR_GOLD_THRESHOLD = 100
 # own concurrent cap and the global MAX_ALIVE_ENEMIES (never raised).
 LAIR_RAID_STREAM_ENABLED = True
 LAIR_RAID_START_SECONDS = LAIR_OPENING_RAMP_END_SECONDS  # 900 s; never inside the frozen opening
-LAIR_RAID_RAMP_SECONDS = 240.0  # party size ramps 50% -> 100% over the stream's first 4 min
+LAIR_RAID_RAMP_SECONDS = 60.0  # "the storm arrives": party size 50% -> 100% over the first minute
+# --- wk170a crank (Jaimie live-playtest verdict 2026-12-10: "not nearly enough
+# monsters, needs like 10-100x more production from lairs"). Sized so the alive
+# plateau holds near the cap in REAL sessions: by 15:00 heroes have typically
+# razed 1-3 of the 5 lairs and kill a raider ~30 s after it leaves, so each LIVE
+# lair must out-produce attrition on its own. Nominal production with all 5
+# lairs alive: easy 112, normal 161, hard 286 raiders/min (first ship: 6.7 /
+# 11.3 / 24 -> ~17x / ~14x / ~12x); the alive cap below bounds the field, so
+# surplus production only means faster refills, never more monsters.
 # Seconds between one lair's war parties (lairs are phase-offset so the base
-# sees a party every interval/5 s from alternating directions).
-LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY = {"easy": 90.0, "normal": 80.0, "hard": 50.0}
-# Party size = round(len(roster) * scale); the rosters below are the NORMAL party.
-LAIR_RAID_PARTY_SCALE_BY_DIFFICULTY = {"easy": 0.67, "normal": 1.0, "hard": 1.34}
-# Max simultaneously-alive raiders (all lairs). Mustering never exceeds it.
-# (wk170a soak: 12 live NORMAL raiders converging on a castle-only base during
-# the 15:00 cliff turned a survived defensive seed into an 18:07 loss -> 9.)
-LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY = {"easy": 6, "normal": 9, "hard": 14}
-# Negative feedback: while the castle is under attack (Building.is_under_attack,
-# the 3 s recent-damage window — never is_damaged), due parties are held (no
-# debt) so the stream never piles onto an assault already in progress.
-LAIR_RAID_HOLD_WHILE_CASTLE_UNDER_ATTACK = True
+# sees a distinct party every interval/5 s from alternating directions:
+# easy 6.4 s, normal 5.6 s, hard 4.4 s).
+LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY = {"easy": 32.0, "normal": 28.0, "hard": 22.0}
+# Party size = round(len(roster) * scale); the rosters below are the scale-1.0 party.
+# Parties (goblin/wolf/crypt/spider/bandit): easy 12/12/12/16/8,
+# normal 15/15/15/20/10, hard 21/21/21/28/14.
+LAIR_RAID_PARTY_SCALE_BY_DIFFICULTY = {"easy": 4.0, "normal": 5.0, "hard": 7.0}
+# Target plateau of simultaneously-alive raiders (all lairs); mustering never
+# exceeds it. NOTE: every lair spawn (raiders included) is admitted under the
+# SimEngine-wide MAX_ALIVE_ENEMIES (80, all difficulties), so the realised
+# plateau is <= 80 minus trickle/ambient/wave occupancy. HARD's 90 only becomes
+# reachable if that global ceiling is lifted (perf-gated; not done here).
+LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY = {"easy": 38, "normal": 70, "hard": 90}
+# Wave legibility at the plateau: a due party only departs if at least this
+# fraction of it fits under the cap; otherwise that pulse is held (no debt), so
+# top-ups arrive as real groups instead of a 1-2 monster dribble.
+LAIR_RAID_MIN_PARTY_FRACTION = 0.5
+# Negative feedback (first ship's NORMAL-safety lever): while the castle is under
+# attack (Building.is_under_attack, 3 s recent-damage window — never is_damaged),
+# due parties are held. OFF since the crank verdict: with a 60-75 raider storm
+# the castle is under attack almost continuously and the hold would collapse
+# the stream. Flip to True to restore the first-ship behaviour.
+LAIR_RAID_HOLD_WHILE_CASTLE_UNDER_ATTACK = False
 # Lair-type-appropriate party rosters (enemy_type names; cycled for bigger parties).
 LAIR_RAID_ROSTERS = {
     "goblin_camp": ("goblin", "goblin", "goblin"),
