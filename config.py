@@ -344,6 +344,45 @@ LAIR_MIN_DISTANCE_FROM_CASTLE_TILES = 15  # WK60: reduced from 18 (lairs feel cl
 LAIR_STASH_GROWTH_PER_SPAWN = 8
 ROGUE_LAIR_GOLD_THRESHOLD = 100
 
+# WK170a — Lair War Parties ("the lairs pump out raiders"; diagnosis:
+# tmp/wk170a/diagnosis.md). Ambient lair spawns have NO objective — global-
+# nearest targeting turns them into hero hunters in the wilds, so the stream
+# that reaches the town is stragglers. Living lairs now ALSO muster a small,
+# lair-typed war party on a cadence; its members leave together from the lair
+# side facing the kingdom, march on the player building nearest that lair,
+# fight back when struck (leashed), and free-roam only once their objective
+# falls. Destroying a lair ends its parties. The wk167 opening is untouched:
+# the stream starts when the opening window closes and ramps in. Bounded by its
+# own concurrent cap and the global MAX_ALIVE_ENEMIES (never raised).
+LAIR_RAID_STREAM_ENABLED = True
+LAIR_RAID_START_SECONDS = LAIR_OPENING_RAMP_END_SECONDS  # 900 s; never inside the frozen opening
+LAIR_RAID_RAMP_SECONDS = 240.0  # party size ramps 50% -> 100% over the stream's first 4 min
+# Seconds between one lair's war parties (lairs are phase-offset so the base
+# sees a party every interval/5 s from alternating directions).
+LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY = {"easy": 90.0, "normal": 80.0, "hard": 50.0}
+# Party size = round(len(roster) * scale); the rosters below are the NORMAL party.
+LAIR_RAID_PARTY_SCALE_BY_DIFFICULTY = {"easy": 0.67, "normal": 1.0, "hard": 1.34}
+# Max simultaneously-alive raiders (all lairs). Mustering never exceeds it.
+# (wk170a soak: 12 live NORMAL raiders converging on a castle-only base during
+# the 15:00 cliff turned a survived defensive seed into an 18:07 loss -> 9.)
+LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY = {"easy": 6, "normal": 9, "hard": 14}
+# Negative feedback: while the castle is under attack (Building.is_under_attack,
+# the 3 s recent-damage window — never is_damaged), due parties are held (no
+# debt) so the stream never piles onto an assault already in progress.
+LAIR_RAID_HOLD_WHILE_CASTLE_UNDER_ATTACK = True
+# Lair-type-appropriate party rosters (enemy_type names; cycled for bigger parties).
+LAIR_RAID_ROSTERS = {
+    "goblin_camp": ("goblin", "goblin", "goblin"),
+    "wolf_den": ("wolf", "wolf", "wolf"),
+    "skeleton_crypt": ("skeleton", "skeleton_archer", "skeleton"),
+    "spider_nest": ("spider", "spider", "spider", "spider"),
+    "bandit_camp": ("bandit", "bandit"),
+}
+LAIR_RAID_LEASH_TILES = 6.0  # a struck raider fights back, but resumes the march past this
+LAIR_RAID_REENGAGE_COOLDOWN_SEC = 1.5  # after a leash snap-back, ignore hits this long
+LAIR_RAID_RELEASE_TILES = 12.0  # objective fell with the raider this close -> free-roam in town
+LAIR_RAID_TRACK_MAX_SEC = 300.0  # raiders older than this revert to ordinary monsters
+
 # --- WK22 Ursina 3D viewer (directional shadows; lower = faster GPU) ---
 # Shadow maps + lit_with_shadows_shader are expensive; default off for playable FPS (WK31).
 # Enable for screenshots: KINGDOM_URSINA_DIRECTIONAL_SHADOWS=1 (or set True here for local dev).

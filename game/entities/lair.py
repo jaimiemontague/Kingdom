@@ -9,10 +9,23 @@ from typing import Optional
 from config import (
     TILE_SIZE,
     LAIR_STASH_GROWTH_PER_SPAWN,
+    LAIR_RAID_ROSTERS,
 )
 from game.entities.building import Building
 from game.entities.enemy import Goblin, Wolf, Skeleton, SkeletonArcher, Spider, Bandit
 from game.sim.determinism import get_rng
+
+
+# WK170a: enemy_type name -> constructor for the config-declared war-party
+# rosters (LAIR_RAID_ROSTERS). Unknown names are skipped, never guessed.
+RAID_ENEMY_CLASSES: dict[str, type] = {
+    "goblin": Goblin,
+    "wolf": Wolf,
+    "skeleton": Skeleton,
+    "skeleton_archer": SkeletonArcher,
+    "spider": Spider,
+    "bandit": Bandit,
+}
 
 
 def _occupied_tiles(buildings: list) -> set[tuple[int, int]]:
@@ -56,6 +69,44 @@ def _adjacent_spawn_tile(world, buildings: list, lair: "MonsterLair") -> Optiona
             continue
         return (cx, cy)
     return None
+
+
+def raid_departure_tile(world, buildings: list, lair: "MonsterLair",
+                        toward: tuple[float, float]) -> Optional[tuple[int, int]]:
+    """WK170a: the walkable, unoccupied tile in the lair's adjacent ring nearest ``toward``.
+
+    War parties leave on the side of the lair facing their objective. Pure
+    geometry — consumes NO RNG (the lair's own stream stays reserved for its
+    ambient packs, so the ambient spawn sequence is identical with or without
+    raids). Ties keep ring order (deterministic).
+    """
+    gx = lair.grid_x
+    gy = lair.grid_y
+    w, h = lair.size
+    blocked = _occupied_tiles(buildings)
+    candidates: list[tuple[int, int]] = []
+    for x in range(gx - 1, gx + w + 1):
+        candidates.append((x, gy - 1))
+        candidates.append((x, gy + h))
+    for y in range(gy, gy + h):
+        candidates.append((gx - 1, y))
+        candidates.append((gx + w, y))
+    tx = float(toward[0])
+    ty = float(toward[1])
+    best = None
+    best_d = None
+    for cx, cy in candidates:
+        if (cx, cy) in blocked:
+            continue
+        if not world.is_walkable(cx, cy):
+            continue
+        wx = cx * TILE_SIZE + TILE_SIZE / 2
+        wy = cy * TILE_SIZE + TILE_SIZE / 2
+        d = (wx - tx) * (wx - tx) + (wy - ty) * (wy - ty)
+        if best_d is None or d < best_d:
+            best_d = d
+            best = (cx, cy)
+    return best
 
 
 class MonsterLair(Building):
@@ -135,6 +186,16 @@ class MonsterLair(Building):
     def spawn_enemies(self, world_x: float, world_y: float) -> list:
         """Override in subclasses."""
         return []
+
+    def raid_roster(self) -> tuple[type, ...]:
+        """WK170a: this lair type's NORMAL war-party roster (enemy constructors).
+
+        Declared in config.LAIR_RAID_ROSTERS by building_type; LairSystem scales
+        the party by difficulty and cycles the roster. Empty -> never raids.
+        """
+        bt = self.building_type
+        names = LAIR_RAID_ROSTERS.get(str(getattr(bt, "value", bt)), ())
+        return tuple(RAID_ENEMY_CLASSES[n] for n in names if n in RAID_ENEMY_CLASSES)
 
     def take_damage(self, amount: int, attacker=None) -> bool:
         """
