@@ -760,6 +760,56 @@ def _fingerprint_tick(h, engine) -> None:
     )).encode())
 
 
+_MOTIVE_FN_UNRESOLVED = object()
+_motive_fn = _MOTIVE_FN_UNRESOLVED
+
+
+def _resolve_motive_fn():
+    """``ai.behaviors.daily_life.describe_hero_motive`` or None (cached).
+
+    Resolved lazily + defensively: the function lands with the WK161
+    believability wave, so the Lab must work both before and after it exists.
+    """
+    global _motive_fn
+    if _motive_fn is _MOTIVE_FN_UNRESOLVED:
+        try:
+            import ai.behaviors.daily_life as _daily_life
+
+            fn = getattr(_daily_life, "describe_hero_motive", None)
+            _motive_fn = fn if callable(fn) else None
+        except Exception:
+            _motive_fn = None
+    return _motive_fn
+
+
+def hero_intent_fields(hero) -> tuple[str, str]:
+    """``(intent, motive_phrase)`` for a per-minute hero row (WK168 Lab fix).
+
+    The old column read ``hero.current_intent`` — an attribute Hero never had,
+    so the column was always empty (findings ledger item 3). Hero must NOT grow
+    ``current_intent``: the WK67 digest hashes ``getattr(hero, "current_intent",
+    "")`` and a real attribute would move it. Instead: the read-only
+    ``describe_hero_motive(hero)`` motive token (e.g. ``quest_chain``,
+    ``social_linger``) + its panel phrase; fall back to the ``hero.intent``
+    string when the function is absent, raises, or has nothing better (None).
+    The token keeps the report's ``"quest_chain" in intent`` convergence
+    detector working (fallback intents read ``pursuing_quest_chain``).
+    """
+    fallback = str(getattr(hero, "intent", "") or "")
+    fn = _resolve_motive_fn()
+    if fn is None:
+        return fallback, ""
+    try:
+        info = fn(hero)
+    except Exception:
+        return fallback, ""
+    if not isinstance(info, dict):
+        return fallback, ""
+    motive = str(info.get("motive", "") or "")
+    phrase = str(info.get("phrase", "") or "")
+    return (motive or fallback), phrase
+
+
 class MinuteSampler:
     """Per-tick accumulators -> one per-sim-minute telemetry row (wk127 standard)."""
 
@@ -927,6 +977,7 @@ class MinuteSampler:
                 dist_castle = round(
                     math.hypot(float(hero.x) - float(castle.center_x),
                                float(hero.y) - float(castle.center_y)) / float(TILE_SIZE), 2)
+            intent, motive_phrase = hero_intent_fields(hero)
             hero_rows.append({
                 "id": hid,
                 "name": str(getattr(hero, "name", "")),
@@ -938,7 +989,8 @@ class MinuteSampler:
                 "level": int(getattr(hero, "level", 1)),
                 "gold": int(getattr(hero, "gold", 0)),
                 "state": str(getattr(getattr(hero, "state", None), "name", getattr(hero, "state", ""))),
-                "intent": str(getattr(hero, "current_intent", "") or ""),
+                "intent": intent,
+                "motive_phrase": motive_phrase,
                 "action": scalarize(action, 2),
                 "disp_tiles": round(disp_tiles, 2),
                 "idle_share": round(acc["idle"] / ticks, 3),

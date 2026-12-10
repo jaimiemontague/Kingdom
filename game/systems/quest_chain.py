@@ -56,9 +56,27 @@ from game.sim.contracts import (
 )
 from game.sim.timebase import now_ms as sim_now_ms
 from game.systems.protocol import GameSystem, SystemContext
+from game.systems.quest import footprint_reach_point, footprint_reach_rect, footprint_tiles
 
 _LIVE_CHAIN_STATUSES = ("offered", "active")
+# WK168: measured to the target's footprint reach hull (building/POI targets;
+# see game.systems.quest.footprint_reach_rect), center distance for entities.
 _TARGET_REACH_RADIUS_PX = TILE_SIZE * 2
+# Objectives that complete by proximity (``_hero_reached_target``) — the only
+# ones whose snapshot goal points may inherit a containing footprint.
+_REACH_OBJECTIVES = frozenset(
+    {
+        SCOUT_LOCATION,
+        COLLECT_ITEM,
+        DELIVER_ITEM,
+        SCOUT_FORTRESS,
+        ASSAULT_GATE,
+        PREPARE_HUNT,
+        CLAIM_REWARD,
+        CLAIM_HOARD,
+        RESCUE_HERO,
+    }
+)
 
 # ---------------------------------------------------------------------------
 # WK165 stall watchdog + lifecycle budgets (sim-ms; audit P0-2, P1-9, P1-10).
@@ -147,6 +165,10 @@ class _TargetInfo:
     entity_id: str = ""
     name: str = ""
     position: tuple[float, float] | None = None
+    # WK168: world-px reach hull (min_x, min_y, max_x, max_y) for building/POI
+    # footprints; None for entity/point targets (center distance). Runtime-only
+    # — never written into chain facts or snapshots.
+    reach_rect: tuple[float, float, float, float] | None = None
 
 
 class QuestChainSystem(GameSystem):
@@ -1092,7 +1114,7 @@ class QuestChainSystem(GameSystem):
                     self._handle_hero_loss(chain, ctx, reason=loss_reason, now=now)
                     continue
                 self._check_phase_watchdog(chain, hero, target_info.position, ctx, now)
-                if self._hero_reached_target(hero, target_info.position):
+                if self._hero_reached_target(hero, target_info.position, target_info.reach_rect):
                     self.complete_chain(chain, hero, ctx=ctx, event_bus=event_bus, now_ms=now)
                 continue
 
@@ -1153,42 +1175,45 @@ class QuestChainSystem(GameSystem):
             # auto-remediation (re-pin the assigned hero at the live target).
             self._check_phase_watchdog(chain, hero, target_info.position, ctx, now)
 
+            # WK168: every proximity check below measures to the target's
+            # footprint reach hull (building/POI) or its center (entity/point).
+            reach_rect = target_info.reach_rect
             if objective_type == SCOUT_LOCATION:
-                if self._hero_reached_target(hero, target_info.position):
+                if self._hero_reached_target(hero, target_info.position, reach_rect):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == COLLECT_ITEM:
                 if not chain.facts.get("relic_scouted", False):
                     continue
-                if self._hero_reached_target(hero, target_info.position):
+                if self._hero_reached_target(hero, target_info.position, reach_rect):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == DELIVER_ITEM:
                 if not chain.facts.get("relic_collected", False):
                     continue
-                if self._hero_reached_target(hero, target_info.position):
+                if self._hero_reached_target(hero, target_info.position, reach_rect):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == SCOUT_FORTRESS:
-                if self._hero_reached_target(hero, target_info.position):
+                if self._hero_reached_target(hero, target_info.position, reach_rect):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == INTERCEPT_TOLL_TAKER:
                 if self._blackbanner_enemy_defeated(chain, kind="elite", ctx=ctx):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == ASSAULT_GATE:
-                if chain.facts.get("elite_target_defeated", False) and self._hero_reached_target(hero, target_info.position):
+                if chain.facts.get("elite_target_defeated", False) and self._hero_reached_target(hero, target_info.position, reach_rect):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == SLAY_BLACKBANNER:
                 if self._blackbanner_enemy_defeated(chain, kind="boss", ctx=ctx):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == PREPARE_HUNT:
-                if self._hero_reached_target(hero, target_info.position):
+                if self._hero_reached_target(hero, target_info.position, reach_rect):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == SLAY_NAMED_BOSS:
                 if chain.chain_type == ASHWINGS_HOARD.chain_type and self._ashwing_enemy_defeated(chain, ctx=ctx):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == CLAIM_REWARD:
-                if chain.facts.get("boss_target_defeated", False) and self._hero_reached_target(hero, target_info.position):
+                if chain.facts.get("boss_target_defeated", False) and self._hero_reached_target(hero, target_info.position, reach_rect):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
             elif objective_type == CLAIM_HOARD:
-                if chain.facts.get("boss_target_defeated", False) and self._hero_reached_target(hero, target_info.position):
+                if chain.facts.get("boss_target_defeated", False) and self._hero_reached_target(hero, target_info.position, reach_rect):
                     self._complete_phase(chain, phase, hero, target_info, ctx)
 
     # ------------------------------------------------------------------
@@ -1660,12 +1685,62 @@ class QuestChainSystem(GameSystem):
             found = self._find_target_by_id(ctx, lookup_id)
             if found is None:
                 if chain.chain_type == ASHWINGS_HOARD.chain_type and phase.objective_type == CLAIM_HOARD and snapshot_target.position is not None:
-                    return snapshot_target
-                return snapshot_target if allow_missing else None
+                    return self._snapshot_reach_target(snapshot_target, phase, ctx)
+                return self._snapshot_reach_target(snapshot_target, phase, ctx) if allow_missing else None
             return self._capture_target(found)
         if snapshot_target.position is not None:
-            return snapshot_target
+            return self._snapshot_reach_target(snapshot_target, phase, ctx)
         return None
+
+    def _snapshot_reach_target(
+        self, info: _TargetInfo, phase: QuestPhaseDef, ctx: SystemContext | None
+    ) -> _TargetInfo:
+        """WK168: only proximity-completed phases get footprint containment;
+        defeat-fact phases (intercept/slay — entity targets) stay plain points."""
+        if str(phase.objective_type) not in _REACH_OBJECTIVES:
+            return info
+        return self._with_containing_footprint(info, ctx)
+
+    @staticmethod
+    def _with_containing_footprint(info: _TargetInfo, ctx: SystemContext | None) -> _TargetInfo:
+        """WK168: a snapshot/synthetic goal point with no live object of its own
+        (Ashwing's hoard at the Dragon Cave center; the Blackbanner gate inside a
+        5x5 fortress) that lies INSIDE a live building/POI footprint is just as
+        unstandable as that footprint's center, so it inherits the footprint's
+        reach hull (grown to include the point itself, so reach only widens).
+        Only buildings/POIs/castle are consulted — never enemies — and a point
+        outside every footprint keeps plain center distance.
+        """
+        if ctx is None or info.position is None or info.reach_rect is not None:
+            return info
+        try:
+            px, py = float(info.position[0]), float(info.position[1])
+        except (TypeError, ValueError, IndexError):
+            return info
+        tile_x = int(px // TILE_SIZE)
+        tile_y = int(py // TILE_SIZE)
+        for source in (
+            getattr(ctx, "pois", None) or (),
+            getattr(ctx, "buildings", None) or (),
+            (getattr(ctx, "castle", None),),
+        ):
+            for obj in source:
+                tiles = footprint_tiles(obj)
+                if tiles is None:
+                    continue
+                gx, gy, w, h = tiles
+                if not (gx <= tile_x < gx + w and gy <= tile_y < gy + h):
+                    continue
+                rect = footprint_reach_rect(obj)
+                if rect is None:
+                    continue
+                return _TargetInfo(
+                    entity_id=info.entity_id,
+                    name=info.name,
+                    position=info.position,
+                    reach_rect=(min(rect[0], px), min(rect[1], py), max(rect[2], px), max(rect[3], py)),
+                )
+        return info
 
     def _find_target_by_id(self, ctx: SystemContext, target_id: str) -> object | None:
         if not target_id:
@@ -2564,7 +2639,9 @@ class QuestChainSystem(GameSystem):
         entity_id = str(getattr(target, "entity_id", "") or "")
         name = self._entity_name(target)
         position = self._entity_position(target)
-        return _TargetInfo(entity_id=entity_id, name=name, position=position)
+        # WK168: building/POI footprints carry their reach hull; entities None.
+        reach_rect = footprint_reach_rect(target) if position is not None else None
+        return _TargetInfo(entity_id=entity_id, name=name, position=position, reach_rect=reach_rect)
 
     @staticmethod
     def _entity_name(entity: object) -> str:
@@ -2591,10 +2668,21 @@ class QuestChainSystem(GameSystem):
                 return None
 
     @staticmethod
-    def _hero_reached_target(hero: object, target_position: tuple[float, float] | None) -> bool:
+    def _hero_reached_target(
+        hero: object,
+        target_position: tuple[float, float] | None,
+        reach_rect: tuple[float, float, float, float] | None = None,
+    ) -> bool:
+        """Within ``_TARGET_REACH_RADIUS_PX`` of the target.
+
+        WK168: building/POI targets pass their footprint ``reach_rect`` and are
+        measured to the nearest hull point (a 5x5 center is unstandable); the
+        comparison itself is unchanged, and a 1x1 hull clamps to exactly the
+        center floats, so 1x1 and entity targets are bit-identical to before.
+        """
         if target_position is None:
             return False
-        tx, ty = float(target_position[0]), float(target_position[1])
+        tx, ty = footprint_reach_point(hero, target_position, reach_rect)
         if hasattr(hero, "distance_to") and callable(getattr(hero, "distance_to")):
             try:
                 return float(hero.distance_to(tx, ty)) <= float(_TARGET_REACH_RADIUS_PX)

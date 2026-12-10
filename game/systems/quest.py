@@ -41,7 +41,8 @@ from game.systems.protocol import GameSystem, SystemContext
 QUEST_TYPES = ("raid_lair", "slay_enemy_type", "find_poi", "explore_far")
 
 # Arrival radius for find_poi completion (mirrors the 2-tile proximity used by
-# bounty claims / POI interactions).
+# bounty claims / POI interactions). WK168: measured to the target's
+# footprint reach hull (``footprint_reach_point``), not its center.
 _FIND_POI_ARRIVAL_PX = TILE_SIZE * 2
 
 # explore_far: the accepting hero must actually be the one at the frontier when
@@ -308,7 +309,11 @@ class QuestSystem(GameSystem):
                 continue
 
             if quest.quest_type == "find_poi":
-                gx, gy = quest.get_goal_position()
+                # WK168: footprint-aware arrival — a 5x5 POI's center is
+                # unstandable, so measure to its reach hull (1x1 -> center).
+                gx, gy = footprint_reach_point(
+                    hero, quest.get_goal_position(), footprint_reach_rect(quest.target)
+                )
                 if _dist_sq(hero, gx, gy) <= _FIND_POI_ARRIVAL_PX * _FIND_POI_ARRIVAL_PX:
                     self._complete(quest, hero, ctx.event_bus)
             elif quest.quest_type == "explore_far":
@@ -656,3 +661,79 @@ def _dist_sq(entity, x: float, y: float) -> float:
     dx = float(getattr(entity, "x", 0.0)) - float(x)
     dy = float(getattr(entity, "y", 0.0)) - float(y)
     return dx * dx + dy * dy
+
+
+# ---------------------------------------------------------------------------
+# WK168: footprint-aware reach — the ONE shared helper for every proximity
+# completion check (find_poi here; quest_chain scout/collect/deliver/claim/
+# rescue phases import it). A building/POI goal sits at its footprint CENTER,
+# which is blocked: a 5x5 target's closest legal standing point is ~3.0 tiles
+# from center, so a 2-tile center check is structurally unreachable there.
+#
+# Reach is measured to the footprint's REACH HULL instead: the rect spanned by
+# the centers of the footprint's tiles (the footprint bounds inset half a tile
+# per side), centred on the target's own center and expanded by the unchanged
+# reach radius. A 1x1 footprint collapses to its center point, so 1x1 targets
+# keep the legacy center check bit-for-bit. Point/entity targets (enemies carry
+# an int ``size`` and no grid) have no hull and keep center distance. Pure
+# geometry: no RNG, no time, no mutation (digest-inert).
+# ---------------------------------------------------------------------------
+def footprint_tiles(target) -> tuple[int, int, int, int] | None:
+    """``(grid_x, grid_y, w, h)`` of a building/POI footprint, else None.
+
+    Only objects with a 2-length ``size`` AND grid coordinates qualify — live
+    enemies/heroes (int ``size``, no grid) and plain points are never footprints.
+    """
+    if target is None:
+        return None
+    size = getattr(target, "size", None)
+    if not isinstance(size, (tuple, list)) or len(size) != 2:
+        return None
+    gx = getattr(target, "grid_x", None)
+    gy = getattr(target, "grid_y", None)
+    if gx is None or gy is None:
+        return None
+    try:
+        w, h = int(size[0]), int(size[1])
+        return int(gx), int(gy), w, h
+    except (TypeError, ValueError):
+        return None
+
+
+def footprint_reach_rect(target) -> tuple[float, float, float, float] | None:
+    """World-px ``(min_x, min_y, max_x, max_y)`` reach hull of a footprint target.
+
+    Centred on the target's own center (``center_x``/``center_y``, falling back
+    to ``x``/``y``) with half-extents ``(size - 1) * TILE_SIZE / 2`` — so a 1x1
+    hull is exactly its center point. None for point/entity targets.
+    """
+    tiles = footprint_tiles(target)
+    if tiles is None:
+        return None
+    _gx, _gy, w, h = tiles
+    if w < 1 or h < 1:
+        return None
+    try:
+        cx = float(getattr(target, "center_x", getattr(target, "x", 0.0)))
+        cy = float(getattr(target, "center_y", getattr(target, "y", 0.0)))
+    except (TypeError, ValueError):
+        return None
+    half_w = float(w - 1) * float(TILE_SIZE) / 2.0
+    half_h = float(h - 1) * float(TILE_SIZE) / 2.0
+    return (cx - half_w, cy - half_h, cx + half_w, cy + half_h)
+
+
+def footprint_reach_point(entity, target_position, reach_rect=None) -> tuple[float, float]:
+    """The point a reach check measures ``entity``'s distance to.
+
+    With a reach hull: the hull point nearest the entity (entity clamped into
+    the rect). Without one (entity/point targets): ``target_position`` itself.
+    A degenerate 1x1 hull clamps to exactly its center floats, so callers'
+    unchanged radius comparisons stay bit-identical for 1x1 targets.
+    """
+    if reach_rect is None:
+        return float(target_position[0]), float(target_position[1])
+    ex = float(getattr(entity, "x", 0.0))
+    ey = float(getattr(entity, "y", 0.0))
+    min_x, min_y, max_x, max_y = (float(v) for v in reach_rect)
+    return min(max(ex, min_x), max_x), min(max(ey, min_y), max_y)
