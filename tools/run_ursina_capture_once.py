@@ -23,6 +23,9 @@ import sys
 import textwrap
 from pathlib import Path
 
+# Captures must stay silent on the owner's machine; export SDL_AUDIODRIVER to override.
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CAPTURE_RUNNER = PROJECT_ROOT / ".ursina_capture_runner.py"
 

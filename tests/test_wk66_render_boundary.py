@@ -867,9 +867,23 @@ def test_ursina_compute_anim_frame_seq_gating_headless():
 # across runs, so the guardrail pins the grid coverage and deliberately EXCLUDES
 # ``fog_revision``. Agent 04 should be aware of this when re-running the digest
 # at the gates.
+# WK170 AUTHORIZED REBASELINE (orchestrator, 2026-12-10): the wk170c idle fixes
+# legitimately change the first 600 updates — peasants now claim their own legal
+# idle tiles outside the castle footprint instead of all walking in place on one
+# shared repaired tile (the walk-in-place bug Jaimie saw live). Causality was
+# proven by one-file reverts (restoring peasant.py alone restores the old counts);
+# wk170a (lair raids, >=15:00) and wk170b (lair hunts, >=8:00) are inert in this
+# 10-sim-second window and the WK67 AI digest is byte-identical throughout.
+# ARRANGEMENT WARNING (preserve the fixture/import contract above): these counts
+# hold ONLY when config imports with SIM_SEED unset (effective config seed 1) and
+# DETERMINISTIC_SIM=1 is present at test runtime — the full-suite/qa arrangement,
+# reproducible solo via `DETERMINISTIC_SIM=1 pytest <this test>` with NO SIM_SEED.
+# Exporting SIM_SEED=3 before collection binds config at seed 3 and yields a
+# DIFFERENT stable triple (460/37/0 at wk170) — that is arrangement drift, not a
+# regression. Old pin 463/23/1; new counts reproduced twice in fresh processes.
 _FOG_GOLDEN = {
-    "visible": 463,   # tiles == Visibility.VISIBLE (2)
-    "seen": 23,       # tiles == Visibility.SEEN (1)
+    "visible": 454,   # tiles == Visibility.VISIBLE (2)
+    "seen": 13,       # tiles == Visibility.SEEN (1)
     "discovered_buildings": 1,
 }
 

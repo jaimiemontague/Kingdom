@@ -107,6 +107,10 @@ import sys
 import textwrap
 from pathlib import Path
 
+# Soaks must stay silent on the owner's machine (child runner inherits this);
+# export SDL_AUDIODRIVER yourself to override.
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TMP_DIR = PROJECT_ROOT / "tmp" / "mythos"
 SHOT_ROOT = PROJECT_ROOT / "docs" / "screenshots" / "mythos_soak"
