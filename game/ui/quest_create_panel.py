@@ -492,6 +492,46 @@ class QuestCreatePanel:
             bits.append(f"Best for {strength}")
         return " | ".join(bits)
 
+    # WK162 / W10: under-strength warning (Agent 08; this round touches ONLY
+    # this warning — the panel is otherwise committed-stable wk166 behavior).
+    def _recommended_hero_count(self, definition) -> int:
+        """Recommended party size for a chain. Prefers an explicit integer
+        field on the wk165 def (defensive read — none exists today), else
+        derives from ``difficulty_tier`` with the same banding the wk166
+        strength text uses: tier<=2 -> 1 hero, <=4 -> 2, else 3."""
+        for attr in ("recommended_heroes", "recommended_hero_count", "recommended_strength"):
+            value = getattr(definition, attr, None)
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                return int(value)
+        try:
+            tier = int(getattr(definition, "difficulty_tier", 0) or 0)
+        except (TypeError, ValueError):
+            tier = 0
+        if tier <= 0:
+            return 0
+        return 1 if tier <= 2 else (2 if tier <= 4 else 3)
+
+    def _living_hero_count(self) -> int:
+        return sum(
+            1 for h in list(getattr(self._sim, "heroes", []) or [])
+            if getattr(h, "is_alive", False)
+        )
+
+    def _understrength_warning(self, chain_type: str) -> str:
+        """'3 heroes recommended — you have 1' when the LIVE roster is below
+        the chain's recommended strength; empty string otherwise."""
+        definition = self._chain_definition(chain_type)
+        if definition is None:
+            return ""
+        recommended = self._recommended_hero_count(definition)
+        if recommended <= 0:
+            return ""
+        living = self._living_hero_count()
+        if living >= recommended:
+            return ""
+        noun = "hero" if recommended == 1 else "heroes"
+        return f"{recommended} {noun} recommended — you have {living}"
+
     def _journal_counts(self) -> tuple[int, int]:
         """(active, offered) across chains + Herald's Post quests."""
         from game.ui.quest_view_panel import QuestViewPanel
@@ -727,6 +767,16 @@ class QuestCreatePanel:
             )
             surface.blit(line, (x + 2, y))
             y += line.get_height() + 2
+            # WK162: under-strength warning from the LIVE roster vs the
+            # chain's recommended strength (amber; one line, only when short).
+            warning = self._understrength_warning(key)
+            if warning:
+                warn_surf = self.theme.font_small.render(
+                    self._ellipsis("! " + warning, inner_w - 16, self.theme.font_small),
+                    True, (255, 176, 86),
+                )
+                surface.blit(warn_surf, (x + 14, y))
+                y += warn_surf.get_height() + 2
         y += 4
 
         # Feedback line (insufficient gold etc).

@@ -1,0 +1,10 @@
+{
+  "name": "novice_h4",
+  "description": "WK162 / W10 novice matrix, H=4 cell: a responsive new player who follows the 8 s hire nudge and keeps pressing H (~3/9/15/21 s — all four hired by 0:30, the last right at the 0:20 warning). Starting gold 2100 / hire 100: all hires affordable with no income. No other verbs. Contrast cell against wk137's tuned H=6-10 band. REPORT ONLY (decision D9).",
+  "commands": [
+    {"at_sim_min": 0.05, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.15, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.25, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.35, "verb": "hire", "args": {}}
+  ]
+}

@@ -15,6 +15,16 @@ Mythos S3 (hud-compose-trims): render_messages re-ran ``font.render`` for every
 visible message EVERY frame; it now reuses the bounded global text-surface cache
 (``TextLabel.get_surface``, game/ui/widgets.py) keyed (font, text, color) — same
 pixels, ~zero per-frame cost while the message list is unchanged.
+
+WK162 / W10 additions (Agent 08; additive — the legacy API above is untouched):
+``add_tip_message`` is the tip-class seam (priority 1, TIP_MESSAGE_DURATION_MS
+= 6000 ms so guidance stays readable), and ``PreWaveHireNudge`` is the
+pre-wave hire nudge: from ~8 sim-seconds, while the player has hired NOBODY, a
+persistent "Hire heroes (H) — $100" banner renders until the first hire
+(latched; it never returns after a death). Presentation-only: no sim writes,
+no RNG; sim time via game.sim.timebase. Wiring (hud.py is W7-owned): HUD owns
+one PreWaveHireNudge and calls ``nudge.render(hud, surface, game_state)`` in
+the render tail (exact request in the wk162 report).
 """
 
 from __future__ import annotations
@@ -24,7 +34,8 @@ from typing import TYPE_CHECKING
 
 import pygame
 
-from config import COLOR_WHITE
+from config import COLOR_WHITE, HERO_HIRE_COST
+from game.sim.timebase import now_ms as sim_now_ms
 from game.ui.widgets import TextLabel
 
 if TYPE_CHECKING:
@@ -32,6 +43,15 @@ if TYPE_CHECKING:
 
 
 _KILL_MESSAGE = re.compile(r"^(.+) slew a (.+)! \(\+(\d+)g, \+(\d+)xp\)$")
+
+# WK162: tip-class messages stay readable ~6 s (was the generic 3 s cap).
+TIP_MESSAGE_DURATION_MS = 6000
+TIP_MESSAGE_COLOR = (220, 220, 255)
+
+# WK162: the hire nudge arms at ~8 sim-seconds with zero heroes — BEFORE the
+# 30 s Goblin Warband (today's bounty tip fires only after the wave spawns).
+NUDGE_AT_SIM_MS = 8000
+NUDGE_TEXT = f"Hire heroes (H) — ${HERO_HIRE_COST}"
 
 
 def add_message(hud: "HUD", text: str, color: tuple[int, int, int] = COLOR_WHITE) -> None:
@@ -80,6 +100,62 @@ def add_priority_message(hud, text, color, priority, duration):
             message["priority"] = max(priority, message.get("priority", 0))
             return
     _append_message(hud, text, color, priority, duration)
+
+
+def add_tip_message(hud: "HUD", text: str, color: tuple[int, int, int] = TIP_MESSAGE_COLOR) -> None:
+    """WK162 tip-class message: guidance copy readable for ~6 s (priority 1)."""
+    add_priority_message(hud, text, color, 1, TIP_MESSAGE_DURATION_MS)
+
+
+class PreWaveHireNudge:
+    """WK162 pre-wave hire nudge (persistent banner, not a timed message).
+
+    Visible while ALL of these hold:
+      * >= NUDGE_AT_SIM_MS of sim time since the HUD session started, and
+      * the player has never hired a hero this session (latched off at the
+        first hero observed — it does not come back when heroes die).
+
+    Read-only over game_state; renders a steady banner under the top bar /
+    toast lane. The existing wave toast keeps its own lane (the banner stacks
+    below ``hud._toast_banner_height`` exactly like the message log).
+    """
+
+    def __init__(self) -> None:
+        self._hired_latched = False
+        self._banner_cache: "pygame.Surface | None" = None
+
+    def active(self, hud: "HUD", game_state: dict) -> bool:
+        if self._hired_latched:
+            return False
+        if list(game_state.get("heroes") or []):
+            self._hired_latched = True
+            return False
+        elapsed = int(sim_now_ms()) - int(getattr(hud, "_session_start_ms", 0))
+        return elapsed >= NUDGE_AT_SIM_MS
+
+    def render(self, hud: "HUD", surface: pygame.Surface, game_state: dict) -> None:
+        if not self.active(hud, game_state):
+            return
+        if self._banner_cache is None:
+            font = hud.font_medium
+            label = font.render(NUDGE_TEXT, True, (255, 225, 140))
+            pad_x, pad_y = 16, 8
+            banner = pygame.Surface(
+                (label.get_width() + pad_x * 2, label.get_height() + pad_y * 2),
+                pygame.SRCALPHA,
+            )
+            banner.fill((30, 24, 10, 235))
+            pygame.draw.rect(banner, (230, 190, 90), banner.get_rect(), 2)
+            banner.blit(label, (pad_x, pad_y))
+            self._banner_cache = banner
+        banner = self._banner_cache
+        x = (surface.get_width() - banner.get_width()) // 2
+        # Below the toast lane AND the message log (same stacking rule the POI
+        # toasts use) so nothing overdraws the nudge or vice versa.
+        y = (hud.top_bar_height + 12
+             + int(getattr(hud, "_toast_banner_height", 0) or 0)
+             + len(getattr(hud, "messages", []) or []) * 18)
+        surface.blit(banner, (x, y))
 
 
 def update_messages(hud: "HUD") -> None:

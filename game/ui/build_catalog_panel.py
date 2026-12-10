@@ -34,6 +34,45 @@ BUILDING_HOTKEYS = {
     k: d.hotkey for k, d in BUILDING_DEFS.items() if d.placeable and d.hotkey
 }
 
+# WK162 / W10: one-line role text per placeable building (Agent 08). Truthful
+# to CURRENT mechanics only (verified against the entity classes / systems in
+# the wk162 round):
+#   * guilds/temple hire via the H seam (game/entities/buildings/guilds.py,
+#     temples.py); wizard spells + cleric heals are the WK124 class behaviors.
+#   * marketplace: potions/gear shop + passive taxable stash
+#     (economic.py::Marketplace.update).
+#   * blacksmith: discounted gear + weapon/armor research (economic.py).
+#   * inn: INN_REST_RECOVERY_RATE fast rest + entry-fee drink income, and the
+#     hungry-hero meal loop (hero hunger / buy_meal — the wk154 r22 food
+#     service behavior).
+#   * trading post: flat passive income (economic.py::TradingPost.update).
+#   * guardhouse: spawns up to 3 guards + arrow volleys at 8 tiles
+#     (defensive.py::Guardhouse).
+#   * herald post: quest giver spawns beside it; quests + story chains
+#     (special.py::HeraldPost + quest systems).
+BUILDING_ROLE_TEXT: dict[str, str] = {
+    "warrior_guild": "Hire warrior heroes (H) — your tough melee front line.",
+    "ranger_guild": "Hire ranger heroes (H) — ranged scouts who roam far and reveal the map.",
+    "rogue_guild": "Hire rogue heroes (H) — light melee adventurers.",
+    "wizard_guild": "Hire wizard heroes (H) — fragile casters with long-range spells.",
+    "marketplace": "Heroes buy potions and gear here; it stores taxable income.",
+    "blacksmith": "Sells heroes discounted gear; research unlocks weapon/armor upgrades.",
+    "inn": "Heroes rest and heal fast here, buying food and drink with their gold.",
+    "trading_post": "Steady passive gold for the treasury from trade.",
+    "temple": "Hire cleric heroes (H) — healers who mend wounded allies.",
+    "guardhouse": "Garrisons up to 3 guards and fires arrows at enemies within 8 tiles.",
+    "herald_post": "A herald offers your posted quests and story chains to heroes.",
+}
+
+
+def building_role_text(building_type: str) -> str:
+    """Role line for the catalog. Prefers a future ``role_text`` field on the
+    single-source BUILDING_DEFS entry (defensive read — nothing defines it
+    today) and falls back to the hand-authored table above."""
+    d = BUILDING_DEFS.get(building_type)
+    role = str(getattr(d, "role_text", "") or "") if d is not None else ""
+    return role or BUILDING_ROLE_TEXT.get(building_type, "")
+
 
 class BuildCatalogPanel:
     """Centered modal catalog for selecting buildings to place."""
@@ -249,3 +288,23 @@ class BuildCatalogPanel:
             if not available and reason:
                 reason_surf = self.theme.font_small.render(reason, True, (200, 150, 150))
                 surface.blit(reason_surf, (thumb_x + self.thumbnail_size + 12, rect.y + 44))
+
+        # WK162: role footer — one-line role text for the hovered building
+        # (grid cells are ~166 px wide, far too narrow for a readable sentence,
+        # so the full-width footer strip carries the line instead).
+        footer = pygame.Rect(panel_rect.x + 12, panel_rect.bottom - 54, panel_rect.width - 24, 42)
+        pygame.draw.rect(surface, (32, 34, 46), footer)
+        pygame.draw.rect(surface, self.theme.panel_border, footer, 1)
+        if self.hovered_building:
+            _idx, hovered_type = self.hovered_building
+            name = hovered_type.replace("_", " ").title()
+            name_surf = self.theme.font_small.render(name, True, (230, 210, 145))
+            surface.blit(name_surf, (footer.x + 8, footer.y + 5))
+            role = building_role_text(hovered_type)
+            if role:
+                role_surf = self.theme.font_small.render(role, True, (200, 205, 215))
+                surface.blit(role_surf, (footer.x + 8, footer.y + 22))
+        else:
+            hint = self.theme.font_small.render(
+                "Hover a building to see its role.", True, (150, 150, 165))
+            surface.blit(hint, (footer.x + 8, footer.y + (footer.height - hint.get_height()) // 2))

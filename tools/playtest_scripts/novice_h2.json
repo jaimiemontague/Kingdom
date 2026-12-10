@@ -1,0 +1,8 @@
+{
+  "name": "novice_h2",
+  "description": "WK162 / W10 novice matrix, H=2 cell: a new player who reads the welcome card and hires twice quickly (H at ~6 s and ~12 s — both inside the 0:30 warband window, well before the 0:20 warning). Starting gold 2100 / hire 100: both hires affordable with no income. No bounties, builds or quests — hiring is the only verb a novice reliably finds in minute one. REPORT ONLY (decision D9).",
+  "commands": [
+    {"at_sim_min": 0.1, "verb": "hire", "args": {}},
+    {"at_sim_min": 0.2, "verb": "hire", "args": {}}
+  ]
+}
