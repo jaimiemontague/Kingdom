@@ -179,6 +179,33 @@ class FakeBuilding:
         return {"gold": int(self.clear_gold), "threat_level": int(self.threat_level)}
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _pristine_pathfinding_caches_per_test_file():
+    """Every test FILE starts (and leaves) game.systems.pathfinding pristine.
+
+    Suite-wide promotion of the WK155 consumer-side fixes in
+    test_wk155_motion_retention / test_wk155_motion_observer (third recurrence
+    of the wk163 Task-B leak class). A leak scan of the full suite found 19
+    files leaving the module-global _PATH_CACHE_WORLD validity token bound to
+    test-local worlds (MagicMock, Grid, MockWorld, FlatGrid) plus their path /
+    blocked caches. Module scope makes each file see exactly the state it sees
+    when run standalone, while cache warmth *within* a file is untouched, so no
+    in-file behavior changes. The monotonic _BUILDINGS_REVISION counter is
+    deliberately left alone. Cost: one dict clear per file boundary.
+    """
+    from game.systems import pathfinding
+
+    def reset() -> None:
+        pathfinding._PATH_CACHE.clear()
+        pathfinding._PATH_CACHE_WORLD = None
+        pathfinding._BLOCKED_CACHE = set()
+        pathfinding._BLOCKED_CACHE_KEY = ()
+
+    reset()
+    yield
+    reset()
+
+
 @pytest.fixture
 def make_world() -> Callable[..., FakeWorld]:
     def _factory(*, blocked_tiles: set[tuple[int, int]] | None = None) -> FakeWorld:
