@@ -31,23 +31,22 @@
 
 The sim is deep; the accepted W0–W2 waves made it visible and loud; W3 R3 makes it move right. What still separates "Kingdom" from "Kingdom II" is: **(a) quests that reliably generate story** (the flagship complaint), **(b) an instrumented definition of fun** (long-horizon playtests with evidence instead of vibes), **(c) an RTS-grade camera/feel layer, (d) a world that looks lit and inhabited, (e) real sovereign verbs and an economy you can read, (f) sessions with an arc — opening, crisis, climax, ending, chronicle — and (g) a first ten minutes a stranger survives.** Those are exactly the remaining waves below, executed in this order:
 
-| Phase | Sprint | Wave | State |
+| Phase | Sprint | Wave | State (2026-12-09 evening) |
 |---|---|---|---|
-| P0 | — | Secure GBT's four months of accepted work (save-state commit + push) | this session, first |
-| P0 | wk163_resume_gate_readiness | Green full gate on this machine (noise importorskip; full suite + 15 stages/13 profiles) | new, S |
-| P1 | wk155_smooth_motion / r3 | Finish W3 R3 (gait/facing/strikes, nonhero routes + Guard-home, separation ph2) + combined after-measurements + W3 acceptance | released, spec'd |
-| P2 | wk164_playtest_lab | **The Playtest Lab**: autonomous long-horizon session runner + fun/coherence telemetry + AI-judge artifacts | new, flagship §3 |
-| P3 | wk165_quest_saga_a | **Quest Saga I — correctness & flow** (silent-death fixes, deterministic pursuit, organic offers, failure fairness) | new, flagship §4 |
-| P3 | wk166_quest_saga_b | **Quest Saga II — presentation & payoffs** (lifecycle banners/sfx, Chronicle, readable ledger, titles/buffs/markers) | new, flagship §4 |
-| P4 | wk156_camera_control | W4 Camera & Control Feel (pan/glide/zoom-to-cursor/pick/hover/follow) | prep on file |
-| P5 | wk157_hitch_hunt | W5 Hitch Hunt & Draw Calls + WD-safe subset (dotenv loader, requirements split, **pure-Python noise parity port**) | prep on file |
-| P6 | wk158_living_kingdom | W6 Living Kingdom (lambert/fog/sky, palette fix incl. cyan trees, splat/roads, water, scatter, lair/guild identity, smoke/banners) | prep on file |
-| P7 | wk159_sovereign_hand | W7 Sovereign's Hand (typed bounties, Call to Arms, castle tiers, tax stance, income legibility, economy probe) | prep on file |
-| P8 | wk160_threat_consequence | W8 Threat & Consequence (rally re-arm, clustered waves, late ramp, boss identity, alerts, defeat/victory + Chronicle, Restart) | prep on file |
-| P9 | wk161_hero_believability | W9 Believability remainder (visible motives, barks, dwell, social, ambient throttle) — quest items already pulled into P3 | prep on file |
-| P10 | wk162_first_ten_minutes | W10 First Ten Minutes (welcome card, Royal Objectives, nudges, catalog text, novice matrix) | prep on file |
-| P11 | wk167_fun_pass_at_scale | Campaign acceptance: Playtest Lab fleet across seeds × difficulties × 45 sim-min; triage + fix round; final report | new §5 |
-| Stretch | wk168+ | Only if P0–P11 green: generalized Revenge-for-any-named-boss (scout rec #5), second chain family, scenario goals; save/load **decision memo** | optional |
+| P0 | — | Save state ae802278 + wk163 gate readiness (9a8bd486) | **SHIPPED** |
+| P1 | wk155 | W3 Smooth Motion complete: R3 + separation amendment + verdict (f44ade0a) | **SHIPPED** |
+| P2 | wk164 | Playtest Lab (1711561f) — already caught the opening-lethality + giver-death findings | **SHIPPED** |
+| P3 | wk165+wk166 | Quest Saga I (fe06ee55 + c914156f) & II (8b605e43 with wk156) | **SHIPPED** |
+| P4 | wk156 | Camera & Control Feel (8b605e43) — native feel-pass deferred to Jaimie per W4 acceptance | **SHIPPED** |
+| P5 | wk157 | Noise parity port shipped (be7682cf — terrain relief restored); hitch-hunt telemetry/flatten remainder NOT run (needs quiet perf lane; soaks already pass p10≥40) | **PARTIAL** |
+| P6 | wk158 | Living Kingdom (f08adbe1 + 9b586ef4 prefabs + 94154c20 perf-panel) — smoke/glow deferred (W5 templates + D12) | **SHIPPED** |
+| P7 | wk159 | Sovereign's Hand (12079814) — Call to Arms DEFAULT-ON after A/B | **SHIPPED** |
+| P8 | wk160 | Threat & Consequence (12079814) — H6 lever evidence filed, Sovereign item open | **SHIPPED** |
+| P9 | wk161 | Believability remainder + recall-conflict fix | **IN FLIGHT** |
+| P10 | wk162 | First Ten Minutes (0fa6b2c9) — novice matrix: the band is a wall (ledger #7) | **SHIPPED** |
+| P11 | wk167/wk169 | Opening retune + flicker/M3 + isolation (9da19b06, 63a7e382) + the final matrices + NORMAL triage levers (3b1acdb9: chains 4→7, sweep alive-at-20 doubled). Campaign bar ≥5/10-alive-at-20 is STRUCTURALLY BLOCKED on the Sovereign warband decision (ledger #7) — ceiling proven, not tunable in-mandate | **CLOSED (bar blocked on Sovereign)** |
+| P9+ | wk168 | Footprint-aware quest reach (Relic chain structurally completable) + Lab motive column (328245ab) | **SHIPPED** |
+| Stretch | wk170+ | Revenge-generalization, second chain family, scenario goals, save/load memo; new tickets: 15:00 lair-cap cliff smoothing, recall-resist damage-rate trigger, pathfinder nearest-perimeter, redundant-defender idling, W5 telemetry/flatten remainder | handed to next campaign |
 
 Sequencing notes: wk156–162 keep their reserved numbers (plan files + evidence already use them) even though wk163–167 execute earlier — the PM hub records dispatch order. P2 lands before the quest waves so Quest Saga ships with before/after fun telemetry. P4+ order follows the roadmap's dependency logic (W5 templates feed W6; W7 probe feeds W8; W10 last). The QA parallel track items (seeded qa_smoke ✅ done, fail-loud captures ✅ done, ratchet ✅ W2, movement probe ✅ W3 R1, batch capture + pixel diff — land with W6; behavior_delta_probe — lands with wk164 as part of the Lab; budgets — W5).
 
@@ -140,4 +139,7 @@ Budget stance: quality over speed; parallelize scouts/owners when disjoint; neve
 6. **poi_windmill_ruin_v1** worst clipping offender in shipped content (1.19-tile overhang, 1.39u sunk) — FIXED in the W6 wave (validator 0/0).
 7. **SOVEREIGN DECISION ITEM — warband toll vs opening survivability (wk167-pre, quantified):** the sacred 0:30 Goblin Warband kills 5-7 of the defensive script's 8 front-loaded heroes on ~half of NORMAL seeds (minute-0 deaths across 10 seeds: 5/6/1/2/3/7/6/3/0/7); the wk137-accepted H=8 "mean deaths ≤6" band is now the binding constraint on opening survivability — half of NORMAL seeds enter minute 2 with ≤3 heroes. Same decision class as the open H6 lever (D7/D9): revisit the band, or give the opening recovery room (cheaper re-hires in minute 1 / warning+guidance). Parked for Jaimie; wk160's wave-table work (Goblin Raid 1:52, Boss Wave 12:58 are the post-retune killers) proceeds either way.
 8. **Mid-game ambient swarm shreds periphery buildings** (heralds built past min 8.5 die to roam pressure) — wk160 building-survivability scope; keeps quest giver_destroyed share elevated until addressed.
+10. **Pathfinder corner detour (wk168):** `find_path_to_any` toward a building-center goal picks the FIRST perimeter tile (NW corner), so heroes from every direction walk around the building and pin diagonally — reach is fixed (hull check), but the detour walk is wasted motion; nearest-perimeter selection is the fix (03-lane, deterministic tie-break required).
+11. **Full-session fingerprint nondeterminism on hero-rich seeds (wk168, reproduced at clean HEAD):** seed-41 quest_focused 35-min fingerprints differ run-to-run (PYTHONHASHSEED pinned); the 300-tick WK67 digest IS deterministic, so divergence accumulates later — wk164's determinism proof used a passive seed that dies in a minute. Investigation candidate: suspects include set/dict iteration over id()-keyed registries, float accumulation order, or a wall-clock leak past the digest window. Until resolved, same-seed replay claims hold only for the digest window.
+9. **Post-wk160 late-arc pressure at NORMAL (HEAD 12079814 after-matrix, tmp/k2_wk167_after_matrix):** quest_focused 10-seed × 35-min: 8/10 castle losses (3 = the sacred warband/first-raid band at min 1-2 — ledger #7; the rest at min 4-30 under the new elites + clustered columns + minute-10 HP ramp). wk160's own threat-curve evidence anticipated the direction (seed 23: 6.8→3.1 min). wk167 triage target: NORMAL-tier late-arc knobs (elite cadence / ramp cap / column size vs guard capability), warband + opening untouched. Also: chains 0/7 completed with 3 phase-stalls on surviving seeds — the recall-conflict fix (wk161 item 6, in flight) is the expected flip.
 - Machine debt on this box (details in delta_review §risk 8-9): App-Control-blocked noise DLL (wk163), M2 observer contract staleness (wk155 R3, Agent 12), OneDrive cloud provider not running with ~3k dehydrated placeholders inside .git — local git configured with gc.auto=0 / renames off; NO gc/fsck/repack here until .git hydrates; recommend moving the repo out of OneDrive.
