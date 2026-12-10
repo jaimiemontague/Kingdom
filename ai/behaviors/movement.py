@@ -382,6 +382,42 @@ def route_to_building(hero: Any, world: Any, buildings: Any, building: Any) -> N
         hero.target_position = (building.center_x, building.center_y)
 
 
+def _poi_footprint_reached(hero: Any) -> bool:
+    """WK170c: a visit_poi trip aimed at a POI arrives at the POI's footprint.
+
+    POIs are buildings: their footprint tiles are blocked, so the walkable
+    spot nearest a >= 4x4 POI's center is >= 2 tiles away and the 1.5-tile
+    center radius can never be met (the hero ping-pongs at the footprint edge;
+    3x3 only arrives on an exact-boundary float tie). Same reach contract as
+    the WK168 quest sites: distance to the footprint reach hull, not the
+    center. Only for >= 3x3 POIs (1x1/2x2 centers are reachable, and keeping
+    their legacy test keeps arrivals inside the 2-tile POI interaction range)
+    and only for trips whose destination lies within that POI's own footprint.
+    """
+    task = getattr(hero, "target", None)
+    if not isinstance(task, dict) or task.get("type") != "visit_poi":
+        return False
+    poi = task.get("poi")
+    if poi is None:
+        poi = task.get("target_ref")
+    if poi is None or getattr(poi, "poi_def", None) is None:
+        return False
+    from game.systems.quest import footprint_reach_point, footprint_reach_rect, footprint_tiles
+
+    tiles = footprint_tiles(poi)
+    if tiles is None or max(tiles[2], tiles[3]) < 3:
+        return False
+    rect = footprint_reach_rect(poi)
+    if rect is None:
+        return False
+    tx, ty = float(hero.target_position[0]), float(hero.target_position[1])
+    half = TILE_SIZE / 2.0
+    if not (rect[0] - half <= tx <= rect[2] + half and rect[1] - half <= ty <= rect[3] + half):
+        return False
+    px, py = footprint_reach_point(hero, (tx, ty), rect)
+    return hero.distance_to(px, py) <= TILE_SIZE * 1.5
+
+
 def handle_moving(ai: Any, hero: Any, view: Any) -> None:
     """Handle moving-state behaviors including bounty claim/abandon and arrivals."""
     # WK83 Round D-3: lazy import to avoid a module-load cycle. ``bounty_pursuit``
@@ -478,7 +514,7 @@ def handle_moving(ai: Any, hero: Any, view: Any) -> None:
     # Check if reached destination.
     if hero.target_position:
         dist = hero.distance_to(hero.target_position[0], hero.target_position[1])
-        if dist <= TILE_SIZE * 1.5:
+        if dist <= TILE_SIZE * 1.5 or _poi_footprint_reached(hero):
             # WK64 (audit item 17): the reached-destination arrival dispatch was
             # extracted to ai/arrival_handlers.py (a TargetType-keyed registry).
             # dispatch_arrival consumes hero.target via coerce_task; it returns

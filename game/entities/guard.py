@@ -3,12 +3,30 @@ Guard unit spawned by guardhouses/palace for basic defense.
 """
 
 import math
+import zlib
 from enum import Enum, auto
 from config import TILE_SIZE
 from game.sim.timebase import now_ms
 
 # Monotonic entity ID allocation (deterministic: follows spawn order).
 _next_guard_id = 0
+
+# WK170c guard patrol. The class docstring has always promised "patrols around
+# home", but no patrol was ever implemented (git archaeology: guard.py since
+# 7c707988 only returned home / stood IDLE). A guard now walks a square circuit
+# around its home building's footprint, PATROL_RING_TILES beyond each edge,
+# pausing briefly at each corner. Deterministic: sim-ms timers, spawn-ordinal
+# start corner, fixed dwell — no RNG draws. The dwell is the same for every
+# guard and corner on purpose: equal cycle periods keep sibling guards spaced
+# around the ring (per-guard dwell jitter made them drift together and bunch).
+# Combat still preempts every tick (find_target runs first); the circuit
+# resumes at the same corner after.
+PATROL_START_DELAY_MS = 6_000        # report to post before the first round
+PATROL_RING_TILES = 3                # circuit distance beyond the footprint edge
+PATROL_DWELL_MS = 3_000
+PATROL_ARRIVE_PX = 10.0              # follow_path's own waypoint-consume radius
+PATROL_LEG_MIN_MS = 8_000            # unreachable corner -> skip after this long
+PATROL_REPAIR_RADIUS_TILES = 2       # illegal corner -> nearest legal tile within
 
 
 def _allocate_guard_id() -> str:
@@ -57,6 +75,13 @@ class Guard:
         self._path_commit_until_ms = 0
         self._path_commit_duration_ms = 500
         self._next_replan_ms = 0  # WK155 R3: measured replan throttle (150/800 ms)
+
+        # WK170c patrol circuit state (see module constants).
+        self._patrol_index = None          # current corner; None = not started
+        self._patrol_ready_ms = None       # sim ms when the guard may walk on
+        self._patrol_leg_deadline_ms = None
+        self._patrol_cache = None          # (key, waypoints)
+        self.patrol_corners_visited = 0    # observability (tests / telemetry)
 
         # Visual
         self.size = 14
@@ -152,11 +177,13 @@ class Guard:
         if self.target is None:
             self.find_target(enemies)
 
-        # If no target, return home if wandered
+        # If no target, walk the patrol circuit (WK170c); else return home if wandered
         if self.target is None:
             if getattr(self, "_home_navigation_blocked", False):
                 self.state = GuardState.IDLE
                 self.target_position = None
+                return
+            if self._patrol_step(dt, world, buildings or []):
                 return
             dist_home = self.distance_to(self.home_x, self.home_y)
             if dist_home > TILE_SIZE * 2:
@@ -176,7 +203,8 @@ class Guard:
                 self.target_position = None
             return
 
-        # Engage
+        # Engage (the patrol leg timer restarts when the fight is over)
+        self._patrol_leg_deadline_ms = None
         dist = self.distance_to(self.target.x, self.target.y)
         if dist <= self.attack_range:
             self.state = GuardState.ATTACKING
@@ -194,6 +222,124 @@ class Guard:
                 self._advance_guard_route(world, buildings or [], dt, self.target_position, "chase")
             else:
                 self.move_towards(self.target_position[0], self.target_position[1], dt)
+
+    # ------------------------------------------------------------------
+    # WK170c patrol circuit
+    # ------------------------------------------------------------------
+    def _patrol_waypoints(self, world, buildings) -> list:
+        """Legal tile-center corners of a square ring around the home footprint.
+
+        Clockwise from the north-west corner. An illegal corner (terrain, tree,
+        another footprint) is replaced by the nearest legal tile within
+        PATROL_REPAIR_RADIUS_TILES, else dropped. Cached per home footprint;
+        a cached corner that has since become illegal (new building, tree
+        growth) forces a recompute.
+        """
+        home = self.home_building
+        size = getattr(home, "size", None)
+        gx, gy = getattr(home, "grid_x", None), getattr(home, "grid_y", None)
+        if home is None or gx is None or gy is None or not size:
+            return []
+        from game.systems.pathfinding import blocked_tiles_for
+        from game.sim.placement import is_legal_point, is_legal_tile, nearest_legal_tile
+        blocked = blocked_tiles_for(buildings)
+        key = (id(home), int(gx), int(gy), int(size[0]), int(size[1]), id(world))
+        cached = self._patrol_cache
+        if (cached is not None and cached[0] == key
+                and all(is_legal_point(world, blocked, p) for p in cached[1])):
+            return cached[1]
+        r = PATROL_RING_TILES
+        w, h = int(size[0]), int(size[1])
+        corners = (
+            (gx - r, gy - r),
+            (gx + w - 1 + r, gy - r),
+            (gx + w - 1 + r, gy + h - 1 + r),
+            (gx - r, gy + h - 1 + r),
+        )
+        waypoints = []
+        for tile in corners:
+            if not is_legal_tile(world, blocked, tile):
+                tile = nearest_legal_tile(world, blocked, tile, max_radius=PATROL_REPAIR_RADIUS_TILES)
+            if tile is None:
+                continue
+            point = (tile[0] * TILE_SIZE + TILE_SIZE / 2, tile[1] * TILE_SIZE + TILE_SIZE / 2)
+            if point not in waypoints:
+                waypoints.append(point)
+        self._patrol_cache = (key, waypoints)
+        return waypoints
+
+    def _patrol_ordinal(self) -> int:
+        """Spawn-order ordinal (ids are ``g%08d``) so sibling guards start on
+        different corners; crc32 fallback for foreign ids."""
+        eid = str(getattr(self, "entity_id", "") or "")
+        try:
+            return int(eid[1:])
+        except ValueError:
+            return zlib.crc32(eid.encode("utf-8"))
+
+
+    def _patrol_begin_leg(self, now: int, waypoint) -> None:
+        dist = self.distance_to(waypoint[0], waypoint[1])
+        travel_ms = int(dist / max(1.0, float(self.speed)) * 1000.0)
+        self._patrol_leg_deadline_ms = now + max(PATROL_LEG_MIN_MS, 3 * travel_ms)
+
+    def _patrol_step(self, dt: float, world, buildings) -> bool:
+        """Advance the circuit; True when the patrol owns this tick.
+
+        False (fall back to the legacy return-home behavior) when there is no
+        world, no surviving home building, no legal corner, or the guard has
+        not yet arrived at its post for the first time.
+        """
+        if world is None or self.home_building is None or int(getattr(self, "layer", 0)) != 0:
+            return False
+        if not hasattr(self, "_patrol_cache"):  # instance built without __init__ (copy/restore)
+            self._patrol_index = self._patrol_ready_ms = self._patrol_leg_deadline_ms = None
+            self._patrol_cache = None
+            self.patrol_corners_visited = 0
+        waypoints = self._patrol_waypoints(world, buildings)
+        if not waypoints:
+            return False
+        now = int(now_ms())
+        if self._patrol_index is None:
+            # First report to the post (legacy home travel), then stand a
+            # moment before setting out on the first round.
+            if self.distance_to(self.home_x, self.home_y) > TILE_SIZE * 2:
+                return False
+            if self._patrol_ready_ms is None:
+                self._patrol_ready_ms = now + PATROL_START_DELAY_MS
+            if now < self._patrol_ready_ms:
+                self.state = GuardState.IDLE
+                self.target_position = None
+                return True
+            self._patrol_index = self._patrol_ordinal() % len(waypoints)
+            self._patrol_leg_deadline_ms = None
+        if now < int(self._patrol_ready_ms or 0):
+            # Dwelling at the last corner.
+            self.state = GuardState.IDLE
+            self.target_position = None
+            return True
+        idx = int(self._patrol_index) % len(waypoints)
+        waypoint = waypoints[idx]
+        if self._patrol_leg_deadline_ms is None:
+            self._patrol_begin_leg(now, waypoint)
+        if self.distance_to(waypoint[0], waypoint[1]) <= PATROL_ARRIVE_PX:
+            self._patrol_index = idx + 1
+            self._patrol_ready_ms = now + PATROL_DWELL_MS
+            self._patrol_leg_deadline_ms = None
+            self.patrol_corners_visited += 1
+            self.state = GuardState.IDLE
+            self.target_position = None
+            return True
+        if now >= int(self._patrol_leg_deadline_ms):
+            # Corner not reachable in time (blocked route / crowd): skip it.
+            self._patrol_index = idx + 1
+            self._patrol_leg_deadline_ms = None
+            self._patrol_ready_ms = now
+            return True
+        self.state = GuardState.MOVING
+        self.target_position = waypoint
+        self._advance_guard_route(world, buildings, dt, waypoint, "patrol")
+        return True
 
     def _advance_guard_route(self, world, buildings, dt: float, dest, purpose: str) -> None:
         """Guard-local strict route block shared by chase and home travel.

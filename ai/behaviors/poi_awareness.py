@@ -365,6 +365,12 @@ def maybe_visit_poi(ai: Any, hero: Any, view: Any) -> bool:
         # Only consider POIs within reasonable travel distance.
         if dist_tiles > DISCOVERED_POI_RADIUS_TILES:
             continue
+        # WK170c: skip a POI this hero just failed to reach (stall detector).
+        if getattr(hero, "_unreachable_goals", None):
+            from ai.behaviors.stuck_recovery import unreachable_goal_blocked
+
+            if unreachable_goal_blocked(hero, int(pcx // TILE_SIZE), int(pcy // TILE_SIZE)):
+                continue
 
         score = score_poi_for_personality(hero, poi, dist_tiles=dist_tiles)
         if score > best_score:

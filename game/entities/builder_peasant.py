@@ -186,6 +186,42 @@ class BuilderPeasant(Peasant):
             return local
         return scan_bounds(0, 0, w - 1, h - 1)
 
+    def _tree_approach_point(self, world, buildings, ttx: int, tty: int) -> tuple[float, float]:
+        """WK170c: a legal tile beside the tree to walk to (cached per tree).
+
+        A tree tile is unwalkable, so travelling to its center made the A*
+        goal remap (pathfinding._find_path_legacy picks the first
+        terrain-walkable tile in a ring, ignoring building footprints) end the
+        route INSIDE a footprint whenever one sits next to the tree;
+        follow_path(validate_step) refused that last step and the builder
+        trembled at the footprint edge at full speed, forever (WK170c soak:
+        "walking in place"). Prefer orthogonal neighbours (chop reach 1.2
+        tiles), then diagonals; nearest to the builder, ties by tile. No
+        reachability search here: the WK154 motion contract pins the plan
+        count of a legal direct move at zero. Falls back to the tree center
+        when no neighbour is legal.
+        """
+        cached = getattr(self, "_tree_approach", None)
+        from game.sim.placement import is_legal_point, is_legal_tile
+        from game.systems.pathfinding import blocked_tiles_for
+        blocked = blocked_tiles_for(buildings)
+        if cached is not None and cached[0] == (ttx, tty) and is_legal_point(world, blocked, cached[1]):
+            return cached[1]
+        best = None
+        for group in (((1, 0), (-1, 0), (0, 1), (0, -1)), ((1, 1), (-1, 1), (1, -1), (-1, -1))):
+            options = []
+            for dx, dy in group:
+                tile = (int(ttx) + dx, int(tty) + dy)
+                if is_legal_tile(world, blocked, tile):
+                    px, py = self._tile_center_world(*tile)
+                    options.append(((px - self.x) ** 2 + (py - self.y) ** 2, tile, (px, py)))
+            if options:
+                best = min(options)[2]
+                break
+        point = best if best is not None else self._tile_center_world(ttx, tty)
+        self._tree_approach = ((ttx, tty), point)
+        return point
+
     def _clear_travel_route(self) -> None:
         self._travel_route = None
         self.path = []
@@ -349,8 +385,9 @@ class BuilderPeasant(Peasant):
             from game.systems.navigation import exterior_destination_for, move_exterior_towards
             world, buildings = game_state.get("world"), game_state.get("buildings", [])
             point = exterior_destination_for(self, world, buildings, self.target_building, (px, py))
-            move_exterior_towards(self, world, buildings, point, dt, validate_step=True)
-            self.state = PeasantState.MOVING
+            reached = move_exterior_towards(self, world, buildings, point, dt, validate_step=True)
+            # WK170c: standing on the plot waiting for trees is not walking.
+            self.state = PeasantState.IDLE if reached else PeasantState.MOVING
             return
 
         if self.phase == BuilderPeasantPhase.MOVE_TO_TREE:
@@ -363,7 +400,9 @@ class BuilderPeasant(Peasant):
                 self.phase = BuilderPeasantPhase.FIND_TREE
                 return
             wx, wy = self._tile_center_world(ttx, tty)
-            reached = self._move_travel_towards(wx, wy, dt, game_state)
+            # WK170c: walk to a legal tile beside the tree, not the tree tile.
+            ax, ay = self._tree_approach_point(world, game_state.get("buildings", []), ttx, tty)
+            reached = self._move_travel_towards(ax, ay, dt, game_state)
             self.state = PeasantState.MOVING
             if reached or self.distance_to(wx, wy) <= TILE_SIZE * 1.2:
                 if self._travel_route is not None:

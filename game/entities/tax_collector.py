@@ -99,7 +99,39 @@ class TaxCollector:
         all_targets.sort(key=key_fn)
         rich_targets.sort(key=key_fn)
         return rich_targets, all_targets
-    
+
+    @staticmethod
+    def _is_live_tax_target(building, buildings: list) -> bool:
+        """WK170c: a stop is still worth walking to only while it stands.
+
+        ``building_lifecycle`` (and ``CleanupManager``) null ``target_guild``
+        when the guild is destroyed, and a queued ``guilds_to_visit`` entry can
+        be destroyed before the collector gets there.
+        """
+        if building is None or getattr(building, "hp", 1) <= 0:
+            return False
+        if not hasattr(building, "collect_taxes"):
+            return False
+        return any(b is building for b in buildings)
+
+    def _advance_round(self, buildings: list) -> None:
+        """WK170c: move to the next standing stop, else finish the round.
+
+        Pre-fix, a destroyed target left the collector in MOVING_TO_GUILD with
+        ``target_guild=None``. ``update`` only acts on that state while a target
+        is set, so the collector froze on the spot (walk pose, no rounds, no
+        deposits) for the rest of the session. Now: skip dead queued stops,
+        then go home if carrying gold, else back to WAITING (which re-plans).
+        """
+        while self.guilds_to_visit:
+            nxt = self.guilds_to_visit.pop(0)
+            if self._is_live_tax_target(nxt, buildings):
+                self.target_guild = nxt
+                self.state = CollectorState.MOVING_TO_GUILD
+                return
+        self.target_guild = None
+        self.state = CollectorState.RETURNING if self.carried_gold > 0 else CollectorState.WAITING
+
     def update(self, dt: float, buildings: list, economy, world=None):
         """Update tax collector behavior. Nearly always out collecting; only at castle to deposit and rest 10s after a nice haul."""
 
@@ -132,6 +164,10 @@ class TaxCollector:
                 self.time_since_last_collection += dt
 
         elif self.state == CollectorState.MOVING_TO_GUILD:
+            if not self._is_live_tax_target(self.target_guild, buildings):
+                # WK170c: destroyed (or cleared) stop — never idle in a walk state.
+                self._advance_round(buildings)
+                return
             if self.target_guild:
                 if world is not None and self._needs_departure_repair:
                     from game.systems.navigation import repair_spawn_position
@@ -184,23 +220,15 @@ class TaxCollector:
             
             if self.collection_timer >= self.collection_delay:
                 # Collect gold from this guild
-                if self.target_guild:
+                if self._is_live_tax_target(self.target_guild, buildings):
                     gold = self.target_guild.collect_taxes()
                     self.carried_gold += gold
                     self.total_collected += gold
-                
-                # More guilds to visit?
-                if self.guilds_to_visit:
-                    self.target_guild = self.guilds_to_visit.pop(0)
-                    self.state = CollectorState.MOVING_TO_GUILD
-                else:
-                    self.target_guild = None
-                    # Only return to castle if we have taxes to deposit.
-                    # Otherwise keep patrolling/working outside.
-                    if self.carried_gold > 0:
-                        self.state = CollectorState.RETURNING
-                    else:
-                        self.state = CollectorState.WAITING
+
+                # More (standing) guilds to visit? Otherwise only return to the
+                # castle if we have taxes to deposit; else keep working outside.
+                # WK170c: _advance_round skips stops destroyed since planning.
+                self._advance_round(buildings)
         
         elif self.state == CollectorState.RETURNING:
             tx, ty = self.home_x, self.home_y

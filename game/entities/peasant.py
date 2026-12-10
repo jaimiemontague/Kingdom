@@ -29,6 +29,24 @@ class PeasantState(Enum):
     MOVING = auto()
     WORKING = auto()
     DEAD = auto()
+    # WK170c: standing at the idle spot outside the castle. Pre-fix an idle
+    # peasant stayed in MOVING forever (walk clip / "Walking" label at rest).
+    IDLE = auto()
+
+
+# WK170c villager walk-in-place fix.
+# Every legacy idle offset (<= 0.9 tile from the castle center) lies INSIDE the
+# 3x3 castle footprint, so exterior_destination_for repaired all of them to the
+# same "nearest perimeter tile" -> idle peasants shared one spot and crowd
+# separation (16 px) pushed them apart while both walked back to it every tick:
+# continuous sim-real back-and-forth ("walking in place"). The same tug-of-war
+# happened at shared work spots, flipping WORKING<->MOVING. Idle spots are now
+# per-slot tiles just outside the footprint, a peasant settles (IDLE) once
+# there, and work starts from wherever the peasant first stands within reach.
+_IDLE_RING_GAP_TILES = 0.5           # idle spot: footprint edge + this (tile centers)
+_IDLE_ARRIVE_PX = 6.0                # settle when this close to the idle spot
+_IDLE_SETTLED_DRIFT_PX = TILE_SIZE * 0.6   # settled peasants tolerate nudges up to this
+_WORK_REACH_HYSTERESIS_PX = TILE_SIZE * 0.5  # extra reach while already WORKING
 
 
 class Peasant:
@@ -67,6 +85,7 @@ class Peasant:
         self._idle_offset = Peasant._idle_offsets[slot]
         self._idle_outside = False
         self._refuge_route = None
+        self._work_site = None  # WK170c: site of the current WORKING spell (reach hysteresis)
         self._render_anim_trigger: str | None = None
         self._anim_trigger_seq: int = 0  # WK66 Move 1a: monotonic one-shot trigger counter
 
@@ -114,14 +133,15 @@ class Peasant:
                 self.y += (dy / dist) * move_dist
         return False
 
-    def _adjacent_to_building(self, building) -> bool:
+    def _adjacent_to_building(self, building, slack_px: float = 0.0) -> bool:
         # Keep old work reach, adding reachable exterior edges for wider footprints.
+        # WK170c: ``slack_px`` widens both reach tests (hysteresis while WORKING).
         size = getattr(building, "size", None)
         if size and getattr(self, "_exterior_work_required", False):
             gx, gy = self.x // TILE_SIZE, self.y // TILE_SIZE
             if building.grid_x <= gx < building.grid_x + size[0] and building.grid_y <= gy < building.grid_y + size[1]:
                 return False
-        if self.distance_to(building.center_x, building.center_y) <= TILE_SIZE * 1.5:
+        if self.distance_to(building.center_x, building.center_y) <= TILE_SIZE * 1.5 + slack_px:
             return True
         if not size or (max(size) <= 2 and not getattr(self, "_exterior_work_required", False)):
             return False
@@ -129,7 +149,33 @@ class Peasant:
         right, bottom = left + size[0] * TILE_SIZE, top + size[1] * TILE_SIZE
         dx = max(left - self.x, 0, self.x - right)
         dy = max(top - self.y, 0, self.y - bottom)
-        return dx * dx + dy * dy <= (TILE_SIZE * 0.75) ** 2
+        return dx * dx + dy * dy <= (TILE_SIZE * 0.75 + slack_px) ** 2
+
+    def _in_work_reach(self, building) -> bool:
+        """WK170c: start work where the peasant first stands in reach; once
+        WORKING on this site, tolerate crowd-separation nudges (hysteresis)
+        instead of walking back to the shared exact spot every tick."""
+        if building is None:
+            return False
+        working_here = self.state == PeasantState.WORKING and getattr(self, "_work_site", None) is building
+        return self._adjacent_to_building(building, _WORK_REACH_HYSTERESIS_PX if working_here else 0.0)
+
+    def _idle_spot(self, castle) -> tuple[float, float]:
+        """WK170c: this peasant's idle tile just outside the castle footprint.
+
+        The legacy slot offset only picks a direction (8 compass slots); the
+        spot sits _IDLE_RING_GAP_TILES beyond the footprint edge on each
+        nonzero axis, i.e. a distinct tile center per slot for odd-sized
+        castles. Illegal spots are still repaired by exterior_destination_for.
+        """
+        ox, oy = self._idle_offset
+        size = getattr(castle, "size", None) or (3, 3)
+        half_w = float(size[0]) * TILE_SIZE / 2.0
+        half_h = float(size[1]) * TILE_SIZE / 2.0
+        gap = TILE_SIZE * _IDLE_RING_GAP_TILES
+        sx = (ox > 0) - (ox < 0)
+        sy = (oy > 0) - (oy < 0)
+        return (castle.center_x + sx * (half_w + gap), castle.center_y + sy * (half_h + gap))
 
     def _eligible_regular_build_candidate(self, b) -> bool:
         """Player-placed scaffolding: unconstructed HP>0 sites regular peasants may work."""
@@ -260,8 +306,7 @@ class Peasant:
                     if self.is_inside_castle and not self._leave_castle(world, buildings, castle):
                         return
                     self._idle_outside = True
-                    ox, oy = self._idle_offset
-                    self.target_position = (castle.center_x + ox, castle.center_y + oy)
+                    self.target_position = self._idle_spot(castle)
             else:
                 self.target_position = None
                 self._idle_outside = False
@@ -277,8 +322,28 @@ class Peasant:
 
         # If no target position, idle
         if not self.target_position:
-            self.state = PeasantState.IN_CASTLE if self.is_inside_castle else PeasantState.MOVING
+            self.state = PeasantState.IN_CASTLE if self.is_inside_castle else PeasantState.IDLE
             return
+
+        # WK170c: already within reach of the work site -> work from here; do
+        # not keep walking to the (often shared) exact exterior spot.
+        if self.target_building is not None and self._in_work_reach(self.target_building):
+            self._refuge_route = None
+            self.path = []
+            self._do_work(speed_mult, dt)
+            return
+
+        # WK170c: settled at the idle spot -> stand (IDLE), tolerating small
+        # crowd-separation nudges instead of walking back every tick.
+        if self._idle_outside and self.target_building is None:
+            d_idle = self.distance_to(self.target_position[0], self.target_position[1])
+            if d_idle <= _IDLE_ARRIVE_PX or (
+                self.state == PeasantState.IDLE and d_idle <= _IDLE_SETTLED_DRIFT_PX
+            ):
+                self._refuge_route = None
+                self.path = []
+                self.state = PeasantState.IDLE
+                return
 
         # Move toward target
         if world is not None and (self.target_building or self._idle_outside):
@@ -310,21 +375,29 @@ class Peasant:
                 return
 
         # Work on building if adjacent
-        if self.target_building and self._adjacent_to_building(self.target_building):
-            self.state = PeasantState.WORKING
-            # Become targetable as soon as we begin building.
-            if hasattr(self.target_building, "start_construction"):
-                self.target_building.start_construction()
-            if hasattr(self.target_building, "apply_work"):
-                # Construction is fast (10x) to support rapid iteration; repairs remain at the base rate.
-                is_constructed = getattr(self.target_building, "is_constructed", True)
-                rate = (0.10 if not is_constructed else 0.01) * speed_mult
-                done = self.target_building.apply_work(dt, percent_per_sec=rate)
-                if done:
-                    self.target_building = None
+        if self.target_building and self._in_work_reach(self.target_building):
+            self._do_work(speed_mult, dt)
             return
 
+        if self._idle_outside and self.target_building is None and reached:
+            self.state = PeasantState.IDLE  # WK170c: arrived at the idle spot
+            return
         self.state = PeasantState.MOVING
+
+    def _do_work(self, speed_mult: float, dt: float) -> None:
+        """Build/repair the current target (body unchanged; WK170c extraction)."""
+        self.state = PeasantState.WORKING
+        self._work_site = self.target_building
+        # Become targetable as soon as we begin building.
+        if hasattr(self.target_building, "start_construction"):
+            self.target_building.start_construction()
+        if hasattr(self.target_building, "apply_work"):
+            # Construction is fast (10x) to support rapid iteration; repairs remain at the base rate.
+            is_constructed = getattr(self.target_building, "is_constructed", True)
+            rate = (0.10 if not is_constructed else 0.01) * speed_mult
+            done = self.target_building.apply_work(dt, percent_per_sec=rate)
+            if done:
+                self.target_building = None
 
     def _queue_render_animation(self, name: str) -> None:
         self._render_anim_trigger = str(name)

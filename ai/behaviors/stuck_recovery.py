@@ -17,6 +17,125 @@ from game.sim.timebase import now_ms as sim_now_ms
 from ai.behaviors.view_compat import as_ai_view
 
 
+# WK170c — oscillation-aware stall detection (ranger "tweaking" on a POI).
+# The WK2 detector above counts any >= 0.25-tile displacement from its anchor
+# as progress. A hero whose route ENDS INSIDE a building/POI footprint (A* may
+# end on a blocked goal tile, and pathfinding.py remaps an unwalkable goal to
+# the first terrain-walkable tile in a ring, which can be a footprint tile)
+# walks to the footprint edge, follow_path(validate_step) refuses the step and
+# clears the path, the replan returns the identical route, and the hero walks
+# back to its tile center: a 16 px back-and-forth at full speed, forever. Every
+# swing re-armed the WK2 anchor, so it never fired (measured: 23+ s loops on
+# the seed-3 soak, MOVING|explore_frontier beside a treasure-cache POI).
+# Net-progress check: a MOVING hero that has not left a 1-tile circle for
+# OSC_STALL_MS while its goal tile is unchanged and still > 1.5 tiles away is
+# stalled. Ambient/explore trips are then ended as "arrived as close as
+# possible" (goal area remembered as unreachable so pickers skip it, ambient
+# trip consumed with its normal dwell + cooldowns); every other task enters the
+# existing WK2 repath/nudge/reset ladder. Sim-ms only, no RNG; needs 4 s of
+# no net progress, so it is inert in the 300-tick WK67 digest window.
+OSC_STALL_MS = 4_000
+OSC_RADIUS_TILES = 1.0
+OSC_ARRIVAL_TILES = 1.5
+UNREACHABLE_TTL_MS = 90_000
+UNREACHABLE_RADIUS_TILES = 2
+_AMBIENT_STALL_TASKS = frozenset({"explore_frontier", "patrol", "visit_poi", "journey_explore"})
+
+
+def unreachable_goal_blocked(hero: Any, gx: int, gy: int, now_ms: int | None = None) -> bool:
+    """True when (gx, gy) lies in a goal area this hero recently found unreachable.
+
+    Empty (the common case, and always before any stall) -> False with no work.
+    """
+    memo = getattr(hero, "_unreachable_goals", None)
+    if not memo:
+        return False
+    now = int(sim_now_ms() if now_ms is None else now_ms)
+    r = UNREACHABLE_RADIUS_TILES
+    for (ux, uy), until in memo.items():
+        if now < until and abs(int(gx) - ux) <= r and abs(int(gy) - uy) <= r:
+            return True
+    return False
+
+
+def _remember_unreachable(hero: Any, tile: tuple[int, int], now_ms: int) -> None:
+    memo = dict(getattr(hero, "_unreachable_goals", None) or {})
+    memo = {k: v for k, v in memo.items() if v > now_ms}  # prune expired
+    memo[(int(tile[0]), int(tile[1]))] = int(now_ms + UNREACHABLE_TTL_MS)
+    hero._unreachable_goals = memo
+
+
+def _reset_osc_anchor(hero: Any) -> None:
+    if getattr(hero, "_osc_anchor", None) is not None:
+        hero._osc_anchor = None
+
+
+def _oscillation_stalled(hero: Any, now_ms: int) -> bool:
+    """Track the net-progress anchor; True once the hero is stalled (see above)."""
+    tp = getattr(hero, "target_position", None)
+    hx, hy = float(hero.x), float(hero.y)
+    goal_tile = (int(float(tp[0]) // TILE_SIZE), int(float(tp[1]) // TILE_SIZE))
+    anchor = getattr(hero, "_osc_anchor", None)
+    radius_px = float(TILE_SIZE) * OSC_RADIUS_TILES
+    if (
+        anchor is None
+        or anchor[3] != goal_tile
+        or (hx - anchor[0]) ** 2 + (hy - anchor[1]) ** 2 >= radius_px * radius_px
+    ):
+        hero._osc_anchor = (hx, hy, int(now_ms), goal_tile)
+        return False
+    if int(now_ms) - int(anchor[2]) < OSC_STALL_MS:
+        return False
+    gx, gy = float(tp[0]) - hx, float(tp[1]) - hy
+    return gx * gx + gy * gy > (float(TILE_SIZE) * OSC_ARRIVAL_TILES) ** 2
+
+
+def _resolve_ambient_stall(ai: Any, hero: Any, now_ms: int) -> bool:
+    """End a stalled ambient/explore trip as reached-as-close-as-possible.
+
+    Returns False (caller falls back to the WK2 ladder) for committed work:
+    bounty/quest/rescue/chain payloads and live-entity targets.
+    """
+    task = getattr(hero, "target", None)
+    if not isinstance(task, dict) or task.get("type") not in _AMBIENT_STALL_TASKS:
+        return False
+    if any(str(key).startswith(("quest", "bounty", "rescue")) for key in task):
+        return False
+    tp = hero.target_position
+    goal_tile = (int(float(tp[0]) // TILE_SIZE), int(float(tp[1]) // TILE_SIZE))
+    _remember_unreachable(hero, goal_tile, now_ms)
+    try:
+        from ai.behaviors import daily_life
+
+        daily_life.mark_trip_reached_unreachable(hero)
+    except Exception:  # pragma: no cover - ambient layer optional in fixtures
+        pass
+    hero.target = None
+    hero.target_position = None
+    hero.path = []
+    hero._path_goal = None
+    hero.state = HeroState.IDLE
+    hero.stuck_active = False
+    hero.stuck_since_ms = None
+    hero.stuck_reason = "unreachable_goal"
+    hero.unreachable_resolutions = int(getattr(hero, "unreachable_resolutions", 0) or 0) + 1
+    _reset_osc_anchor(hero)
+    record = getattr(ai, "record_decision", None)
+    if callable(record):
+        try:
+            record(
+                hero,
+                action="unreachable_goal",
+                reason="Could not get any closer; moving on",
+                intent=getattr(hero, "intent", "idle") or "idle",
+                inputs_summary={"task": str(task.get("type")), "goal_tile": goal_tile},
+                source="system",
+            )
+        except Exception:  # pragma: no cover - telemetry must never break movement
+            pass
+    return True
+
+
 def _stuck_target_key(hero: Any) -> tuple[Any, ...]:
     target = getattr(hero, "target", None)
     if isinstance(target, dict) and target.get("type") == "bounty":
@@ -42,6 +161,7 @@ def _update_stuck_and_recover(ai: Any, hero: Any, view: Any) -> None:
     # Ignore while inside buildings; movement is intentionally paused.
     # Clear stuck state so we don't report "stuck" while a hero is intentionally hidden/paused.
     if bool(getattr(hero, "is_inside_building", False)):
+        _reset_osc_anchor(hero)
         if bool(getattr(hero, "stuck_active", False)):
             hero.stuck_active = False
             hero.stuck_since_ms = None
@@ -51,15 +171,35 @@ def _update_stuck_and_recover(ai: Any, hero: Any, view: Any) -> None:
     state = getattr(hero, "state", None)
     if state not in (HeroState.MOVING, HeroState.RETREATING):
         # Not intending to move => not stuck.
+        _reset_osc_anchor(hero)
         if bool(getattr(hero, "stuck_active", False)):
             hero.stuck_active = False
             hero.stuck_since_ms = None
             hero.stuck_reason = ""
         return
     if not getattr(hero, "target_position", None):
+        _reset_osc_anchor(hero)
         return
 
     now_ms = int(sim_now_ms())
+
+    # WK170c: net-progress (oscillation) stall — see module notes above. Only
+    # task-driven travel (hero.target set) is checked; a bare scripted
+    # target_position with no task keeps the exact legacy WK2 behaviour (the
+    # WK66 fog-digest scenario pins one such scripted walk).
+    osc_stalled = False
+    if getattr(hero, "target", None) is not None:
+        osc_stalled = _oscillation_stalled(hero, now_ms)
+    else:
+        _reset_osc_anchor(hero)
+    if osc_stalled:
+        if _resolve_ambient_stall(ai, hero, now_ms):
+            return
+        # Committed work: let the WK2 ladder run now instead of being re-armed
+        # by every swing of the oscillation.
+        anchor = getattr(hero, "_osc_anchor", None)
+        if anchor is not None:
+            hero.last_progress_ms = min(int(getattr(hero, "last_progress_ms", now_ms)), int(anchor[2]))
 
     # Initialize progress fields if missing.
     if not hasattr(hero, "last_progress_ms"):
@@ -73,7 +213,7 @@ def _update_stuck_and_recover(ai: Any, hero: Any, view: Any) -> None:
     dist_px = (dx * dx + dy * dy) ** 0.5
 
     displacement_thresh_px = float(TILE_SIZE) * float(STUCK_DISPLACEMENT_TILES_THRESHOLD)
-    if dist_px >= displacement_thresh_px:
+    if dist_px >= displacement_thresh_px and not osc_stalled:
         hero.last_progress_ms = now_ms
         hero.last_progress_pos = (float(hero.x), float(hero.y))
         hero.stuck_active = False

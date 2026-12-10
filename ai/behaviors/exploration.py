@@ -41,6 +41,19 @@ def _is_live_enemy_target(target: Any) -> bool:
     return bool(getattr(target, "is_alive", False))
 
 
+def _unreachable_filter(hero: Any):
+    """WK170c: predicate over (gx, gy) for this hero's unreachable-goal memo.
+
+    Returns None when the memo is empty so callers keep the exact legacy scan.
+    """
+    if not getattr(hero, "_unreachable_goals", None):
+        return None
+    from ai.behaviors.stuck_recovery import unreachable_goal_blocked
+
+    now = int(sim_now_ms())
+    return lambda gx, gy: unreachable_goal_blocked(hero, gx, gy, now)
+
+
 def _find_black_fog_frontier_tiles(
     world: Any,
     hero: Any,
@@ -61,6 +74,9 @@ def _find_black_fog_frontier_tiles(
     hero_gy = int(hero.y // TILE_SIZE)
     if scan_radius is None:
         scan_radius = RANGER_FRONTIER_SCAN_RADIUS_TILES
+    # WK170c: skip goal areas this hero just found unreachable (stall detector
+    # in stuck_recovery). Empty memo (always pre-stall) -> identical scan.
+    unreachable = _unreachable_filter(hero)
 
     candidates = []
     # Scan a square region around hero (bounded for perf).
@@ -100,6 +116,8 @@ def _find_black_fog_frontier_tiles(
                 if min_dist_tiles is not None and dist_tiles < float(min_dist_tiles):
                     continue
                 if max_dist_tiles is not None and dist_tiles > float(max_dist_tiles):
+                    continue
+                if unreachable is not None and unreachable(gx, gy):
                     continue
                 candidates.append((gx, gy, dist_tiles))
 
@@ -141,6 +159,7 @@ def _find_distant_frontier_tile(
 
     hero_gx = int(hero.x // TILE_SIZE)
     hero_gy = int(hero.y // TILE_SIZE)
+    unreachable = _unreachable_filter(hero)  # WK170c (see _find_black_fog_frontier_tiles)
 
     def _is_seen(gx: int, gy: int) -> bool:
         if gx < 0 or gx >= width or gy < 0 or gy >= height:
@@ -164,6 +183,8 @@ def _find_distant_frontier_tile(
                 or _is_seen(gx, gy + stride)
             )
             if not is_frontier:
+                continue
+            if unreachable is not None and unreachable(gx, gy):
                 continue
             dx = gx - hero_gx
             dy = gy - hero_gy

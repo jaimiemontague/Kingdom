@@ -1015,6 +1015,13 @@ def _ambient_trip_arrived(hero: Any, mem: dict[str, Any]) -> bool:
     adjacent-tile waypoint was cleared a step early).
     """
     target_xy = mem.get("active_target_xy")
+    # WK170c: the stall detector (stuck_recovery) declared this trip reached as
+    # close as the map allows (goal inside a footprint / unwalkable). Honored
+    # only while the hero is still where that was declared.
+    stall_xy = mem.get("arrived_unreachable_xy")
+    if isinstance(stall_xy, (tuple, list)) and len(stall_xy) == 2:
+        if _distance_tiles(hero, float(stall_xy[0]), float(stall_xy[1])) <= _AMBIENT_ARRIVAL_RADIUS_TILES:
+            return True
     dest = mem.get("issued_target_position")
     if not (isinstance(dest, (tuple, list)) and len(dest) == 2):
         dest = target_xy
@@ -1197,6 +1204,7 @@ def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, no
             "active_significance": 0.0,
             "trip_issued": False,
             "issued_target_position": None,
+            "arrived_unreachable_xy": None,
             "linger_until_ms": int(now_ms + max(0, int(dwell_ms))),
             "target_cooldowns": cooldowns,
             "motive_cooldowns": motive_cooldowns,
@@ -1330,6 +1338,7 @@ def _expire_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, now_ms: int
             "active_significance": 0.0,
             "trip_issued": False,
             "issued_target_position": None,
+            "arrived_unreachable_xy": None,
             "target_cooldowns": cooldowns,
         }
     )
@@ -1790,6 +1799,7 @@ def _write_ambient_memory(hero: Any, candidate: AmbientCandidate, *, now_ms: int
             "active_detail": candidate.detail,
             "active_source": "",
             "commit_until_ms": commit_until,
+            "arrived_unreachable_xy": None,  # WK170c: fresh trip, fresh arrival test
             "target_cooldowns": cooldowns,
             "motive_cooldowns": motive_cooldowns,
             "motive_counts": motive_counts,
@@ -2514,6 +2524,22 @@ def _announce_switch(
         view, hero, mem, motive=candidate.motive, from_motive=previous_motive, phase="moving",
         phrase=phrase, bark=bark, reason=reason, target_key=candidate.target_key, now_ms=now_ms,
     )
+
+
+def mark_trip_reached_unreachable(hero: Any) -> bool:
+    """WK170c: the movement stall detector gave up on this hero's live trip.
+
+    The destination is inside a footprint / unwalkable, so the WK167 arrival
+    radius can never be met and the trip would be re-published forever. Mark it
+    arrived at the hero's current spot: the next ``try_daily_life`` consumes it
+    with the normal dwell + target/motive cooldowns, then the hero moves on.
+    No RNG, no-op without a published ambient trip.
+    """
+    mem = _AMBIENT_MEMORY.get(_hero_key(hero))
+    if not mem or not str(mem.get("active_motive", "") or "") or not bool(mem.get("trip_issued", False)):
+        return False
+    mem["arrived_unreachable_xy"] = (float(getattr(hero, "x", 0.0)), float(getattr(hero, "y", 0.0)))
+    return True
 
 
 def legacy_dice_roll_allowed(hero: Any, kind: str) -> bool:
