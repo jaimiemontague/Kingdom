@@ -139,7 +139,11 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         # Grid tile (gx, gy) we last planned A* toward — avoids replanning every tick on sub-tile float jitter.
         self._path_goal: tuple[int, int] | None = None
         self._path_last_replan_ms: int = 0
-        
+        # WK170f: (goal_tile, stop_x, stop_y, refused_tile) once this goal's route
+        # ended in a refused step into an unenterable last tile (see
+        # _note_refused_final_step); None otherwise.
+        self._route_short_goal: tuple | None = None
+
         # Combat
         self.attack_cooldown = 0
         self.attack_seq = 0
@@ -665,6 +669,49 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
                 self.x += (dx / dist) * move_dist
                 self.y += (dy / dist) * move_dist
     
+    # WK170f — "goes back and forth in one spot" (ranger playtest). A* may END a
+    # route on a blocked goal tile, and its unwalkable-goal remap picks the first
+    # terrain-walkable ring tile, which can lie inside a POI/lair/building
+    # footprint. ``follow_path(validate_step=True)`` refuses the step into that
+    # tile and wipes the path; the identical (cached) replan then starts at the
+    # current tile's center BEHIND the hero, so it walked back, forward, was
+    # refused again, ... at full speed until the WK170c 4 s stall detector fired.
+    # The trajectory up to the refusal is left exactly as before (so every
+    # proximity/arrival test sees the same positions); the hero simply stops at
+    # the refusal point and does not replan that goal while its end tile stays
+    # unenterable. ``_route_short_goal`` = (goal_tile, stop_x, stop_y,
+    # refused_tile) lets the AI treat that stop as "as close as the map allows".
+    # Scope: ONLY the refused-final-step case (the pacing). A remapped route that
+    # ends on a legal tile short of the goal keeps its legacy behaviour.
+
+    def _note_refused_final_step(self, final_wp, world, buildings, goal_key) -> None:
+        """The step toward the route's LAST waypoint was refused because that tile
+        cannot be entered: the route is spent. Stand here; keep the goal key so no
+        replan walks the hero back into the same refusal."""
+        from game.sim.placement import is_legal_tile
+        from game.systems.pathfinding import blocked_tiles_for
+
+        blocked = blocked_tiles_for(buildings)
+        tile = (int(final_wp[0] // TILE_SIZE), int(final_wp[1] // TILE_SIZE))
+        here = (int(self.x // TILE_SIZE), int(self.y // TILE_SIZE))
+        if is_legal_tile(world, blocked, tile) or not is_legal_tile(world, blocked, here):
+            # Refused for another reason (new geometry, or the hero itself stands
+            # on an illegal tile): keep the legacy replan / trapped recovery.
+            return
+        self._path_goal = tuple(goal_key)
+        self._route_short_goal = (tuple(goal_key), float(self.x), float(self.y), tile)
+
+    def _route_spent(self, world, buildings, goal_key) -> bool:
+        """True while this goal's route ended in a refusal whose tile is still
+        unenterable (a destroyed footprint re-enables the replan)."""
+        short = self._route_short_goal
+        if not short or short[0] != tuple(goal_key):
+            return False
+        from game.sim.placement import is_legal_tile
+        from game.systems.pathfinding import blocked_tiles_for
+
+        return not is_legal_tile(world, blocked_tiles_for(buildings), short[3])
+
     def update(self, dt: float, game_state: dict):
         """Update hero state and behavior."""
         if not self.is_alive:
@@ -766,7 +813,16 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
 
                 # Use direct steering for far-away targets (avoids expensive A* on large maps).
                 # WK59 perf: also use direct steering for long revealed-terrain paths (>20 tiles).
-                if self._direct_obstacle_route is None and (dist > TILE_SIZE * 20 or (goal_in_black_fog and dist > TILE_SIZE * 12)):
+                # WK170f: hysteresis. A hero already following an A* route to THIS goal
+                # tile keeps following it even when the straight-line distance climbs
+                # back over a threshold. Without it, the route planned on crossing
+                # under 20 (or 12) tiles starts at the current tile's center, often a
+                # few px BEHIND the hero; stepping back re-crossed the threshold,
+                # direct steering stepped forward again, and the hero vibrated 2 px
+                # per tick in place until a stall detector broke it (ranger playtest
+                # "goes back and forth in one spot").
+                following_route = bool(self.path) and self._path_goal == (goal_grid_x, goal_grid_y)
+                if self._direct_obstacle_route is None and not following_route and (dist > TILE_SIZE * 20 or (goal_in_black_fog and dist > TILE_SIZE * 12)):
                     from game.systems.navigation import is_legal_motion_segment, step_towards
                     candidate = step_towards(self.x, self.y, goal_x, goal_y, self.speed, dt)[:2]
                     if is_legal_motion_segment(world, buildings, (self.x, self.y), candidate):
@@ -781,6 +837,11 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
                 path_empty = not self.path
                 goal_changed = self._path_goal != goal_key
                 need_replan = path_empty or goal_changed
+                if need_replan and not goal_changed and self._route_spent(world, buildings, goal_key):
+                    # WK170f: this goal's route already ran out at an unenterable
+                    # tile; the identical replan would walk the hero back to its
+                    # tile center and into the refusal again (pacing). Hold here.
+                    need_replan = False
 
                 # WK59 perf: apply rate limit to ALL replans (not just goal-changed).
                 # Prevents heroes with failed paths from spamming A* every tick.
@@ -808,6 +869,7 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
                                 and (len(_new_path) < 2 or is_legal_motion_segment(
                                     world, buildings, (self.x, self.y), _new_path[1]))):
                             trim_passed_start_waypoint(_new_path, self.x, self.y)
+                        self._route_short_goal = None  # WK170f: a fresh route is not spent
                         self._path_failed = not _new_path
                         self.path = _new_path
                         self._path_goal = goal_key
@@ -828,8 +890,11 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
                     safe_exterior_step(self, world, buildings, (goal_x, goal_y), dt)
                 else:
                     had_path = bool(self.path)
+                    final_wp = self.path[0] if len(self.path) == 1 else None
                     if follow_path(self, dt, world=world, buildings=buildings, validate_step=True) and had_path:
                         self._direct_obstacle_route = None
+                    elif final_wp is not None and not self.path and self._path_goal is None:
+                        self._note_refused_final_step(final_wp, world, buildings, goal_key)
             else:
                 self._direct_obstacle_route = None
                 self.move_towards(self.target_position[0], self.target_position[1], dt)

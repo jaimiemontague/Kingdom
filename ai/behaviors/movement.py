@@ -418,6 +418,27 @@ def _poi_footprint_reached(hero: Any) -> bool:
     return hero.distance_to(px, py) <= TILE_SIZE * 1.5
 
 
+def _route_end_reached_short_of_goal(hero: Any) -> bool:
+    """WK170f: the hero walked its whole route and the goal tile is unreachable.
+
+    ``Hero._route_short_goal`` = ``(goal_tile, stop_x, stop_y, refused_tile)`` is
+    set when the route's final step into a blocked/unwalkable tile was refused
+    (``Hero._note_refused_final_step``; stop = where the hero stopped). That is
+    as close as the map allows: pre-fix the hero paced across the footprint edge
+    until the WK170c 4 s net-progress detector ended the trip.
+    Requires the SAME goal tile, an exhausted path, and the hero within half a
+    tile of the route end, so a path wiped mid-route (repath ladder, relocation)
+    never counts as arrival. The normal arrival tests run first.
+    """
+    short = getattr(hero, "_route_short_goal", None)
+    if not short or getattr(hero, "path", None):
+        return False
+    tp = hero.target_position
+    if (int(float(tp[0]) // TILE_SIZE), int(float(tp[1]) // TILE_SIZE)) != tuple(short[0]):
+        return False
+    return hero.distance_to(float(short[1]), float(short[2])) <= TILE_SIZE * 0.5
+
+
 def handle_moving(ai: Any, hero: Any, view: Any) -> None:
     """Handle moving-state behaviors including bounty claim/abandon and arrivals."""
     # WK83 Round D-3: lazy import to avoid a module-load cycle. ``bounty_pursuit``
@@ -529,6 +550,15 @@ def handle_moving(ai: Any, hero: Any, view: Any) -> None:
             hero.target_position = None
             hero.state = HeroState.IDLE
             return
+        # WK170f: an ambient/explore trip whose goal tile cannot be entered ends
+        # where its route ends (WK170c resolution: remembered as unreachable so
+        # pickers skip it, ambient trip consumed with its normal dwell). Committed
+        # work (bounty/quest/rescue/chain, live-entity targets) is untouched.
+        if _route_end_reached_short_of_goal(hero):
+            from ai.behaviors.stuck_recovery import _resolve_ambient_stall
+
+            if _resolve_ambient_stall(ai, hero, int(sim_now_ms())):
+                return
 
     # Only auto-engage if we're moving toward an enemy target (not patrolling/shopping/etc).
     if hero.target and isinstance(hero.target, dict):
