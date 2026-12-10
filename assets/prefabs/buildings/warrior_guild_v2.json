@@ -161,11 +161,11 @@
       "pos": [
         0.5,
         1.0,
-        0.55
+        0.3
       ],
       "rot": [
         0,
-        0,
+        180,
         0
       ],
       "scale": [
@@ -179,11 +179,11 @@
       "pos": [
         1.5,
         1.0,
-        0.55
+        0.3
       ],
       "rot": [
         0,
-        0,
+        180,
         0
       ],
       "scale": [
@@ -196,8 +196,8 @@
       "model": "Models/GLB format/banner-red-fantasy-town.glb",
       "pos": [
         1.0,
-        0.9,
-        0.42
+        0.0,
+        0.36
       ],
       "rot": [
         0,
@@ -211,5 +211,5 @@
       ]
     }
   ],
-  "notes": "Armory: painted plaster walls (wall-paint-*) + high-pitched gable roof (roof-high-side). Reference kit for Ranger/Rogue: same XZ layout, different wall materials. || WK158 W6 (Agent 15) v2 identity props: battlement parapets over the entrance eave + red war banner on the front wall (class-red = warrior). Banner keeps source material (detailed piece, override-standard exception). NOT live: renderer still resolves warrior_guild_v1; Agent 09 flips at W6 integration. Visual review pending W6 captures."
+  "notes": "Armory: painted plaster walls (wall-paint-*) + high-pitched gable roof (roof-high-side). Reference kit for Ranger/Rogue: same XZ layout, different wall materials. || WK158 W6 (Agent 15) v2 identity props: battlement parapets over the entrance eave + red war banner on the front wall (class-red = warrior). Banner keeps source material (detailed piece, override-standard exception). NOT live: renderer still resolves warrior_guild_v1; Agent 09 flips at W6 integration. Visual review pending W6 captures. || WK170e (Agent 15) clipping fix: battlement.glb geometry sits at Ursina local z [+0.30,+0.60] (glTF reports [-0.60,-0.30]; the glTF->Panda import mirrors Z), so the wk158 rot 0 / z 0.55 placement put the parapet at the building's mid-depth roof seam, merlons poking out of both roof slopes. Now rot 180 / z 0.30 -> parapet spans z [-0.30, 0.00], flush in front of the entrance gable foot with zero roof contact. Banner moved from y 0.9 / z 0.42 (cloth buried in the gable, only the pole showed through the roof) to y 0.0 / z 0.36 -> cloth hangs 0.01 proud of the front wall between window and door, directly under the parapet."
 }
