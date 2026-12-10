@@ -22,6 +22,24 @@ if TYPE_CHECKING:
     from game.input_handler import InputHandler
 
 
+def _ursina_unit_pick_pos(c, fallback):
+    """Virtual HUD pixel under the pointer — the space the Ursina unit pick uses.
+
+    In the Ursina viewer a WORLD click's ``event.pos`` is the floor-ray hit
+    re-expressed as pygame-camera coords ``((wx_sim - camera_x) * zoom, ...)``
+    (``ursina_app_input._engine_screen_pos_for_pointer``) — right for the
+    world-rect building fallback, but NOT the virtual HUD pixel space that
+    ``ursina_pick.pick_unit_at_screen`` projects displayed sprites into (the
+    same space ``hover_query`` is fed). Falls back to ``fallback`` when the
+    input manager cannot supply a pointer (duck-typed fixtures).
+    """
+    try:
+        pos = c.input_manager.get_mouse_pos()
+        return (int(pos[0]), int(pos[1]))
+    except Exception:
+        return fallback
+
+
 def handle_mousedown(ih: "InputHandler", event):
     """Handle mouse clicks."""
     c = ih.commands
@@ -384,8 +402,12 @@ def handle_mousedown(ih: "InputHandler", event):
             # world-rect fallback, and a miss still clears the selection; the
             # watch-card/world-coordinate actions (select_hero_at_world) are a
             # separate HUD path and are unaffected.
+            # Hero click-select regression fix: the screen pick gets the VIRTUAL
+            # pointer pixel, not event.pos (projected sim coords for world
+            # clicks — every unit pick missed once WK156 dropped the
+            # world-distance fallbacks that used to mask the mismatch).
             if getattr(c, "_ursina_viewer", False):
-                if c.try_ursina_select_unit_at_screen(event.pos):
+                if c.try_ursina_select_unit_at_screen(_ursina_unit_pick_pos(c, event.pos)):
                     c.building_panel.deselect()
                     c.selected_building = None
                 elif c.try_select_building(event.pos):

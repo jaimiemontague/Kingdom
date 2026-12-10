@@ -132,7 +132,11 @@ def sim_xy_to_virtual_screen(
     anchor_kind: str | None = None,
     anchor_class: str = "",
 ) -> tuple[float, float] | None:
-    """Project a sim entity position to virtual HUD pixels (same space as InputEvent.pos)."""
+    """Project a sim entity position to virtual HUD pixels (``input_manager.get_mouse_pos()``).
+
+    NOT the space of an Ursina world click's ``InputEvent.pos`` (projected sim
+    coords) — callers must pass the virtual pointer (see ``game/input/mouse.py``).
+    """
     from game.graphics.ursina_coords import sim_px_to_world_xz
 
     wx, wz = sim_px_to_world_xz(sim_x, sim_y)
