@@ -95,21 +95,64 @@ def soft_cap_spawn_scale(alive_count: int) -> float:
 
 LATE_RAMP_START_SEC = 600.0
 LATE_RAMP_FULL_SEC = 1800.0
+# The wk160 cap. Since WK169 it is the HARD-tier value and the legacy path for
+# callers that pass no DifficultySystem (unit fixtures); live sessions always
+# have one and read LATE_RAMP_HP_CAP_BY_DIFFICULTY below.
 LATE_RAMP_HP_CAP = 1.6
 
+# ---------------------------------------------------------------------------
+# WK169 lever 2 — NORMAL-tier late-arc moderation (findings ledger #9;
+# declared before measurement, .cursor/plans/evidence/wk169_triage/).
+# The ramp window (minute 10 -> 30, HP only) is unchanged; only the cap is
+# difficulty-keyed, strictly ordered EASY < NORMAL < HARD. HARD keeps wk160.
+# ---------------------------------------------------------------------------
+LATE_RAMP_HP_CAP_BY_DIFFICULTY: dict[str, float] = {
+    "easy": 1.2,
+    "normal": 1.35,
+    "hard": 1.6,
+}
 
-def late_game_hp_scale(elapsed_sec: float) -> float:
-    """HP multiplier for an enemy spawned ``elapsed_sec`` into the session."""
+
+def difficulty_key(difficulty) -> str | None:
+    """'easy' / 'normal' / 'hard' for a DifficultySystem or DifficultyLevel.
+
+    Reads the LIVE level (``DifficultySystem.current``) so a mid-session
+    difficulty change applies to the next spawn. None -> None (legacy path).
+    """
+    if difficulty is None:
+        return None
+    level = getattr(difficulty, "current", difficulty)
+    return str(getattr(level, "value", level)).lower()
+
+
+def late_ramp_hp_cap(difficulty=None) -> float:
+    """The late-ramp HP cap for ``difficulty`` (legacy LATE_RAMP_HP_CAP if None/unknown)."""
+    key = difficulty_key(difficulty)
+    if key is None:
+        return LATE_RAMP_HP_CAP
+    return float(LATE_RAMP_HP_CAP_BY_DIFFICULTY.get(key, LATE_RAMP_HP_CAP))
+
+
+def late_game_hp_scale(elapsed_sec: float, cap: float | None = None) -> float:
+    """HP multiplier for an enemy spawned ``elapsed_sec`` into the session.
+
+    ``cap`` (WK169): the ramp ceiling; None keeps the legacy LATE_RAMP_HP_CAP.
+    """
     t = float(elapsed_sec)
     if t <= LATE_RAMP_START_SEC:
         return 1.0
+    ceiling = LATE_RAMP_HP_CAP if cap is None else float(cap)
     progress = min(1.0, (t - LATE_RAMP_START_SEC) / (LATE_RAMP_FULL_SEC - LATE_RAMP_START_SEC))
-    return 1.0 + (LATE_RAMP_HP_CAP - 1.0) * progress
+    return 1.0 + (ceiling - 1.0) * progress
 
 
-def apply_late_game_hp_ramp(enemy, elapsed_sec: float) -> None:
-    """Scale a freshly spawned enemy's max HP by the late-game ramp (HP only)."""
-    scale = late_game_hp_scale(elapsed_sec)
+def apply_late_game_hp_ramp(enemy, elapsed_sec: float, difficulty=None) -> None:
+    """Scale a freshly spawned enemy's max HP by the late-game ramp (HP only).
+
+    ``difficulty`` (WK169): the spawning system's DifficultySystem; selects the
+    tier cap. None keeps the wk160 legacy curve (cap LATE_RAMP_HP_CAP).
+    """
+    scale = late_game_hp_scale(elapsed_sec, late_ramp_hp_cap(difficulty))
     if scale == 1.0:
         return
     enemy.max_hp = max(1, int(round(enemy.max_hp * scale)))
@@ -354,7 +397,8 @@ class EnemySpawner(GameSystem):
             if self.difficulty is not None:
                 self.difficulty.apply_to_enemy(enemy)
             # WK160 item 3: late-game HP ramp (no-op before minute 10).
-            apply_late_game_hp_ramp(enemy, self.elapsed_ms / 1000.0)
+            # WK169: tier cap from this spawner's DifficultySystem.
+            apply_late_game_hp_ramp(enemy, self.elapsed_ms / 1000.0, self.difficulty)
             self._pending_spawns.pop(0)
             new_enemies.append(enemy)
 

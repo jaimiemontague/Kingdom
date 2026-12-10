@@ -467,29 +467,36 @@ def _chain(hero_id, *, tx=90 * TILE_SIZE, ty=10 * TILE_SIZE):
 def test_committed_far_hero_resists_generic_recall_unless_castle_critical(monkeypatch):
     from ai import task_router
 
-    monkeypatch.setattr(task_router, "sim_now_ms", lambda: 30_000)
+    # WK169 adaptation: this test originally ran at t=30 s, which is now inside
+    # the opening all-hands window (task_router._RECALL_RESIST_OPENING_GRACE_MS
+    # = 150 s, where commitment-resist is deliberately inactive — pinned in
+    # tests/test_wk169_normal_triage.py). The wk161 rule itself is unchanged, so
+    # the same assertions now run at t=200 s, past the window.
+    now = 200_000
+    assert now >= task_router._RECALL_RESIST_OPENING_GRACE_MS
+    monkeypatch.setattr(task_router, "sim_now_ms", lambda: now)
     calls = []
     ai = _router_ai(calls)
     castle = _Building("castle", 10 * TILE_SIZE, 10 * TILE_SIZE, hp=1000, max_hp=1000)
     hero = _Hero("q1", "Quinn", x=40 * TILE_SIZE, y=10 * TILE_SIZE)
     view = _view([castle], [hero], castle=castle, chains=(_chain("q1"),))
-    assert task_router._recall_gate(ai, hero, view, castle, 30_000, recall_kind="castle") is True
+    assert task_router._recall_gate(ai, hero, view, castle, now, recall_kind="castle") is True
     assert ("decision", "resist_recall") in calls
     assert getattr(hero, "_recall_resume", None) is None
     # Local hero (within 10 tiles) answers the rally and keeps a resume note.
     near = _Hero("q2", "Nell", x=14 * TILE_SIZE, y=10 * TILE_SIZE)
     view2 = _view([castle], [near], castle=castle, chains=(_chain("q2"),))
-    assert task_router._recall_gate(ai, near, view2, castle, 30_000, recall_kind="castle") is False
+    assert task_router._recall_gate(ai, near, view2, castle, now, recall_kind="castle") is False
     assert near._recall_resume["kind"] == "chain"
     # Castle below 50% HP: even the far hero comes home.
     castle.hp = 400
     far = _Hero("q3", "Fara", x=40 * TILE_SIZE, y=10 * TILE_SIZE)
     view3 = _view([castle], [far], castle=castle, chains=(_chain("q3"),))
-    assert task_router._recall_gate(ai, far, view3, castle, 30_000, recall_kind="castle") is False
+    assert task_router._recall_gate(ai, far, view3, castle, now, recall_kind="castle") is False
     # Uncommitted heroes are recalled exactly as before.
     free = _Hero("q4", "Free", x=40 * TILE_SIZE, y=10 * TILE_SIZE)
     castle.hp = 1000
-    assert task_router._recall_gate(ai, free, _view([castle], [free], castle=castle), castle, 30_000,
+    assert task_router._recall_gate(ai, free, _view([castle], [free], castle=castle), castle, now,
                                     recall_kind="castle") is False
     assert getattr(free, "_recall_resume", None) is None
 

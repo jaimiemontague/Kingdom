@@ -49,6 +49,16 @@ _RECALL_LOCAL_TILES = 10.0
 _RECALL_CRITICAL_HP_PCT = 0.5
 _RECALL_RESUME_TTL_MS = 180_000
 _RECALL_ANNOUNCE_GAP_MS = 15_000
+# WK169 (lever 1, opening all-hands window): for the first 150 sim-s — the
+# scripted 0:30 Goblin Warband plus the first table raid (fires at 2:00) — the
+# commitment-resist above is INACTIVE: every hero, committed or not, answers a
+# castle/home recall during the initial assault the opening was tuned against
+# (wk137/wk167). A committed hero recalled in the window still gets the wk161
+# resume note and returns to its bounty/chain leg once the threat clears.
+# Measured (wk169 evidence): zero resists ever fired before 90 s on 40 NORMAL
+# seeds, so this is a guard on the window, not a retune of it. Pure read of the
+# sim clock; inert in the WK67 digest (no commitments there).
+_RECALL_RESIST_OPENING_GRACE_MS = 150_000
 
 
 def _recall_commitment(hero, view, now_ms: int) -> dict | None:
@@ -67,8 +77,14 @@ def _recall_commitment(hero, view, now_ms: int) -> dict | None:
     return None
 
 
-def _commitment_resists_recall(hero, building) -> bool:
-    """True when the threat is NOT real for this committed hero."""
+def _commitment_resists_recall(hero, building, *, now_ms: int) -> bool:
+    """True when the threat is NOT real for this committed hero.
+
+    WK169: always False inside the opening all-hands window (see
+    _RECALL_RESIST_OPENING_GRACE_MS) so the gate and the resume check agree.
+    """
+    if int(now_ms) < _RECALL_RESIST_OPENING_GRACE_MS:
+        return False
     try:
         hp_pct = float(getattr(building, "hp", 1) or 0) / max(1.0, float(getattr(building, "max_hp", 1) or 1))
     except (TypeError, ValueError):
@@ -87,7 +103,7 @@ def _recall_gate(ai, hero, view, building, now_ms: int, *, recall_kind: str) -> 
     commitment = _recall_commitment(hero, view, now_ms)
     if commitment is None:
         return False
-    if _commitment_resists_recall(hero, building):
+    if _commitment_resists_recall(hero, building, now_ms=now_ms):
         last = int(getattr(hero, "_recall_resist_announced_ms", -_RECALL_ANNOUNCE_GAP_MS) or 0)
         if now_ms - last >= _RECALL_ANNOUNCE_GAP_MS:
             hero._recall_resist_announced_ms = int(now_ms)
@@ -311,11 +327,11 @@ def _maybe_resume_after_recall(ai, hero, view, now_ms: int) -> bool:
     if castle is not None and (
         getattr(castle, "is_under_attack", False) or ai.defense_behavior.building_threatened(view, castle, 6)
     ):
-        if _commitment_resists_recall(hero, castle) is False:
+        if _commitment_resists_recall(hero, castle, now_ms=now_ms) is False:
             return False
     home = getattr(hero, "home_building", None)
     if note.get("recall") == "home" and home is not None and ai.defense_behavior.building_threatened(view, home, 5):
-        if _commitment_resists_recall(hero, home) is False:
+        if _commitment_resists_recall(hero, home, now_ms=now_ms) is False:
             return False
     tgt = getattr(hero, "target", None)
     if isinstance(tgt, dict):

@@ -40,7 +40,7 @@ from game.content.elite_affixes import spawn_elite_enemy
 from game.sim.determinism import get_rng
 from game.sim.timebase import now_ms as sim_now_ms
 from game.systems.protocol import GameSystem, SystemContext
-from game.systems.spawner import apply_late_game_hp_ramp, spawn_stagger_cap
+from game.systems.spawner import apply_late_game_hp_ramp, difficulty_key, spawn_stagger_cap
 
 if TYPE_CHECKING:
     from game.systems.difficulty import DifficultySystem
@@ -71,10 +71,63 @@ TABLE_WAVE_CLUSTER_JITTER_TILES = 3
 # 1.75 min * 2 = ~3.5 min cadence) to fill the 0:30 -> 12:30 named-boss gap.
 # Waves that already contain a boss-class enemy are never elite-seeded, and
 # boss-class plan entries are never turned into elites.
+# Since WK169 this is the HARD-tier cadence and the legacy path for systems
+# built without a DifficultySystem (unit fixtures); live sessions read
+# ELITE_SEED_EVERY_N_TABLE_WAVES_BY_DIFFICULTY below.
 ELITE_SEED_EVERY_N_TABLE_WAVES = 2
+
+# WK169 lever 2 — NORMAL-tier late-arc moderation (findings ledger #9; declared
+# before measurement, .cursor/plans/evidence/wk169_triage/). Same phase rule
+# as wk160 (table index % N == 0, so the first Goblin Raid keeps its elite at
+# every tier); only N is difficulty-keyed. Elite frequency is strictly ordered
+# EASY (1 in 4) < NORMAL (1 in 3) < HARD (1 in 2, the wk160 value).
+ELITE_SEED_EVERY_N_TABLE_WAVES_BY_DIFFICULTY: dict[str, int] = {
+    "easy": 4,
+    "normal": 3,
+    "hard": 2,
+}
 
 # Boss-class enemy constructors: never trimmed in overflow, never elite-seeded.
 _BOSS_CLASSES = (GoblinWarchief, BanditLord, DemonOverlord)
+
+
+def elite_seed_every_n(difficulty=None) -> int:
+    """WK169: elite-raider cadence (every Nth scheduled table wave) for ``difficulty``.
+
+    None / unknown tier -> the legacy ELITE_SEED_EVERY_N_TABLE_WAVES.
+    """
+    key = difficulty_key(difficulty)
+    if key is None:
+        return int(ELITE_SEED_EVERY_N_TABLE_WAVES)
+    return max(1, int(ELITE_SEED_EVERY_N_TABLE_WAVES_BY_DIFFICULTY.get(key, ELITE_SEED_EVERY_N_TABLE_WAVES)))
+
+
+# WK169 lever 3 — scheduled table-wave COLUMN SIZE per tier, applied where the
+# scheduled definitions are built (WaveEventSystem._current_event_def, after
+# the cycle escalation; max(1, round()) per entry) so direct _spawn_wave drives
+# and the scripted opener never see it. NORMAL-only knob chosen from the measured pressure
+# composition (wk169_triage probes): the 2:00 Goblin Raid column (8 + its
+# elite) killed 3-5 heroes at 2:45-3:06 on the 4-6-min seeds, lairs then
+# finished the survivors. Declared ladder 0.875 -> 0.75; 0.875 did not move the
+# mid-band robustly (8-min, 46 seeds: 13 -> 10 losses with 2 new ones), 0.75
+# did (13 -> 5, none new). Boss-class entries and the scripted Goblin Warband
+# are never resized; EASY/HARD keep the wk160 columns (1.0). NORMAL columns:
+# Goblin Raid 8->6, Wolf Pack 6+4->4+3, Skeleton Patrol 6+4->4+3, Spider Swarm
+# 12+4->9+3, Bandit Ambush 6+4->4+3, Goblin Horde 16+4->12+3, Boss Wave 2 lords
+# (kept) + 8->6, Demon Siege 1 overlord (kept) + 6->4.
+TABLE_WAVE_COUNT_MULT_BY_DIFFICULTY: dict[str, float] = {
+    "easy": 1.0,
+    "normal": 0.75,
+    "hard": 1.0,
+}
+
+
+def table_wave_count_mult(difficulty=None) -> float:
+    """WK169: column-size multiplier for scheduled table waves (1.0 if None/unknown)."""
+    key = difficulty_key(difficulty)
+    if key is None:
+        return 1.0
+    return float(TABLE_WAVE_COUNT_MULT_BY_DIFFICULTY.get(key, 1.0))
 
 # WK160 D9 (Director decision; wk162 novice matrix evidence): the scripted
 # initial Goblin Warband's WARNING leads its spawn by ~25 s (emission at ~5 s
@@ -438,6 +491,23 @@ class WaveEventSystem(GameSystem):
             return geometry
         return None
 
+    def _resize_table_columns(self, composition: list[tuple[type, int]]) -> list[tuple[type, int]]:
+        """WK169 lever 3: the scheduled table's column size for this tier.
+
+        Applied where scheduled table definitions are built (here), so direct
+        ``_spawn_wave`` drives of custom definitions and the scripted opener
+        are never resized. Boss-class entries keep their count. 1.0 returns
+        the composition object untouched (the wk160 path, byte-identical).
+        """
+        column_mult = table_wave_count_mult(self.difficulty)
+        if column_mult == 1.0:
+            return composition
+        return [
+            (cls, count if (isinstance(cls, type) and issubclass(cls, _BOSS_CLASSES))
+             else max(1, int(round(count * column_mult))))
+            for cls, count in composition
+        ]
+
     def _current_event_def(self) -> WaveEventDef | None:
         """Return the next wave event definition, cycling with escalation after the table ends."""
         if self._next_table_index < len(_WAVE_TABLE):
@@ -446,7 +516,7 @@ class WaveEventSystem(GameSystem):
             return WaveEventDef(
                 name=base.name,
                 minute=minute,
-                composition=base.composition,
+                composition=self._resize_table_columns(base.composition),
                 direction=base.direction,
                 reward_gold=base.reward_gold,
             )
@@ -461,6 +531,7 @@ class WaveEventSystem(GameSystem):
         extra_minutes = (self._next_table_index - len(_WAVE_TABLE) + 1) * _wave_cfg.interval_minutes
         new_minute = last_minute + extra_minutes
         new_comp = [(cls, max(1, int(round(count * count_mult)))) for cls, count in base.composition]
+        new_comp = self._resize_table_columns(new_comp)  # WK169 lever 3 (after the cycle escalation)
         return WaveEventDef(
             name=base.name,
             minute=new_minute,
@@ -569,7 +640,8 @@ class WaveEventSystem(GameSystem):
                     spawn_key=str(elite_key),
                 )
             # WK160 item 3: late-game HP ramp (no-op before minute 10).
-            apply_late_game_hp_ramp(enemy, self.elapsed_sec)
+            # WK169: tier cap from this system's DifficultySystem.
+            apply_late_game_hp_ramp(enemy, self.elapsed_sec, self.difficulty)
             ctx.enemies.append(enemy)
             enemies_out.append(enemy)
             pending.pop(0)
@@ -734,9 +806,10 @@ class WaveEventSystem(GameSystem):
         # WK160 item 4: seed ONE elite raider into every Nth scheduled table
         # wave (~3.5 min cadence) unless the wave already fields a boss-class
         # enemy. The scripted initial wave (advance_table=False) is exempt.
+        # WK169: N is difficulty-keyed (elite_seed_every_n).
         if (advance_table
                 and plan
-                and self._next_table_index % ELITE_SEED_EVERY_N_TABLE_WAVES == 0
+                and self._next_table_index % elite_seed_every_n(self.difficulty) == 0
                 and not any(isinstance(cls, type) and issubclass(cls, _BOSS_CLASSES)
                             for cls, _ in event_def.composition)):
             enemy_cls, wx, wy, _ = plan[0]
