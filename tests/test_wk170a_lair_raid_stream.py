@@ -1,20 +1,25 @@
 """WK170a — Lair War Parties: living lairs stream raiders at the player's base.
 
 Contract under test (game/systems/lairs.py WK170a block; knobs config.LAIR_RAID_*):
-  * Inert before LAIR_RAID_START_SECONDS (== the wk167 opening-window end, far
-    past the WK67 300-tick digest window); the sacred opening constants are
-    untouched.
-  * Cadence: each live lair musters one party per tier interval, phase-offset by
-    its placement slot; same seed/setup -> byte-identical schedule (no RNG).
-  * Composition is lair-typed (config rosters), difficulty-scaled, ramps 50% ->
-    100% over LAIR_RAID_RAMP_SECONDS.
+  * Inert before the tier's raid start (early storm: NORMAL 3:00 / HARD 2:30 /
+    EASY 15:00 — all far past the WK67 300-tick digest window); the sacred
+    opening constants are untouched and a lair never raids before its own
+    wk167 staggered wake-up.
+  * Cadence: each awake live lair musters one party per tier interval,
+    phase-offset by its placement slot; same seed/setup -> byte-identical
+    schedule (no RNG).
+  * Composition is lair-typed (config rosters), difficulty-scaled, and slopes
+    from the tier's start fraction to the full party at full storm (EASY /
+    revert switch: 50% -> 100% over LAIR_RAID_RAMP_SECONDS).
   * Raid intent: every raider's target is the player building nearest its lair
     (never a hero/lair); struck raiders fight back, leash back to the march.
   * Destroying a lair stops its stream (un-departed members dropped).
-  * Caps: live + pending raiders <= tier cap; <= 1 raider released per call and
-    it is FIRST in the returned list (SimEngine keeps result[:free_slots]).
-  * The ambient (defender-share) spawn sequence is identical with or without
-    the stream.
+  * Caps: live + pending raiders <= the (sloped) tier cap; <= 1 raider released
+    per call and it is FIRST in the returned list (SimEngine keeps
+    result[:free_slots]).
+  * Raiders run on their own budget: the ambient (defender-share) spawn
+    sequence — including the wk167 opening alive-cap window — is identical with
+    or without the stream.
 """
 
 from __future__ import annotations
@@ -55,11 +60,20 @@ from game.systems.difficulty import DifficultyLevel, DifficultySystem
 from game.systems.lairs import (
     LairSystem,
     raid_alive_cap,
+    raid_full_storm_sec,
     raid_interval_sec,
     raid_party_size,
+    raid_start_sec,
+    raid_storm_progress,
 )
 
 WK67_DIGEST_TICKS = 300
+
+# The fixtures run the NORMAL tier: its first muster (early storm) and the
+# moment its slope reaches the full wk170g storm.
+RAID_START = raid_start_sec(DifficultyLevel.NORMAL)
+FULL_STORM = raid_full_storm_sec(DifficultyLevel.NORMAL)
+_TIERS = (DifficultyLevel.EASY, DifficultyLevel.NORMAL, DifficultyLevel.HARD)
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +218,27 @@ def test_knobs_declared_and_difficulty_ordered():
         assert LAIR_RAID_ROSTERS[lair_type], lair_type
 
 
+def test_early_storm_knobs_declared_and_difficulty_ordered():
+    assert config.LAIR_RAID_EARLY_STORM_ENABLED is True
+    start = config.LAIR_RAID_START_SECONDS_BY_DIFFICULTY
+    full = config.LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY
+    party = config.LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY
+    capf = config.LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY
+    for tier in ("easy", "normal", "hard"):
+        assert full[tier] >= start[tier]
+        assert 0.0 < party[tier] <= 1.0 and 0.0 < capf[tier] <= 1.0
+    # HARD marches first and starts its slope meaner; EASY keeps the late storm.
+    assert start["hard"] <= start["normal"] < start["easy"]
+    assert party["hard"] >= party["normal"] and capf["hard"] >= capf["normal"]
+    # EASY is exactly the wk170g late shape (900 s, 50% -> 100% over 60 s, flat cap).
+    assert start["easy"] == LAIR_RAID_START_SECONDS == LAIR_OPENING_RAMP_END_SECONDS
+    assert full["easy"] == LAIR_RAID_START_SECONDS + LAIR_RAID_RAMP_SECONDS
+    assert party["easy"] == 0.5 and capf["easy"] == 1.0
+    # NORMAL/HARD reach the full storm by the old 15:00 cliff (slope, not cliff).
+    assert full["normal"] <= LAIR_OPENING_RAMP_END_SECONDS
+    assert full["hard"] <= LAIR_OPENING_RAMP_END_SECONDS
+
+
 def test_sacred_opening_constants_untouched():
     assert LAIR_OPENING_DORMANT_SECONDS == 120.0
     assert LAIR_OPENING_RAMP_END_SECONDS == 900.0
@@ -211,8 +246,12 @@ def test_sacred_opening_constants_untouched():
     assert LAIR_OPENING_STAGGER_SECONDS == 35.0
     assert LAIR_OPENING_ALIVE_CAP == 20
     assert config.MAX_ALIVE_ENEMIES == 80
-    # The stream only ramps in after the opening window.
-    assert LAIR_RAID_START_SECONDS >= LAIR_OPENING_RAMP_END_SECONDS
+    # Early storm: raids may start inside the opening window, but never before a
+    # lair can wake (and every lair still waits for its own staggered wake-up).
+    for tier in _TIERS:
+        assert raid_start_sec(tier) >= LAIR_OPENING_DORMANT_SECONDS
+    # The wk170g late shape (revert switch / EASY) still starts at the window end.
+    assert LAIR_RAID_START_SECONDS == LAIR_OPENING_RAMP_END_SECONDS
 
 
 def test_lair_typed_rosters_and_tier_sizes():
@@ -232,10 +271,16 @@ def test_lair_typed_rosters_and_tier_sizes():
     assert raid_party_size(3, easy) < raid_party_size(3, normal) < raid_party_size(3, hard)
     assert raid_interval_sec(easy) > raid_interval_sec(normal) > raid_interval_sec(hard)
     assert raid_alive_cap(easy) < raid_alive_cap(normal) < raid_alive_cap(hard)
-    # Ramp: half party at the stream start, full party after the ramp.
-    full = raid_party_size(4, normal)
-    assert raid_party_size(4, normal, LAIR_RAID_START_SECONDS) == max(1, math.floor(full * 0.5 + 0.5))
-    assert raid_party_size(4, normal, LAIR_RAID_START_SECONDS + LAIR_RAID_RAMP_SECONDS) == full
+    # Slope: the tier's start fraction of the party at its first muster, the
+    # full party at full storm (EASY: half -> full over its 60 s ramp).
+    for d in (easy, normal, hard):
+        tier = d.current.value
+        full = raid_party_size(4, d)
+        frac = config.LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY[tier]
+        assert raid_party_size(4, d, raid_start_sec(d)) == max(1, math.floor(full * frac + 0.5))
+        assert raid_party_size(4, d, raid_full_storm_sec(d)) == full
+    assert raid_party_size(4, easy, 900.0) == max(1, math.floor(raid_party_size(4, easy) * 0.5 + 0.5))
+    assert raid_party_size(4, easy, 960.0) == raid_party_size(4, easy)
 
 
 # ---------------------------------------------------------------------------
@@ -243,10 +288,13 @@ def test_lair_typed_rosters_and_tier_sizes():
 # ---------------------------------------------------------------------------
 
 def test_stream_inert_before_start_and_far_past_digest_window():
-    # The WK67 digest scenario is 300 ticks; the stream cannot exist inside it.
-    assert LAIR_RAID_START_SECONDS * SIM_TICK_HZ > 100 * WK67_DIGEST_TICKS
+    # The WK67 digest scenario is 300 ticks (~5 s); the earliest tier start
+    # (HARD 2:30) is ~30x past it, and no lair wakes before 120 s anyway.
+    for tier in _TIERS:
+        assert raid_start_sec(tier) * SIM_TICK_HZ > 10 * WK67_DIGEST_TICKS
     system, buildings, bus, _castle, _farm = _setup()
-    for sec in (0.0, WK67_DIGEST_TICKS / SIM_TICK_HZ, 200.0, 600.0, LAIR_RAID_START_SECONDS - 0.25):
+    for sec in (0.0, WK67_DIGEST_TICKS / SIM_TICK_HZ, LAIR_OPENING_DORMANT_SECONDS,
+                RAID_START - 0.25):
         _clock(sec)
         got = system.spawn_enemies(1.0 / SIM_TICK_HZ, buildings)
         assert not any(getattr(e, "lair_raider", False) for e in got)
@@ -262,7 +310,7 @@ def test_stream_inert_before_start_and_far_past_digest_window():
 
 def _schedule(seed):
     system, buildings, bus, _c, _f = _setup(seed=seed)
-    released = _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 400.0)
+    released = _drive(system, buildings, 0.0, RAID_START + 400.0)
     deps = [(d["time_ms"], d["lair_type"], d["party_size"], d["objective_type"]) for d in _departures(bus)]
     rel = [(sec, type(e).__name__, round(e.x, 1), round(e.y, 1))
            for sec, e in released if getattr(e, "lair_raider", False)]
@@ -276,31 +324,51 @@ def test_same_seed_same_raid_schedule():
     assert len(a[0]) > 0 and len(a[1]) > 0
 
 
+def _wake_sec(slot: int) -> float:
+    return LAIR_OPENING_DORMANT_SECONDS + slot * LAIR_OPENING_STAGGER_SECONDS
+
+
 def test_cadence_is_phase_offset_per_lair_and_one_interval_apart():
     interval = LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY["normal"]
     system, buildings, bus, _c, _f = _setup()
-    _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 3 * interval + 1.0)
+    all_awake = _wake_sec(4)
+    end = all_awake + 3 * interval + 1.0
+    _drive(system, buildings, 0.0, end)
     by_lair: dict[str, list[float]] = {}
     for d in _departures(bus):
         by_lair.setdefault(d["lair_type"], []).append(d["time_ms"] / 1000.0)
     assert len(by_lair) == 5, by_lair
-    firsts = sorted(times[0] for times in by_lair.values())
-    # Phase offsets interval/5 apart -> a party every ~14 s at NORMAL, not a dump.
-    gaps = [b - a for a, b in zip(firsts, firsts[1:])]
-    for gap in gaps:
-        assert gap == pytest.approx(interval / 5, abs=0.3)
-    for times in by_lair.values():
+    slots = {system._raid_key(l).split(":")[0]: int(l.opening_stagger_index) for l in system.lairs}
+    for lair_type, times in by_lair.items():
+        slot = slots[lair_type]
+        # A lair's war front opens on its phase grid at the first due pulse once
+        # BOTH the tier start and its own wk167 staggered wake-up have passed
+        # (pulses due while it slept were skipped, not banked: no debt burst).
+        phase = RAID_START + slot * interval / 5.0
+        t0 = times[0]
+        k = math.floor((t0 - phase) / interval + 1e-9)
+        assert k >= 0 and 0.0 <= t0 - (phase + k * interval) <= 0.3, (lair_type, times)
+        opens = max(RAID_START, _wake_sec(slot))
+        assert opens <= t0 < opens + interval + 0.3, (lair_type, times)
         for a, b in zip(times, times[1:]):
             assert b - a == pytest.approx(interval, abs=0.3)
+    # Once every lair is awake the town sees one party every interval/5 from
+    # alternating lairs — a rhythm, not a dump.
+    late = sorted((t, lt) for lt, times in by_lair.items() for t in times if t >= all_awake + interval)
+    assert len(late) >= 5
+    for (a, la), (b, lb) in zip(late, late[1:]):
+        assert b - a == pytest.approx(interval / 5, abs=0.3)
+        assert la != lb
 
 
 def test_party_members_depart_together_lair_typed():
     system, buildings, bus, _c, _f = _setup(lair_classes=(SpiderNest,))
-    released = _drive(system, buildings, LAIR_RAID_START_SECONDS + LAIR_RAID_RAMP_SECONDS,
-                      LAIR_RAID_START_SECONDS + LAIR_RAID_RAMP_SECONDS + 2.0, dt=1.0 / SIM_TICK_HZ)
+    released = _drive(system, buildings, RAID_START, RAID_START + 2.0, dt=1.0 / SIM_TICK_HZ)
     raiders = [(sec, e) for sec, e in released if getattr(e, "lair_raider", False)]
-    full = raid_party_size(4, system.difficulty)
-    assert len(raiders) == full  # full NORMAL spider party post-ramp
+    full = raid_party_size(4, system.difficulty, RAID_START)
+    assert full == max(1, math.floor(raid_party_size(4, system.difficulty)
+                                     * config.LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY["normal"] + 0.5))
+    assert len(raiders) == full  # the first NORMAL spider party, on the slope
     assert all(isinstance(e, Spider) for _sec, e in raiders)
     # One per tick: the whole party is out within `full` consecutive ticks.
     secs = [sec for sec, _e in raiders]
@@ -324,7 +392,7 @@ def test_raiders_target_the_base_building_nearest_their_lair():
     lair = system.lairs[0]
     farm.grid_x = (castle.grid_x + lair.grid_x) // 2
     farm.grid_y = (castle.grid_y + lair.grid_y) // 2
-    released = _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 1.0,
+    released = _drive(system, buildings, RAID_START, RAID_START + 1.0,
                       dt=1.0 / SIM_TICK_HZ, kill_raiders=False)
     raiders = [e for _s, e in released if getattr(e, "lair_raider", False)]
     assert raiders
@@ -340,11 +408,11 @@ def test_raiders_target_the_base_building_nearest_their_lair():
 
 def test_struck_raider_fights_back_then_leashes_to_the_march():
     system, buildings, _bus, castle, farm = _setup(lair_classes=(GoblinCamp,))
-    released = _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 0.1,
+    released = _drive(system, buildings, RAID_START, RAID_START + 0.1,
                       dt=1.0 / SIM_TICK_HZ, kill_raiders=False)
     raider = next(e for _s, e in released if getattr(e, "lair_raider", False))
     objective = raider._raid_objective
-    sec = LAIR_RAID_START_SECONDS + 0.2
+    sec = RAID_START + 0.2
 
     # Struck while marching -> target cleared so Enemy.update rescans the threat.
     raider.hp -= 5
@@ -377,12 +445,12 @@ def test_struck_raider_fights_back_then_leashes_to_the_march():
 
 def test_objective_falls_far_away_reroutes_near_it_frees():
     system, buildings, _bus, castle, farm = _setup(lair_classes=(GoblinCamp,))
-    released = _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 0.1,
+    released = _drive(system, buildings, RAID_START, RAID_START + 0.1,
                       dt=1.0 / SIM_TICK_HZ, kill_raiders=False)
     raider = next(e for _s, e in released if getattr(e, "lair_raider", False))
     first = raider._raid_objective
     first.hp = 0  # destroyed by someone else while the raider is still far out
-    _clock(LAIR_RAID_START_SECONDS + 0.2)
+    _clock(RAID_START + 0.2)
     system.spawn_enemies(1.0 / SIM_TICK_HZ, buildings)
     assert raider._raid_objective is not first
     assert raider._raid_objective.hp > 0
@@ -393,7 +461,7 @@ def test_objective_falls_far_away_reroutes_near_it_frees():
     second = raider._raid_objective
     raider.x, raider.y = second.center_x + TILE_SIZE, second.center_y
     second.hp = 0
-    _clock(LAIR_RAID_START_SECONDS + 0.3)
+    _clock(RAID_START + 0.3)
     system.spawn_enemies(1.0 / SIM_TICK_HZ, buildings)
     assert raider not in system.live_raiders()
 
@@ -407,13 +475,13 @@ def test_destroying_a_lair_stops_its_stream():
     system, buildings, bus, _c, _f = _setup(lair_classes=(GoblinCamp, SpiderNest))
     goblin_camp = system.lairs[0]
     # First goblin party is mustered; kill the camp before all members depart.
-    _clock(LAIR_RAID_START_SECONDS)
+    _clock(RAID_START)
     system.spawn_enemies(1.0 / SIM_TICK_HZ, buildings)
     assert system.pending_raiders() >= 1
     goblin_camp.hp = 0
     system.lairs.remove(goblin_camp)  # building_lifecycle cleanup contract
-    released = _drive(system, buildings, LAIR_RAID_START_SECONDS + 0.1,
-                      LAIR_RAID_START_SECONDS + 4 * interval)
+    released = _drive(system, buildings, RAID_START + 0.1,
+                      RAID_START + 4 * interval)
     raiders = [e for _s, e in released if getattr(e, "lair_raider", False)]
     assert raiders, "the surviving spider nest keeps streaming"
     assert all(e.raid_lair_type == "spider_nest" for e in raiders)
@@ -427,8 +495,9 @@ def test_destroying_a_lair_stops_its_stream():
 
 def test_raid_cap_one_release_per_call_and_raiders_first():
     system, buildings, _bus, _c, _f = _setup()
-    cap = raid_alive_cap(system.difficulty)
+    full_cap = raid_alive_cap(system.difficulty)
     seen_max = 0
+    over_slope = []
 
     def check(sec, got):
         nonlocal seen_max
@@ -437,52 +506,71 @@ def test_raid_cap_one_release_per_call_and_raiders_first():
         if raiders:
             assert got[0] is raiders[0]
         live = len(system.live_raiders()) + system.pending_raiders()
-        assert live <= cap
+        # The sloped budget binds at every instant of the early storm.
+        assert live <= raid_alive_cap(system.difficulty, sec), sec
+        if sec < FULL_STORM - 30.0 and live > 0:
+            over_slope.append(live / raid_alive_cap(system.difficulty, sec))
         seen_max = max(seen_max, len(system.live_raiders()))
 
-    # Raiders never die here: the stream must saturate at the cap, never past it.
-    _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 600.0,
+    # Raiders never die here: the stream must ride the slope and saturate at the
+    # full cap, never past it.
+    _drive(system, buildings, RAID_START, FULL_STORM + 120.0,
            dt=0.1, kill_raiders=False, on_tick=check)
-    # Fills to (nearly) the cap: only a top-up smaller than half a party is held.
-    assert 0.9 * cap <= seen_max <= cap
+    # Fills to (nearly) the full cap: only a top-up smaller than half a party is held.
+    assert 0.9 * full_cap <= seen_max <= full_cap
+    assert max(over_slope) <= 1.0
 
 
-def test_stream_inside_opening_window_would_count_against_opening_cap(monkeypatch):
-    # Robustness: if a designer ever moves the start inside the wk167 window,
-    # raiders share the opening alive cap instead of stacking on top of it.
-    start = LAIR_OPENING_DORMANT_SECONDS + 5.0
-    monkeypatch.setattr(lairs_mod, "LAIR_RAID_START_SECONDS", start)
+def test_raiders_inside_opening_window_never_consume_the_opening_ambient_cap():
+    # Early storm: the war parties march while the wk167 opening window is
+    # still open; they run on their own sloped budget, so the opening's ambient
+    # alive cap keeps measuring ambient (defender-share) lair spawns only.
+    assert RAID_START < LAIR_OPENING_RAMP_END_SECONDS
     system, buildings, _bus, _c, _f = _setup()
     opening_cap = system._opening_cap()
-    peak = 0
 
     def check(sec, got):
-        nonlocal peak
         # wk167 contract: overshoot bounded by one ambient pack (<= 4).
         assert len(system._opening_spawned_alive) <= opening_cap + 4
-        peak = max(peak, len(system._opening_spawned_alive))
+        assert not any(getattr(e, "lair_raider", False) for e in system._opening_spawned_alive)
 
-    _drive(system, buildings, start, start + 250.0, dt=0.1, kill_raiders=False, on_tick=check)
+    _drive(system, buildings, 0.0, RAID_START + 250.0, dt=0.1, kill_raiders=False, on_tick=check)
     raiders = system.live_raiders()
     assert raiders
-    assert all(any(r is e for e in system._opening_spawned_alive) for r in raiders)
-    assert peak >= opening_cap  # the shared cap actually bound
+    assert not any(any(r is e for e in system._opening_spawned_alive) for r in raiders)
+    # Raiders stack ON TOP of the ambient cap (their own budget), bounded by it.
+    assert len(raiders) + system.pending_raiders() <= raid_alive_cap(system.difficulty, RAID_START + 250.0)
+
+
+def test_a_lair_never_raids_before_its_own_wk167_wake_up():
+    interval = LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY["normal"]
+    system, buildings, bus, _c, _f = _setup()
+    _drive(system, buildings, 0.0, _wake_sec(4) + interval + 1.0)
+    slots = {system._raid_key(l).split(":")[0]: int(l.opening_stagger_index) for l in system.lairs}
+    seen = set()
+    for dep in _departures(bus):
+        t = dep["time_ms"] / 1000.0
+        assert t >= RAID_START
+        assert t >= _wake_sec(slots[dep["lair_type"]]), dep
+        seen.add(dep["lair_type"])
+    assert len(seen) == 5  # every front opens once its lair wakes
 
 
 def test_stream_disabled_flag(monkeypatch):
     monkeypatch.setattr(lairs_mod, "LAIR_RAID_STREAM_ENABLED", False)
     system, buildings, bus, _c, _f = _setup()
-    released = _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 200.0)
+    released = _drive(system, buildings, RAID_START, RAID_START + 200.0)
     assert not any(getattr(e, "lair_raider", False) for _s, e in released)
     assert _departures(bus) == []
 
 
 def test_ambient_defender_share_identical_with_and_without_stream(monkeypatch):
+    # From t=0 through the whole wk167 opening window (ambient alive cap live)
+    # and past the end of the early-storm slope.
     def ambient(enabled):
         monkeypatch.setattr(lairs_mod, "LAIR_RAID_STREAM_ENABLED", enabled)
         system, buildings, _bus, _c, _f = _setup(seed=171)
-        released = _drive(system, buildings, LAIR_RAID_START_SECONDS - 30.0,
-                          LAIR_RAID_START_SECONDS + 200.0, dt=0.1)
+        released = _drive(system, buildings, 0.0, FULL_STORM + 120.0, dt=0.1)
         return [(sec, type(e).__name__, e.x, e.y) for sec, e in released
                 if not getattr(e, "lair_raider", False)]
 
@@ -490,18 +578,19 @@ def test_ambient_defender_share_identical_with_and_without_stream(monkeypatch):
     without = ambient(False)
     assert with_stream == without
     assert len(with_stream) > 0
+    assert min(sec for sec, *_rest in with_stream) < RAID_START  # covers the opening
 
 
 def test_lair_risen_after_stream_start_gets_one_interval_of_grace():
     interval = LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY["normal"]
     system, buildings, bus, _c, _f = _setup(lair_classes=(GoblinCamp,))
-    _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 5.0)
+    _drive(system, buildings, RAID_START, RAID_START + 5.0)
     risen = SpiderNest(MAP_WIDTH // 2 - 60, MAP_HEIGHT // 2)
     risen.opening_stagger_index = 0          # wk160 regrowth contract
-    risen.regrown_at_sec = LAIR_RAID_START_SECONDS + 5.0
+    risen.regrown_at_sec = RAID_START + 5.0
     system.lairs.append(risen)
     buildings.append(risen)
-    t0 = LAIR_RAID_START_SECONDS + 5.0
+    t0 = RAID_START + 5.0
     _drive(system, buildings, t0, t0 + interval - 1.0)
     assert not [d for d in _departures(bus) if d["lair_type"] == "spider_nest"]
     _drive(system, buildings, t0 + interval - 1.0, t0 + interval + 1.0)
@@ -510,12 +599,12 @@ def test_lair_risen_after_stream_start_gets_one_interval_of_grace():
 
 def test_objective_removed_from_world_without_dying_is_replaced():
     system, buildings, _bus, castle, farm = _setup(lair_classes=(GoblinCamp,))
-    released = _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 0.1,
+    released = _drive(system, buildings, RAID_START, RAID_START + 0.1,
                       dt=1.0 / SIM_TICK_HZ, kill_raiders=False)
     raider = next(e for _s, e in released if getattr(e, "lair_raider", False))
     gone = raider._raid_objective
     buildings.remove(gone)  # e.g. demolished: leaves the roster with hp > 0
-    _clock(LAIR_RAID_START_SECONDS + 0.2)
+    _clock(RAID_START + 0.2)
     system.spawn_enemies(1.0 / SIM_TICK_HZ, buildings)
     assert raider._raid_objective is not gone
     assert raider._raid_objective in buildings
@@ -528,16 +617,16 @@ def test_parties_held_while_castle_under_attack_without_debt(monkeypatch):
     interval = LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY["normal"]
     system, buildings, bus, castle, _farm = _setup(lair_classes=(GoblinCamp,))
     castle.is_under_attack = True            # castle being hit (3 s recent-damage window)
-    _drive(system, buildings, LAIR_RAID_START_SECONDS, LAIR_RAID_START_SECONDS + 2.5 * interval)
+    _drive(system, buildings, RAID_START, RAID_START + 2.5 * interval)
     assert _departures(bus) == []
     assert system.pending_raiders() == 0
     assert system._raid_pulses_held_siege >= 2
     castle.is_under_attack = False           # siege lifted: resumes ON schedule, no burst
-    t = LAIR_RAID_START_SECONDS + 2.5 * interval
-    _drive(system, buildings, t, LAIR_RAID_START_SECONDS + 3 * interval - 0.5)
+    t = RAID_START + 2.5 * interval
+    _drive(system, buildings, t, RAID_START + 3 * interval - 0.5)
     assert _departures(bus) == []
-    _drive(system, buildings, LAIR_RAID_START_SECONDS + 3 * interval - 0.5,
-           LAIR_RAID_START_SECONDS + 3 * interval + 0.5)
+    _drive(system, buildings, RAID_START + 3 * interval - 0.5,
+           RAID_START + 3 * interval + 0.5)
     assert len(_departures(bus)) == 1
 
 
@@ -546,7 +635,7 @@ def test_top_up_smaller_than_half_a_party_is_held_not_dribbled():
     cap = raid_alive_cap(system.difficulty)
     full = raid_party_size(3, system.difficulty)
     min_party = max(1, math.floor(full * config.LAIR_RAID_MIN_PARTY_FRACTION + 0.5))
-    t = LAIR_RAID_START_SECONDS + LAIR_RAID_RAMP_SECONDS
+    t = FULL_STORM
     # Pretend the field already holds cap - (min_party - 1) live raiders.
     fillers = [Goblin(0.0, 0.0) for _ in range(cap - (min_party - 1))]
     for f in fillers:
@@ -569,17 +658,19 @@ def test_top_up_smaller_than_half_a_party_is_held_not_dribbled():
 # Sustained volume (crank verdict): headless soak to 1800 s sim
 # ---------------------------------------------------------------------------
 
-def _volume_soak(level, end_sec=1800.0, dt=1.0 / 20.0, raider_life=45.0, ambient_life=60.0):
-    """Drive the real LairSystem (5 lairs, ambient + raids) to ``end_sec`` under
-    SimEngine's admission rule: one shared MAX_ALIVE_ENEMIES ceiling, the
-    returned list sliced to the free slots (so the raider placed first always
-    gets one). Attrition is deterministic: every admitted monster dies a fixed
-    time after birth (heroes/towers stand-in). Returns (system, bus, samples)
-    with samples = [(sec, live_raiders, live_total)] once per sim second."""
+def _volume_soak(level, end_sec=1800.0, dt=1.0 / 20.0, raider_life=45.0, ambient_life=60.0,
+                 start_sec=0.0):
+    """Drive the real LairSystem (5 lairs, ambient + raids) from ``start_sec`` to
+    ``end_sec`` under SimEngine's admission rule: one shared MAX_ALIVE_ENEMIES
+    ceiling, the returned list sliced to the free slots (so the raider placed
+    first always gets one). Attrition is deterministic: every admitted monster
+    dies a fixed time after birth (heroes/towers stand-in). Returns (system,
+    bus, samples) with samples = [(sec, live_raiders, live_total)] once per sim
+    second. From t=0 the whole early-storm slope is inside the soak."""
     system, buildings, bus, _castle, _farm = _setup(difficulty=level)
     alive: list[tuple[object, float]] = []
     samples = []
-    sec = LAIR_RAID_START_SECONDS - 30.0
+    sec = start_sec
     next_sample = sec
     while sec < end_sec:
         _clock(sec)
@@ -603,26 +694,46 @@ def _volume_soak(level, end_sec=1800.0, dt=1.0 / 20.0, raider_life=45.0, ambient
     return system, bus, samples
 
 
+_SOAKS: dict = {}
+
+
+def _soak(level):
+    """One deterministic 0 -> 1800 s soak per tier, shared by the tests below."""
+    if level not in _SOAKS:
+        _SOAKS[level] = _volume_soak(level)
+    return _SOAKS[level]
+
+
+def _window_mean(samples, end_sec, col=1, width=30):
+    vals = [row[col] for row in samples if end_sec - width < row[0] <= end_sec]
+    return sum(vals) / max(1, len(vals))
+
+
 @pytest.mark.parametrize("level", [DifficultyLevel.EASY, DifficultyLevel.NORMAL, DifficultyLevel.HARD])
 def test_sustained_raider_plateau_and_pulse_cadence_to_1800s(level):
-    system, bus, samples = _volume_soak(level)
+    system, bus, samples = _soak(level)
     diff = system.difficulty
     cap = raid_alive_cap(diff)
     effective = min(cap, config.MAX_ALIVE_ENEMIES)
-    start = LAIR_RAID_START_SECONDS
+    start = raid_start_sec(diff)
+    full_at = raid_full_storm_sec(diff)
 
-    # Plateau: reached within ~2 sim-min of the stream start, then sustained to 1800 s.
+    # Nothing marches before the tier's start.
+    assert all(r == 0 for sec, r, _t in samples if sec < start)
+    # Plateau (the wk170g targets): reached by ~2.5 sim-min after the slope
+    # tops out, then sustained to 1800 s.
     reached = next((sec for sec, r, _t in samples if r >= 0.8 * effective), None)
-    assert reached is not None and reached - start <= 150.0, (level, reached)
-    plateau = [r for sec, r, _t in samples if sec >= start + 150.0]
+    assert reached is not None and reached - full_at <= 150.0, (level, reached)
+    plateau = [r for sec, r, _t in samples if sec >= full_at + 150.0]
     assert statistics.median(plateau) >= 0.8 * effective, (level, statistics.median(plateau), effective)
     assert max(plateau) <= cap
     assert all(t <= config.MAX_ALIVE_ENEMIES for _s, _r, t in samples)  # ceiling never raised
 
     # Cadence: each lair pulses on its own phase grid (start + slot*interval/5 +
-    # k*interval). A party never leaves early, and never more than once per grid
-    # window (no burst debt) — distinct, legible waves. It may leave LATE only
-    # while the shared ceiling is saturated (SimEngine skips the lair call then).
+    # k*interval) across the WHOLE slope. A party never leaves early, and never
+    # more than once per grid window (no burst debt) — distinct, legible waves.
+    # It may leave LATE only while the shared ceiling is saturated (SimEngine
+    # skips the lair call then).
     interval = raid_interval_sec(diff)
     slots = {system._raid_key(l): int(l.opening_stagger_index) for l in system.lairs}
     deps = _departures(bus)
@@ -638,13 +749,111 @@ def test_sustained_raider_plateau_and_pulse_cadence_to_1800s(level):
         windows.setdefault(key, []).append(k)
         if t - (phase + k * interval) <= 0.06:
             on_grid += 1
-        # Post-ramp parties are at least half a full party (wave feel at the plateau).
-        if t >= start + LAIR_RAID_RAMP_SECONDS:
-            full = raid_party_size(len(LAIR_RAID_ROSTERS[dep["lair_type"]]), diff)
-            assert dep["party_size"] >= max(1, math.floor(full * config.LAIR_RAID_MIN_PARTY_FRACTION + 0.5))
+        # Every party — on the slope and at the plateau — is at least half of
+        # the party due at that moment (wave feel, never a 1-2 monster dribble).
+        due = raid_party_size(len(LAIR_RAID_ROSTERS[dep["lair_type"]]), diff, t)
+        assert dep["party_size"] >= max(1, math.floor(due * config.LAIR_RAID_MIN_PARTY_FRACTION + 0.5)), dep
+        assert dep["party_size"] <= due
     for key, ks in windows.items():
         assert ks == sorted(set(ks)), (key, ks)  # one pulse per lair per interval, max
     # Every lair keeps pulsing for the whole soak (no starvation of any lair).
     assert len(windows) == 5
     # The opening pulses (before the field saturates) land exactly on the grid.
     assert on_grid >= 5
+
+
+# ---------------------------------------------------------------------------
+# Early storm: the 15:00 cliff is now a slope (Jaimie live verdict 2026-12-10)
+# ---------------------------------------------------------------------------
+
+def _expected_budget(tier: str, sec: float) -> int:
+    """The configured ramp, recomputed from config (independent of lairs.py)."""
+    start = config.LAIR_RAID_START_SECONDS_BY_DIFFICULTY[tier]
+    full_at = config.LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY[tier]
+    if sec < start:
+        return 0
+    progress = 1.0 if full_at <= start else min(1.0, max(0.0, (sec - start) / (full_at - start)))
+    level = progress ** config.LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY[tier]
+    f0 = config.LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY[tier]
+    cap = LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY[tier]
+    return max(1, math.floor(cap * (f0 + (1.0 - f0) * level) + 0.5))
+
+
+def _budget(level, sec: float) -> int:
+    """Raid budget in force at ``sec`` (0 while the tier's stream is inert)."""
+    return raid_alive_cap(level, sec) if sec >= raid_start_sec(level) else 0
+
+
+@pytest.mark.parametrize("sec", [180.0, 300.0, 600.0, 900.0])
+def test_raider_pressure_matches_the_configured_ramp(sec):
+    normal = DifficultyLevel.NORMAL
+    # The budget function is the configured linear ramp ...
+    assert _budget(normal, sec) == _expected_budget("normal", sec)
+    assert raid_storm_progress(normal, sec) == pytest.approx(
+        (sec - RAID_START) / (FULL_STORM - RAID_START))
+    # ... and the soaked field rides it: never above it, and (once the five
+    # fronts are open) carrying most of it.
+    _system, _bus, samples = _soak(normal)
+    live = [r for s, r, _t in samples if sec - 30.0 < s <= sec + 1.0]
+    budget_hi = _budget(normal, min(sec + 1.0, 1800.0))
+    assert max(live) <= budget_hi
+    if sec >= RAID_START + 120.0:
+        assert _window_mean(samples, sec) >= 0.5 * _budget(normal, sec), (sec, _window_mean(samples, sec))
+    # Shipped NORMAL slope (pinned): 13 @ 3:00 -> 16 @ 5:00 -> 37 @ 10:00 -> 70 @ 15:00.
+    assert {180.0: 13, 300.0: 16, 600.0: 37, 900.0: 70}[sec] == _budget(normal, sec)
+
+
+def test_ramp_is_monotonic_and_reaches_the_full_storm():
+    for level in _TIERS:
+        start, full_at = raid_start_sec(level), raid_full_storm_sec(level)
+        caps = [_budget(level, float(s)) for s in range(0, 1801, 5)]
+        assert caps == sorted(caps), level
+        assert _budget(level, full_at) == raid_alive_cap(level)
+        sizes = [raid_party_size(3, level, float(s)) for s in range(int(start), 1801, 5)]
+        assert sizes == sorted(sizes), level
+        assert raid_party_size(3, level, full_at) == raid_party_size(3, level)
+
+
+def test_difficulty_ordering_holds_at_every_minute_mark():
+    easy, normal, hard = _TIERS
+    for minute in range(0, 31):
+        sec = minute * 60.0
+        b = [_budget(level, sec) for level in _TIERS]
+        assert b[0] <= b[1] <= b[2], (minute, b)
+        if sec >= RAID_START:
+            assert b[1] < b[2], (minute, b)           # HARD strictly meaner once NORMAL marches
+        if RAID_START <= sec < raid_start_sec(easy):
+            assert b[0] < b[1], (minute, b)           # EASY strictly gentler before its 15:00 storm
+        if sec >= raid_start_sec(easy):
+            assert b[0] < b[1], (minute, b)
+        for n in (2, 3, 4):
+            sizes = [raid_party_size(n, lvl, sec) if sec >= raid_start_sec(lvl) else 0 for lvl in _TIERS]
+            assert sizes[0] <= sizes[1] <= sizes[2], (minute, n, sizes)
+    # And the soaked fields keep the order at every minute mark (30-s means).
+    # (Half-a-monster tolerance: pulse phase noise between two 30-s windows.)
+    soaks = [_soak(level)[2] for level in _TIERS]
+    for minute in range(1, 30):
+        for col in (1, 2):   # live raiders, all live lair-sourced monsters
+            m = [_window_mean(s, minute * 60.0, col=col) for s in soaks]
+            assert m[0] <= m[1] + 0.5 and m[1] <= m[2] + 0.5, (minute, col, m)
+
+
+def test_easy_keeps_the_late_storm():
+    easy = DifficultyLevel.EASY
+    system, buildings, bus, _c, _f = _setup(difficulty=easy)
+    _drive(system, buildings, 0.0, raid_start_sec(easy) - 0.25, dt=0.5)
+    assert _departures(bus) == []
+    assert raid_start_sec(easy) == LAIR_RAID_START_SECONDS
+
+
+def test_revert_switch_restores_the_wk170g_late_shape(monkeypatch):
+    monkeypatch.setattr(lairs_mod, "LAIR_RAID_EARLY_STORM_ENABLED", False)
+    for level in _TIERS:
+        assert raid_start_sec(level) == LAIR_RAID_START_SECONDS
+        assert raid_full_storm_sec(level) == LAIR_RAID_START_SECONDS + LAIR_RAID_RAMP_SECONDS
+        assert raid_alive_cap(level, LAIR_RAID_START_SECONDS) == raid_alive_cap(level)
+        full = raid_party_size(4, level)
+        assert raid_party_size(4, level, LAIR_RAID_START_SECONDS) == max(1, math.floor(full * 0.5 + 0.5))
+    system, buildings, bus, _c, _f = _setup()
+    _drive(system, buildings, 0.0, LAIR_RAID_START_SECONDS - 0.25, dt=0.5)
+    assert _departures(bus) == []

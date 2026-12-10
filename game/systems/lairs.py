@@ -32,6 +32,12 @@ from config import (
     LAIR_RAID_TRACK_MAX_SEC,
     LAIR_RAID_HOLD_WHILE_CASTLE_UNDER_ATTACK,
     LAIR_RAID_MIN_PARTY_FRACTION,
+    LAIR_RAID_EARLY_STORM_ENABLED,
+    LAIR_RAID_START_SECONDS_BY_DIFFICULTY,
+    LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY,
+    LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY,
+    LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY,
+    LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY,
 )
 from game.entities.lair import (
     GoblinCamp, WolfDen, SkeletonCrypt, SpiderNest, BanditCamp, MonsterLair,
@@ -89,11 +95,16 @@ _REGROWTH_PLACEMENT_TRIES = 120
 # diagnosis: tmp/wk170a/diagnosis.md.
 #
 # Ambient lair spawns keep their exact wk167 behaviour (they are the lair's
-# "defender share": global-nearest hero hunters). ON TOP of that, once the
-# opening window has closed, every living lair musters a small lair-typed war
-# party each LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY seconds (lairs phase-offset
-# by their placement slot, so the town sees a party every interval/5 s from
-# alternating directions). Party members:
+# "defender share": global-nearest hero hunters). ON TOP of that, from the
+# tier's raid start (early storm: NORMAL 3:00 / HARD 2:30 / EASY 15:00), every
+# AWAKE living lair musters a lair-typed war party each
+# LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY seconds (lairs phase-offset by their
+# placement slot, so the town sees a party every interval/5 s from alternating
+# directions). Party size and the alive-raider budget slope from the tier's
+# start fractions to the full wk170g storm (raid_storm_level). Raiders
+# have their own budget: they never consume the wk167 opening ambient cap, so
+# the opening's ambient spawn sequence is identical with or without them. Party
+# members:
 #   * leave together from the lair side facing their objective (no RNG);
 #   * march on the player building nearest the lair (raid objective) — the
 #     Enemy's sticky target IS the objective, so the existing long-distance /
@@ -105,9 +116,11 @@ _REGROWTH_PLACEMENT_TRIES = 120
 # Destroying a lair drops its un-departed members and ends its schedule.
 # Bounded by LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY and the global MAX_ALIVE_ENEMIES
 # (see _RAID_RELEASE_PER_CALL); near the cap a pulse that cannot field at least
-# LAIR_RAID_MIN_PARTY_FRACTION of its party is held, so top-ups stay waves.
-# Zero RNG draws; inert before LAIR_RAID_START_SECONDS (900 s >> the WK67
-# 300-tick digest window).
+# LAIR_RAID_MIN_PARTY_FRACTION of its party is held, so top-ups stay waves —
+# at every point of the slope (party and budget scale together).
+# Zero RNG draws; inert before raid_start_sec() (>= 150 s, and no lair wakes
+# before LAIR_OPENING_DORMANT_SECONDS = 120 s: both far past the WK67 300-tick
+# ~5 s digest window).
 # ---------------------------------------------------------------------------
 
 # Correctness guarantee, not a tuning knob: SimEngine only calls spawn_enemies
@@ -131,11 +144,6 @@ def raid_interval_sec(difficulty=None) -> float:
     return max(1.0, float(LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY[_raid_tier(difficulty)]))
 
 
-def raid_alive_cap(difficulty=None) -> int:
-    """WK170a: max simultaneously-alive raiders (all lairs) for ``difficulty``."""
-    return max(0, int(LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY.get(_raid_tier(difficulty), 0)))
-
-
 def _type_str(building_type) -> str:
     """Enum or str building_type -> its plain value ("ranger_guild")."""
     return str(getattr(building_type, "value", building_type))
@@ -145,22 +153,88 @@ def _round_half_up(value: float) -> int:
     return int(math.floor(float(value) + 0.5))
 
 
+# wk170g late shape (LAIR_RAID_EARLY_STORM_ENABLED = False, and EASY's values):
+# half-size parties at the start, flat alive cap.
+_LATE_SHAPE_PARTY_FRACTION = 0.5
+_LATE_SHAPE_CAP_FRACTION = 1.0
+
+
+def raid_start_sec(difficulty=None) -> float:
+    """Early storm: sim-second the first war party musters for ``difficulty``."""
+    if not LAIR_RAID_EARLY_STORM_ENABLED:
+        return float(LAIR_RAID_START_SECONDS)
+    return float(LAIR_RAID_START_SECONDS_BY_DIFFICULTY[_raid_tier(difficulty)])
+
+
+def raid_full_storm_sec(difficulty=None) -> float:
+    """Early storm: sim-second the slope reaches the full wk170g storm (>= start)."""
+    start = raid_start_sec(difficulty)
+    if not LAIR_RAID_EARLY_STORM_ENABLED:
+        return start + max(0.0, float(LAIR_RAID_RAMP_SECONDS))
+    return max(start, float(LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY[_raid_tier(difficulty)]))
+
+
+def raid_storm_progress(difficulty=None, elapsed_sec: float | None = None) -> float:
+    """0.0 at the tier's raid start -> 1.0 at full storm (linear). None -> 1.0."""
+    if elapsed_sec is None:
+        return 1.0
+    start = raid_start_sec(difficulty)
+    span = raid_full_storm_sec(difficulty) - start
+    if span <= 0.0:
+        return 1.0 if float(elapsed_sec) >= start else 0.0
+    return min(1.0, max(0.0, (float(elapsed_sec) - start) / span))
+
+
+def raid_storm_level(difficulty=None, elapsed_sec: float | None = None) -> float:
+    """Shaped slope position: progress ** exponent (linear when the exponent is 1)."""
+    progress = raid_storm_progress(difficulty, elapsed_sec)
+    if not LAIR_RAID_EARLY_STORM_ENABLED or progress >= 1.0:
+        return progress
+    exponent = max(0.05, float(LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY.get(_raid_tier(difficulty), 1.0)))
+    return progress if exponent == 1.0 else progress ** exponent
+
+
+def _slope_fractions(difficulty) -> tuple[float, float]:
+    """(party fraction, alive-cap fraction) at the start of the tier's slope."""
+    if not LAIR_RAID_EARLY_STORM_ENABLED:
+        return (_LATE_SHAPE_PARTY_FRACTION, _LATE_SHAPE_CAP_FRACTION)
+    tier = _raid_tier(difficulty)
+    party = float(LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY[tier])
+    cap = float(LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY[tier])
+    return (min(1.0, max(0.0, party)), min(1.0, max(0.0, cap)))
+
+
+def raid_alive_cap(difficulty=None, elapsed_sec: float | None = None) -> int:
+    """Max simultaneously-alive raiders (all lairs) for ``difficulty``.
+
+    WK170a tier cap; early storm: sloped from the tier's start fraction to the
+    full cap at raid_full_storm_sec. ``elapsed_sec=None`` reads the full cap.
+    """
+    full = max(0, int(LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY.get(_raid_tier(difficulty), 0)))
+    if full <= 0 or elapsed_sec is None:
+        return full
+    start_fraction = _slope_fractions(difficulty)[1]
+    level = raid_storm_level(difficulty, elapsed_sec)
+    return max(1, _round_half_up(full * (start_fraction + (1.0 - start_fraction) * level)))
+
+
 def raid_party_size(roster_len: int, difficulty=None, elapsed_sec: float | None = None) -> int:
     """WK170a: war-party size for a lair roster of ``roster_len`` (>= 1 when roster_len > 0).
 
     Tier scale (LAIR_RAID_PARTY_SCALE_BY_DIFFICULTY) on the NORMAL roster,
-    then the stream ramp: 50% at LAIR_RAID_START_SECONDS -> 100% after
-    LAIR_RAID_RAMP_SECONDS. ``elapsed_sec=None`` reads the full (post-ramp) size.
+    then the slope: the tier's start fraction at raid_start_sec -> 100% at
+    raid_full_storm_sec (EASY / switch off: 50% -> 100% over
+    LAIR_RAID_RAMP_SECONDS). ``elapsed_sec=None`` reads the full size.
     """
     if roster_len <= 0:
         return 0
     scale = float(LAIR_RAID_PARTY_SCALE_BY_DIFFICULTY.get(_raid_tier(difficulty), 1.0))
     base = max(1, _round_half_up(roster_len * scale))
-    ramp = float(LAIR_RAID_RAMP_SECONDS)
-    if elapsed_sec is None or ramp <= 0.0:
+    if elapsed_sec is None:
         return base
-    progress = min(1.0, max(0.0, (float(elapsed_sec) - float(LAIR_RAID_START_SECONDS)) / ramp))
-    return max(1, _round_half_up(base * (0.5 + 0.5 * progress)))
+    start_fraction = _slope_fractions(difficulty)[0]
+    level = raid_storm_level(difficulty, elapsed_sec)
+    return max(1, _round_half_up(base * (start_fraction + (1.0 - start_fraction) * level)))
 
 
 class LairSystem(GameSystem):
@@ -347,12 +421,11 @@ class LairSystem(GameSystem):
         elif self._opening_spawned_alive:
             self._opening_spawned_alive = []
 
-        # WK170a: war parties (inert before LAIR_RAID_START_SECONDS). Released
-        # raiders are counted against the opening cap if the stream is ever
-        # configured to start inside the window, BEFORE the ambient loop reads it.
-        raiders_out = self._update_raid_stream(elapsed_sec, buildings, cap_window, cap)
-        if cap_window and raiders_out:
-            self._opening_spawned_alive.extend(raiders_out)
+        # WK170a: war parties (inert before raid_start_sec). Early storm: raiders
+        # run on their OWN sloped budget and are never counted against the
+        # opening ambient cap, so the ambient loop below reads exactly what it
+        # would read without the stream.
+        raiders_out = self._update_raid_stream(elapsed_sec, buildings)
 
         spawned = []
         for index, lair in enumerate(list(self.lairs)):
@@ -423,10 +496,9 @@ class LairSystem(GameSystem):
         """WK170a: mustered party members not yet departed."""
         return len(self._raid_pending)
 
-    def _update_raid_stream(self, elapsed_sec: float, buildings: list,
-                            cap_window: bool, cap: int) -> list:
+    def _update_raid_stream(self, elapsed_sec: float, buildings: list) -> list:
         """Maintain marching raiders, muster due parties, release <= 1 raider."""
-        if not LAIR_RAID_STREAM_ENABLED or elapsed_sec < float(LAIR_RAID_START_SECONDS):
+        if not LAIR_RAID_STREAM_ENABLED or elapsed_sec < raid_start_sec(self.difficulty):
             return []
         # Standalone/legacy harnesses drive this system without world geometry
         # (world=None); departures need real tile queries, so stay inert.
@@ -434,15 +506,15 @@ class LairSystem(GameSystem):
             return []
         now_ms = int(sim_now_ms())
         self._maintain_raiders(elapsed_sec, now_ms, buildings)
-        self._muster_raid_parties(elapsed_sec, buildings, cap_window, cap)
+        self._muster_raid_parties(elapsed_sec, buildings)
         return self._release_raiders(elapsed_sec, buildings)
 
-    def _muster_raid_parties(self, elapsed_sec: float, buildings: list,
-                             cap_window: bool, cap: int) -> None:
+    def _muster_raid_parties(self, elapsed_sec: float, buildings: list) -> None:
         interval = raid_interval_sec(self.difficulty)
-        alive_cap = raid_alive_cap(self.difficulty)
+        # Early storm: the alive-raider budget slopes up to the tier cap.
+        alive_cap = raid_alive_cap(self.difficulty, elapsed_sec)
         n_slots = max(1, int(LAIR_INITIAL_COUNT))
-        start = float(LAIR_RAID_START_SECONDS)
+        start = raid_start_sec(self.difficulty)
         besieged = False
         if LAIR_RAID_HOLD_WHILE_CASTLE_UNDER_ATTACK:
             castle = next((b for b in buildings or []
@@ -468,9 +540,8 @@ class LairSystem(GameSystem):
             while nxt <= elapsed_sec:
                 nxt += interval
             self._raid_next_sec[key] = nxt
-            if cap_window and self._opening_rate(
-                    elapsed_sec, int(getattr(lair, "opening_stagger_index", 0))) <= 0.0:
-                continue  # (start knob moved inside the window) still dormant: held
+            if self._opening_rate(elapsed_sec, int(getattr(lair, "opening_stagger_index", 0))) <= 0.0:
+                continue  # lair not yet awake (wk167 staggered onset): no party, no debt
             if besieged:
                 self._raid_pulses_held_siege += 1
                 continue  # castle under attack: this party is held (no debt)
@@ -478,8 +549,6 @@ class LairSystem(GameSystem):
             roster = lair.raid_roster()
             size = raid_party_size(len(roster), self.difficulty, elapsed_sec)
             room = alive_cap - len(self._raiders) - len(self._raid_pending)
-            if cap_window and cap > 0:
-                room = min(room, cap - len(self._opening_spawned_alive) - len(self._raid_pending))
             min_party = max(1, _round_half_up(size * float(LAIR_RAID_MIN_PARTY_FRACTION)))
             if size <= 0 or room < min_party:
                 self._raid_pulses_held_cap += 1
