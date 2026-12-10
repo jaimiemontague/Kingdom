@@ -24,6 +24,12 @@ roof, sized by damage). All animation runs on the presentation clock
 (``frame.render_time_ms`` — frozen on pause, deterministic in captures); seeds
 are crc32 of stable ids, never sim RNG. Instance data is repacked only when the
 source set changes; per frame the CPU cost is one float shader input.
+
+WK171: a burning building's fire anchors to its RENDERED structure (tight
+bounds of its model pieces, low clutter and overlays excluded — see
+``structure_fire_anchor``), seated in the upper body and pulled toward the
+camera in the vertex shader so the building's own walls don't hide it; it used
+to hang at the sim footprint centre above the entity's highest vertex.
 """
 from __future__ import annotations
 
@@ -102,27 +108,134 @@ def campfire_instances(x, y, z, size, key, kind="campfire", *, ground_y=None):
     return out
 
 
-def burning_instances(cx, cz, roof_y, width_w, depth_w, hp_ratio, key):
-    """Instances for a burning building: flames spread over its roof by damage."""
+FLAME_WIDTH = 0.62  # flame tongue width / height ratio for burning buildings
+
+
+def burning_instances(cx, cz, roof_y, width_w, depth_w, hp_ratio, key, *, pull=0.0):
+    """Instances for a burning building: flames spread over its roof by damage.
+
+    ``(cx, cz)`` / ``width_w`` x ``depth_w`` describe the burning body (WK171:
+    the rendered structure, see ``structure_fire_anchor``); flames, embers and
+    smoke spread over that ellipse, so a long body (inn, temple) burns along
+    its length instead of in a disc sized by its short side.
+
+    ``pull`` > 0 (WK171) seats the fire INSIDE the structure yet keeps it in
+    view: the vertex shader moves those quads that far toward the camera along
+    each vertex's own view ray — depth only, the on-screen position is exact —
+    so the building's own walls/roof do not swallow its flames. It travels in
+    the last instance float as ``-pull`` (that slot is the flame width ratio,
+    always > 0, and unused by embers/smoke); ``pull == 0`` is the legacy layout.
+    """
     sev = max(0.0, min(1.0, (BURN_HP_RATIO - float(hp_ratio)) / BURN_HP_RATIO))
     s = _seed(key)
-    span = max(0.6, min(width_w, depth_w))
+    span_x, span_z = max(0.6, float(width_w)), max(0.6, float(depth_w))
+    span = min(span_x, span_z)
     n = 2 + int(round(sev * 2.0)) + (1 if width_w * depth_w > 5.0 else 0)
     size = (0.62 + 0.45 * sev) * min(1.35, max(0.8, span / 2.0))
+    pull = max(0.0, float(pull))
+    flame_w = -pull if pull > 0.0 else FLAME_WIDTH
+    misc_w = -pull if pull > 0.0 else 1.0
     out = []
     for i in range(n):
         a = (i + s) / n * math.tau
-        r = (0.12 + 0.18 * ((i * 0.618 + s) % 1.0)) * span
-        fx, fz = cx + math.cos(a) * r, cz + math.sin(a) * r
+        r = 0.12 + 0.18 * ((i * 0.618 + s) % 1.0)
+        fx, fz = cx + math.cos(a) * r * span_x, cz + math.sin(a) * r * span_z
         fs = size * (0.75 + 0.5 * (((i + 1) * 0.381 + s) % 1.0))
-        out.append((fx, roof_y - 0.12, fz, fs, (s + i * 0.173) % 1.0, 0.85 + 0.15 * sev, KIND_FLAME, 0.62))
+        out.append((fx, roof_y - 0.12, fz, fs, (s + i * 0.173) % 1.0, 0.85 + 0.15 * sev, KIND_FLAME, flame_w))
     out.append((cx, roof_y + size * 0.3, cz, size * 3.4, s, 0.75 + 0.25 * sev, KIND_GLOW, 1.0))
     for i in range(6 + int(sev * 4)):
-        out.append((cx + math.cos(i * 2.4) * span * 0.18, roof_y, cz + math.sin(i * 2.4) * span * 0.18,
-                    size * 1.1, (s + 0.11 + i * 0.137) % 1.0, 1.0, KIND_EMBER, 1.0))
+        out.append((cx + math.cos(i * 2.4) * span_x * 0.18, roof_y, cz + math.sin(i * 2.4) * span_z * 0.18,
+                    size * 1.1, (s + 0.11 + i * 0.137) % 1.0, 1.0, KIND_EMBER, misc_w))
     for i in range(3):
-        out.append((cx + (i - 1) * span * 0.15, roof_y + size * 0.8, cz, size * 1.4,
-                    (s + 0.29 * i) % 1.0, 0.9, KIND_SMOKE, 1.0))
+        out.append((cx + (i - 1) * span_x * 0.15, roof_y + size * 0.8, cz, size * 1.4,
+                    (s + 0.29 * i) % 1.0, 0.9, KIND_SMOKE, misc_w))
+    return out
+
+
+# WK171 (Sovereign playtest: "fire should appear more centered in the building
+# structure — on windmills/farms ... it's like the fire isn't even associated
+# with the building"). Burning fires used to anchor at the SIM footprint centre
+# at the single highest vertex of the whole entity subtree (incl. the damage HP
+# bar quad): a farm's windmill tower sits in one corner of its 3x2 footprint
+# and its sail tip is the top, so the fire hung in the air beside/above it.
+# Now the anchor comes from the rendered pieces' bounds.
+STRUCTURE_TOP_FRAC = 0.5  # a piece is "structure" if its top reaches the upper half
+SEAT_FRAC = 0.78          # flames seat at this fraction of the structure height
+# View-ray pull (world units) for fire seated inside a structure: enough to clear
+# the body's own near face from any camera yaw (~half its longest XZ extent,
+# plus the pitch slack), capped so it never vaults far in front of the building.
+PULL_FRAC, PULL_MIN, PULL_MAX = 0.65, 0.3, 2.0
+
+
+def structure_fire_anchor(bounds):
+    """Pure: rendered piece AABBs -> burning-fire anchor on the visual structure.
+
+    ``bounds`` is an iterable of ``((lo_x, lo_y, lo_z), (hi_x, hi_y, hi_z))`` in
+    world space, one per opaque model piece (overlays excluded by the caller).
+    Low clutter (crops, fences, barrels, carts beside a tall body) is dropped:
+    only pieces whose top reaches ``STRUCTURE_TOP_FRAC`` of the building height
+    count. Returns ``(cx, seat_y, cz, width, depth, top_y)`` — the footprint-
+    area-weighted centre of those pieces, the flame seat at ``SEAT_FRAC`` of the
+    height (upper body / roof), and their XZ extents — or ``None``.
+    """
+    boxes = []
+    for lo, hi in bounds or ():
+        try:
+            box = (float(lo[0]), float(lo[1]), float(lo[2]), float(hi[0]), float(hi[1]), float(hi[2]))
+        except (TypeError, ValueError, IndexError):
+            continue
+        if all(math.isfinite(v) for v in box) and box[3] >= box[0] and box[4] >= box[1] and box[5] >= box[2]:
+            boxes.append(box)
+    if not boxes:
+        return None
+    ground = min(b[1] for b in boxes)
+    top = max(b[4] for b in boxes)
+    height = top - ground
+    cut = ground + STRUCTURE_TOP_FRAC * height
+    body = [b for b in boxes if b[4] >= cut - 1e-6]
+    wsum = sx = sz = 0.0
+    for b in body:
+        w = (b[3] - b[0] + 0.1) * (b[5] - b[2] + 0.1)
+        wsum += w
+        sx += w * (b[0] + b[3]) * 0.5
+        sz += w * (b[2] + b[5]) * 0.5
+    x0, x1 = min(b[0] for b in body), max(b[3] for b in body)
+    z0, z1 = min(b[2] for b in body), max(b[5] for b in body)
+    cx = min(x1, max(x0, sx / wsum))
+    cz = min(z1, max(z0, sz / wsum))
+    return (cx, ground + SEAT_FRAC * height, cz, x1 - x0, z1 - z0, top)
+
+
+# Building overlay children that are not part of the rendered structure (the
+# damage HP bar especially — it is a child quad 1.5 above the root).
+_OVERLAY_ATTRS = ("_ks_hp_bar", "_ks_label", "_ks_hp_bg", "_ks_hp_fg", "_ks_name_label",
+                  "_ks_gold_label", "_ks_rest_label", "_ks_tc_gold", "_ks_quest_marker")
+
+
+def entity_piece_bounds(ent) -> list:
+    """World AABBs of a building entity's opaque model pieces (overlays excluded)."""
+    from ursina import scene
+
+    skip = {id(getattr(ent, attr, None)) for attr in _OVERLAY_ATTRS}
+    nodes = []
+    if getattr(ent, "model", None) is not None:
+        nodes.append(ent.model)  # single-mesh building (or sprite fallback quad)
+    for child in list(getattr(ent, "children", ()) or ()):
+        if id(child) in skip or getattr(child, "billboard", False):
+            continue
+        if getattr(child, "model", None) is None or not getattr(child, "enabled", True):
+            continue
+        nodes.append(child)
+    out = []
+    for node in nodes:
+        try:
+            bounds = node.get_tight_bounds(scene)
+        except Exception:
+            bounds = None
+        if not bounds:
+            continue
+        lo, hi = bounds
+        out.append(((lo.x, lo.y, lo.z), (hi.x, hi.y, hi.z)))
     return out
 
 
@@ -153,11 +266,14 @@ void main() {
     vec2 q = p3d_Vertex.xy;
     float phase = 0.0;
     vec3 world;
+    // WK171: b.w < 0 marks a burning-structure instance; -b.w is its view-ray
+    // pull (see burning_instances). Flames then use the fixed 0.62 width ratio.
+    float pull = b.w < 0.0 ? -b.w : 0.0;
     if (kind < 0.5) {
         // Flame tongue: anchored at its base, leans with the camera for readability.
         vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), camUp, 0.35));
         float flick = 1.0 + 0.10 * sin(t * 11.0 + seed * 31.0) + 0.06 * sin(t * 17.3 + seed * 7.0);
-        float w = size * b.w * (1.0 + 0.06 * sin(t * 9.0 + seed * 13.0));
+        float w = size * (b.w > 0.0 ? b.w : 0.62) * (1.0 + 0.06 * sin(t * 9.0 + seed * 13.0));
         world = pos + camRight * q.x * w + up * (q.y + 0.5) * size * flick;
     } else if (kind < 1.5) {
         float s = size * (1.0 + 0.07 * sin(t * 7.0 + seed * 5.0) + 0.04 * sin(t * 13.0 + seed));
@@ -188,6 +304,13 @@ void main() {
         // straddles never depth-clips a hard arc into the soft disc.
         vec4 v = p3d_ModelViewMatrix * vec4(world, 1.0);
         v.xyz += normalize(-v.xyz) * size * 0.55;
+        gl_Position = p3d_ProjectionMatrix * v;
+    } else if (pull > 0.0) {
+        // Structure fire seated inside the building: move each vertex along its
+        // own view ray toward the eye (depth only — the projection is unchanged)
+        // so the burning building's walls/roof don't swallow its flames.
+        vec4 v = p3d_ModelViewMatrix * vec4(world, 1.0);
+        v.xyz += normalize(-v.xyz) * pull;
         gl_Position = p3d_ProjectionMatrix * v;
     }
     vUV = vec2(q.x * 2.0, q.y + 0.5);
@@ -284,6 +407,7 @@ class FireVFXRenderer:
         self._last_sources: tuple = ()
         self._count = 0
         self._anchor_cache: dict = {}
+        self._burn_anchor_cache: dict = {}
         self.uploads = 0
 
     def _ensure_initialized(self) -> None:
@@ -371,7 +495,7 @@ class FireVFXRenderer:
                 if key not in live:
                     del self._anchor_cache[key]
             if burning_enabled:
-                self._burning_sources(snapshot, sources, roof_fn)
+                self._burning_sources(snapshot, sources, roof_fn, building_entities)
         src = tuple(sources)
         if src != self._last_sources:
             self._last_sources = src
@@ -383,11 +507,29 @@ class FireVFXRenderer:
         else:
             self._node.hide()
 
-    def _burning_sources(self, snapshot, sources, roof_fn) -> None:
+    def _burn_anchor(self, eid, ent):
+        """Visual-structure anchor for a burning building; cached by transform.
+
+        Recomputed only when the entity object, its synced position/scale or its
+        prefab changes (same dirty keys the building sync maintains), so the
+        steady-state per-frame cost is one dict lookup per burning building.
+        """
+        key = (getattr(ent, "_ks_last_position", None), getattr(ent, "_ks_last_scale", None),
+               getattr(ent, "_ks_prefab_path", None))
+        cached = self._burn_anchor_cache.get(eid)
+        if cached and cached[0] is ent and cached[1] == key:
+            return cached[2]
+        anchor = structure_fire_anchor(entity_piece_bounds(ent))
+        self._burn_anchor_cache[eid] = (ent, key, anchor)
+        return anchor
+
+    def _burning_sources(self, snapshot, sources, roof_fn, building_entities=None) -> None:
         from game.graphics.combat_feedback import visible_at
         from game.graphics.ursina_coords import SCALE, sim_px_to_world_xz
 
         world = getattr(snapshot, "world", None)
+        ents = building_entities or {}
+        burning = set()
         for dto in getattr(snapshot, "building_dtos", ()):
             try:
                 if not dto.is_constructed or dto.hp <= 0 or dto.max_hp <= 0:
@@ -400,17 +542,33 @@ class FireVFXRenderer:
             except Exception:
                 continue
             eid = str(dto.entity_id)
-            wx, wz = sim_px_to_world_xz(dto.center_x, dto.center_y)
-            roof = roof_fn(eid) if roof_fn is not None else None
-            if roof is None:
-                from game.graphics.terrain_height import get_terrain_height
+            ent = ents.get(eid)
+            anchor = self._burn_anchor(eid, ent) if ent is not None else None
+            if ent is not None:
+                burning.add(eid)
+            pull = 0.0
+            if anchor is not None:
+                # WK171: seat the fire on the rendered structure (see structure_fire_anchor).
+                wx, roof, wz, w_w, d_w, _top = anchor
+                pull = min(PULL_MAX, max(PULL_MIN, PULL_FRAC * max(w_w, d_w)))
+            else:
+                # No rendered entity yet (first frame) — legacy sim-footprint anchor.
+                wx, wz = sim_px_to_world_xz(dto.center_x, dto.center_y)
+                roof = roof_fn(eid) if roof_fn is not None else None
+                if roof is None:
+                    from game.graphics.terrain_height import get_terrain_height
 
-                roof = get_terrain_height(wx, wz) + 1.2
+                    roof = get_terrain_height(wx, wz) + 1.2
+                w_w, d_w = float(dto.width) / SCALE, float(dto.height) / SCALE
             # Damage quantized to 5% steps: repack on visible severity changes only,
             # not on every hit (buildings under siege take damage every tick).
             sources.append(("burn", round(wx, 3), round(float(roof), 3), round(wz, 3),
-                            round(float(dto.width) / SCALE, 3), round(float(dto.height) / SCALE, 3),
-                            round(math.floor(ratio * 20.0) / 20.0, 2), eid))
+                            round(float(w_w), 3), round(float(d_w), 3),
+                            round(math.floor(ratio * 20.0) / 20.0, 2), eid, round(pull, 3)))
+        if len(self._burn_anchor_cache) > len(burning):
+            for key in tuple(self._burn_anchor_cache):
+                if key not in burning:
+                    del self._burn_anchor_cache[key]
 
     def _pack(self, sources) -> None:
         instances: list = []
@@ -419,8 +577,8 @@ class FireVFXRenderer:
                 _, x, y, z, size, key, kind, ground_y = src
                 instances.extend(campfire_instances(x, y, z, size, key, kind, ground_y=ground_y))
             else:
-                _, x, roof, z, w, d, ratio, eid = src
-                instances.extend(burning_instances(x, z, roof, w, d, ratio, eid))
+                _, x, roof, z, w, d, ratio, eid, pull = src
+                instances.extend(burning_instances(x, z, roof, w, d, ratio, eid, pull=pull))
         instances = instances[:MAX_FIRE_INSTANCES]
         if instances:
             buf = memoryview(self._data.modify_ram_image())
@@ -435,5 +593,6 @@ class FireVFXRenderer:
         self._node = None
         self._initialized = False
         self._anchor_cache.clear()
+        self._burn_anchor_cache.clear()
         self._last_sources = ()
         self._count = 0

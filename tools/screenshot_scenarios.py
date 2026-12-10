@@ -1804,6 +1804,24 @@ URSINA_CAPTURE_SCENARIOS: dict[str, dict[str, object]] = {
             "KINGDOM_WK170D_SCENE": "fire",
         },
     },
+    # WK171 fire anchor: every burnable building type at 15% HP (+ a full-HP
+    # Ranger Guild campfire control). Frame one with KINGDOM_WK171_FIRE_FOCUS=
+    # farm|house_a|house_b|house_c|marketplace|warrior_guild|ranger_guild|inn|
+    # blacksmith|trading_post|food_stand|guardhouse|herald_post|wizard_guild|
+    # rogue_guild|temple|palace|wide|row2|row3 (default wide).
+    "wk171_fire_anchor": {
+        "patch_path": "tools/wk170d_visual_capture_patch.py",
+        "default_ticks": 720,
+        "default_out_subdir": "wk171_fire_anchor",
+        "stem": "fire_anchor",
+        "env": {
+            "KINGDOM_URSINA_REVEAL_ON_START": "1",
+            "KINGDOM_URSINA_EDITORCAMERA": "0",
+            "KINGDOM_URSINA_DISABLE_NEUTRAL_SPAWN": "1",
+            "KINGDOM_URSINA_FPS_OVERLAY": "0",
+            "KINGDOM_WK170D_SCENE": "fire_anchor",
+        },
+    },
 }
 
 

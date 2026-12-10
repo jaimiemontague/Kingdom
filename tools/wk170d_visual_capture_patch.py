@@ -11,6 +11,10 @@ Registered Ursina capture scenarios (``tools/screenshot_scenarios.py``):
 * ``wk170d_fire`` (``KINGDOM_WK170D_SCENE=fire``) — the starting Ranger Guild
   (its prefab carries an ambient campfire pit) beside a constructed guild held at
   15% HP so the building-burning VFX is live.
+* ``wk171_fire_anchor`` (``KINGDOM_WK170D_SCENE=fire_anchor``) — every burnable
+  building type held at 15% HP (farm/windmill, three house variants, market,
+  guilds, inn, smith, temple, palace ...) + a full-HP Ranger Guild campfire
+  control; frame one with ``KINGDOM_WK171_FIRE_FOCUS`` (see ``_FIRE_ANCHOR_LAYOUT``).
 
 Presentation-only capture harness (same pattern as wk67/wk124/wk133 patches):
 unit positions / hp / held anim clips are re-pinned after each sim tick so the
@@ -291,7 +295,176 @@ def _setup_fire(app):
     return pin, mid, _env_float("KINGDOM_WK170D_CAM_SPAN", 9.0), 0.6
 
 
-_SCENES = {"combat": _setup_combat, "coast": _setup_coast, "fire": _setup_fire}
+# ---------------------------------------------------------------------------
+# WK171 fire-anchor gallery: every burnable building type held at 15% HP so the
+# burning-building fire is live on each; a full-HP Ranger Guild keeps its
+# ambient campfire pit in frame as the non-building-fire regression control.
+#
+#   KINGDOM_WK171_FIRE_FOCUS  building key to frame (see _FIRE_ANCHOR_LAYOUT;
+#                             "wide" = row 1 overview, "row2" / "row3" = the
+#                             other rows). Default "wide".
+#   KINGDOM_WK171_FIRE_DUMP   1 = print one geometry diagnostic per placed
+#                             building (sim centre vs rendered bounds vs the
+#                             fire source tuple) after the scene settles.
+# ---------------------------------------------------------------------------
+
+# key -> (building_type, dx, dy) offsets in tiles from the castle grid origin.
+_FIRE_ANCHOR_LAYOUT = {
+    "farm": ("farm", -13, 6),
+    "house_a": ("house", 1, 14),  # columns re-picked so the three variants all show
+    "house_b": ("house", 3, 14),
+    "house_c": ("house", 5, 14),
+    "marketplace": ("marketplace", 1, 6),
+    "warrior_guild": ("warrior_guild", 4, 6),
+    "ranger_guild": ("ranger_guild", 7, 6),  # FULL HP: ambient campfire control
+    "inn": ("inn", -10, 10),
+    "blacksmith": ("blacksmith", -6, 10),
+    "trading_post": ("trading_post", -3, 10),
+    "food_stand": ("food_stand", 0, 10),
+    "guardhouse": ("guardhouse", 2, 10),
+    "herald_post": ("herald_post", 5, 10),
+    "wizard_guild": ("wizard_guild", 8, 10),
+    "rogue_guild": ("rogue_guild", 11, 10),
+    "temple": ("temple", -10, 14),
+    "palace": ("palace", -5, 14),
+}
+_FIRE_ANCHOR_UNBURNT = {"ranger_guild"}
+_FIRE_ANCHOR_SPANS = {"farm": 7.0, "inn": 6.5, "temple": 8.0, "palace": 7.5, "wizard_guild": 6.5,
+                      "blacksmith": 6.0}
+# Camera look-at height above terrain (tall bodies framed on their middle).
+_FIRE_ANCHOR_LIFTS = {"farm": 2.2, "temple": 2.0, "wizard_guild": 2.0, "inn": 1.6, "blacksmith": 1.5,
+                      "palace": 1.5}
+
+
+def _make_building(engine, btype: str, gx: int, gy: int):
+    if btype in ("house", "farm", "food_stand"):
+        from game.entities.neutral_buildings import Farm, FoodStand, House
+
+        return {"house": House, "farm": Farm, "food_stand": FoodStand}[btype](gx, gy, is_constructed=True)
+    return engine.building_factory.create(btype, gx, gy)
+
+
+def _house_variant_cols(row_gy: int, start_gx: int) -> list[int]:
+    """Three grid columns >= start_gx whose house hash picks variants a, b, c."""
+    from game.graphics.ursina_prefabs import _house_variant_index
+
+    cols: dict[int, int] = {}
+    gx = start_gx
+    while len(cols) < 3 and gx < start_gx + 64:
+        cols.setdefault(_house_variant_index(gx, row_gy, 3), gx)
+        gx += 2  # one empty tile between houses
+    return [cols[i] for i in sorted(cols)] if len(cols) == 3 else []
+
+
+def _setup_fire_anchor(app):
+    engine = app.engine
+    _clear_units(engine)
+    cgx, cgy = _castle_grid(engine)
+    castle = [b for b in engine.buildings if _btype(b) == "castle"]
+    engine.buildings = list(castle)
+    placed: dict[str, object] = {}
+    house_row = cgy + 14
+    house_cols = _house_variant_cols(house_row, cgx + 1)
+    print(f"[wk171-fire] castle=({cgx},{cgy}) house_cols={house_cols}", flush=True)
+    for key, (btype, dx, dy) in _FIRE_ANCHOR_LAYOUT.items():
+        gx, gy = cgx + dx, cgy + dy
+        if key.startswith("house_") and len(house_cols) == 3:
+            gx = house_cols["abc".index(key[-1])]
+        b = _make_building(engine, btype, gx, gy)
+        if b is None:
+            print(f"[wk171-fire] could not create {btype}", flush=True)
+            continue
+        for attr in ("is_constructed", "construction_complete", "is_built", "built"):
+            if hasattr(b, attr):
+                try:
+                    setattr(b, attr, True)
+                except Exception:
+                    pass
+        try:
+            b.construction_progress = 1.0
+        except Exception:
+            pass
+        engine.buildings.append(b)
+        placed[key] = b
+
+    def pin():
+        _clear_units(engine)
+        engine.paused = False  # fire is time-based; the scene has no units
+        for key, b in placed.items():
+            try:
+                if key in _FIRE_ANCHOR_UNBURNT:
+                    b.hp = b.max_hp
+                else:
+                    b.hp = max(1, int(b.max_hp * 0.15))
+            except Exception:
+                pass
+
+    focus = str(os.environ.get("KINGDOM_WK171_FIRE_FOCUS", "wide")).strip().lower()
+    lift = 0.6
+    if focus in placed:
+        b = placed[focus]
+        mid = (float(b.center_x), float(b.center_y))
+        span = _FIRE_ANCHOR_SPANS.get(focus, 5.0)
+        lift = _FIRE_ANCHOR_LIFTS.get(focus, 1.0)
+    else:
+        row = {"row1": 6, "row2": 10, "row3": 14}.get(focus, 10)
+        mid = ((cgx + 0.0) * TILE_SIZE, (cgy + row + 1.0) * TILE_SIZE)
+        span = 28.0 if focus == "wide" else 16.0
+    span = _env_float("KINGDOM_WK170D_CAM_SPAN", span)
+    app._wk171_fire_placed = placed
+    return pin, mid, span, lift
+
+
+def _dump_fire_anchor(app) -> None:
+    """One-shot geometry diagnostic: sim centre vs rendered bounds vs fire source."""
+    from ursina import scene
+
+    from game.graphics.ursina_coords import sim_px_to_world_xz
+
+    r = getattr(app, "renderer", None)
+    if r is None:
+        return
+    fire = getattr(r, "_fire_vfx", None)
+    vfx = getattr(r, "_combat_vfx", None)
+    burn_src = {s[-1]: s for s in (getattr(fire, "_last_sources", ()) or ()) if s and s[0] == "burn"}
+    for key, b in getattr(app, "_wk171_fire_placed", {}).items():
+        eid = str(getattr(b, "entity_id", ""))
+        ent = r._entities.get(eid)
+        wx, wz = sim_px_to_world_xz(float(b.center_x), float(b.center_y))
+        line = f"[wk171-fire] {key:14s} sim_center=({wx:.2f},{wz:.2f})"
+        if ent is None:
+            print(line + " NO ENTITY", flush=True)
+            continue
+        try:
+            lo, hi = ent.get_tight_bounds(scene)
+            line += (f" root_bounds x[{lo.x:.2f},{hi.x:.2f}] y[{lo.y:.2f},{hi.y:.2f}]"
+                     f" z[{lo.z:.2f},{hi.z:.2f}] root_centre=({(lo.x + hi.x) / 2:.2f},{(lo.z + hi.z) / 2:.2f})")
+        except Exception as exc:  # pragma: no cover - diagnostic only
+            line += f" bounds_err={exc!r}"
+        hp_bar = getattr(ent, "_ks_hp_bar", None)
+        line += f" hp_bar={'yes' if hp_bar is not None else 'no'}"
+        roofs = getattr(vfx, "_building_roofs", {}) if vfx is not None else {}
+        if eid in roofs:
+            line += f" legacy_roof={roofs[eid][2]:.2f}"
+        src = burn_src.get(eid)
+        if src is not None:
+            line += f" fire_src={src[1:-1]}"
+        print(line, flush=True)
+        try:
+            for child in list(ent.children):
+                if getattr(child, "model", None) is None:
+                    continue
+                clo, chi = child.get_tight_bounds(scene)
+                name = str(getattr(child.model, "name", "") or "")[:34]
+                tag = " HP_BAR" if child is hp_bar else ""
+                print(f"[wk171-fire]    piece {name:34s} x[{clo.x:.2f},{chi.x:.2f}] y[{clo.y:.2f},{chi.y:.2f}]"
+                      f" z[{clo.z:.2f},{chi.z:.2f}]{tag}", flush=True)
+        except Exception:
+            pass
+
+
+_SCENES = {"combat": _setup_combat, "coast": _setup_coast, "fire": _setup_fire,
+           "fire_anchor": _setup_fire_anchor}
 
 
 def apply_patch() -> None:
@@ -334,6 +507,9 @@ def apply_patch() -> None:
 
                     traceback.print_exc()
             ticks["n"] += 1
+            if (_SCENE == "fire_anchor" and ticks["n"] == 240
+                    and str(os.environ.get("KINGDOM_WK171_FIRE_DUMP", "0")).strip() == "1"):
+                _dump_fire_anchor(self)
             if debug and ticks["n"] % 10 == 0:
                 r = getattr(self, "renderer", None)
                 vfx = getattr(r, "_combat_vfx", None) if r is not None else None
