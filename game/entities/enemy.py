@@ -31,6 +31,46 @@ from game.sim.timebase import now_ms
 from game.entities.combat_feedback import combat_id, combat_position, landed_payload
 
 
+# WK172 building reach (Sovereign, live playtest 2026-12-10: "enemies damage
+# buildings from too far away — they should get closer"). A hit on a building
+# is gated on the distance from the attacker to the building's FOOTPRINT RECT
+# (0 inside), never its center and never the cached approach tile: the old
+# 1.2-tile radius around the adjacent approach tile let melee swing from ~1.8
+# tiles off the wall, and the archer's 6-tile center radius reached ~5.4 tiles
+# off it. Melee must stand in the adjacent tile ring nearly touching the wall
+# (every adjacent-tile center qualifies: 16 px on a side, 22.6 px at a corner);
+# ranged keeps a bounded bow-shot. Enter/exit hysteresis: a unit already in
+# reach of THIS target stays in reach until it drifts past the exit radius, so
+# crowd-separation nudges never flip it between swinging and re-closing.
+ENEMY_MELEE_BUILDING_REACH_PX = TILE_SIZE * 0.8         # 25.6 px from the footprint edge
+ENEMY_MELEE_BUILDING_REACH_EXIT_PX = TILE_SIZE * 1.25   # 40 px (impact + stay-in-reach)
+ENEMY_RANGED_BUILDING_REACH_PX = TILE_SIZE * 4.0        # 128 px, capped by attack_range
+ENEMY_RANGED_BUILDING_REACH_SLACK_PX = TILE_SIZE * 0.5  # exit = enter + 16 px
+
+
+def footprint_rect_of(target) -> tuple[float, float, float, float] | None:
+    """World-space ``(x0, y0, x1, y1)`` of a building footprint target, else None."""
+    size = getattr(target, "size", None)
+    gx = getattr(target, "grid_x", None)
+    gy = getattr(target, "grid_y", None)
+    if gx is None or gy is None or not isinstance(size, (tuple, list)) or len(size) != 2:
+        return None
+    x0 = float(gx) * TILE_SIZE
+    y0 = float(gy) * TILE_SIZE
+    return x0, y0, x0 + float(size[0]) * TILE_SIZE, y0 + float(size[1]) * TILE_SIZE
+
+
+def footprint_edge_distance(x: float, y: float, target) -> float | None:
+    """Distance from (x, y) to a footprint target's rect (0 inside); None otherwise."""
+    rect = footprint_rect_of(target)
+    if rect is None:
+        return None
+    x0, y0, x1, y1 = rect
+    dx = max(x0 - x, 0.0, x - x1)
+    dy = max(y0 - y, 0.0, y - y1)
+    return math.sqrt(dx * dx + dy * dy)
+
+
 def scale_monster_damage(amount: int) -> int:
     """Scale one final outgoing monster hit by the configured rational.
 
@@ -237,6 +277,8 @@ class Enemy:
         self.attack_windup_target_y = None
         self._windup_target = None
         self._windup_range_point = None
+        # WK172: building this enemy is currently in reach of (enter/exit hysteresis).
+        self._building_reach_target = None
         self._resolving_attack_windup = False
         self._combat_events = deque(maxlen=8)
         self.attack_cooldown_max = 1500  # ms between attacks
@@ -394,6 +436,24 @@ class Enemy:
     def distance_to(self, x: float, y: float) -> float:
         """Calculate distance to a point."""
         return math.sqrt((self.x - x) ** 2 + (self.y - y) ** 2)
+
+    def building_reach_px(self, *, sticky: bool = False) -> float:
+        """WK172: max footprint-edge distance at which this enemy may hit a building.
+
+        ``sticky`` selects the exit radius (already in reach of this target / a
+        pending swing's impact check) instead of the enter radius.
+        """
+        if getattr(self, "is_ranged_attacker", False):
+            enter = min(float(self.attack_range), ENEMY_RANGED_BUILDING_REACH_PX)
+            return enter + ENEMY_RANGED_BUILDING_REACH_SLACK_PX if sticky else enter
+        return ENEMY_MELEE_BUILDING_REACH_EXIT_PX if sticky else ENEMY_MELEE_BUILDING_REACH_PX
+
+    def _update_building_reach(self, target, edge_px: float) -> bool:
+        """Footprint-edge reach test with per-target enter/exit hysteresis."""
+        sticky = getattr(self, "_building_reach_target", None) is target
+        in_reach = edge_px <= self.building_reach_px(sticky=sticky)
+        self._building_reach_target = target if in_reach else None
+        return in_reach
 
     @staticmethod
     def _is_inside_building_target(target: object) -> bool:
@@ -626,9 +686,19 @@ class Enemy:
             target_x, target_y = self._approach_pos
         
         dist = self.distance_to(target_x, target_y)
-        
+
+        # WK172: a building is in reach only at its footprint edge (with
+        # hysteresis); otherwise keep closing on the approach tile. Units keep
+        # the center-distance attack_range contract unchanged.
+        edge_px = None if is_unit_target else footprint_edge_distance(self.x, self.y, self.target)
+        if edge_px is None:
+            self._building_reach_target = None
+            in_range = dist <= self.attack_range
+        else:
+            in_range = self._update_building_reach(self.target, edge_px)
+
         # Attack if in range
-        if dist <= self.attack_range:
+        if in_range:
             self._release_obstacle_route()
             self.state = EnemyState.ATTACKING
             self._start_attack_windup(int(now_ms_val),
@@ -731,8 +801,14 @@ class Enemy:
             return True
         # Range is an impact-time requirement. A temporary separation nudge
         # during the tell must not discard the swing before its deadline.
-        point = self._windup_range_point or combat_position(target)
-        if self.distance_to(*point) > self.attack_range:
+        # WK172: building impacts are judged at the footprint edge (exit radius).
+        edge_px = footprint_edge_distance(self.x, self.y, target)
+        if edge_px is not None:
+            out_of_reach = edge_px > self.building_reach_px(sticky=True)
+        else:
+            point = self._windup_range_point or combat_position(target)
+            out_of_reach = self.distance_to(*point) > self.attack_range
+        if out_of_reach:
             self._clear_attack_windup()
             return True
         self._clear_attack_windup()
@@ -952,11 +1028,19 @@ class SkeletonArcher(Enemy):
         else:
             target_x, target_y = self.target.center_x, self.target.center_y
         
-        dist = self.distance_to(target_x, target_y)
-        
+        # WK172: a building's distance is its nearest wall (footprint edge), and
+        # its reach is the bounded ranged building reach with hysteresis.
+        edge_px = footprint_edge_distance(self.x, self.y, self.target)
+        if edge_px is None:
+            self._building_reach_target = None
+            dist = self.distance_to(target_x, target_y)
+            in_attack_range = dist <= self.attack_range
+        else:
+            dist = edge_px
+            in_attack_range = self._update_building_reach(self.target, edge_px)
+
         # Kiting logic: maintain distance band (min_range to attack_range)
         # Use hysteresis/commitment to avoid jitter oscillation
-        in_attack_range = dist <= self.attack_range
         too_close = dist < self.min_range
         can_reposition = (self._kite_reposition_cooldown_ms <= 0 and 
                          now_ms_val >= self._kite_commit_until_ms)
@@ -1031,7 +1115,9 @@ class SkeletonArcher(Enemy):
             self.state = EnemyState.MOVING
             # Move to optimal range (midpoint of min_range and attack_range)
             optimal_range = (self.min_range + self.attack_range) * 0.5
-            if dist > optimal_range:
+            # WK172: out of building reach always closes (the reach may sit
+            # inside optimal_range; never idle "moving" short of the wall).
+            if edge_px is not None or dist > optimal_range:
                 # Move towards target
                 if world is not None:
                     # WK72 W2: shared replan-and-follow helper (byte-identical to former inline block).

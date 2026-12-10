@@ -262,6 +262,7 @@
       "_approach_pos",
       "_approach_target",
       "_attack_bonus_sources",
+      "_building_reach_target",
       "_combat_events",
       "_hero_killed_hooks",
       "_last_ranged_event",
