@@ -649,6 +649,18 @@ class UrsinaRenderer:
                 self._combat_vfx.set_options(numbers=choice)
         self._combat_vfx.update(snapshot, frame, active_layer=self._camera_active_layer,
                                 building_entities=self._entities)
+        # WK170d: procedural animated fire (prefab campfires/braziers + burning
+        # roofs) — one instanced draw, presentation clock, render-only.
+        if not hasattr(self, "_fire_vfx"):
+            from game.graphics.ursina_fire_vfx import FireVFXRenderer
+            self._fire_vfx = FireVFXRenderer()
+        _vfx = self._combat_vfx
+        self._fire_vfx.update(
+            snapshot, frame, active_layer=self._camera_active_layer,
+            building_entities=self._entities,
+            roof_fn=lambda eid, _v=_vfx, _e=self._entities: _v._building_roof(eid, _e),
+            burning_enabled=bool(_vfx.feedback.enabled),
+        )
 
         # WK47 Wave 2b / Mythos S6: hardware-instanced units (snapshot → buffer
         # texture). DEFAULT ON (`inst-default-flip`): the WK123 C7 set_two_sided

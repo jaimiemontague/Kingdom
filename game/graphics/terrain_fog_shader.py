@@ -58,6 +58,17 @@ _EDGE_W = float(env_grade.EDGE_FADE_UV)
 
 _NEED_HORIZON = _FOG or _EDGE
 
+# WK170d: wet-sand band above the smooth lake waterline (shore coverage in splat B).
+try:
+    from game.graphics import ursina_shoreline as _shoreline
+
+    _WET = _SPLAT and bool(_shoreline.shoreline_enabled())
+    _WET_START = float(_shoreline.WET_BAND_START)
+    _WET_ISO = float(_shoreline.SHORE_ISO)
+    _WET_DARKEN = float(_shoreline.WET_DARKEN)
+except Exception:
+    _WET = False
+
 # ---------------------------------------------------------------------------
 # Vertex shader
 # ---------------------------------------------------------------------------
@@ -160,6 +171,15 @@ if _SPLAT:
     vec4 spl = texture(surface_splat, v_fog_uv);
     vec3 alb = mix(terrain.rgb, texture(dirt_texture, uvs).rgb, spl.r);
     alb = mix(alb, texture(sand_texture, uvs).rgb, spl.g);
+""")
+    if _WET:
+        _frag_parts.append(
+            f"""
+    // WK170d: damp sand darkens toward the smooth waterline (shore coverage in B).
+    alb *= 1.0 - {_WET_DARKEN:.3f} * smoothstep({_WET_START:.3f}, {_WET_ISO:.3f}, spl.b);
+"""
+        )
+    _frag_parts.append("""
     alb *= texture(surface_tint, v_fog_uv).rgb * 2.0;
     terrain.rgb = alb;
 """)

@@ -282,6 +282,16 @@ def build_3d_terrain(owner, world, buildings) -> None:
             rows_toward_negative_z=True,
         )
 
+    # --- WK170d: smooth lake coastline (KINGDOM_ENV_SHORELINE). Registers the
+    # presentation-only bank carve in terrain_height BEFORE the ground mesh and
+    # every scatter prop sample heights, so all of them share one bank. The sim
+    # heightmap is never written. No-op without water / heightmap / knob off.
+    from game.graphics import ursina_shoreline as _shoreline
+
+    _shoreline.install(
+        world, float(getattr(config, "TERRAIN_WATER_LEVEL", 1.0)), has_heightmap
+    )
+
     # --- Build heightmap-displaced terrain mesh (or flat fallback) ---
     owner._build_terrain_ground_mesh(root, world, tw, th, ts, w_world, d_world, has_heightmap)
 

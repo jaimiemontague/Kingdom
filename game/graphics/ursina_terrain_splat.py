@@ -212,9 +212,26 @@ def compose_splat_arrays(
     # water tiles themselves: no splat (the water quads cover them)
     dirt[water_mask] = 0.0
 
+    # WK170d (KINGDOM_ENV_SHORELINE): the smooth coastline exposes the outer
+    # corners of water-EDGE tiles as beach, so those carry the near-shore sand
+    # (open-water interiors stay clean); B carries the shore coverage field for
+    # the terrain shader's wet-sand band.
+    from game.graphics import ursina_shoreline as _shoreline
+
+    shore_on = _shoreline.shoreline_enabled()
+    if shore_on:
+        land = ~water_mask
+        land_near = np.zeros((th, tw), dtype=bool)
+        for dy_, dx_ in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            land_near |= np.roll(np.roll(land, dy_, axis=0), dx_, axis=1)
+        sand[water_mask & land_near] = SHORE_SAND_NEAR
+
     splat = np.zeros((th, tw, 4), dtype=np.uint8)
     splat[..., 0] = np.clip(dirt * 255.0, 0, 255).astype(np.uint8)
     splat[..., 1] = np.clip(sand * 255.0, 0, 255).astype(np.uint8)
+    if shore_on:
+        coverage = _shoreline.compute_coverage(tiles)
+        splat[..., 2] = np.clip(np.rint(coverage * 255.0), 0, 255).astype(np.uint8)
     splat[..., 3] = 255
 
     # --- tint: zone palette x macro noise --------------------------------

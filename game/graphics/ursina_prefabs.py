@@ -440,6 +440,7 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
         apply_kenney_pack_color_tint_to_entity,
         pack_extent_multiplier_for_rel,
     )
+    from game.graphics.ursina_fire_vfx import fire_kind_for_model
 
     raw = json.loads(prefab_path.read_text(encoding="utf-8"))
     pieces = raw.get("pieces") or []
@@ -513,6 +514,13 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
         )
         if "door" in rel.lower() and not hasattr(root, "_ks_door_piece"):
             root._ks_door_piece = child  # presentation anchor from authored geometry
+        # WK170d: campfire / fire-basket pieces get a live procedural flame
+        # (game/graphics/ursina_fire_vfx.py reads these anchors; render-only).
+        _fire_kind = fire_kind_for_model(rel)
+        if _fire_kind is not None:
+            if not hasattr(root, "_ks_fire_pieces"):
+                root._ks_fire_pieces = []
+            root._ks_fire_pieces.append((child, _fire_kind))
         child.collision = False
         child.set_bin("opaque", 0)
         _mark_scene_ignore(child)  # Mythos S1: piece children — no update/input

@@ -236,10 +236,16 @@ class HeroSpriteLibrary:
                 t = i / 4.0
                 surf = mk_surface()
                 draw_pixel_hero(surf, t=t, st="hurt")
-                # red flash overlay
+                # red flash overlay — WK170d: tint the silhouette only. A full-canvas
+                # blit gave the transparent canvas alpha 70 (> the 0.08 billboard
+                # discard), drawing a tinted square behind the unit.
+                alpha = pygame.surfarray.array_alpha(surf)
                 overlay = pygame.Surface((s, s), pygame.SRCALPHA)
                 overlay.fill((255, 40, 40, 70))
                 surf.blit(overlay, (0, 0))
+                pixels = pygame.surfarray.pixels_alpha(surf)
+                pixels[:] = alpha
+                del pixels  # release the surface lock before atlas blitting
                 frames.append(surf)
             return frames
 

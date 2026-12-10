@@ -226,9 +226,11 @@ class InstancedVFXRenderer:
         for burst in self.feedback.bursts:
             roof = self._building_roof(burst.building_id, building_entities) if burst.building_id else None
             smoke = burst.kind in ("smoke", "dust", "death")
+            # WK170d: "fire" bursts are now bright buoyant sparks; the flame body
+            # itself is the procedural ursina_fire_vfx tongue over the roof.
             color = {"heal": (.25, .9, .35), "magic": (.7, .25, 1.0),
                      "smoke": (.25, .23, .22), "dust": (.6, .5, .35),
-                     "death": (.65, .62, .55), "fire": (1.0, .25, .03),
+                     "death": (.65, .62, .55), "fire": (1.0, .62, .16),
                      "crit": (1.0, .85, .3)}.get(burst.kind, (1.0, .65, .2))
             for index in range(burst.count):
                 # Stateless integer mixer: effects never touch simulation/global RNG.
@@ -255,8 +257,8 @@ class InstancedVFXRenderer:
                 elif burst.kind == "dust":
                     size = .32 + .12 * v
                 if burst.kind == "fire":
-                    size = .24 + .08 * v
-                speed = .2 if smoke else .1 if burst.kind == "fire" else .8
+                    size = .07 + .04 * v
+                speed = .2 if smoke else .3 if burst.kind == "fire" else .8
                 slot = self._particle_cursor
                 if self._slot_ends[slot] > now:
                     self.particle_overwrites += 1
@@ -266,7 +268,7 @@ class InstancedVFXRenderer:
                                  wx, height, wz, born,
                                  math.cos(angle) * speed, .5 + v * .7, -math.sin(angle) * speed, life,
                                  *color, size, 1.0 if smoke else 2.0 if burst.kind == "fire" else 0.0, float(burst.layer),
-                                 0.0 if smoke else -.8, 2.5 if smoke else -.4)
+                                 0.0 if smoke else .6 if burst.kind == "fire" else -.8, 2.5 if smoke else -.4)
                 self._particle_cursor = (slot + 1) % MAX_PARTICLES
                 self._particle_count = min(MAX_PARTICLES, self._particle_count + 1)
                 self._particle_end = max(self._particle_end, born + life)

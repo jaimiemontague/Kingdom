@@ -16,6 +16,12 @@ lands in the same mesh/draw) and a small water shader:
   single lazy bind tracks every fog update);
 * exponential distance fog toward the shared ``u_horizonColor``.
 
+WK170d (KINGDOM_ENV_SHORELINE, default on — see ``ursina_shoreline``): the
+mesh gains a one-tile land ring, the surface lifts 0.015, and the fragment
+discards outside a smooth per-fragment shore-coverage curve (still no blend
+state) with coverage-driven shallows + lapping foam replacing the per-vertex
+foam stripes. Knob off -> the WK158 shader text exactly.
+
 The ripple clock is the shared presentation clock
 (``ursina_units_anim.anim_clock_seconds`` — deterministic under captures,
 freezes on pause/speed-0, never advances the sim). Per-frame cost: ONE float
@@ -51,11 +57,51 @@ WATER_FOAM_PULSE_HZ = 0.35
 _water_shader = None
 
 
+def _shore_frag_parts() -> tuple[str, str]:
+    """WK170d (KINGDOM_ENV_SHORELINE): smooth-coast cut-out + foam/shallows.
+
+    Returns ``(declarations, body)``; the body replaces the legacy per-vertex
+    foam. Empty strings when the shoreline pass is off (legacy shader text).
+    """
+    from game.graphics import ursina_shoreline as shore
+
+    if not shore.shoreline_enabled():
+        return "", ""
+    cut = shore.SHORE_CUT
+    band = shore.FOAM_BAND
+    decl = "uniform sampler2D shore_field;\n"
+    body = f"""
+    // WK170d: one smooth coverage field (blurred WATER mask, bilinear) shapes the
+    // coast: discard outside the curve (no blend state), lighter shallows and a
+    // lapping foam line inside it. Replaces the per-vertex foam stripes.
+    float cov = texture(shore_field, v_fog_uv).r;
+    if (cov < {cut:.3f}) discard;
+    float edge = 1.0 - smoothstep({cut:.3f}, {cut + band:.3f}, cov);
+    col = mix(col, shallow * 1.16 + vec3(0.02, 0.05, 0.04), edge * 0.50);
+    float lap = 0.5 + 0.5 * sin(6.2832 * ({WATER_FOAM_PULSE_HZ:.3f} * u_time) - cov * 38.0);
+    float grain = 0.5 * (w1.r + w2.g);
+    float line = smoothstep(0.55, 0.92, edge);
+    float foam = clamp(line * (0.60 + 0.40 * lap) + edge * lap * smoothstep(0.45, 0.70, grain) * 0.45, 0.0, 1.0) * 0.72;
+    col = mix(col, vec3({WATER_FOAM_RGB[0]:.3f}, {WATER_FOAM_RGB[1]:.3f}, {WATER_FOAM_RGB[2]:.3f}), foam);
+"""
+    return decl, body
+
+
 def _get_water_shader():
     global _water_shader
     if _water_shader is not None:
         return _water_shader
     from ursina.shader import Shader
+
+    shore_decl, shore_body = _shore_frag_parts()
+    if shore_body:
+        foam_body = shore_body
+    else:
+        foam_body = f"""
+    float pulse = 0.55 + 0.45 * sin(6.2832 * ({WATER_FOAM_PULSE_HZ:.3f} * u_time) + (v_tile_uv.x + v_tile_uv.y) * 6.2832);
+    float foam = clamp(v_attr.r * pulse, 0.0, 1.0) * 0.5;
+    col = mix(col, vec3({WATER_FOAM_RGB[0]:.3f}, {WATER_FOAM_RGB[1]:.3f}, {WATER_FOAM_RGB[2]:.3f}), foam);
+"""
 
     fog_on = env_grade.ENV_FOG_ON
     fog_vert = (
@@ -99,7 +145,7 @@ in vec2 v_tile_uv;
 in vec2 v_fog_uv;
 in vec4 v_attr;
 out vec4 fragColor;
-{fog_frag_decl}
+{fog_frag_decl}{shore_decl}
 void main() {{
     vec2 base_uv = v_tile_uv / {WATER_UV_TILES_PER_REPEAT:.3f};
     vec3 w1 = texture(water_texture, base_uv + vec2({WATER_SCROLL_A[0]:.4f}, {WATER_SCROLL_A[1]:.4f}) * u_time).rgb;
@@ -110,11 +156,7 @@ void main() {{
     vec3 shallow = vec3({WATER_SHALLOW_RGB[0]:.3f}, {WATER_SHALLOW_RGB[1]:.3f}, {WATER_SHALLOW_RGB[2]:.3f});
     vec3 deep = vec3({WATER_DEEP_RGB[0]:.3f}, {WATER_DEEP_RGB[1]:.3f}, {WATER_DEEP_RGB[2]:.3f});
     vec3 col = mix(shallow, deep, depthf) * (0.80 + 0.40 * ripple);
-
-    float pulse = 0.55 + 0.45 * sin(6.2832 * ({WATER_FOAM_PULSE_HZ:.3f} * u_time) + (v_tile_uv.x + v_tile_uv.y) * 6.2832);
-    float foam = clamp(v_attr.r * pulse, 0.0, 1.0) * 0.5;
-    col = mix(col, vec3({WATER_FOAM_RGB[0]:.3f}, {WATER_FOAM_RGB[1]:.3f}, {WATER_FOAM_RGB[2]:.3f}), foam);
-
+{foam_body}
     vec4 fow = texture(fog_texture, v_fog_uv);
     col = mix(col, fow.rgb, fow.a);
 {fog_frag_body}    fragColor = vec4(col, 1.0);
@@ -128,18 +170,27 @@ def water_env_enabled() -> bool:
     return WATER_ENV_ON
 
 
-def collect_water_mesh_data(world, water_y: float) -> tuple[list, list, list, list] | None:
+def collect_water_mesh_data(
+    world, water_y: float, *, include_shore_ring: bool = False
+) -> tuple[list, list, list, list] | None:
     """Pure geometry: (vertices, triangles, uvs, colors) for the merged mesh.
 
     UVs carry tile-space coords; vertex color r = shore mask, g = depth
     factor. Returns None when the map has no water.
+
+    WK170d: ``include_shore_ring`` appends one quad per LAND tile touching water
+    (8-neighbourhood) after the water tiles, so the smooth shoreline cut-out can
+    round concave stair-step corners outward; the shader discards the rest.
+    Depth always reads the UNCARVED heightmap (the shoreline bank carve must not
+    retint the authored lake palette).
     """
     from game.world import TileType
 
     tw, th = int(world.width), int(world.height)
     tiles = world.tiles
     try:
-        from game.graphics.terrain_height import get_terrain_height, is_initialized
+        from game.graphics.terrain_height import get_raw_terrain_height as get_terrain_height
+        from game.graphics.terrain_height import is_initialized
 
         heights_ok = is_initialized()
     except Exception:
@@ -149,6 +200,14 @@ def collect_water_mesh_data(world, water_y: float) -> tuple[list, list, list, li
         if tx < 0 or ty < 0 or tx >= tw or ty >= th:
             return False
         return int(tiles[ty][tx]) == int(TileType.WATER)
+
+    def is_shore_ring(tx: int, ty: int) -> bool:
+        if is_water(tx, ty):
+            return False
+        return any(
+            is_water(tx + dx, ty + dy)
+            for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dx or dy
+        )
 
     verts: list[tuple[float, float, float]] = []
     tris: list[int] = []
@@ -161,45 +220,63 @@ def collect_water_mesh_data(world, water_y: float) -> tuple[list, list, list, li
     ts = int(config.TILE_SIZE)
     tile_w = float(ts) / SCALE
 
-    found = False
+    def emit_tile(tx: int, ty: int) -> None:
+        base = len(verts)
+        for ci, (fx, fy) in enumerate(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            wx = (tx + fx) * tile_w
+            wz = -(ty + fy) * tile_w
+            verts.append((wx, water_y, wz))
+            uvs.append((tx + fx, ty + fy))
+            # shore: any of the 4 tiles sharing this corner is land
+            cx, cy = tx + (1 if fx else -1), ty + (1 if fy else -1)
+            shore = 0.0
+            for qx, qy in ((tx, ty), (cx, ty), (tx, cy), (cx, cy)):
+                if not is_water(qx, qy):
+                    shore = 1.0
+                    break
+            depth = 0.5
+            if heights_ok:
+                try:
+                    h = get_terrain_height(wx, wz)
+                    depth = max(0.0, min(1.0, (water_y - h) / WATER_DEPTH_NORM))
+                except Exception:
+                    pass
+            cols.append((shore, depth, 0.0, 1.0))
+        # two triangles, same winding as the ground mesh
+        tris.extend([base + 0, base + 1, base + 3])
+        tris.extend([base + 1, base + 2, base + 3])
+
+    water_tiles: list[tuple[int, int]] = []
     for ty in range(th):
         for tx in range(tw):
             if not is_water(tx, ty):
                 continue
-            found = True
-            base = len(verts)
-            for ci, (fx, fy) in enumerate(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
-                wx = (tx + fx) * tile_w
-                wz = -(ty + fy) * tile_w
-                verts.append((wx, water_y, wz))
-                uvs.append((tx + fx, ty + fy))
-                # shore: any of the 4 tiles sharing this corner is land
-                cx, cy = tx + (1 if fx else -1), ty + (1 if fy else -1)
-                shore = 0.0
-                for qx, qy in ((tx, ty), (cx, ty), (tx, cy), (cx, cy)):
-                    if not is_water(qx, qy):
-                        shore = 1.0
-                        break
-                depth = 0.5
-                if heights_ok:
-                    try:
-                        h = get_terrain_height(wx, wz)
-                        depth = max(0.0, min(1.0, (water_y - h) / WATER_DEPTH_NORM))
-                    except Exception:
-                        pass
-                cols.append((shore, depth, 0.0, 1.0))
-            # two triangles, same winding as the ground mesh
-            tris.extend([base + 0, base + 1, base + 3])
-            tris.extend([base + 1, base + 2, base + 3])
+            water_tiles.append((tx, ty))
+            emit_tile(tx, ty)
 
-    if not found:
+    if not water_tiles:
         return None
+    if include_shore_ring:
+        ring = {
+            (tx + dx, ty + dy)
+            for tx, ty in water_tiles
+            for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+            if 0 <= tx + dx < tw and 0 <= ty + dy < th
+        }
+        for tx, ty in sorted(ring, key=lambda p: (p[1], p[0])):
+            if is_shore_ring(tx, ty):
+                emit_tile(tx, ty)
     return verts, tris, uvs, cols
 
 
 def build_water(owner, world, water_y: float):
     """Create the merged water entity (or None). Called from build_3d_terrain."""
-    data = collect_water_mesh_data(world, water_y)
+    # WK170d: smooth shoreline (KINGDOM_ENV_SHORELINE) — shore ring quads + a
+    # slightly lifted surface so the water never z-fights the clamped lake bed.
+    from game.graphics import ursina_shoreline as _shore
+
+    shore_field = _shore.current_field() if _shore.shoreline_enabled() else None
+    data = collect_water_mesh_data(world, water_y, include_shore_ring=shore_field is not None)
     if data is None:
         return None
     try:
@@ -208,6 +285,9 @@ def build_water(owner, world, water_y: float):
         from game.graphics.ursina_scene_ignore import mark_scene_ignore
 
         verts, tris, uvs, cols = data
+        if shore_field is not None:
+            lift = float(_shore.SHORE_SURFACE_LIFT)
+            verts = [(x, y + lift, z) for (x, y, z) in verts]
         mesh = Mesh(vertices=verts, triangles=tris, uvs=uvs, colors=cols, mode="triangle")
         ent = Entity(
             model=mesh,
@@ -238,6 +318,13 @@ def build_water(owner, world, water_y: float):
 
         ent.set_shader_input("fog_texture", Texture(Image.new("RGBA", (2, 2), (0, 0, 0, 0))))
         ent._ks_water_fog_bound = False
+        if _shore.shoreline_enabled():
+            # The shader declares shore_field whenever the knob is on: always bind
+            # something (full coverage == legacy footprint) so it never samples unbound.
+            stex = _shore.upload_field_texture(shore_field) if shore_field is not None else None
+            if stex is None:
+                stex = Texture(Image.new("RGBA", (2, 2), (255, 0, 0, 255)))
+            ent.set_shader_input("shore_field", stex)
         try:
             env_grade.apply_global_shader_inputs()
         except Exception:

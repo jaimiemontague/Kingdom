@@ -156,6 +156,17 @@ def _build_terrain_ground_mesh(
     except ImportError:
         return
 
+    # WK170d: presentation-only shoreline bank carve (ursina_shoreline). Returns a
+    # list whose touched rows are COPIES — world.heightmap itself is never written.
+    try:
+        from game.graphics.terrain_height import get_shore_carve
+        from game.graphics.ursina_shoreline import carved_grid, current_field
+
+        if get_shore_carve() is not None:
+            hmap = carved_grid(hmap, gw, gh, current_field())
+    except Exception:
+        pass
+
     # Step sizes in world units per grid cell
     dx_world = w_world / (gw - 1)
     dz_world = d_world / (gh - 1)

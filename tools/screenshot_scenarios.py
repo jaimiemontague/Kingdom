@@ -1760,6 +1760,50 @@ URSINA_CAPTURE_SCENARIOS: dict[str, dict[str, object]] = {
             "KINGDOM_WK146_URSINA_CAM_SPAN": "14",
         },
     },
+    # WK170d (Agent 09; additive — flagged for Agent 12): owner-playtest visual
+    # fixes. One patch, three scenes (KINGDOM_WK170D_SCENE): units held in
+    # hurt/death poses (black-square repro), the lake's diagonal shoreline, and
+    # a Ranger Guild campfire beside a 15%-HP burning guild. Framing knobs:
+    # KINGDOM_WK170D_CAM_SPAN / KINGDOM_WK170D_CAM_ELEV / KINGDOM_WK170D_COAST_DIR.
+    "wk170d_combat_alpha": {
+        "patch_path": "tools/wk170d_visual_capture_patch.py",
+        "default_ticks": 480,
+        "default_out_subdir": "wk170d_visual",
+        "stem": "combat_alpha",
+        "env": {
+            "KINGDOM_URSINA_REVEAL_ON_START": "1",
+            "KINGDOM_URSINA_EDITORCAMERA": "0",
+            "KINGDOM_URSINA_DISABLE_NEUTRAL_SPAWN": "1",
+            "KINGDOM_URSINA_FPS_OVERLAY": "0",
+            "KINGDOM_WK170D_SCENE": "combat",
+        },
+    },
+    "wk170d_coast": {
+        "patch_path": "tools/wk170d_visual_capture_patch.py",
+        "default_ticks": 480,
+        "default_out_subdir": "wk170d_visual",
+        "stem": "coast",
+        "env": {
+            "KINGDOM_URSINA_REVEAL_ON_START": "1",
+            "KINGDOM_URSINA_EDITORCAMERA": "0",
+            "KINGDOM_URSINA_DISABLE_NEUTRAL_SPAWN": "1",
+            "KINGDOM_URSINA_FPS_OVERLAY": "0",
+            "KINGDOM_WK170D_SCENE": "coast",
+        },
+    },
+    "wk170d_fire": {
+        "patch_path": "tools/wk170d_visual_capture_patch.py",
+        "default_ticks": 720,  # 12 s: the first frames build terrain; let fire run
+        "default_out_subdir": "wk170d_visual",
+        "stem": "fire",
+        "env": {
+            "KINGDOM_URSINA_REVEAL_ON_START": "1",
+            "KINGDOM_URSINA_EDITORCAMERA": "0",
+            "KINGDOM_URSINA_DISABLE_NEUTRAL_SPAWN": "1",
+            "KINGDOM_URSINA_FPS_OVERLAY": "0",
+            "KINGDOM_WK170D_SCENE": "fire",
+        },
+    },
 }
 
 

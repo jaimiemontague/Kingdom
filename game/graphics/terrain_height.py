@@ -58,14 +58,46 @@ def init_heightmap(
 
 def clear_heightmap() -> None:
     """Release the heightmap reference (e.g. on map change)."""
-    global _heightmap, _grid_w, _grid_h, _world_w, _world_h
+    global _heightmap, _grid_w, _grid_h, _world_w, _world_h, _shore_carve
     _heightmap = None
     _grid_w = _grid_h = 0
     _world_w = _world_h = 0.0
+    _shore_carve = None
+
+
+# WK170d: optional PRESENTATION-ONLY shoreline carve (game/graphics/ursina_shoreline.py).
+# ``(x0, z0, x1, z1, carve_fn)`` — inside the world-space bbox the returned height is
+# ``carve_fn(x, z, raw)`` (a smooth lake bank) so the ground mesh, props and unit
+# billboards all sit on the same smoothed lake bank. The sim heightmap
+# (``world.heightmap``) is never written.
+_shore_carve = None
+
+
+def set_shore_carve(carve) -> None:
+    """Install (or clear with ``None``) the presentation shoreline carve."""
+    global _shore_carve
+    _shore_carve = carve
+
+
+def get_shore_carve():
+    return _shore_carve
 
 
 def get_terrain_height(world_x: float, world_z: float) -> float:
-    """Return the terrain elevation at the given world X/Z position.
+    """Return the (presentation) terrain elevation at the given world X/Z position.
+
+    Bilinear heightmap interpolation, then the optional WK170d shoreline carve
+    (a cheap bbox test everywhere except right next to the lake).
+    """
+    h = get_raw_terrain_height(world_x, world_z)
+    carve = _shore_carve
+    if carve is not None and carve[0] <= world_x <= carve[2] and carve[1] <= world_z <= carve[3]:
+        return carve[4](world_x, world_z, h)
+    return h
+
+
+def get_raw_terrain_height(world_x: float, world_z: float) -> float:
+    """Return the UNCARVED terrain elevation at the given world X/Z position.
 
     Uses bilinear interpolation between the four nearest heightmap grid points
     for smooth height values between grid samples.
