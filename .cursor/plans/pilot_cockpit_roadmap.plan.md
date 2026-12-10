@@ -44,6 +44,22 @@ Session `docs/screenshots/human_playtest/20261210_171617_step_p1_first_contact/`
 7. Minor: world behind the welcome card is pitch black (frame_0001); "N inside" dwelling labels read as clutter mid-fight.
 8. **Positives:** INCOMING banner timing, bounty tier chips + "Visible ground — reduced payout" tooltip, objective/level-up toasts, fog reveal, defeat screen, hover ring, step-pace zoom feel.
 
+## P2 progress — session 3 "doctrine ride" (2026-12-10 evening, FULLSCREEN, on wk172 hardened build)
+
+Session `docs/screenshots/human_playtest/20261210_200520_step_p3_doctrine/` (33 frames; Jaimie watched live on the fullscreen mirror). Played his doctrine: hire relentlessly, rebuild, Herald's Post right after the warband.
+
+**Difficulty verdict (the wk172a slope, felt):** warband still costs ~19 hires/$1,900 (constant across sessions — it's the entry fee). First war party hit AT 3:00 exactly as the Post's stakes went in; enemy count never dropped below ~18 again (18→31→42→45→54→55→51 across minutes 3–11, wave 6 by 9:00). A doctrine player (28 hires total) *thrives*: kingdom intact at 11:00, income peaked +$774/min, stash $1,776, auto-grown town (9 windmills, its own ranger guild). "Constant stream, wave-like" = delivered; recruiting+rebuilding = mandatory and sufficient. Normal now plays like a war economy.
+
+**Quest flow (Jaimie's ask):** Herald's Post survived this time (built inside the patrol ring; chipped 200→84 because the war parties' objective picker CHOSE the Post — referee shows `objective_type: "herald_post"` on skeleton + wolf parties; the quest board itself becomes a siege target, great drama, worth a design look). Created **Raid Lair → Wolf Den, High $280**: `quest_offered` → `quest_started` hero Aldric within 8 sim-s. At session end Aldric was alive, Level 4, mid-march ~45 tiles from the den. Heroes autonomously seek Post work ("Any work at the Herald's Post?" bark).
+
+**New bugs/findings (frame/referee-evidenced):**
+1. **Create Quest target row displays the candidate but isn't selected** — Create fails with red "Pick a target." until the row is clicked (frame_0023). UI bug.
+2. **Placement failure feedback is split**: no-funds toasts "Not enough gold!" (frame_0014), blocked-spot fails SILENTLY with mode still armed (frames 0011/0014 vs session-2). Needs a "blocked" toast/sound.
+3. **"Survive the Goblin Warband" objective never ticks** — all three sessions, including after the banner died. Bug.
+4. **Stash-vs-gold starvation moment**: $585 stash while $117 spendable nearly cost the Post placement window; the tax collector's delivery cadence is now a real pacing lever — consider HUD emphasis.
+5. Hire pool diversifies via auto-grown guilds (late hires were L6–8 RANGERS — also explains Jaimie's session-2 "few rangers"); verify hire-level scaling is intended (L8 at minute 11 reads hot).
+6. wk172b visually confirmed in play: goblins stand AT walls to swing; wolves/skeletons march in packs to named objectives.
+
 ## Known gaps / tickets feeding this roadmap
 - Hard difficulty raider pressure is capped by global `MAX_ALIVE_ENEMIES = 80`; raising it needs a per-difficulty ceiling in SimEngine (Agent 03 lane) + a perf pass (Agent 10 lane) before hard can exceed ~80 live enemies. (From wk170 lair crank report.)
 - Pilot coverage gaps to audit in P1: edge scrolling, drag-select (if any), any input a human has that the bridge can't send.
