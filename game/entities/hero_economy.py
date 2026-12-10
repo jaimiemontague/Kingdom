@@ -10,22 +10,35 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from config import TILE_SIZE, TAX_RATE
+from config import TILE_SIZE
 from game.sim.timebase import now_ms as sim_now_ms
 
 if TYPE_CHECKING:
     from game.entities.buildings.base import Building
 
 
+def _hero_tax_rate() -> float:
+    """WK159 item 5 (engine lane, minimal cross-domain edit — Agent 05 review):
+    the hero-tax rate now comes from the sim-owned tax-stance policy
+    (game/systems/economy.effective_tax_rate). Under the default "normal"
+    stance this returns config.TAX_RATE EXACTLY (same float, same int math),
+    so pre-WK159 behavior — and the WK67 digest — is byte-identical. Lazy
+    import: game.systems imports game.entities at package init, so a
+    module-level import here would cycle (buy_item already lazy-imports)."""
+    from game.systems.economy import effective_tax_rate
+
+    return effective_tax_rate()
+
+
 class HeroEconomyMixin:
     """WK71: economy behavior extracted from Hero. Mixed into Hero; accesses self.* set in Hero.__init__."""
 
     def add_gold(self, amount: int):
-        """Add gold with automatic 25% tax reservation."""
+        """Add gold with automatic tax reservation (stance-rated; normal = 25%)."""
         gross = int(amount)
         if gross > 0:
             self.increment_career_stat("gold_earned", gross)
-        tax_amount = int(gross * TAX_RATE)
+        tax_amount = int(gross * _hero_tax_rate())
         spendable = gross - tax_amount
         self.gold += spendable
         self.taxed_gold += tax_amount
@@ -75,7 +88,7 @@ class HeroEconomyMixin:
             return False
 
         self.gold -= FOOD_MEAL_COST_GOLD
-        tax_amount = int(FOOD_MEAL_COST_GOLD * TAX_RATE)
+        tax_amount = int(FOOD_MEAL_COST_GOLD * _hero_tax_rate())
         if tax_amount > 0 and hasattr(food_stand, "add_tax_gold"):
             food_stand.add_tax_gold(tax_amount)
         if FOOD_MEAL_HUNGER_RESET:
@@ -137,9 +150,7 @@ class HeroEconomyMixin:
         # WK61-R4-BUG-004: route shop-sale tax to the building stash (TaxCollector collects later).
         price = int(item.get("price", 0))
         if price > 0:
-            from config import TAX_RATE
-
-            tax_amount = int(price * TAX_RATE)
+            tax_amount = int(price * _hero_tax_rate())
             if tax_amount > 0:
                 shop = self._shop_for_tax_deposit(shop_building)
                 if shop is not None:

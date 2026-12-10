@@ -4,9 +4,20 @@ from __future__ import annotations
 
 import pygame
 
-from config import COLOR_GOLD, COLOR_UI_BG, COLOR_UI_BORDER, COLOR_WHITE, HERO_HIRE_COST, BOUNTY_REWARD_LOW
+from config import (
+    COLOR_GOLD,
+    COLOR_UI_BG,
+    COLOR_UI_BORDER,
+    COLOR_WHITE,
+    HERO_HIRE_COST,
+    BOUNTY_REWARD_LOW,
+    BOUNTY_REWARD_MED,
+    BOUNTY_REWARD_HIGH,
+)
 from game.sim.timebase import now_ms as sim_now_ms
+from game.ui import sovereign_seams
 from game.ui.command_bar import CommandBar
+from game.ui.decree_panel import DecreePanel
 from game.ui.hero_panel import HeroPanel
 from game.ui.enemy_panel import EnemyPanel
 from game.ui.chat_panel import ChatPanel
@@ -221,6 +232,45 @@ class HUD:
             frame_inner=self._frame_inner,
             frame_highlight=self._frame_highlight,
         )
+        # WK159 item 4: Royal Decrees panel (opened from the top-bar chip).
+        self.decree_panel = DecreePanel(
+            self.theme,
+            frame_outer=self._frame_outer,
+            frame_inner=self._frame_inner,
+            frame_highlight=self._frame_highlight,
+            button_tex_normal=self._button_tex_normal,
+            button_tex_hover=self._button_tex_hover,
+            button_tex_pressed=self._button_tex_pressed,
+            button_slice_border=self._button_slice_border,
+        )
+        # WK159 item 2: armed-bounty reward-tier popover + cursor label state.
+        self.bounty_tier_rects: dict[int, pygame.Rect] = {}
+        self._bounty_tier_panel_rect: pygame.Rect | None = None
+        self._bounty_cursor_cache: tuple[tuple, pygame.Surface] | None = None
+        self.last_bounty_probe: dict | None = None
+        # WK159 item 6: "+$N" coin toasts on tax delivery (event-driven; never
+        # uses the shared wave/quest banner lane — see _render_coin_toasts).
+        self._coin_toasts: list[dict] = []
+        self._tax_toast_subscribed = False
+        # WK159 fold-in (wk162 wiring request): W10 onboarding modules — HUD
+        # owns instantiation + render only; mouse/keyboard routing is wired by
+        # the PM at convergence. Defensive imports: a missing W10 module can
+        # never break the HUD.
+        try:
+            from game.ui.royal_objectives import RoyalObjectivesPanel
+            self.royal_objectives = RoyalObjectivesPanel()
+        except Exception:
+            self.royal_objectives = None
+        try:
+            from game.ui.hud_messages import PreWaveHireNudge
+            self._hire_nudge = PreWaveHireNudge()
+        except Exception:
+            self._hire_nudge = None
+        try:
+            from game.ui.welcome_card import HelpChip
+            self.help_chip = HelpChip()
+        except Exception:
+            self.help_chip = None
         self._hero_panel = HeroPanel(
             self.theme,
             frame_inner=self._frame_inner,
@@ -573,7 +623,31 @@ class HUD:
         self, pos: tuple[int, int], surface: pygame.Surface, game_state: dict
     ) -> bool:
         from game.ui import hud_left_layout
-        return hud_left_layout.virtual_pointer_in_hud_chrome(self, pos, surface, game_state)
+        # Delegation contract (wk100): a truthy module result is returned AS-IS;
+        # the WK159 chrome check only extends the falsy path.
+        res = hud_left_layout.virtual_pointer_in_hud_chrome(self, pos, surface, game_state)
+        if res:
+            return res
+        return self._wk159_pointer_in_chrome(pos, game_state)
+
+    def _wk159_pointer_in_chrome(self, pos: tuple[int, int], game_state: dict) -> bool:
+        """WK159 chrome: tier popover (while armed), Decrees chip, decree panel.
+
+        Keeps armed map-clicks on these controls from ever becoming a paid
+        placement (engine_facades.actions._bounty_click_hits_world reads this).
+        """
+        x, y = int(pos[0]), int(pos[1])
+        if game_state.get("placing_bounty"):
+            panel = self._bounty_tier_panel_rect
+            if panel is not None and panel.collidepoint(x, y):
+                return True
+        dr = getattr(self._top_bar, "decrees_rect", None)
+        if dr is not None and dr.collidepoint(x, y):
+            return True
+        dp = getattr(self, "decree_panel", None)
+        if dp is not None and dp.visible and dp.panel_rect is not None and dp.panel_rect.collidepoint(x, y):
+            return True
+        return False
 
     def _build_placing_banner(self, text_surf: pygame.Surface) -> pygame.Surface:
         pad_x = 14
@@ -714,6 +788,8 @@ class HUD:
                 (f"H Hire hero: ${HERO_HIRE_COST} (a guild needs room)", COLOR_WHITE),
                 (f"B Choose bounty (${BOUNTY_REWARD_LOW}), then click map", COLOR_WHITE),
                 ("Shift/Ctrl+B: larger; Esc cancels free", COLOR_WHITE),
+                ("Bounty tier chips show when armed", COLOR_WHITE),
+                ("C Decrees (Call to Arms) — also the top-bar chip", COLOR_WHITE),
                 ("P Use potion (selected hero)", COLOR_WHITE),
                 ("N Go-To flag  I Hero inventory", COLOR_WHITE),
                 ("J Quest Journal (active/offered/history)", COLOR_WHITE),
@@ -1040,6 +1116,13 @@ class HUD:
 
         self.quit_rect = self._top_bar.render(surface, top, game_state)
         game_state["hud_top_bar"] = self._top_bar
+        # WK159: the building panel renders after the HUD (render coordinator);
+        # stash the frame's game_state so the castle card can resolve the W7
+        # engine seams at render time (sovereign_seams reads it defensively).
+        _eng_for_panel = game_state.get("engine")
+        _bp = getattr(_eng_for_panel, "building_panel", None) if _eng_for_panel is not None else None
+        if _bp is not None:
+            _bp.seam_game_state = game_state
         self._quest_tracker.render(surface, game_state, top)
 
         placing = game_state.get("placing_building_type")
@@ -1107,6 +1190,10 @@ class HUD:
         self._check_poi_discoveries(game_state)
         self._render_poi_toasts(surface)
 
+        # WK159 item 6: "+$N" coin toast on tax delivery (event-subscribed).
+        self._ensure_tax_toast_subscription(game_state)
+        self._render_coin_toasts(surface, game_state)
+
         # WK60: DEV MODE label
         self._render_dev_mode_label(surface)
 
@@ -1120,6 +1207,21 @@ class HUD:
                                  placing_bounty=placing_bounty, pending_bounty_reward=bounty_cost)
         self._speed_bar.render(surface, speed_rect, cursor_pos)
         self._speed_rect = speed_rect
+
+        # WK159 fold-in (wk162): W10 onboarding surfaces. Rendered BEFORE the
+        # decree panel so an open decree panel cleanly covers the '?' chip
+        # corner; the objectives panel additionally yields (modal_visible)
+        # whenever the welcome card, defeat modal or decree panel is up.
+        self._render_w10_onboarding(surface, game_state, cursor_pos)
+
+        # WK159 item 2: reward-tier popover above the Bounty button + the
+        # armed-cursor pending-type label (ATTACK/DEFEND/Explore + reason).
+        self._render_bounty_tier_popover(surface, game_state)
+        self._render_bounty_cursor_label(surface, game_state, cursor_pos)
+
+        # WK159 item 4: Royal Decrees panel (anchored under the top-bar chip).
+        if self.decree_panel.visible:
+            self.decree_panel.render(surface, game_state, getattr(self._top_bar, "decrees_rect", None))
 
         selected_hero = game_state.get("selected_hero")
         selected_building = game_state.get("selected_building")
@@ -1203,6 +1305,303 @@ class HUD:
                 self.inventory_panel.render(surface, cursor_pos=cursor_pos)
         self._render_center_error(surface)
 
+    # ------------------------------------------------------------------
+    # WK159 item 2 — armed-bounty reward tiers + pending-type cursor label
+    # ------------------------------------------------------------------
+
+    def _render_bounty_tier_popover(self, surface: pygame.Surface, game_state: dict) -> None:
+        """3-chip reward picker ($25/$60/$150) shown while a bounty is armed.
+
+        Clicking a chip re-arms for free (same contract as pressing B again);
+        the current tier is highlighted. Rendered above the Bounty button and
+        clamped above the speed control so neither is ever covered.
+        """
+        self.bounty_tier_rects = {}
+        self._bounty_tier_panel_rect = None
+        if not game_state.get("placing_bounty"):
+            return
+        anchor = self._command_bar.bounty_button_rect()
+        if anchor is None:
+            return
+        pending = int(game_state.get("pending_bounty_reward") or BOUNTY_REWARD_LOW)
+        gold = game_state.get("gold")
+        tiers = (int(BOUNTY_REWARD_LOW), int(BOUNTY_REWARD_MED), int(BOUNTY_REWARD_HIGH))
+
+        pad = 6
+        gap = 4
+        chip_h = 24
+        label_surf = self.font_tiny.render("Reward tier", True, (200, 200, 215))
+        chip_surfs: list[pygame.Surface] = []
+        chip_ws: list[int] = []
+        for tier in tiers:
+            affordable = not isinstance(gold, int) or gold >= tier
+            color = COLOR_WHITE if affordable else (150, 150, 155)
+            s = self.theme.font_small.render(f"${tier}", True, color)
+            chip_surfs.append(s)
+            chip_ws.append(s.get_width() + 18)
+        width = max(sum(chip_ws) + gap * (len(tiers) - 1) + pad * 2,
+                    label_surf.get_width() + pad * 2)
+        height = pad * 2 + label_surf.get_height() + 4 + chip_h
+
+        x = int(anchor.x)
+        x = max(4, min(x, surface.get_width() - width - 4))
+        y = int(anchor.top) - height - 6
+        # Layering: never cover the speed control or the armed-placement
+        # banner — hop above whichever overlaps horizontally.
+        for avoid in (getattr(self, "_speed_rect", None), self._placing_banner_rect):
+            if avoid is not None and x < avoid.right and x + width > avoid.left:
+                y = min(y, int(avoid.top) - height - 6)
+        panel_rect = pygame.Rect(x, max(0, y), width, height)
+        self._bounty_tier_panel_rect = panel_rect
+
+        panel = pygame.Surface((width, height), pygame.SRCALPHA)
+        if not NineSlice.render(panel, panel.get_rect(), self._button_tex_normal,
+                                border=self._button_slice_border):
+            panel.fill((35, 35, 50, 235))
+        pygame.draw.rect(panel, self._frame_outer, panel.get_rect(), 2)
+        panel.blit(label_surf, (pad, pad))
+
+        cx = pad
+        cy = pad + label_surf.get_height() + 4
+        for idx, tier in enumerate(tiers):
+            chip_local = pygame.Rect(cx, cy, chip_ws[idx], chip_h)
+            selected = tier == pending
+            bg = (95, 78, 30) if selected else (45, 45, 60)
+            pygame.draw.rect(panel, bg, chip_local)
+            pygame.draw.rect(panel, COLOR_GOLD if selected else self._frame_inner, chip_local, 2 if selected else 1)
+            s = chip_surfs[idx]
+            panel.blit(s, (chip_local.x + (chip_local.width - s.get_width()) // 2,
+                           chip_local.y + (chip_local.height - s.get_height()) // 2))
+            self.bounty_tier_rects[tier] = pygame.Rect(
+                panel_rect.x + chip_local.x, panel_rect.y + chip_local.y,
+                chip_local.width, chip_local.height,
+            )
+            cx += chip_ws[idx] + gap
+        surface.blit(panel, panel_rect.topleft)
+
+    def _rearm_bounty_tier(self, game_state: dict, reward: int) -> bool:
+        """Free tier switch while armed — binds to the input seam by name."""
+        eng = game_state.get("engine")
+        ih = getattr(eng, "input_handler", None)
+        fn = getattr(ih, "arm_bounty_placement", None)
+        if callable(fn):
+            try:
+                fn(int(reward))
+                return True
+            except Exception:
+                return False
+        return False
+
+    def _render_bounty_cursor_label(
+        self, surface: pygame.Surface, game_state: dict, cursor_pos: tuple[int, int] | None
+    ) -> None:
+        """Cursor-adjacent pending-type label while a bounty is armed.
+
+        ATTACK over a discovered lair, DEFEND over an own threatened building,
+        Explore elsewhere; ineligible targets show the reason. Eligibility
+        prefers the W7 engine probe seam, falling back to a read-only local
+        inspection (sovereign_seams.probe_bounty_target) — placement itself
+        stays authoritative engine-side.
+        """
+        if not game_state.get("placing_bounty") or cursor_pos is None:
+            return
+        x, y = int(cursor_pos[0]), int(cursor_pos[1])
+        # Skip over bottom/top chrome (no placement possible there).
+        if y <= self.top_bar_height or y >= surface.get_height() - self.bottom_bar_height:
+            return
+        panel = self._bounty_tier_panel_rect
+        if panel is not None and panel.collidepoint(x, y):
+            return
+
+        reward = int(game_state.get("pending_bounty_reward") or BOUNTY_REWARD_LOW)
+        engine = game_state.get("engine")
+        world_xy: tuple[float, float] | None = None
+        if engine is not None:
+            try:
+                world_xy = engine.pointer_world_xy((x, y))
+            except Exception:
+                world_xy = None
+        if world_xy is None:
+            world_xy = (float(x), float(y))
+        info = sovereign_seams.probe_bounty_target(game_state, world_xy[0], world_xy[1], reward)
+        # Expose the latest preview so the placement wiring can pass
+        # expected_kind / expected_target_id to sim.place_player_bounty
+        # (stale-target refusal) — see the wk159 wiring request.
+        self.last_bounty_probe = info
+
+        kind = str(info.get("kind", "explore"))
+        target = str(info.get("target_name", "") or "")
+        eligible = bool(info.get("eligible", False))
+        cost = int(info.get("cost", reward))
+        kind_label = {"attack": "ATTACK", "defend": "DEFEND"}.get(kind, "Explore")
+        head = f"{kind_label} {target}".strip() + f"  ${cost}"
+        reason = "" if eligible else str(info.get("reason", "") or "Unavailable")
+        sub = reason or str(info.get("hint", "") or "")
+        sub_color = (255, 160, 140) if reason else (190, 190, 200)
+        head_color = (
+            (255, 130, 100) if kind == "attack" else
+            (130, 190, 255) if kind == "defend" else (255, 220, 140)
+        )
+        if not eligible:
+            head_color = (170, 170, 175)
+
+        cache_key = (head, sub, sub_color, head_color)
+        cached = self._bounty_cursor_cache
+        if cached is None or cached[0] != cache_key:
+            pad_x, pad_y = 8, 5
+            head_surf = self.theme.font_small.render(head, True, head_color)
+            sub_surf = self.theme.font_small.render(sub, True, sub_color) if sub else None
+            w = max(head_surf.get_width(), sub_surf.get_width() if sub_surf else 0) + pad_x * 2
+            h = pad_y * 2 + head_surf.get_height() + (sub_surf.get_height() + 2 if sub_surf else 0)
+            tile = pygame.Surface((w, h), pygame.SRCALPHA)
+            tile.fill((18, 18, 30, 225))
+            pygame.draw.rect(tile, head_color, tile.get_rect(), 1)
+            tile.blit(head_surf, (pad_x, pad_y))
+            if sub_surf is not None:
+                tile.blit(sub_surf, (pad_x, pad_y + head_surf.get_height() + 2))
+            cached = (cache_key, tile)
+            self._bounty_cursor_cache = cached
+        tile = cached[1]
+        tx = min(x + 18, surface.get_width() - tile.get_width() - 4)
+        ty = min(y + 18, surface.get_height() - self.bottom_bar_height - tile.get_height() - 4)
+        surface.blit(tile, (max(0, tx), max(0, ty)))
+
+    # ------------------------------------------------------------------
+    # WK159 fold-in (wk162) — W10 onboarding render wiring
+    # ------------------------------------------------------------------
+
+    def _render_w10_onboarding(
+        self, surface: pygame.Surface, game_state: dict, cursor_pos: tuple[int, int] | None
+    ) -> None:
+        """Render-wire the W10 modules (objectives / hire nudge / '?' chip).
+
+        HUD owns instantiation + render per the wk162 wiring request; click
+        routing stays out of scope (PM wires it at convergence). The
+        objectives panel yields to any modal that claims its corner: the W10
+        welcome card, the W8 defeat modal (both read defensively off the
+        engine) and this round's decree panel.
+        """
+        engine = game_state.get("engine")
+        modal_visible = bool(self.decree_panel.visible)
+        for attr in ("welcome_card", "defeat_modal"):
+            overlay = getattr(engine, attr, None) if engine is not None else None
+            if overlay is not None and bool(getattr(overlay, "visible", False)):
+                modal_visible = True
+        panel = self.royal_objectives
+        if panel is not None:
+            try:
+                panel.update(game_state, hud=self)
+                panel.render(
+                    surface,
+                    top_bar_height=self.top_bar_height,
+                    help_visible=self.show_help,
+                    modal_visible=modal_visible,
+                )
+            except Exception:
+                pass
+        nudge = self._hire_nudge
+        if nudge is not None:
+            try:
+                nudge.render(self, surface, game_state)
+            except Exception:
+                pass
+        chip = self.help_chip
+        if chip is not None:
+            try:
+                chip.render(
+                    surface,
+                    cursor_pos,
+                    top_bar_height=self.top_bar_height,
+                    help_open=self.show_help,
+                )
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
+    # WK159 item 6 — "+$N" coin toast on tax delivery
+    # ------------------------------------------------------------------
+
+    def _ensure_tax_toast_subscription(self, game_state: dict) -> None:
+        """Subscribe by event name (TAX_DELIVERED_EVENT) on first render."""
+        if self._tax_toast_subscribed:
+            return
+        sim = game_state.get("sim")
+        bus = getattr(sim, "event_bus", None)
+        if bus is None:
+            return
+        try:
+            bus.subscribe(sovereign_seams.TAX_DELIVERED_EVENT, self._on_tax_delivered)
+        except Exception:
+            return
+        self._tax_toast_subscribed = True
+
+    def _on_tax_delivered(self, event: dict) -> None:
+        try:
+            amount = int(event.get("amount", event.get("gold", 0)) or 0)
+        except Exception:
+            amount = 0
+        if amount <= 0:
+            return
+        self._coin_toasts.append({
+            "amount": amount,
+            "x": event.get("x"),
+            "y": event.get("y"),
+            "start_ms": int(sim_now_ms()),
+        })
+        if len(self._coin_toasts) > 6:
+            self._coin_toasts.pop(0)
+
+    def _render_coin_toasts(self, surface: pygame.Surface, game_state: dict) -> None:
+        """Small rising "+$N" at the castle (2D) or beside the gold readout.
+
+        Deliberately NOT part of the shared wave/quest banner lane
+        (game/ui/hud_toasts.py) — tax feedback can never preempt or displace a
+        critical quest banner.
+        """
+        if not self._coin_toasts:
+            return
+        now = int(game_state.get("sim_now_ms", sim_now_ms()) or 0)
+        duration = 1600.0
+        engine = game_state.get("engine")
+        use_world = engine is not None and not getattr(engine, "_ursina_viewer", False)
+        keep: list[dict] = []
+        anchor_idx = 0
+        for toast in self._coin_toasts:
+            elapsed = max(0, now - int(toast["start_ms"]))
+            if elapsed > duration:
+                continue
+            keep.append(toast)
+            frac = elapsed / duration
+            alpha = 255 if frac < 0.55 else max(0, int(255 * (1.0 - (frac - 0.55) / 0.45)))
+            rise = int(28 * frac)
+            pos: tuple[int, int] | None = None
+            if use_world and toast.get("x") is not None and toast.get("y") is not None:
+                try:
+                    zoom = float(getattr(engine, "zoom", 1.0) or 1.0)
+                    sx = (float(toast["x"]) - float(getattr(engine, "camera_x", 0.0) or 0.0)) * zoom
+                    sy = (float(toast["y"]) - float(getattr(engine, "camera_y", 0.0) or 0.0)) * zoom
+                    if 0 <= sx < surface.get_width() and 0 <= sy < surface.get_height():
+                        pos = (int(sx), int(sy))
+                except Exception:
+                    pos = None
+            if pos is None:
+                gr = getattr(self._top_bar, "gold_text_rect", None)
+                if gr is not None:
+                    pos = (int(gr.right + 26), int(gr.bottom + 14 + anchor_idx * 16))
+                else:
+                    pos = (surface.get_width() // 2, self.top_bar_height + 14 + anchor_idx * 16)
+                anchor_idx += 1
+            text = f"+${int(toast['amount'])}"
+            shadow = self.font_medium.render(text, True, (30, 24, 10))
+            label = self.font_medium.render(text, True, COLOR_GOLD)
+            shadow.set_alpha(alpha)
+            label.set_alpha(alpha)
+            draw_x = pos[0] - label.get_width() // 2
+            draw_y = pos[1] - rise - label.get_height()
+            surface.blit(shadow, (draw_x + 1, draw_y + 1))
+            surface.blit(label, (draw_x, draw_y))
+        self._coin_toasts = keep
+
     def is_mouse_over_menu(
         self,
         pos: tuple[int, int],
@@ -1268,6 +1667,41 @@ class HUD:
             if isinstance(journal_action, dict):
                 return journal_action
             return "quest_journal_click"
+
+        # WK159 item 2: armed reward-tier chips — free re-arm at the clicked
+        # tier (same contract as pressing B again); consumed, never a paid
+        # placement. Returns "placement_hint_click" because that action is
+        # already consumed by game/input/mouse.py; see the wiring request for
+        # first-class wk159 action names.
+        if game_state.get("placing_bounty") and self.bounty_tier_rects:
+            for tier_reward, chip_rect in self.bounty_tier_rects.items():
+                if chip_rect.collidepoint((x, y)):
+                    self._rearm_bounty_tier(game_state, tier_reward)
+                    from game.ui.ui_feedback import play_ui_sound, state_audio
+                    play_ui_sound(state_audio(game_state))
+                    return "placement_hint_click"
+            panel_rect = self._bounty_tier_panel_rect
+            if panel_rect is not None and panel_rect.collidepoint((x, y)):
+                return "placement_hint_click"
+
+        # WK159 item 4: top-bar Decrees chip toggles the decree panel.
+        decrees_rect = getattr(self._top_bar, "decrees_rect", None)
+        if decrees_rect is not None and decrees_rect.collidepoint((x, y)):
+            self.decree_panel.toggle()
+            from game.ui.ui_feedback import play_ui_sound, state_audio
+            play_ui_sound(state_audio(game_state))
+            return "placement_hint_click"
+
+        # WK159 item 4: open decree panel is modal-lite — clicks inside are
+        # handled (Call to Arms via the engine seam), clicks outside close it;
+        # both are consumed.
+        if self.decree_panel.visible:
+            if self.decree_panel.handle_click((x, y), game_state):
+                from game.ui.ui_feedback import play_ui_sound, state_audio
+                play_ui_sound(state_audio(game_state))
+                return "placement_hint_click"
+            self.decree_panel.close()
+            return "placement_hint_click"
 
         if (game_state.get("placing_bounty") and self._placing_banner_rect is not None
                 and self._placing_banner_rect.collidepoint((x, y))):

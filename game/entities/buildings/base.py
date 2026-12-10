@@ -65,6 +65,79 @@ def unlock_research(name: str) -> None:
         RESEARCH_UNLOCKS[name] = True
 
 
+# ---------------------------------------------------------------------------
+# WK159 item 5 — Castle tier contract ("Upgrade Castle" revives the coded
+# Palace upgrade; costs and per-tier peasant/collector/guard/HP values are the
+# EXISTING Palace contract verbatim: special.py Palace.upgrade (L1 2/1/0/500,
+# L2 $500 -> 4/2/1/750, L3 $1000 -> 6/3/2/1000). New W7 gates (guild count /
+# temple variants / decree slots) restrict NEW builds only — a base that
+# already exceeds a cap keeps everything it has (no retroactive restrictions).
+# ---------------------------------------------------------------------------
+CASTLE_MAX_TIER = 3
+
+CASTLE_TIER_CONTRACT: dict[int, dict] = {
+    1: {
+        "upgrade_cost": 500,       # cost to reach tier 2 (Palace parity)
+        "max_hp": 500,             # Castle.__init__ parity
+        "max_peasants": 2,         # == today's hard-coded SimEngine baseline
+        "max_tax_collectors": 1,   # declared cap (dormant in the Palace contract too)
+        "max_castle_guards": 0,
+        "max_guilds": 4,           # NEW W7 gate: hero guilds (warrior/ranger/rogue/wizard)
+        "max_temples": 1,          # NEW W7 gate: temple-family buildings
+        "decree_slots": 1,
+    },
+    2: {
+        "upgrade_cost": 1000,      # cost to reach tier 3 (Palace parity)
+        "max_hp": 750,
+        "max_peasants": 4,
+        "max_tax_collectors": 2,
+        "max_castle_guards": 1,
+        "max_guilds": 6,
+        "max_temples": 2,
+        "decree_slots": 1,
+    },
+    3: {
+        "upgrade_cost": 0,         # max tier
+        "max_hp": 1000,
+        "max_peasants": 6,
+        "max_tax_collectors": 3,
+        "max_castle_guards": 2,
+        "max_guilds": 99,
+        "max_temples": 99,
+        "decree_slots": 2,
+    },
+}
+
+# Building-type families the tier gates count. Guild gate counts the four hero
+# guilds (the Temple hires clerics but is gated by the temple family below).
+CASTLE_GATED_GUILD_TYPES = frozenset(
+    {"warrior_guild", "ranger_guild", "rogue_guild", "wizard_guild"}
+)
+
+
+def castle_tier(castle) -> int:
+    """Authoritative castle tier: ``castle.level`` defaulting to 1 (pre-WK159 castles)."""
+    try:
+        return max(1, min(CASTLE_MAX_TIER, int(getattr(castle, "level", 1) or 1)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def castle_tier_gates(level: int) -> dict:
+    """The frozen gate/cap values for a tier (copy — callers may not mutate the table)."""
+    return dict(CASTLE_TIER_CONTRACT.get(int(level), CASTLE_TIER_CONTRACT[1]))
+
+
+def is_temple_building_type(building_type) -> bool:
+    bt = str(getattr(building_type, "value", building_type) or "").lower()
+    return bt == "temple" or bt.startswith("temple_")
+
+
+def is_gated_guild_building_type(building_type) -> bool:
+    bt = str(getattr(building_type, "value", building_type) or "").lower()
+    return bt in CASTLE_GATED_GUILD_TYPES
+
+
 class Building:
     """Base class for all buildings."""
 

@@ -86,6 +86,15 @@ class BuildingPanel:
         self.quest_create_panel = QuestCreatePanel(self.screen_width, self.screen_height)
         self.create_quest_button_rect: pygame.Rect | None = None
         self.create_quest_button_hovered = False
+        # WK159 item 5: castle Upgrade button + tax-stance chips (rects filled
+        # by building_renderers/castle_panel.py; routed in handle_click below).
+        self.castle_upgrade_button_rect: pygame.Rect | None = None
+        self.castle_upgrade_hovered = False
+        self.tax_stance_rects: dict[str, pygame.Rect] = {}
+        self.tax_stance_hovered: str | None = None
+        # WK159: last full game_state (stashed by HUD.render each frame) so the
+        # castle renderer can reach engine seams at render time; may be empty.
+        self.seam_game_state: dict = {}
 
         self.portrait_colors = [
             (70, 130, 180),
@@ -248,6 +257,42 @@ class BuildingPanel:
             if self.build_catalog_button_rect.collidepoint(mouse_pos):
                 return {"type": "open_build_catalog"}
 
+        # WK159 item 5: Upgrade Castle — binds to the W7 engine seam by name
+        # (sovereign_seams.read_castle_upgrade); the rect only exists while the
+        # control is enabled, so disabled/pending states consume without action.
+        if (
+            building_type == "castle"
+            and self._rect_in_viewport(self.castle_upgrade_button_rect)
+            and self.castle_upgrade_button_rect.collidepoint(mouse_pos)
+        ):
+            from game.ui import sovereign_seams
+
+            gs = game_state if isinstance(game_state, dict) and game_state else {"economy": economy}
+            up = sovereign_seams.read_castle_upgrade(gs, self.selected_building)
+            action = up.get("action")
+            if up.get("can_upgrade") and callable(action):
+                try:
+                    action()
+                except Exception:
+                    pass
+            return True
+
+        # WK159 item 5: Low/Normal/High tax stance — engine/economy seam by
+        # name; chips carry live rects only while the setter seam exists.
+        if building_type == "castle" and self.tax_stance_rects:
+            for stance, rect in self.tax_stance_rects.items():
+                if self._rect_in_viewport(rect) and rect.collidepoint(mouse_pos):
+                    from game.ui import sovereign_seams
+
+                    gs = game_state if isinstance(game_state, dict) and game_state else {"economy": economy}
+                    setter = sovereign_seams.read_tax_stance(gs).get("setter")
+                    if callable(setter):
+                        try:
+                            setter(str(stance))
+                        except Exception:
+                            pass
+                    return True
+
         if self._rect_in_viewport(self.upgrade_button_rect) and building_type == "palace":
             if self.upgrade_button_rect.collidepoint(mouse_pos):
                 if self.selected_building.can_upgrade() and self.selected_building.upgrade(economy):
@@ -297,6 +342,16 @@ class BuildingPanel:
             self.upgrade_button_hovered = self._rect_in_viewport(self.upgrade_button_rect) and self.upgrade_button_rect.collidepoint(mouse_pos)
         else:
             self.upgrade_button_hovered = False
+        # WK159 item 5: castle upgrade + tax-stance hover states.
+        if self.castle_upgrade_button_rect:
+            self.castle_upgrade_hovered = self._rect_in_viewport(self.castle_upgrade_button_rect) and self.castle_upgrade_button_rect.collidepoint(mouse_pos)
+        else:
+            self.castle_upgrade_hovered = False
+        self.tax_stance_hovered = None
+        for stance, rect in self.tax_stance_rects.items():
+            if self._rect_in_viewport(rect) and rect.collidepoint(mouse_pos):
+                self.tax_stance_hovered = stance
+                break
 
         building_type = self._building_type_key(self.selected_building) if (self.visible and self.selected_building) else ""
 
@@ -341,6 +396,8 @@ class BuildingPanel:
         self.enter_building_button_rect = None
         self.hire_hero_button_rect = None
         self.create_quest_button_rect = None
+        self.castle_upgrade_button_rect = None
+        self.tax_stance_rects = {}
 
         viewport_h = min(self._panel_height_max, max(120, int(lr.height)))
         # WK68 G1: pre-clamp the scroll against the prior frame's max so the interactive rects

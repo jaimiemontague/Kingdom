@@ -280,7 +280,9 @@ def test_actual_wave_no_space_keeps_one_plan_until_each_birth_then_rewards_once(
         assert list(ctx.event_bus._queue)==messages and enemy_module._next_enemy_id==ids
     world.closed=False
     while waves._pending_spawns:waves.update(ctx,.05)
-    assert [(type(e),e.x,e.y) for e in ctx.enemies]==plans
+    # WK160 item 4: wave plan entries carry a 4th field (elite seed key);
+    # compare the construction-relevant (cls, x, y) projection.
+    assert [(type(e),e.x,e.y) for e in ctx.enemies]==[p[:3] for p in plans]
     assert enemy_module._next_enemy_id==ids+len(plans) and waves.rng.getstate()==rng
     for actor in ctx.enemies:actor.hp=0
     waves.update(ctx,0);waves.update(ctx,0)

@@ -165,8 +165,20 @@ class CommandBar:
     @staticmethod
     def _bounty_tooltip(cost: int, *, active: bool = False) -> str:
         heading = "Choose bounty location" if active else "Choose Bounty (B)"
+        # WK159 item 2: the $25/$60/$150 tiers surface as chips when armed; the
+        # legacy Shift/Ctrl modifiers keep working (keyboard.py / placement.py).
         return (f"{heading}\nClick map to place: ${cost}\n"
-                "Gold spent only on placement\nEsc cancels free\nShift/Ctrl+B: larger bounty")
+                "Gold spent only on placement\nEsc cancels free\n"
+                "Reward tier chips appear when armed\n"
+                "Shift/Ctrl+B: larger bounty\n"
+                "Hover lair / threatened building: Attack / Defend")
+
+    def bounty_button_rect(self) -> pygame.Rect | None:
+        """Screen rect of the Bounty button (WK159 tier-popover anchor)."""
+        for idx, action in enumerate(self._button_actions):
+            if action == "place_bounty":
+                return pygame.Rect(self._buttons[idx].rect)
+        return None
 
     def handle_click(self, pos: tuple[int, int]) -> str | None:
         for idx, button in enumerate(self._buttons):

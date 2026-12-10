@@ -164,6 +164,15 @@ class BuildingDTO:
     grid_x: int = 0            # == building.grid_x (footprint top-left tile X)
     grid_y: int = 0            # == building.grid_y (footprint top-left tile Y)
     size: tuple[int, int] = (0, 0)  # == building.size (footprint tiles, w x h)
+    # --- WK159 item 6 (ADDITIVE): Inn drink income. VERDICT of the
+    # route-or-remove audit: the number is REAL — heroes pay INN_ENTRY_FEE on
+    # entry into ``drink_income_gold`` (economic.py:on_hero_enter). It is
+    # inn-kept flavor income, NOT treasury income (no tax stash on the Inn;
+    # a 25% cut of a $2 fee rounds to 0, so routing it would be a no-op).
+    # The UI lane should label it as the inn's own earnings. Known gap filed
+    # to Agent 05: hero LOITER fees (0.5 g/s, hero.py:711/hero_rest.py:112)
+    # currently vanish — credited to nobody, so this number understates.
+    drink_income_gold: int = 0
 
 
 @dataclass(frozen=True)
@@ -176,6 +185,15 @@ class BountyDTO:
     responders: int
     attractiveness_tier: str  # "low" | "med" | "high"
     bounty_type: str = "explore"
+    # --- WK159 (ADDITIVE): lifecycle + marker facts for the UI/render lanes.
+    # expires_at_ms: sim-ms deadline (0 = none recorded); with sim_time_ms on
+    # the snapshot the HUD can show a countdown without touching live state.
+    expires_at_ms: int = 0
+    # Flattened typed-target identity (attack_lair/defend_building): the
+    # building's stable entity_id, or None — NEVER a live object reference.
+    target_entity_id: str | None = None
+    # Assigned-hero coordination fact (claim preference; UI shows the taker).
+    assigned_to: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -316,6 +334,8 @@ def building_dto_from(b: object, *, tile_visible: bool = False) -> BuildingDTO:
         grid_x=int(getattr(b, "grid_x", 0) or 0),
         grid_y=int(getattr(b, "grid_y", 0) or 0),
         size=tuple(getattr(b, "size", (0, 0)) or (0, 0)),
+        # WK159 item 6 (ADDITIVE): inn-kept drink income (0 for non-inns).
+        drink_income_gold=int(getattr(b, "drink_income_gold", 0) or 0),
     )
 
 
@@ -325,6 +345,11 @@ def bounty_dto_from(b: object) -> BountyDTO:
     tier = str(
         getattr(b, "attractiveness_tier", getattr(b, "ui_attractiveness", "low")) or "low"
     ).lower()
+    # WK159 (ADDITIVE): flatten the typed target to its stable id — never the
+    # live building reference.
+    _target = getattr(b, "target", None)
+    _target_id = getattr(_target, "entity_id", None) if _target is not None else None
+    _assigned = getattr(b, "assigned_to", None)
     return BountyDTO(
         bounty_id=str(getattr(b, "bounty_id", None) or id(b)),
         x=float(getattr(b, "x", 0.0)),
@@ -334,4 +359,7 @@ def bounty_dto_from(b: object) -> BountyDTO:
         responders=responders,
         attractiveness_tier=tier,
         bounty_type=str(getattr(b, "bounty_type", "explore") or "explore"),
+        expires_at_ms=int(getattr(b, "expires_at_ms", 0) or 0),
+        target_entity_id=(str(_target_id) if _target_id is not None else None),
+        assigned_to=(str(_assigned) if _assigned else None),
     )

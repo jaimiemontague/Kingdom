@@ -56,6 +56,10 @@ _AI_DECISION_DIGEST = "41502108308bff1fb5b32c16738f9e6e8b688f9c6e31cb503502718d8
 _AI_DIGEST_SEED = 3
 _D1_MARKER = "WK68_RESET_D1="
 _D2_MARKER = "WK68_RESET_D2="
+# WK160: digest of a session created through GameEngine.restart_session()
+# (defeat -> outcome latch -> Restart), inside the same process as a prior
+# played-out session. Must equal the keystone digest: Restart == fresh process.
+_D3_MARKER = "WK160_RESTART_D3="
 
 # Inline driver run in the fresh subprocess: builds two GameEngines back-to-back
 # in ONE process and prints both 300-tick AI digests. It reuses the WK67 scenario
@@ -81,20 +85,59 @@ def _build_and_digest():
         pygame.quit()
 
 
+def _restart_and_digest():
+    # WK160: a played session is defeated (castle destroyed -> GameOutcome
+    # latch), then restarted through the production GameEngine.restart_session
+    # path. The restarted session must reproduce the keystone digest — i.e. a
+    # Restart is byte-equal to a fresh process with the same SIM_SEED.
+    engine = GameEngine(headless=True)
+    engine.ai_controller = BasicAI(llm_brain=None)
+    t._seed_digest_heroes(engine)
+    try:
+        t._ai_digest(engine, t._AI_DIGEST_TICKS)  # play the session out
+        castle = next(
+            (b for b in engine.buildings if getattr(b, "building_type", None) == "castle"),
+            None,
+        )
+        if castle is not None:
+            castle.hp = 0
+        engine.event_bus.emit({{"type": "castle_destroyed", "building_type": "castle"}})
+        engine._flush_event_bus()
+        assert engine.outcome is not None, "WK160 outcome latch missing before restart"
+        assert engine.paused, "defeat must pause before restart"
+        engine.restart_session()
+        assert engine.outcome is None and not engine.paused, "restart must clear the latch"
+        engine.ai_controller = BasicAI(llm_brain=None)
+        t._seed_digest_heroes(engine)
+        return t._ai_digest(engine, t._AI_DIGEST_TICKS)
+    finally:
+        import pygame
+        pygame.quit()
+
+
 d1 = _build_and_digest()
 d2 = _build_and_digest()
+d3 = _restart_and_digest()
 print("{_D1_MARKER}" + d1)
 print("{_D2_MARKER}" + d2)
+print("{_D3_MARKER}" + d3)
 """
 
 
-def _two_build_digests_in_subprocess() -> tuple[str, str]:
-    """Run two in-process GameEngine builds in a fresh, env-pinned interpreter.
+_DIGEST_MEMO: list[tuple[str, str, str]] = []
 
-    Returns ``(digest_build_1, digest_build_2)``. Mirrors the WK67 keystone's
-    subprocess pattern (pinned ``SIM_SEED`` + ``DETERMINISTIC_SIM=1``) so the pin
-    is independent of suite/collection order.
+
+def _two_build_digests_in_subprocess() -> tuple[str, str, str]:
+    """Run the reset digests in ONE fresh, env-pinned interpreter (memoized).
+
+    Returns ``(digest_build_1, digest_build_2, digest_after_restart)``.
+    Mirrors the WK67 keystone's subprocess pattern (pinned ``SIM_SEED`` +
+    ``DETERMINISTIC_SIM=1``) so the pin is independent of suite/collection
+    order. Memoized: the subprocess now computes four 300-tick digests, so all
+    tests in this module share one run.
     """
+    if _DIGEST_MEMO:
+        return _DIGEST_MEMO[0]
     env = dict(os.environ)
     env["DETERMINISTIC_SIM"] = "1"
     env["SIM_SEED"] = str(_AI_DIGEST_SEED)
@@ -109,19 +152,22 @@ def _two_build_digests_in_subprocess() -> tuple[str, str]:
         timeout=300,
         cwd=repo_root,
     )
-    d1 = d2 = None
+    d1 = d2 = d3 = None
     for line in proc.stdout.splitlines():
         if line.startswith(_D1_MARKER):
             d1 = line[len(_D1_MARKER):].strip()
         elif line.startswith(_D2_MARKER):
             d2 = line[len(_D2_MARKER):].strip()
-    if d1 is None or d2 is None:
+        elif line.startswith(_D3_MARKER):
+            d3 = line[len(_D3_MARKER):].strip()
+    if d1 is None or d2 is None or d3 is None:
         raise AssertionError(
-            "subprocess did not print both WK68 reset digests.\n"
+            "subprocess did not print all WK68/WK160 reset digests.\n"
             f"returncode={proc.returncode}\nstdout(tail)={proc.stdout[-2000:]}\n"
             f"stderr(tail)={proc.stderr[-2000:]}"
         )
-    return d1, d2
+    _DIGEST_MEMO.append((d1, d2, d3))
+    return d1, d2, d3
 
 
 def test_per_build_reset_makes_in_process_builds_deterministic():
@@ -131,7 +177,7 @@ def test_per_build_reset_makes_in_process_builds_deterministic():
     per-build reset regresses (e.g. ``_AI_RNG`` stops being reseeded), the second
     build's AI stream drifts and the two digests diverge — failing this test.
     """
-    d1, d2 = _two_build_digests_in_subprocess()
+    d1, d2, _d3 = _two_build_digests_in_subprocess()
     assert d1 == d2, (
         "Two in-process same-seed GameEngine builds produced DIFFERENT AI digests "
         "— the per-build determinism reset (SimEngine._reset_global_sim_state) "
@@ -146,7 +192,7 @@ def test_per_build_reset_preserves_wk67_digest():
     digest-preserving. The production reset mirrors the WK67 reference recipe
     ``_AI_RNG.seed(SIM_SEED)``, so the accepted keystone value is byte-identical.
     """
-    d1, d2 = _two_build_digests_in_subprocess()
+    d1, d2, _d3 = _two_build_digests_in_subprocess()
     assert d1 == _AI_DECISION_DIGEST, (
         "In-process build digest diverged from the WK67 keystone golden — the "
         "per-build reset moved AI behavior. "
@@ -155,4 +201,22 @@ def test_per_build_reset_preserves_wk67_digest():
     assert d2 == _AI_DECISION_DIGEST, (
         "Second in-process build digest diverged from the WK67 keystone golden. "
         f"got={d2} golden={_AI_DECISION_DIGEST}"
+    )
+
+
+def test_restart_session_matches_fresh_process_digest():
+    """WK160: defeat -> Restart reproduces the keystone digest exactly.
+
+    The restarted session runs in a process that already played a full
+    session to defeat (castle destroyed, GameOutcome latched). If Restart
+    leaked ANY old-session state the sim reads (entity/quest/bounty ID
+    counters, research unlocks, ambient AI memory, path caches, RNG streams,
+    event bus, sim clock), the 300-tick AI digest would drift from the WK67
+    keystone — a fresh process with the same SIM_SEED.
+    """
+    _d1, _d2, d3 = _two_build_digests_in_subprocess()
+    assert d3 == _AI_DECISION_DIGEST, (
+        "Post-Restart session digest diverged from the WK67 keystone golden — "
+        "GameEngine.restart_session leaked old-session state into the new "
+        f"seeded session. got={d3} golden={_AI_DECISION_DIGEST}"
     )

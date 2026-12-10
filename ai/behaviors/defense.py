@@ -54,6 +54,37 @@ def _commit_until_ms(now_ms: int) -> int:
     return int(now_ms + int(float(TARGET_COMMIT_WINDOW_S) * 1000.0))
 
 
+# ---------------------------------------------------------------------------
+# WK159 item 4 — Call to Arms: READ-ONLY score-modifier consumption.
+#
+# The sim attaches a FROZEN RoyalDecreeSnapshot to the AiGameView ONLY while
+# the decree is active AND a real threat exists (SimEngine.build_ai_view).
+# These helpers read it with getattr and return zeros when absent, so with the
+# decree off/inactive every value below is numerically identical to pre-WK159
+# (WK67 digest byte-identical; pinned by tests/test_wk159_call_to_arms.py).
+#
+# WK151 rules honored here:
+# * score modifiers only — the bonus raises the stochastic defend WILLINGNESS
+#   threshold and widens the defend threat-scan radii; it NEVER retargets a
+#   hero, never cancels a commitment, and never creates candidates.
+# * zero RNG-order change — the willingness draw still fires exactly once per
+#   found candidate; the bonus changes the threshold, not the draw count.
+# ---------------------------------------------------------------------------
+
+def _decree_defend_modifiers(view: Any) -> tuple[float, int]:
+    """(willingness_bonus, radius_bonus_tiles) from the active decree, else (0.0, 0)."""
+    decree = getattr(view, "royal_decree", None)
+    if decree is None:
+        return 0.0, 0
+    try:
+        return (
+            float(getattr(decree, "defend_willingness_bonus", 0.0) or 0.0),
+            int(getattr(decree, "defend_radius_bonus_tiles", 0) or 0),
+        )
+    except (TypeError, ValueError):
+        return 0.0, 0
+
+
 def engage(
     hero: Any,
     enemy: Any,
@@ -87,17 +118,23 @@ def building_threatened(view: Any, building: Any, radius_tiles: int) -> bool:
     instead of ``is_damaged`` (any missing HP, forever) — a chipped building
     with stalled repairs and no enemies must NOT statue its heroes.
     Deterministic, read-only: no RNG, no state writes.
+
+    WK159 (Call to Arms): while the decree snapshot rides the view, the scan
+    radius widens by its frozen ``defend_radius_bonus_tiles`` — heroes answer
+    threats from farther out. Absent decree == pre-WK159 radius exactly.
     """
     view = as_ai_view(view)
+    _wb, radius_bonus = _decree_defend_modifiers(view)
+    effective_radius = int(radius_tiles) + int(radius_bonus)
     memo = _view_tick_memo(view)
     if memo is not None:
-        key = ("threatened", id(building), int(radius_tiles))
+        key = ("threatened", id(building), int(effective_radius))
         hit = memo.get(key)
         if hit is None:
-            hit = _building_threatened_scan(view, building, radius_tiles)
+            hit = _building_threatened_scan(view, building, effective_radius)
             memo[key] = hit
         return hit
-    return _building_threatened_scan(view, building, radius_tiles)
+    return _building_threatened_scan(view, building, effective_radius)
 
 
 def _building_threatened_scan(view: Any, building: Any, radius_tiles: int) -> bool:
@@ -283,7 +320,10 @@ def defend_economic_building_warrior(ai: Any, hero: Any, view: Any) -> bool:
         if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False) and same_layer(hero, cur):
             return False
 
-    visibility_radius = TILE_SIZE * 8
+    # WK159 (Call to Arms): the decree widens the response radius (read-only
+    # frozen modifier; 0 when absent — pre-WK159 value exactly).
+    _wb, _radius_bonus = _decree_defend_modifiers(view)
+    visibility_radius = TILE_SIZE * (8 + _radius_bonus)
     candidate = None
     candidate_dist = float("inf")
     # Mythos S5: the type/hp/under-attack filter is hero-independent — iterate
@@ -344,7 +384,11 @@ def defend_neutral_building_if_visible(ai: Any, hero: Any, view: Any) -> bool:
         if cur is not None and hasattr(cur, "is_alive") and getattr(cur, "is_alive", False) and same_layer(hero, cur):
             return False
 
-    visibility_radius = TILE_SIZE * 6
+    # WK159 (Call to Arms): read-only frozen decree modifiers — wider response
+    # radius + raised willingness threshold. Both are 0 when no decree rides
+    # the view, so the default path is numerically identical to pre-WK159.
+    _willingness_bonus, _radius_bonus = _decree_defend_modifiers(view)
+    visibility_radius = TILE_SIZE * (6 + _radius_bonus)
     # Class-based willingness to respond.
     cls = getattr(hero, "hero_class", "warrior")
     willingness = {
@@ -353,6 +397,9 @@ def defend_neutral_building_if_visible(ai: Any, hero: Any, view: Any) -> bool:
         "wizard": 0.75,
         "rogue": 0.55,
     }.get(cls, 0.8)
+    # Clamped additive bonus; the RNG draw below still fires exactly once per
+    # found candidate (threshold change only — zero RNG-order change).
+    willingness = min(1.0, float(willingness) + _willingness_bonus)
 
     # Find closest attacked neutral building within visibility.
     # Mythos S5: the neutral/hp/under-attack filter is hero-independent —

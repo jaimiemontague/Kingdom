@@ -26,6 +26,33 @@ def handle_mousedown(ih: "InputHandler", event):
     """Handle mouse clicks."""
     c = ih.commands
 
+    # WK160 item 5: the session-outcome modal is topmost and consumes ALL
+    # clicks while visible — Restart/Quit are the only actions (checked before
+    # the pause menu, which can sit beneath it). Restart is queued and applied
+    # at the frame-safe point in lifecycle.tick_simulation.
+    _eng = getattr(c, "_engine", c)  # EngineCommandHub stores the live engine
+    _dm = getattr(_eng, "defeat_modal", None)
+    # `is True`: modal visibility is a real bool; duck-typed/Mock command
+    # fixtures (which return truthy auto-attributes) must not trip the gate.
+    if _dm is not None and getattr(_dm, "visible", False) is True:
+        if event.button == 1:
+            _dm_action = _dm.handle_click(event.pos)
+            if _dm_action == "restart":
+                _restart = getattr(_eng, "request_restart", None)
+                if callable(_restart):
+                    _restart()
+            elif _dm_action == "quit":
+                c.running = False
+        return
+
+    # W10 welcome card (wired with the WK160 modal stack): modal while visible
+    # — difficulty pills / Begin consume the click; nothing leaks to the world.
+    _wc = getattr(_eng, "welcome_card", None)
+    if _wc is not None and getattr(_wc, "visible", False) is True:
+        if event.button == 1:
+            _wc.handle_click(event.pos)
+        return
+
     # Menu input handling (takes priority)
     if c.pause_menu.visible:
         if event.button == 1:  # Left click
@@ -196,6 +223,14 @@ def handle_mousedown(ih: "InputHandler", event):
                 if action == "place_goto_flag":
                     c.place_goto_flag()
                     return
+                # WK160 alert pack: castle-alarm chip / boss bar / radar ping
+                # clicks center the camera. Only reached when no HUD element
+                # consumed the click (action is None keeps every existing
+                # route byte-identical).
+                if action is None:
+                    _alert_pack = getattr(_eng, "alert_pack", None)
+                    if _alert_pack is not None and _alert_pack.handle_click(ui_pos, gs):
+                        return
         except Exception:
             pass
 
@@ -313,7 +348,23 @@ def handle_mousedown(ih: "InputHandler", event):
 
         if ih.pending_bounty_reward is not None:
             if getattr(c.hud, "_left_split_drag_kind", None) is None:
-                if c.place_bounty(screen_pos=event.pos, reward=ih.pending_bounty_reward):
+                # WK159: pass the HUD's armed preview as the stale-target expectation so a
+                # target destroyed between preview and click is a no-charge failure.
+                probe = getattr(c.hud, "last_bounty_probe", None) or {}
+                _ex = getattr(c, "place_bounty_ex", None)
+                if callable(_ex):
+                    res = _ex(
+                        screen_pos=event.pos,
+                        reward=ih.pending_bounty_reward,
+                        expected_kind={"attack": "attack_lair", "defend": "defend_building"}.get(
+                            probe.get("kind"), "explore"
+                        ),
+                        expected_target_id=probe.get("target_id") or None,
+                    )
+                    placed = bool(res.get("ok")) if isinstance(res, dict) else bool(res)
+                else:
+                    placed = c.place_bounty(screen_pos=event.pos, reward=ih.pending_bounty_reward)
+                if placed:
                     ih.cancel_bounty_placement()
             return
         if c.building_menu.selected_building:

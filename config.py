@@ -405,6 +405,42 @@ BOUNTY_REWARD_MED = 60
 BOUNTY_REWARD_HIGH = 150
 
 # ---------------------------------------------------------------------------
+# WK159 item 2/3 — typed-bounty lifecycle (engine lane). SIM-TIME values.
+# ---------------------------------------------------------------------------
+# Unclaimed player-funded bounties expire after this many sim-minutes with a
+# 50% no-fault refund (user escrow policy: no-fault 50%; hero death forfeit).
+BOUNTY_EXPIRY_SIM_MIN = 6.0
+BOUNTY_EXPIRY_REFUND_FRACTION = 0.5
+# Explore bounties pay the hero in full ONLY when placed on a not-yet-VISIBLE
+# tile (captured at placement). On already-visible ground the hero collects
+# this fraction and the remainder returns to the treasury at claim time —
+# stops "drop gold next to a loiterer" being optimal.
+BOUNTY_VISIBLE_TILE_PAYOUT_FRACTION = 0.5
+# ATTACK_LAIR cost scales with the lair's threat_level: cost = base * level.
+LAIR_BOUNTY_TIER_COST_MULT = 1.0  # per threat_level multiplier (cost = LAIR_BOUNTY_COST * level * mult)
+# DEFEND_BUILDING settlement: when the threat clears and the building survived,
+# the claim goes to the assigned hero if alive within this many tiles, else the
+# nearest alive hero inside it; with no hero present the escrow refunds 50%.
+DEFEND_BOUNTY_CLAIM_RADIUS_TILES = 8
+# The threat must stay cleared this long (sim-ms) before a defend bounty settles.
+DEFEND_BOUNTY_SETTLE_GRACE_MS = 5_000
+
+# ---------------------------------------------------------------------------
+# WK159 item 1 — probe-informed passive-income caps (rule of record).
+# Probe: .cursor/plans/evidence/wk159_economy_probe/ — at-source rates were
+# ~60 g/min per trading post (direct treasury, zero risk) and ~80 g/min per
+# marketplace (stash; raid-vulnerable), both LINEAR in building count; 3
+# trading posts matched the entire rest of the tax economy (1260 vs 1346 g,
+# seed 23, 13 sim-min). Chosen rule: DIMINISHING RETURNS per building type by
+# construction order (entity_id order, deterministic). The FIRST instance is
+# exactly unchanged (no retune of the accepted single-building baseline).
+# Applied engine-side in SimEngine._update_buildings:
+#   trading_post : income_amount 10 / 8 / 5 / 2 g per 10 s (1.0/0.75/0.5/0.25)
+#   marketplace  : passive stash accrual scaled 1.0/0.75/0.5/0.25 (floor int)
+# ---------------------------------------------------------------------------
+PASSIVE_INCOME_DIMINISHING_LADDER = (1.0, 0.75, 0.5, 0.25)  # 4th+ uses the last entry
+
+# ---------------------------------------------------------------------------
 # WK126 — Player-placed quest-giving NPCs (Herald's Post). Agent 05 owns ALL of
 # these this sprint; Agents 06/07/08/09 READ them. Cooldowns/commit windows are
 # SIM-TIME ms (game.sim.timebase.now_ms): they freeze on pause + scale with FAST.

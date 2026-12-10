@@ -131,7 +131,7 @@ def test_engine_spawns_peasant_and_builds_new_structure(monkeypatch) -> None:
     try:
         # Keep the regression focused on the worker/build loop.
         monkeypatch.setattr(engine.sim, "_maybe_apply_early_pacing_nudge", lambda *a, **k: None)
-        monkeypatch.setattr(engine.spawner, "spawn", lambda dt, *, buildings=None: [])
+        monkeypatch.setattr(engine.spawner, "spawn", lambda dt, *, buildings=None, **_kw: [])
         monkeypatch.setattr(engine.lair_system, "spawn_enemies", lambda dt, buildings: [])
 
         castle = _castle(engine)

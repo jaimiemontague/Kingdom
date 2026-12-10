@@ -686,7 +686,9 @@ def build_mixed_fixture(engine):
     collector._needs_departure_repair = False
     engine.sim.tax_collector = legal(collector)
     engine.enemies, engine.sim.pois, engine.sim.quest_givers = [], [], []
-    engine.sim.spawner.spawn = lambda _dt, *, buildings=None: []
+    # WK160/W8: the live spawner gained keyword arguments (alive_enemies, ...);
+    # the fixture stub stays a no-op for any signature extension.
+    engine.sim.spawner.spawn = lambda _dt, *, buildings=None, **_kw: []
     engine.sim.lair_system.lairs = []
     engine.sim.lair_system.spawn_enemies = lambda _dt, _buildings: []
     engine.sim.wave_event_system.update = lambda _ctx, _dt: None

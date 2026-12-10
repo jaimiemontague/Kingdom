@@ -138,6 +138,14 @@ class DisplayManager:
                 engine.pause_menu.on_resize(w, h)
             except Exception:
                 pass
+        # WK160/W10: outcome modal + welcome card follow window resizes too.
+        for _modal_attr in ("defeat_modal", "welcome_card"):
+            _modal = getattr(engine, _modal_attr, None)
+            if _modal is not None and hasattr(_modal, "on_resize"):
+                try:
+                    _modal.on_resize(w, h)
+                except Exception:
+                    pass
         if hasattr(engine, "build_catalog_panel") and hasattr(engine.build_catalog_panel, "on_resize"):
             try:
                 engine.build_catalog_panel.on_resize(w, h)
@@ -283,6 +291,14 @@ class DisplayManager:
                 engine.pause_menu.on_resize(engine.window_width, engine.window_height)
             except Exception:
                 pass
+        # WK160/W10: outcome modal + welcome card follow display-mode changes too.
+        for _modal_attr in ("defeat_modal", "welcome_card"):
+            _modal = getattr(engine, _modal_attr, None)
+            if _modal is not None and hasattr(_modal, "on_resize"):
+                try:
+                    _modal.on_resize(engine.window_width, engine.window_height)
+                except Exception:
+                    pass
         if hasattr(engine, "build_catalog_panel") and hasattr(engine.build_catalog_panel, "on_resize"):
             try:
                 engine.build_catalog_panel.on_resize(engine.window_width, engine.window_height)

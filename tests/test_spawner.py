@@ -16,7 +16,7 @@ def test_no_spawn_during_initial_warmup(make_world) -> None:
     assert spawner.total_spawned == 0
 
 
-def test_first_wave_spawns_skeleton_archer(make_world) -> None:
+def test_first_wave_spawns_skeleton_archer(make_world, monkeypatch) -> None:
     class DummySkeletonArcher:
         def __init__(self, x: float, y: float) -> None:
             self.x = float(x)
@@ -30,8 +30,8 @@ def test_first_wave_spawns_skeleton_archer(make_world) -> None:
     set_sim_seed(2)
     spawner = EnemySpawner(make_world())
     import game.systems.spawner as spawner_module
-    spawner_module.SkeletonArcher = DummySkeletonArcher
-    spawner_module.Goblin = DummyGoblin
+    monkeypatch.setattr(spawner_module, "SkeletonArcher", DummySkeletonArcher)
+    monkeypatch.setattr(spawner_module, "Goblin", DummyGoblin)
     spawner.initial_no_spawn_ms = 0
     spawner.first_wave_interval_ms = 1
 
@@ -43,7 +43,7 @@ def test_first_wave_spawns_skeleton_archer(make_world) -> None:
     assert spawner._spawned_first_wave_archer is True
 
 
-def test_wave_counter_increments_each_ten_spawns(make_world) -> None:
+def test_wave_counter_increments_each_ten_spawns(make_world, monkeypatch) -> None:
     class DummySkeletonArcher:
         def __init__(self, x: float, y: float) -> None:
             self.x = float(x)
@@ -57,8 +57,8 @@ def test_wave_counter_increments_each_ten_spawns(make_world) -> None:
     set_sim_seed(3)
     spawner = EnemySpawner(make_world())
     import game.systems.spawner as spawner_module
-    spawner_module.SkeletonArcher = DummySkeletonArcher
-    spawner_module.Goblin = DummyGoblin
+    monkeypatch.setattr(spawner_module, "SkeletonArcher", DummySkeletonArcher)
+    monkeypatch.setattr(spawner_module, "Goblin", DummyGoblin)
     spawner.initial_no_spawn_ms = 0
     spawner.first_wave_interval_ms = 1
     spawner.spawn_interval = 1
@@ -73,7 +73,7 @@ def test_wave_counter_increments_each_ten_spawns(make_world) -> None:
     assert spawner.wave_number == 2
 
 
-def test_stagger_spreads_wave_over_ticks_same_total(make_world) -> None:
+def test_stagger_spreads_wave_over_ticks_same_total(make_world, monkeypatch) -> None:
     """WK128: with staggering on, a 10-enemy wave is released <= cap per tick."""
     class DummySkeletonArcher:
         def __init__(self, x: float, y: float) -> None:
@@ -88,8 +88,8 @@ def test_stagger_spreads_wave_over_ticks_same_total(make_world) -> None:
     set_sim_seed(3)
     spawner = EnemySpawner(make_world())
     import game.systems.spawner as spawner_module
-    spawner_module.SkeletonArcher = DummySkeletonArcher
-    spawner_module.Goblin = DummyGoblin
+    monkeypatch.setattr(spawner_module, "SkeletonArcher", DummySkeletonArcher)
+    monkeypatch.setattr(spawner_module, "Goblin", DummyGoblin)
     spawner.initial_no_spawn_ms = 0
     spawner.first_wave_interval_ms = 1
     spawner.spawn_interval = 1_000_000  # only one wave fires
@@ -106,7 +106,7 @@ def test_stagger_spreads_wave_over_ticks_same_total(make_world) -> None:
     assert spawner.wave_number == 2
 
 
-def test_enemy_per_wave_cap_applied_when_wave_grows(make_world) -> None:
+def test_enemy_per_wave_cap_applied_when_wave_grows(make_world, monkeypatch) -> None:
     class DummySkeletonArcher:
         def __init__(self, x: float, y: float) -> None:
             self.x = float(x)
@@ -120,8 +120,8 @@ def test_enemy_per_wave_cap_applied_when_wave_grows(make_world) -> None:
     set_sim_seed(4)
     spawner = EnemySpawner(make_world())
     import game.systems.spawner as spawner_module
-    spawner_module.SkeletonArcher = DummySkeletonArcher
-    spawner_module.Goblin = DummyGoblin
+    monkeypatch.setattr(spawner_module, "SkeletonArcher", DummySkeletonArcher)
+    monkeypatch.setattr(spawner_module, "Goblin", DummyGoblin)
     spawner.initial_no_spawn_ms = 0
     spawner.first_wave_interval_ms = 1
     spawner.spawn_interval = 1

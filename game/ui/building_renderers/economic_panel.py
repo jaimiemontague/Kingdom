@@ -286,15 +286,19 @@ class EconomicPanelRenderer:
         surface.blit(recovery_text, (10, y))
         y += 20
 
-        # Gold earned from drinks (when Agent 05 wires it)
+        # WK159 item 6: the flat "$0" drinks line implied income that never
+        # flows — show the counter only once real drink gold has accrued. If
+        # the W7 engine verdict routes this income to the treasury instead,
+        # replace the label accordingly (coordinate via the wk159 report).
         drink_gold = int(getattr(building, "gold_earned_from_drinks", 0))
-        drink_line = panel.font_small.render(
-            f"Gold from drinks: ${drink_gold}",
-            True,
-            COLOR_GOLD,
-        )
-        surface.blit(drink_line, (10, y))
-        y += 20
+        if drink_gold > 0:
+            drink_line = panel.font_small.render(
+                f"Gold from drinks: ${drink_gold}",
+                True,
+                COLOR_GOLD,
+            )
+            surface.blit(drink_line, (10, y))
+            y += 20
         return y
 
     def _render_trading_post(self, panel, surface: pygame.Surface, building, y: int) -> int:

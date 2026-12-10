@@ -87,6 +87,16 @@ class EngineRenderCoordinator:
         if not bool(getattr(e, "screenshot_hide_ui", False)):
             e.hud.render(e.screen, game_state)
 
+            # WK160 alert pack: castle alarm chip / boss HP bar / radar click
+            # targets — drawn right after the HUD so panels and the pause menu
+            # still layer above (presentation-only; None when headless).
+            _alert_pack = getattr(e, "alert_pack", None)
+            if _alert_pack is not None:
+                try:
+                    _alert_pack.render(e.screen, game_state, e.hud)
+                except Exception:
+                    pass  # alerts are non-authoritative; never kill the frame
+
             watch_map_rect = getattr(e.hud, "watch_card_map_rect", None)
             if watch_map_rect is not None:
                 pin_slot = getattr(e.hud, "_pin_slot", None)
@@ -169,8 +179,13 @@ class EngineRenderCoordinator:
             if (e.paused or get_time_multiplier() == 0.0) and not e.pause_menu.visible:
                 mc = getattr(e.hud, "memorial_card", None)
                 bio = getattr(e.hud, "building_interior_overlay", None)
-                modal = (mc is not None and getattr(mc, "visible", False)) or (
-                    bio is not None and getattr(bio, "visible", False)
+                dm = getattr(e, "defeat_modal", None)
+                modal = (
+                    (mc is not None and getattr(mc, "visible", False))
+                    or (bio is not None and getattr(bio, "visible", False))
+                    # WK160: the outcome modal brings its own dim — suppress
+                    # the generic PAUSED overlay so it cannot wash the modal out.
+                    or (dm is not None and getattr(dm, "visible", False))
                 )
                 if not modal:
                     e.screen.blit(e._pause_overlay, (0, 0))
@@ -181,6 +196,24 @@ class EngineRenderCoordinator:
                     win_h = int(e.window_height)
                     text_rect = text.get_rect(center=(win_w // 2, win_h // 2))
                     e.screen.blit(text, text_rect)
+
+            # WK160 item 5: the session-outcome modal is the topmost UI element
+            # (above panels, pause menu and the perf overlay). It is shown once
+            # per latched GameOutcome; Restart/Quit are its only exits.
+            _defeat_modal = getattr(e, "defeat_modal", None)
+            if _defeat_modal is not None and getattr(_defeat_modal, "visible", False):
+                _defeat_modal.render(e.screen)
+
+            # W10 welcome card renders last. It cannot coexist with the defeat
+            # modal (welcome = fresh session only, defeat = after castle loss —
+            # asserted in tests/test_wk160_outcome_modal.py), so z-order here is
+            # formal; input still routes defeat-modal-first (game/input/mouse.py).
+            _welcome = getattr(e, "welcome_card", None)
+            if _welcome is not None and getattr(_welcome, "visible", False):
+                try:
+                    _welcome.render(e.screen, getattr(e, "_last_ui_cursor_pos", None))
+                except Exception:
+                    pass
 
         if not getattr(e, "headless_ui", False):
             try:

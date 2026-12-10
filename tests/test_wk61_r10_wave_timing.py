@@ -7,7 +7,7 @@ from game.sim.determinism import set_sim_seed
 from game.systems.spawner import EnemySpawner
 
 
-def test_first_enemy_spawn_within_r10_budget(make_world) -> None:
+def test_first_enemy_spawn_within_r10_budget(make_world, monkeypatch) -> None:
     class DummySkeletonArcher:
         def __init__(self, x: float, y: float) -> None:
             self.x = float(x)
@@ -22,8 +22,8 @@ def test_first_enemy_spawn_within_r10_budget(make_world) -> None:
     spawner = EnemySpawner(make_world())
     import game.systems.spawner as spawner_module
 
-    spawner_module.SkeletonArcher = DummySkeletonArcher
-    spawner_module.Goblin = DummyGoblin
+    monkeypatch.setattr(spawner_module, "SkeletonArcher", DummySkeletonArcher)
+    monkeypatch.setattr(spawner_module, "Goblin", DummyGoblin)
 
     max_spawn_ms = SPAWNER_INITIAL_NO_SPAWN_MS + SPAWNER_FIRST_WAVE_INTERVAL_MS + 50
     spawned = []

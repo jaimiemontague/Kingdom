@@ -9,6 +9,7 @@ all simulation state and ticking.
 import os
 import time
 import pygame
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from config import (
     WINDOW_WIDTH, WINDOW_HEIGHT, FPS, TILE_SIZE,
@@ -63,6 +64,80 @@ if TYPE_CHECKING:
         SimStateSnapshot,
     )
 
+@dataclass(frozen=True)
+class GameOutcome:
+    """WK160 item 5 — the single per-session outcome record.
+
+    Latched exactly once per session by :meth:`GameEngine._latch_outcome`
+    (defeat on ``castle_destroyed``; victory only through the explicit
+    :meth:`GameEngine.record_victory` seam — no data-driven scenario goals
+    exist yet, see docs/scenarios.md). All fields are primitives captured at
+    latch time so the record stays valid across sim teardown and Restart.
+    """
+
+    result: str                      # "defeat" | "victory"
+    reason: str                      # e.g. "castle_destroyed", goal id
+    sim_time_ms: int                 # authoritative survived time (sim clock)
+    heroes_lost: tuple = ()          # dicts: name / hero_class / level / killer
+    bosses_slain: tuple = ()         # display names
+    gold_taxes: int = 0              # economy.total_tax_collected at latch
+    gold_treasury: int = 0           # economy.player_gold at latch
+    quests_completed: int = 0
+    quests_failed: int = 0
+
+
+class _SessionOutcomeStats:
+    """WK160: presentation-side session tallies feeding the GameOutcome record.
+
+    Subscribes (additively, by event name, defensive on payload shape) to the
+    sim bus. Pure observer: never mutates sim state, so it is inert for the
+    WK67 digest. ``bind`` to a NEW bus resets the tallies and leaves handlers
+    on any previous bus inert (the hud_notifications re-bind pattern).
+    """
+
+    EVENTS = (
+        "hero_died", "boss_defeated",
+        "quest_completed", "quest_failed",
+        "quest_chain_completed", "quest_chain_failed",
+    )
+
+    def __init__(self) -> None:
+        self._bus = None
+        self.reset()
+
+    def reset(self) -> None:
+        self.heroes_lost: list[dict] = []
+        self.bosses_slain: list[str] = []
+        self.quests_completed = 0
+        self.quests_failed = 0
+
+    def bind(self, bus) -> None:
+        if bus is None or self._bus is bus:
+            return
+        self._bus = bus
+        self.reset()
+        for event_type in self.EVENTS:
+            bus.subscribe(event_type, lambda event, bound=bus: (
+                self._on_event(event) if self._bus is bound else None
+            ))
+
+    def _on_event(self, event: dict) -> None:
+        kind = str(event.get("type", ""))
+        if kind == "hero_died":
+            self.heroes_lost.append({
+                "name": str(event.get("name") or event.get("hero_name") or "A hero"),
+                "hero_class": str(event.get("hero_class") or ""),
+                "level": int(event.get("level", 0) or 0),
+                "killer": str(event.get("killer_type") or ""),
+            })
+        elif kind == "boss_defeated":
+            self.bosses_slain.append(str(event.get("name") or event.get("boss_type") or "Boss"))
+        elif kind.endswith("completed"):
+            self.quests_completed += 1
+        elif kind.endswith("failed"):
+            self.quests_failed += 1
+
+
 class GameEngine:
     """
     PresentationLayer implementation: wraps ``SimEngine``, owns pygame display, input, HUD, and the
@@ -111,14 +186,25 @@ class GameEngine:
         self.running = True
         self.paused = False
         self._castle_loss_handled = False
+        # WK160 item 5: one GameOutcome record per session + Restart plumbing.
+        self.outcome: GameOutcome | None = None
+        self._pending_restart = False
+        self._session_stats = _SessionOutcomeStats()
+        self._session_stats.bind(self.event_bus)
+        # UI-only members; replaced in the UI branch below (None when headless).
+        self.defeat_modal = None
+        self.alert_pack = None
+        self.welcome_card = None
         self._combat_presentation = CombatPresentationBridge()
         # Presentation preference, retained for this session like display/audio settings.
         self.combat_numbers_enabled = os.environ.get("KINGDOM_COMBAT_NUMBERS", "1").strip().lower() not in (
             "0", "false", "off", "no",
         )
         self._combat_numbers_callback = None
-        self.event_bus.subscribe("*", self._capture_combat_presentation_event)
-        self.event_bus.subscribe(GameEventType.CASTLE_DESTROYED, self._on_castle_destroyed_event)
+        self.event_bus.subscribe("*", self._session_guarded(self._capture_combat_presentation_event))
+        self.event_bus.subscribe(
+            GameEventType.CASTLE_DESTROYED, self._session_guarded(self._on_castle_destroyed_event)
+        )
 
         # Universal command/chat input (opened with Enter key)
         self._command_mode = False
@@ -235,11 +321,30 @@ class GameEngine:
             )
             self.pause_menu = PauseMenu(self.window_width, self.window_height, engine=self, audio_system=self.audio_system, difficulty_system=self.difficulty_system)
             self.build_catalog_panel = BuildCatalogPanel(self.window_width, self.window_height)
+            # WK160: outcome modal + alert pack (presentation-only, additive).
+            from game.ui.defeat_modal import DefeatModal
+            from game.ui.alert_pack import AlertPack
+            self.defeat_modal = DefeatModal(self.window_width, self.window_height)
+            self.alert_pack = AlertPack()
+            self.alert_pack.bind(self.event_bus)
+            # W10 welcome card (wiring request honored this round): fully
+            # self-gating (KINGDOM_SKIP_WELCOME + auto-skip under
+            # DETERMINISTIC_SIM/pytest), so fixtures/digests are untouched.
+            try:
+                from game.ui.welcome_card import WelcomeCard
+
+                self.welcome_card = WelcomeCard(
+                    self.window_width, self.window_height,
+                    difficulty_system=self.difficulty_system, engine=self, hud=self.hud,
+                )
+                self.welcome_card.maybe_open_fresh_session()
+            except Exception:
+                self.welcome_card = None  # W10 module absent/broken: never fatal
             self.input_handler = InputHandler(EngineCommandHub(self))
             self.cleanup_manager = CleanupManager(self)
             self.vfx_system = VFXSystem()
-            self.event_bus.subscribe("*", self.audio_system.on_event)
-            self.event_bus.subscribe("*", self.vfx_system.on_event)
+            self.event_bus.subscribe("*", self._session_guarded(self.audio_system.on_event))
+            self.event_bus.subscribe("*", self._session_guarded(self.vfx_system.on_event))
             self.pygame_renderer = PygameRenderer(
                 PygameWorldRenderContext(
                     renderer_registry=self.renderer_registry,
@@ -251,10 +356,12 @@ class GameEngine:
                 )
             )
             # WK37 Stage2: bridge sim HUD_MESSAGE events into UI toasts.
-            self.event_bus.subscribe(GameEventType.HUD_MESSAGE, self._on_hud_message_event)
+            self.event_bus.subscribe(
+                GameEventType.HUD_MESSAGE, self._session_guarded(self._on_hud_message_event)
+            )
             # WK60: wave event toasts (prominent countdown banner)
-            self.event_bus.subscribe("wave_incoming", self._on_wave_incoming_event)
-            self.event_bus.subscribe("wave_cleared", self._on_wave_cleared_event)
+            self.event_bus.subscribe("wave_incoming", self._session_guarded(self._on_wave_incoming_event))
+            self.event_bus.subscribe("wave_cleared", self._session_guarded(self._on_wave_cleared_event))
             self.hud.bind_event_bus(self.event_bus)
             if hasattr(getattr(self, "hud", None), "_alert_watcher"):
                 try:
@@ -309,6 +416,27 @@ class GameEngine:
         """Ursina: mark pygame HUD buffer dirty so the GPU texture re-uploads (e.g. thin building-panel bars)."""
         setattr(self, "_ursina_hud_force_upload", True)
 
+    def _session_guarded(self, callback):
+        """WK160: bind a presentation handler to the CURRENT session's bus.
+
+        Bound-method subscriptions live on the bus they were registered with;
+        after a Restart the dead session's bus could still be flushed by a
+        stale reference and would otherwise drive handlers against the NEW
+        session (e.g. re-pausing it with an old castle_destroyed event). The
+        returned wrapper no-ops unless the engine's live bus is still the one
+        it was registered on (the hud_notifications re-bind pattern).
+        """
+        bound_bus = self.event_bus
+
+        def _handler(event, _cb=callback, _bus=bound_bus):
+            if self.sim.event_bus is _bus:
+                _cb(event)
+
+        # Introspection contract: tests/tools identify subscribed handlers by the
+        # original bound method (e.g. AudioSystem.on_event); expose it.
+        _handler.__wrapped__ = callback
+        return _handler
+
     def _on_hud_message_event(self, event: dict) -> None:
         """Presentation hook: render sim-emitted HUD toasts."""
         try:
@@ -324,6 +452,257 @@ class GameEngine:
             return
         self._castle_loss_handled = True
         self.paused = True
+        self._ursina_hud_force_upload = True
+        # WK160 item 5: latch the session outcome exactly once (the modal shows
+        # over the paused world; Restart/Quit are the only ways out).
+        self._latch_outcome("defeat", "castle_destroyed")
+
+    # ------------------------------------------------------------------
+    # WK160 item 5 — GameOutcome latch + Restart (03-lane outcome seams)
+    # ------------------------------------------------------------------
+
+    def _latch_outcome(self, result: str, reason: str) -> None:
+        """Record the single per-session GameOutcome and show the modal.
+
+        Idempotent: the first latch wins; later castle events / victory calls
+        are no-ops until :meth:`restart_session` clears the record.
+        """
+        if self.outcome is not None:
+            return
+        self.outcome = self.build_game_outcome(result, reason)
+        self.paused = True
+        self._castle_loss_handled = True
+        dm = getattr(self, "defeat_modal", None)
+        if dm is not None:
+            try:
+                dm.show(self.outcome, self._outcome_chronicle_rows())
+            except Exception:
+                get_logger(__name__).exception("WK160 outcome modal show failed")
+        self._ursina_hud_force_upload = True
+
+    def build_game_outcome(self, result: str, reason: str) -> "GameOutcome":
+        """Capture the outcome stats as primitives (defensive reads only)."""
+        stats = self._session_stats
+        bosses = list(stats.bosses_slain)
+        if not bosses:
+            # Fallback read-model: the boss system keeps a defeated list.
+            try:
+                for boss in getattr(self.sim.boss_encounter_system, "defeated_bosses", ()) or ():
+                    bosses.append(str(getattr(boss, "name", "") or getattr(boss, "enemy_type", "") or "Boss"))
+            except Exception:
+                pass
+        economy = getattr(self.sim, "economy", None)
+        return GameOutcome(
+            result=str(result),
+            reason=str(reason),
+            sim_time_ms=int(getattr(self.sim, "_sim_now_ms", 0) or 0),
+            heroes_lost=tuple(stats.heroes_lost),
+            bosses_slain=tuple(bosses),
+            gold_taxes=int(getattr(economy, "total_tax_collected", 0) or 0),
+            gold_treasury=int(getattr(economy, "player_gold", 0) or 0),
+            quests_completed=int(stats.quests_completed),
+            quests_failed=int(stats.quests_failed),
+        )
+
+    def _outcome_chronicle_rows(self) -> list:
+        """Chronicle teaser rows for the modal — reuses the committed Quest
+        Journal history read-model (wk165); read-only, no new sim state."""
+        try:
+            from game.ui.quest_journal_panel import collect_journal_data
+
+            data = collect_journal_data(self.get_game_state())
+            return [
+                entry for entry in data.get("chronicle", ())
+                if str(getattr(entry, "status", "")) in ("completed", "failed", "abandoned")
+            ]
+        except Exception:
+            return []
+
+    def record_victory(self, reason: str = "scenario_goal") -> None:
+        """WK160 victory seam. No def-level scenario goals exist yet
+        (docs/scenarios.md is still the draft spec), so nothing auto-calls
+        this; the scenario layer latches a victory through here when goals
+        land. Defeat-only is the shipped behavior this round."""
+        self._latch_outcome("victory", str(reason))
+
+    def request_restart(self) -> None:
+        """Queue a Restart; applied at the frame-safe point in
+        ``lifecycle.tick_simulation`` (mirrors ``_pending_display_settings``)."""
+        self._pending_restart = True
+
+    def restart_session(self) -> None:
+        """WK160: tear down the dead session and create ONE new seeded session.
+
+        Builds on the WK151 reset contract: ``SimEngine.__init__`` re-applies
+        ``set_sim_seed(config.SIM_SEED)`` and runs ``_reset_global_sim_state``
+        (entity/quest/bounty ID counters, research unlocks, ambient-AI memory,
+        path caches, deterministic AI RNG). Seed derivation is therefore
+        IDENTICAL to process start: a restarted session is byte-equal to a
+        fresh process launched with the same ``SIM_SEED`` (pinned by
+        tests/test_wk68_determinism_reset.py::test_restart_session_matches_fresh_process_digest).
+
+        Presentation side: clears the outcome latch, selection, pending UI/AI
+        callbacks (fresh event bus + fresh UI components + fresh AI controller
+        instance), VFX/ghost pools (fresh VFXSystem / RendererRegistry), and
+        counters. Pause (unpaused, NORMAL speed), audio (ambient restarted) and
+        camera (centered on the castle at default zoom) get intentional
+        new-session defaults.
+        """
+        early_mode = getattr(self.sim, "_early_nudge_mode", None)
+        old_ai = self.sim.ai_controller
+        # W10 welcome-card contract: the difficulty the player picked on the
+        # welcome card is a PLAYER choice, not session state — it survives
+        # Restart (documented decision; the card itself does NOT reopen).
+        old_difficulty = getattr(getattr(self.sim, "difficulty_system", None), "current", None)
+
+        # 1. Drop the old outcome latch + modal FIRST.
+        self.outcome = None
+        self._pending_restart = False
+        self._castle_loss_handled = False
+        if self.defeat_modal is not None:
+            self.defeat_modal.hide()
+
+        # 2. Presentation state owned by the dead session.
+        self.selection = SelectionState()
+        self._command_mode = False
+        self._command_buffer = ""
+        if getattr(self, "input_handler", None) is not None:
+            try:
+                self.input_handler.cancel_bounty_placement()
+            except Exception:
+                pass
+
+        # 3. ONE new seeded session (constructor applies the reset contract).
+        self.sim = SimEngine(early_nudge_mode=early_mode)
+        # Re-apply the player's difficulty pick to the fresh DifficultySystem
+        # (same pre-play write the welcome card performed in session one; a
+        # default-difficulty session re-applies the default — a no-op, so the
+        # wk68 restart digest pin is unaffected).
+        if old_difficulty is not None:
+            try:
+                self.sim.difficulty_system.set_difficulty(old_difficulty)
+            except Exception:
+                pass
+
+        # 4. Fresh AI controller of the same class/brain — no pending per-hero
+        #    callbacks or caches from the old session survive. Falls back to
+        #    carrying the old instance if the controller type is non-standard.
+        if old_ai is not None:
+            try:
+                self.sim.ai_controller = type(old_ai)(
+                    llm_brain=getattr(old_ai, "llm_brain", None)
+                )
+            except Exception:
+                self.sim.ai_controller = old_ai
+
+        # 5. Engine subscriptions on the NEW bus. Every handler is
+        #    session-guarded, so the dead session's bus is inert even if a
+        #    stale reference flushes it later.
+        self._combat_presentation = CombatPresentationBridge()
+        self.event_bus.subscribe("*", self._session_guarded(self._capture_combat_presentation_event))
+        self.event_bus.subscribe(
+            GameEventType.CASTLE_DESTROYED, self._session_guarded(self._on_castle_destroyed_event)
+        )
+        self._session_stats.bind(self.event_bus)
+
+        # 6. Frame accumulator + presentation counters.
+        self._sim_accumulator = 0.0
+        self._camera_dt = 0.0
+        self._sim_tick_counter = 0
+        self._last_frame_sim_ticks = 0
+        self._renderer_prune_accum_s = 0.0
+        self._previous_micro_view_mode = None
+        self._last_interior_rumble_sim_ms = None
+
+        if self.renderer_registry is not None:
+            # Fresh registry drops per-entity renderer instances (incl. death
+            # ghosts) from the dead session.
+            self.renderer_registry = RendererRegistry()
+
+        # 7. UI rebuild: every component that captured old-session references.
+        if not self.headless or self.headless_ui:
+            from game.ui.defeat_modal import DefeatModal
+            from game.ui.alert_pack import AlertPack
+
+            self.hud = HUD(self.window_width, self.window_height)
+            self.micro_view = self.hud._micro_view
+            self._last_conversation_request_ms = -CONVERSATION_COOLDOWN_MS
+            self.building_menu = BuildingMenu()
+            self.building_list_panel = BuildingListPanel(self.window_width, self.window_height)
+            self.dev_tools_panel = DevToolsPanel(self.event_bus, self.window_width, self.window_height)
+            self.building_panel = BuildingPanel(
+                self.window_width,
+                self.window_height,
+                on_request_ursina_hud_upload=self._request_ursina_hud_upload,
+            )
+            self.pause_menu = PauseMenu(
+                self.window_width, self.window_height, engine=self,
+                audio_system=self.audio_system, difficulty_system=self.difficulty_system,
+            )
+            self.build_catalog_panel = BuildCatalogPanel(self.window_width, self.window_height)
+            self.defeat_modal = DefeatModal(self.window_width, self.window_height)
+            self.alert_pack = AlertPack()
+            self.alert_pack.bind(self.event_bus)
+            # W10 welcome card: a RESTARTED session is not a fresh session —
+            # the player already chose a difficulty (preserved above), so the
+            # card is rebuilt against the new HUD but deliberately NOT opened.
+            try:
+                from game.ui.welcome_card import WelcomeCard
+
+                self.welcome_card = WelcomeCard(
+                    self.window_width, self.window_height,
+                    difficulty_system=self.difficulty_system, engine=self, hud=self.hud,
+                )
+            except Exception:
+                self.welcome_card = None
+            self.vfx_system = VFXSystem()
+            self.pygame_renderer = PygameRenderer(
+                PygameWorldRenderContext(
+                    renderer_registry=self.renderer_registry,
+                    bounty_system=self.sim.bounty_system,
+                    vfx_system=self.vfx_system,
+                    building_menu=self.building_menu,
+                    building_list_panel=self.building_list_panel,
+                    economy=self.sim.economy,
+                )
+            )
+            self.event_bus.subscribe(
+                GameEventType.HUD_MESSAGE, self._session_guarded(self._on_hud_message_event)
+            )
+            self.event_bus.subscribe("wave_incoming", self._session_guarded(self._on_wave_incoming_event))
+            self.event_bus.subscribe("wave_cleared", self._session_guarded(self._on_wave_cleared_event))
+            self.hud.bind_event_bus(self.event_bus)
+            try:
+                self.hud._alert_watcher.subscribe(self.event_bus)
+            except Exception:
+                pass
+            if self.audio_system is not None:
+                self.event_bus.subscribe("*", self._session_guarded(self.audio_system.on_event))
+                try:
+                    self.audio_system.stop_interior_ambient()
+                except Exception:
+                    pass
+                # Intentional new-session audio default (same as first boot).
+                self.audio_system.set_ambient("ambient_loop", volume=0.4)
+            self.event_bus.subscribe("*", self._session_guarded(self.vfx_system.on_event))
+
+        # 8. Pause/speed new-session defaults (SimEngine ctor already reset the
+        #    sim clock to 0 and the speed tier; mirror the pause flag here).
+        self.paused = False
+        set_time_multiplier(DEFAULT_SPEED_TIER)
+
+        # 9. Initial sim state + camera framing — same order as process start.
+        self.sim.setup_initial_state()
+        if self.playtest_start:
+            from game.sim.playtest_quick_start import apply_playtest_quick_start
+
+            apply_playtest_quick_start(self)
+        try:
+            castle = next((b for b in self.buildings if getattr(b, "building_type", None) == "castle"), None)
+            self.center_on_castle(reset_zoom=True, castle=castle)
+            self.clamp_camera()
+        except Exception:
+            pass
         self._ursina_hud_force_upload = True
 
     def _on_wave_incoming_event(self, event: dict) -> None:

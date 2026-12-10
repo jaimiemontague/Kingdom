@@ -53,7 +53,9 @@ def isolated_ids_and_clock(monkeypatch):
 
 
 def arm_rally(world, *, boss_xy=(3606.0235417762615, 3849.0686345169165),
-              buildings=(), start=7, nearby_count=2):
+              buildings=(), start=7, nearby_count=4):
+    # WK160 D7: nearby_limit rose 4 -> 6; nearby_count default rose 2 -> 4 so
+    # spawn_count stays 2 and every legacy position/count expectation holds.
     boss = GoblinWarchief(*boss_xy)
     nearby = [Goblin(boss.x + index, boss.y) for index in range(nearby_count)]
     events = []
@@ -82,7 +84,9 @@ def resolve(system, state, ctx, events):
     assert resolved[0]["spawned_count"] == len(spawned)
     assert resolved[0]["spawned_enemy_ids"] == tuple(enemy.entity_id for enemy in spawned)
     assert state.telegraph_resolved
-    assert state.spawn_rng.calls == [8]
+    # WK160 D7: the spawn RNG is drawn ONLY when at least one birth slot is
+    # legal (no-space resolutions consume neither a use nor a draw).
+    assert state.spawn_rng.calls == ([8] if spawned else [])
     return spawned, resolved[0]
 
 
@@ -118,7 +122,7 @@ def test_actual_farm_rally_birth_is_legal_before_constructor(monkeypatch):
     assert len(spawned) == 2 and births == [(enemy.x, enemy.y) for enemy in spawned]
     assert births[0] != (3638.0235417762615, 3881.0686345169165)
     assert births[1] == (3574.0235417762615, 3849.0686345169165)
-    assert event["nearby_goblin_count"] == 2
+    assert event["nearby_goblin_count"] == 4
 
 
 def test_building_added_during_telegraph_blocks_birth_even_before_construction():
@@ -160,13 +164,17 @@ def test_no_space_omits_slots_without_ids_and_resolves_once(monkeypatch):
     spawned, event = resolve(system, state, ctx, events)
     assert spawned == [] and event["spawned_enemy_ids"] == ()
     assert ctx.enemies == roster and enemy_module._next_enemy_id == next_id
-    assert world.checks <= 2 * (545 + 1)
+    # WK160 D7: the RNG-free preflight probes the full 8-slot ring (bounded).
+    assert world.checks <= 8 * (545 + 1)
     world.open_tiles = None
     for now in (3201, 4000, 10000):
         set_sim_now_ms(now)
         system.update(ctx, 0.05)
     assert ctx.enemies == roster and enemy_module._next_enemy_id == next_id
-    assert state.spawn_rng.calls == [8]
+    # WK160 D7: no-space consumed no RNG and no use; the rally re-armed after
+    # the 6 s cooldown (telegraph at 10000) but has not resolved again yet.
+    assert state.spawn_rng.calls == []
+    assert state.rally_uses_done == 0
     assert sum(event["type"] == "boss_ability_resolved" for event in events) == 1
 
 

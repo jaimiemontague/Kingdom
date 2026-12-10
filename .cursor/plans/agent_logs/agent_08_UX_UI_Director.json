@@ -987,6 +987,45 @@
           ]
         }
       }
+    },
+    "wk159_sovereign_hand": {
+      "sprint_meta": {
+        "name": "WK159 W7 - The Sovereign's Hand (UI half)",
+        "created_utc": "2026-12-09T00:00:00Z"
+      },
+      "rounds": {
+        "r1_w7_ui": {
+          "sprint_id": "wk159_sovereign_hand",
+          "round_id": "r1_w7_ui",
+          "status": "done",
+          "task": "W7 UI: typed-bounty UX (tier picker + cursor eligibility labels), castle tier/upgrade + tax stance, income legibility (income/min, pending stash, coin toast), Decrees chip/panel (Call to Arms); W10 onboarding render wiring fold-in.",
+          "what_i_changed": [
+            "NEW game/ui/sovereign_seams.py - defensive name-bound reads/actions for the W7 engine seams (sim.resolve_typed_bounty_target / place-time facades / castle_tier_state / tax_stance / decree_state / income read-models), graceful-absence pending states",
+            "NEW game/ui/decree_panel.py - Royal Decrees panel: cost/duration/cooldown, burning active banner, disabled-with-reason incl. seam-absent pending",
+            "game/ui/hud.py - tier-picker popover (// chips while armed, free re-arm), armed-cursor ATTACK/DEFEND/Explore label with reasons, decree panel wiring + chrome hit-tests, tax_delivered coin toasts (own lane, never the banner lane), F3 help lines, W10 fold-in (_render_w10_onboarding)",
+            "game/ui/top_bar.py - income/min + pending-stash readouts with pending tooltips, Decrees chip with active countdown, gold-text coin anchor",
+            "game/ui/command_bar.py - bounty tooltip tier text + bounty_button_rect() anchor",
+            "game/ui/building_renderers/castle_panel.py + game/ui/building_panel.py - castle tier line, Upgrade Castle button, Low/Normal/High tax chips (after Build Buildings so it stays above the 1024 fold), click/hover routing",
+            "game/ui/building_renderers/economic_panel.py - phantom Inn drinks line renders only when >0 (verdict coordination in report)",
+            "tools/screenshot_scenarios.py - NEW wk159_sovereign_ui scenario (14 shots)",
+            "tools/screenshot_scenarios.py - NEW wk159_sovereign_ui scenario (15 shots incl. boss-active retirement proof)",
+            "game/ui/top_bar.py - RETIRED the legacy 16px boss text panel (W8 alert-pack top-center HP bar supersedes it); render call removed, function kept uncalled for one release, boss_panel_rect pinned None (banner lane + alert-pack dodge read it defensively)"
+          ],
+          "commands_run": [
+            "python -m pytest tests/test_evaluation_bounty_placement.py tests/test_evaluation_ui_polish.py tests/test_wk166_journal_panel.py tests/test_wk166_journal_lane.py tests/test_wk67_ai_boundary.py tests/test_wk159_ui_sovereign_hand.py tests/test_wk159_ui_castle_panel.py -q -> 103 passed (exit 0)",
+            "python tools/capture_screenshots.py --scenario wk159_sovereign_ui --seed 3 --size 1920x1080 / 1024x576 -> 15+15 PNGs, 0 failures (exit 0)"
+          ],
+          "evidence": "docs/screenshots/wk159_sovereign_ui/1920x1080/*.png + docs/screenshots/wk159_sovereign_ui/1024x576/*.png (manifests included); inspected and iterated (fixed BuildingType enum leak in DEFEND label, tofu flag glyph, popover/banner overlap, PAUSED welcome-card contamination, castle card fold order)",
+          "blockers": [],
+          "follow_ups": [
+            "mouse.py wiring: pass hud.last_bounty_probe kind/target_id as expected_kind/expected_target_id into the armed-click placement (engine lane, exact request in report)",
+            "keyboard.py: free key C for Decrees toggle + Esc-closes-decree-panel; F3 line then flips to name the key",
+            "W8: alert-pack placeholder chrome overlaps the top-bar baseline at 1024 (thin yellow lines top-center)",
+            "Inn drinks mechanics verdict: if drink income routes to treasury, relabel the (now >0-gated) line accordingly",
+            "top_bar._render_boss_status_panel: delete the dead function next sprint; W8 can drop their legacy-rect dodge in alert_pack.py now that boss_panel_rect is always None"
+          ]
+        }
+      }
     }
   },
   "wk146_quest_playtest_launcher_readiness": {

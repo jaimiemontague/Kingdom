@@ -144,6 +144,26 @@ class GameStateCommands(Protocol):
     def place_goto_flag(self) -> None: ...
     def process_command(self, cmd: str) -> None: ...
 
+    # --- WK159 sovereign command seams (UI lane consumes returned state) ---
+    def place_bounty_ex(
+        self,
+        screen_pos: tuple[int, int] | None = None,
+        reward: int | None = None,
+        tier: str | None = None,
+        expected_kind: str | None = None,
+        expected_target_id: str | None = None,
+    ) -> dict: ...
+    def peek_bounty_target(
+        self, screen_pos: tuple[int, int], reward: int | None = None, tier: str | None = None
+    ) -> dict: ...
+    def try_upgrade_castle(self) -> dict: ...
+    def set_tax_stance(self, stance: str) -> dict: ...
+    def activate_decree(self, decree_id: str = "call_to_arms") -> dict: ...
+    def castle_tier_state(self) -> dict: ...
+    def tax_stance_state(self) -> dict: ...
+    def decree_state(self, decree_id: str = "call_to_arms") -> dict: ...
+    def building_gate_state(self, building_type: str) -> dict: ...
+
     # Engine-private hooks still needed by InputHandler for window drag, speed, etc.
     @property
     def _skip_event_processing_frames(self) -> int: ...
@@ -413,6 +433,64 @@ class EngineCommandHub:
 
     def process_command(self, cmd: str) -> None:
         self._engine.process_command(cmd)
+
+    # --- WK159 sovereign command seams -----------------------------------
+    # New commands route straight to the facade/sim (engine.py is the W8
+    # lane's file this sprint — no new 1-line wrappers added there). The
+    # facade adds HUD feedback; the SIM command is authoritative.
+
+    def place_bounty_ex(
+        self,
+        screen_pos: tuple[int, int] | None = None,
+        reward: int | None = None,
+        tier: str | None = None,
+        expected_kind: str | None = None,
+        expected_target_id: str | None = None,
+    ) -> dict:
+        from game.engine_facades import actions as _actions
+
+        return _actions.place_bounty_ex(
+            self._engine,
+            screen_pos=screen_pos,
+            reward=reward,
+            tier=tier,
+            expected_kind=expected_kind,
+            expected_target_id=expected_target_id,
+        )
+
+    def peek_bounty_target(
+        self, screen_pos: tuple[int, int], reward: int | None = None, tier: str | None = None
+    ) -> dict:
+        from game.engine_facades import actions as _actions
+
+        return _actions.peek_bounty_target(self._engine, screen_pos, reward=reward, tier=tier)
+
+    def try_upgrade_castle(self) -> dict:
+        from game.engine_facades import actions as _actions
+
+        return _actions.try_upgrade_castle(self._engine)
+
+    def set_tax_stance(self, stance: str) -> dict:
+        from game.engine_facades import actions as _actions
+
+        return _actions.set_tax_stance(self._engine, stance)
+
+    def activate_decree(self, decree_id: str = "call_to_arms") -> dict:
+        from game.engine_facades import actions as _actions
+
+        return _actions.activate_decree(self._engine, decree_id)
+
+    def castle_tier_state(self) -> dict:
+        return self._engine.sim.castle_tier_state()
+
+    def tax_stance_state(self) -> dict:
+        return self._engine.sim.tax_stance_state()
+
+    def decree_state(self, decree_id: str = "call_to_arms") -> dict:
+        return self._engine.sim.decree_state(decree_id)
+
+    def building_gate_state(self, building_type: str) -> dict:
+        return self._engine.sim.building_gate_state(building_type)
 
     # Engine-private hooks needed by InputHandler
 

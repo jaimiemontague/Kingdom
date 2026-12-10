@@ -1,7 +1,14 @@
 """
 Bounty system for incentivizing hero behavior.
 """
-from config import TILE_SIZE
+from config import (
+    BOUNTY_EXPIRY_REFUND_FRACTION,
+    BOUNTY_EXPIRY_SIM_MIN,
+    BOUNTY_VISIBLE_TILE_PAYOUT_FRACTION,
+    DEFEND_BOUNTY_CLAIM_RADIUS_TILES,
+    DEFEND_BOUNTY_SETTLE_GRACE_MS,
+    TILE_SIZE,
+)
 from game.sim.timebase import now_ms as sim_now_ms
 from game.systems.building_threat import building_threatened
 from game.systems.protocol import GameSystem, SystemContext
@@ -13,7 +20,18 @@ class Bounty:
     # Simple monotonic id generator (kept local to this module; good enough for a prototype).
     _NEXT_ID = 1
 
-    def __init__(self, x: float, y: float, reward: int, bounty_type: str = "explore", target=None):
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        reward: int,
+        bounty_type: str = "explore",
+        target=None,
+        *,
+        placed_tile_visible: bool | None = None,
+        escrowed: bool = True,
+        expires_at_ms: int | None = None,
+    ):
         self.x = x
         self.y = y
         self.reward = reward
@@ -26,6 +44,31 @@ class Bounty:
         self.claimed = False
         self.claimed_by = None
         self.target = target  # For non-explore bounties: building/enemy_type/etc
+
+        # --- WK159 lifecycle (exactly-once settlement; wk165 discipline) ---
+        # ``settled`` latches on the FIRST terminal outcome (claim / expiry /
+        # forfeit / refund); every later settlement path checks it first, so a
+        # bounty can never pay AND refund, or refund twice, under any
+        # destruction/reset/expiry/completion ordering.
+        self.settled = False
+        self.settle_outcome = None  # "claimed"|"expired"|"forfeited"|"refunded"|None
+        # Whether the treasury actually escrowed the reward (economy.add_bounty).
+        # Non-escrowed bounties (legacy/test constructions) never refund.
+        self.escrowed = bool(escrowed)
+        # Explore-payout rule: captured AT PLACEMENT (None = unknown/legacy ->
+        # full pay). True means the tile was already VISIBLE when placed, so a
+        # claim pays only BOUNTY_VISIBLE_TILE_PAYOUT_FRACTION to the hero and
+        # the remainder is owed back to the treasury (``refund_due``).
+        self.placed_tile_visible = placed_tile_visible
+        self.refund_due = 0
+        # Expiry deadline (sim-ms). Defaults to BOUNTY_EXPIRY_SIM_MIN from
+        # placement for every player bounty; pass an explicit value to override.
+        if expires_at_ms is None:
+            expires_at_ms = int(sim_now_ms()) + int(float(BOUNTY_EXPIRY_SIM_MIN) * 60_000.0)
+        self.expires_at_ms = int(expires_at_ms)
+        # defend_building settlement: sim-ms when the threat was last seen
+        # clear (None while threatened / unknown).
+        self._threat_clear_since_ms = None
 
         # Metadata for AI coordination
         self.bounty_id = Bounty._NEXT_ID
@@ -67,15 +110,30 @@ class Bounty:
         return int(self.y // TILE_SIZE)
     
     def claim(self, hero):
-        """Claim this bounty."""
-        if not self.claimed:
+        """Claim this bounty (exactly-once: refuses when already settled)."""
+        if not self.claimed and not self.settled:
             self.claimed = True
+            self.settled = True
+            self.settle_outcome = "claimed"
             self.claimed_by = hero.name
+            # WK159: explore bounties placed on an already-VISIBLE tile pay
+            # only the configured fraction; the rest is owed back to the
+            # treasury (credited by the engine right after the claim batch).
+            payout = int(self.reward)
+            if (
+                self.bounty_type in ("explore", "goto")
+                and self.placed_tile_visible is True
+                and self.escrowed
+            ):
+                payout = int(self.reward * float(BOUNTY_VISIBLE_TILE_PAYOUT_FRACTION))
+                self.refund_due = max(0, int(self.reward) - payout)
+            # Income legibility: what the hero actually received (HUD/event).
+            self.paid_out = payout
             # Use normal hero gold flow so taxes apply consistently.
             if hasattr(hero, "add_gold"):
-                hero.add_gold(self.reward)
+                hero.add_gold(payout)
             else:
-                hero.gold += self.reward
+                hero.gold += payout
             if hasattr(hero, "increment_career_stat"):
                 hero.increment_career_stat("bounties_claimed", 1)
             self.claimed_time_ms = sim_now_ms()
@@ -124,7 +182,7 @@ class Bounty:
 
         Note: This is intentionally lightweight; other systems can add richer validity checks.
         """
-        if self.claimed:
+        if self.claimed or getattr(self, "settled", False):
             return False
 
         if self.bounty_type in ("explore", "goto"):
@@ -211,15 +269,40 @@ class BountySystem(GameSystem):
         """Protocol hook (bounty claim processing remains orchestrated by engine)."""
         _ = (ctx, dt)
         
-    def place_bounty(self, x: float, y: float, reward: int, bounty_type: str = "explore", target=None) -> Bounty:
+    def place_bounty(
+        self,
+        x: float,
+        y: float,
+        reward: int,
+        bounty_type: str = "explore",
+        target=None,
+        *,
+        placed_tile_visible: bool | None = None,
+        escrowed: bool = True,
+        expires_at_ms: int | None = None,
+    ) -> Bounty:
         """Place a new bounty."""
-        bounty = Bounty(x, y, reward, bounty_type, target=target)
+        bounty = Bounty(
+            x,
+            y,
+            reward,
+            bounty_type,
+            target=target,
+            placed_tile_visible=placed_tile_visible,
+            escrowed=escrowed,
+            expires_at_ms=expires_at_ms,
+        )
         self.bounties.append(bounty)
         self.total_spent += reward
         return bounty
-    
+
     def check_claims(self, heroes: list):
-        """Check if any heroes can claim bounties."""
+        """Check if any heroes can claim bounties.
+
+        WK159: the ASSIGNED hero gets claim preference — when several heroes
+        stand in claim range on the same tick, the hero the bounty was
+        assigned to collects it (deterministic reorder; no RNG).
+        """
         claimed = []
         for bounty in self.bounties:
             if bounty.claimed:
@@ -229,19 +312,152 @@ class BountySystem(GameSystem):
             # Typed bounties (e.g. attack_lair) are completed by their owning system (ex: lair_cleared).
             if getattr(bounty, "bounty_type", "explore") not in ("explore", "goto"):
                 continue
-            
-            for hero in heroes:
+
+            candidates = heroes
+            assigned_name = getattr(bounty, "assigned_to", None)
+            if assigned_name:
+                preferred = [h for h in heroes if getattr(h, "name", None) == assigned_name]
+                if preferred:
+                    others = [h for h in heroes if getattr(h, "name", None) != assigned_name]
+                    candidates = preferred + others
+
+            for hero in candidates:
                 if hero.is_alive and bounty.is_near(hero.x, hero.y):
                     if bounty.claim(hero):
                         claimed.append((bounty, hero))
                         self.total_claimed += 1
                         break
-        
+
         return claimed
+
+    # ------------------------------------------------------------------
+    # WK159 lifecycle pass (driven once per sim tick by SimEngine.update)
+    # ------------------------------------------------------------------
+    def update_lifecycle(self, now_ms: int, heroes: list, buildings: list, enemies: list):
+        """Settle expiry and defend_building outcomes. Returns event records.
+
+        Exactly-once discipline: every terminal path checks-and-sets
+        ``bounty.settled`` before touching money state. Returns a list of
+        primitive dicts; the ENGINE applies treasury refunds + emits events
+        (this system never holds the economy). No RNG, no wall clock.
+        """
+        now_ms = int(now_ms)
+        outcomes: list[dict] = []
+        for b in self.bounties:
+            if b.claimed or getattr(b, "settled", False):
+                continue
+
+            btype = getattr(b, "bounty_type", "explore")
+
+            # --- defend_building settlement (success / forfeit) -------------
+            if btype == "defend_building":
+                # building_lifecycle.cleanup_destroyed_buildings nulls
+                # ``bounty.target`` when the defended building is destroyed
+                # (dangling-ref hygiene, runs earlier in the same tick) — a
+                # None target on a defend bounty therefore MEANS destroyed.
+                target_gone = (
+                    b.target is None
+                    or (b.target not in buildings)
+                    or getattr(b.target, "hp", 1) <= 0
+                )
+                if target_gone:
+                    # Defense failed — escrow is forfeited (no refund).
+                    b.settled = True
+                    b.settle_outcome = "forfeited"
+                    outcomes.append({
+                        "kind": "forfeited",
+                        "bounty": b,
+                        "refund": 0,
+                        "reason": "target_destroyed",
+                    })
+                    continue
+                threatened = building_threatened(b.target, enemies, radius_tiles=6)
+                under_construction = (
+                    hasattr(b.target, "is_constructed")
+                    and not getattr(b.target, "is_constructed", True)
+                )
+                if threatened or under_construction:
+                    b._threat_clear_since_ms = None
+                else:
+                    if b._threat_clear_since_ms is None:
+                        b._threat_clear_since_ms = now_ms
+                    elif (now_ms - int(b._threat_clear_since_ms)) >= int(DEFEND_BOUNTY_SETTLE_GRACE_MS):
+                        # Threat cleared and held clear: pay the defender.
+                        hero = self._defend_claimant(b, heroes)
+                        if hero is not None:
+                            if b.claim(hero):
+                                self.total_claimed += 1
+                                outcomes.append({
+                                    "kind": "claimed",
+                                    "bounty": b,
+                                    "hero": hero,
+                                    "refund": 0,
+                                })
+                            continue
+                        # No hero present at the defended building: no-fault
+                        # resolution — 50% refund (user escrow policy).
+                        b.settled = True
+                        b.settle_outcome = "refunded"
+                        refund = (
+                            int(b.reward * float(BOUNTY_EXPIRY_REFUND_FRACTION))
+                            if b.escrowed
+                            else 0
+                        )
+                        outcomes.append({
+                            "kind": "refunded",
+                            "bounty": b,
+                            "refund": refund,
+                            "reason": "threat_cleared_no_hero",
+                        })
+                        continue
+
+            # --- expiry (all unclaimed player bounties) ----------------------
+            if now_ms >= int(getattr(b, "expires_at_ms", now_ms + 1)):
+                b.settled = True
+                b.settle_outcome = "expired"
+                refund = (
+                    int(b.reward * float(BOUNTY_EXPIRY_REFUND_FRACTION))
+                    if b.escrowed
+                    else 0
+                )
+                outcomes.append({
+                    "kind": "expired",
+                    "bounty": b,
+                    "refund": refund,
+                    "reason": "expired",
+                })
+        return outcomes
+
+    @staticmethod
+    def _defend_claimant(bounty, heroes: list):
+        """Assigned-hero preference, else nearest alive hero within the claim radius."""
+        radius = float(TILE_SIZE) * float(DEFEND_BOUNTY_CLAIM_RADIUS_TILES)
+        cx = float(getattr(bounty.target, "center_x", bounty.x))
+        cy = float(getattr(bounty.target, "center_y", bounty.y))
+        assigned_name = getattr(bounty, "assigned_to", None)
+        best = None
+        best_d = None
+        for hero in heroes:
+            if not getattr(hero, "is_alive", False):
+                continue
+            try:
+                d = float(hero.distance_to(cx, cy))
+            except Exception:
+                continue
+            if d > radius:
+                continue
+            if assigned_name and getattr(hero, "name", None) == assigned_name:
+                return hero  # explicit assignment wins outright
+            if best_d is None or d < best_d:
+                best = hero
+                best_d = d
+        return best
     
     def get_unclaimed_bounties(self) -> list:
-        """Get list of unclaimed bounties."""
-        return [b for b in self.bounties if not b.claimed]
+        """Get list of unclaimed, unsettled bounties."""
+        return [
+            b for b in self.bounties if not b.claimed and not getattr(b, "settled", False)
+        ]
 
     def summarize_for_hero(self, hero, game_state: dict, limit: int = 5) -> list[dict]:
         """
@@ -351,5 +567,7 @@ class BountySystem(GameSystem):
             b.ui_attractiveness = str(tier)
     
     def cleanup(self):
-        """Remove claimed bounties."""
-        self.bounties = [b for b in self.bounties if not b.claimed]
+        """Remove claimed and settled (expired/forfeited/refunded) bounties."""
+        self.bounties = [
+            b for b in self.bounties if not b.claimed and not getattr(b, "settled", False)
+        ]

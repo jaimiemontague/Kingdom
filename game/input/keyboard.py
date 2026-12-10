@@ -33,6 +33,28 @@ def handle_keydown(ih: "InputHandler", event):
     from game.input_handler import BUILD_HOTKEY_TO_TYPE
     c = ih.commands
 
+    # WK160 item 5: while the session-outcome modal is up, the keyboard is
+    # inert — Esc must NOT dismiss into a dead kingdom (Restart/Quit clicks
+    # only). F12 screenshots stay available for capture evidence.
+    _eng = getattr(c, "_engine", c)  # EngineCommandHub stores the live engine
+    _dm = getattr(_eng, "defeat_modal", None)
+    # `is True`: modal visibility is a real bool; duck-typed/Mock command
+    # fixtures (which return truthy auto-attributes) must not trip the gate.
+    if _dm is not None and getattr(_dm, "visible", False) is True:
+        if event.key == 'f12':
+            c.capture_screenshot()
+        return
+
+    # W10 welcome card: modal keyboard path (1/2/3 pick, Enter begins); it
+    # consumes everything else so hotkeys can't act on an unstarted session.
+    _wc = getattr(_eng, "welcome_card", None)
+    if _wc is not None and getattr(_wc, "visible", False) is True:
+        if event.key == 'f12':
+            c.capture_screenshot()
+            return
+        _wc.handle_key(event.key)
+        return
+
     if event.key in ("esc", "escape") and ih.cancel_bounty_placement():
         return
 
@@ -71,6 +93,12 @@ def handle_keydown(ih: "InputHandler", event):
         _inv = getattr(getattr(c, "hud", None), "inventory_panel", None)
         if _inv is not None and getattr(_inv, "visible", False):
             _inv.close()
+            return
+
+        # WK159: the Royal Decrees panel closes next.
+        _dp = getattr(getattr(c, "hud", None), "decree_panel", None)
+        if _dp is not None and getattr(_dp, "visible", False):
+            _dp.close()
             return
 
         # WK166: the Quest Journal closes next.
@@ -213,6 +241,12 @@ def handle_keydown(ih: "InputHandler", event):
                 hero = getattr(c, "selected_hero", None)
                 if hero is not None and hasattr(hero, "backpack"):
                     inv.open(hero)
+
+    elif event.key == 'c':
+        # WK159: toggle the Royal Decrees panel (C, registered in F3/help).
+        dp = getattr(c.hud, "decree_panel", None)
+        if dp is not None:
+            dp.toggle()
 
     elif event.key == 'j':
         # WK166: toggle the Quest Journal (registered in the F3 help overlay).

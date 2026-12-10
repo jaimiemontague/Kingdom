@@ -65,11 +65,15 @@ WARCHIEF_RALLY = BossAbilityDef(
     cooldown_ms=6_000,
     telegraph_ms=1_200,
     payload={
+        # WK160 item 1 (decision D7): rally re-arms on the declared 6 s
+        # cooldown with at most max_uses total uses; nearby_limit raised
+        # 4 -> 6 so re-arms stay meaningful once the first pack is up.
         "spawn_cap": 3,
-        "nearby_limit": 4,
+        "nearby_limit": 6,
         "radius_tiles": 5.0,
         "spawn_enemy_type": "goblin",
     },
+    max_uses=3,
 )
 
 WARCHIEF_WAR_BANNER_PHASE = BossPhaseDef(
@@ -157,6 +161,120 @@ RUSK_BLACKBANNER_BOSS_DEF = BossDef(
     memory_tags=("defeated_by", "killed_hero"),
 )
 
+# ---------------------------------------------------------------------------
+# WK160 item 4 — boss identity separation.
+#
+# BOSS_DEFS is keyed by enemy_type, so before this round EVERY bandit_lord
+# (Boss Wave x2-3, Bandit Fortress POI) was registered with Rusk's def and
+# renamed "Rusk Blackbanner", diluting the WK141 named encounter and letting
+# any wave lord prime Blackbanner revenge state. The registry now maps
+# bandit_lord to this GENERIC "Bandit Warlord" def; the named Rusk def stays
+# exported and is resolved ONLY for the Blackbanner chain's own boss (see
+# BossEncounterSystem._definition_for_boss).
+# ---------------------------------------------------------------------------
+
+WARLORD_BANNER = BossAbilityDef(
+    ability_id="warlord_banner",
+    display_name="Raider's Banner",
+    trigger="phase_start",
+    cooldown_ms=0,
+    telegraph_ms=0,
+    payload={
+        "attack_bonus": 2,
+        "radius_tiles": 4.5,
+        "courage_bonus": 1,
+        "buff_enemy_type": "bandit",
+    },
+)
+
+WARLORD_RETREAT = BossAbilityDef(
+    ability_id="warlord_retreat",
+    display_name="Fighting Retreat",
+    trigger="hp_below",
+    cooldown_ms=6_000,
+    telegraph_ms=1_200,
+    payload={
+        "defense_bonus": 2,
+        "speed_multiplier": 1.15,
+    },
+)
+
+WARLORD_BANNER_PHASE = BossPhaseDef(
+    phase_id="warlord_banner",
+    starts_below_hp_pct=1.0,
+    title="Raider's Banner",
+    abilities=("warlord_banner",),
+)
+
+WARLORD_RETREAT_PHASE = BossPhaseDef(
+    phase_id="warlord_retreat",
+    starts_below_hp_pct=0.5,
+    title="Fighting Retreat",
+    abilities=("warlord_retreat",),
+    on_enter_event="boss_phase_changed",
+)
+
+BANDIT_WARLORD_BOSS_DEF = BossDef(
+    boss_type="bandit_lord",
+    display_name_template="Bandit Warlord",
+    base_enemy_type="bandit_lord",
+    difficulty_tier=2,
+    phases=(WARLORD_BANNER_PHASE, WARLORD_RETREAT_PHASE),
+    abilities=(WARLORD_BANNER, WARLORD_RETREAT),
+    loot_table_id="bandit_lord_boss_loot",
+    weakness_tags=("focus-fire", "burst", "anti-armor"),
+    memory_tags=("defeated_by", "killed_hero"),
+)
+
+
+# ---------------------------------------------------------------------------
+# WK160 item 4 — Demon Overlord gets a telegraphed ground slam.
+#
+# Reuses the cooldown-cone runtime (Ashwing's fire-breath path) with
+# angle_degrees=360 so the "cone" is a full circle around the overlord:
+# authoritative geometry + impact come from _resolve_cooldown_ability, so the
+# heavy hit is always announced 1.4 s ahead (no untelegraphed 42-damage hits:
+# payload damage 30 * the 7/5 monster scale = 42, now with a dodge window).
+# Same-layer targeting is enforced by the shared cone/target helpers.
+# ---------------------------------------------------------------------------
+
+DEMON_GROUND_SLAM = BossAbilityDef(
+    ability_id="demon_ground_slam",
+    display_name="Ground Slam",
+    trigger="cooldown",
+    cooldown_ms=10_000,
+    telegraph_ms=1_400,
+    payload={
+        "shape": "circle",
+        "range": 3.5,
+        "damage": 30,
+        "angle_degrees": 360.0,
+        "telegraph_id": "ground_slam",
+        "warning_event": "demon_slam_telegraph",
+        "impact_event": "demon_slam_impact",
+    },
+)
+
+DEMON_OVERLORD_WRATH_PHASE = BossPhaseDef(
+    phase_id="overlord_wrath",
+    starts_below_hp_pct=1.0,
+    title="Overlord's Wrath",
+    abilities=("demon_ground_slam",),
+)
+
+DEMON_OVERLORD_BOSS_DEF = BossDef(
+    boss_type="demon_overlord",
+    display_name_template="The Demon Overlord",
+    base_enemy_type="demon_overlord",
+    difficulty_tier=5,
+    phases=(DEMON_OVERLORD_WRATH_PHASE,),
+    abilities=(DEMON_GROUND_SLAM,),
+    loot_table_id="demon_overlord_boss_loot",
+    weakness_tags=("ranged", "spread-out"),
+    memory_tags=("defeated_by", "killed_hero"),
+)
+
+
 ASHWING_FIRE_BREATH = BossAbilityDef(
     ability_id="ashwing_fire_breath",
     display_name="Fire Breath",
@@ -202,9 +320,14 @@ ASHWING_BOSS_DEF = BossDef(
     memory_tags=("defeated_by", "killed_hero"),
 )
 
+# WK160 item 4: the enemy_type-keyed registry holds only GENERIC identities.
+# Named bosses (Rusk Blackbanner, Ashwing the Red) are granted exclusively by
+# their quest chains via an explicit per-entity def (boss_def attribute /
+# chain marker), never by the type registry.
 BOSS_DEFS: dict[str, BossDef] = {
     WARCHIEF_BOSS_DEF.boss_type: WARCHIEF_BOSS_DEF,
-    RUSK_BLACKBANNER_BOSS_DEF.boss_type: RUSK_BLACKBANNER_BOSS_DEF,
+    BANDIT_WARLORD_BOSS_DEF.boss_type: BANDIT_WARLORD_BOSS_DEF,
+    DEMON_OVERLORD_BOSS_DEF.boss_type: DEMON_OVERLORD_BOSS_DEF,
 }
 
 

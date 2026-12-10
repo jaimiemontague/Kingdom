@@ -12,7 +12,23 @@ This is written to be implementable as a **small increment**: content specs now,
 
 ## Current integration points (already in code)
 
-- **Lose condition**: `castle_destroyed` combat event pauses the game and prints “GAME OVER - Castle Destroyed!”.
+- **Lose condition** (wk160): the `castle_destroyed` combat event latches ONE
+  `GameOutcome` record per session (`game/engine.py`), pauses the game, and
+  shows a full-screen outcome modal (`game/ui/defeat_modal.py`) with the actual
+  time survived, heroes lost (names), bosses slain, gold collected in taxes and
+  the quest Chronicle (completed/failed history from the Quest Journal
+  read-model). **Restart** and **Quit** are the only exits — Esc does not
+  dismiss the modal. Restart (`GameEngine.restart_session`, applied at the
+  frame-safe point in `game/engine_facades/lifecycle.py`) tears the dead
+  session down and creates one new seeded session through the WK151/WK68 reset
+  contract; a restarted session is byte-equal to a fresh process with the same
+  `SIM_SEED` (pinned in `tests/test_wk68_determinism_reset.py`). The legacy
+  "GAME OVER - Castle Destroyed!" HUD message still fires behind the modal.
+- **Win condition** (wk160): still **not data-driven**. No scenario goal
+  definitions exist in code; the engine exposes an explicit
+  `GameEngine.record_victory(reason)` seam that latches a `victory` outcome
+  through the same modal, for the scenario layer to call when goals land.
+  Defeat-only is the shipped behavior today.
 - **Wave pressure**: `EnemySpawner` controls edge-wave goblin spawning with tunables: `spawn_interval`, `initial_no_spawn_ms`, `enemies_per_wave`, `enabled`.
 - **Lair pressure + reward**: `LairSystem` spawns initial lairs; `MonsterLair` spawns enemies and grows a **stash** that pays out on clear (`lair_cleared` event).
 - **Player incentives**: `BountySystem` already supports typed bounties:
@@ -75,7 +91,8 @@ These are content concepts; implementation can be incremental.
 
 ### Defeat
 
-- `castle_destroyed`: already exists via combat events.
+- `castle_destroyed`: implemented (wk160) — combat event → `GameOutcome` latch
+  → outcome modal with Restart/Quit (see “Current integration points”).
 
 ### Victory (suggested P0)
 
@@ -150,7 +167,9 @@ If/when you want this wired in, keep it tiny:
 - Add a `ScenarioManager` that:
   - Applies start knobs to existing systems at game start (`EnemySpawner`, lair count, starting gold, optional starter bounties)
   - Tracks sim-time
-  - Evaluates victory conditions and emits a HUD message + pauses the game on win
+  - Evaluates victory conditions and calls `GameEngine.record_victory(goal_id)` on win
+    (wk160: this latches the `GameOutcome` and shows the outcome modal — no ad-hoc
+    HUD-message/pause wiring needed)
 
 No need for a full “event bus” yet—use existing combat events + a small “scenario update” call from `GameEngine.update()`.
 

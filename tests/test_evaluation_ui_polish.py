@@ -218,7 +218,9 @@ def test_armed_bounty_instruction_cost_highlight_and_cancel(size):
 
 def test_bounty_controls_describe_choose_then_place():
     controls = dict(PauseMenu(1024, 576).keybinds)
-    assert "Choose bounty, then click map" in controls["B"]
+    # WK159: the tier picker made the wording "Choose bounty tier"; the pinned intent is
+    # unchanged — B arms a choice first, the map click places (never an instant spend).
+    assert "Choose bounty" in controls["B"] and "then click map" in controls["B"]
     assert "Esc cancels free" in controls["B"]
     assert "Shift/Ctrl+B" in controls["B"]
     assert "Cancel placement" in controls["Esc"]

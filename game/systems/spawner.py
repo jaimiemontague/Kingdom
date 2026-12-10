@@ -55,6 +55,67 @@ _ENEMY_POOL_LATE = [
 _DEFAULT_STAGGER_CAP = 4
 
 
+# ---------------------------------------------------------------------------
+# WK160 item 2 — Agent-03-class soft-cap coordination (trickle spawn timers).
+#
+# Spawn-timer accumulation scales 0.5x once 60 enemies are alive, linearly down
+# to 0x at 80 (the bounded-80 presentation cap). Below 60 the scale is exactly
+# 1.0 and the accumulation expression is byte-identical to the legacy path, so
+# the WK67/WK65 digest windows (0-1 enemies alive) are untouched. Timers that
+# are held accrue NO debt — pressure resumes at normal cadence, never a burst.
+# ---------------------------------------------------------------------------
+
+SOFT_CAP_SCALE_START_ALIVE = 60
+SOFT_CAP_SCALE_ZERO_ALIVE = 80
+SOFT_CAP_SCALE_AT_START = 0.5
+
+
+def soft_cap_spawn_scale(alive_count: int) -> float:
+    """Timer scale for ``alive_count`` living enemies (1.0 / 0.5..0 / 0)."""
+    alive = int(alive_count)
+    if alive < SOFT_CAP_SCALE_START_ALIVE:
+        return 1.0
+    if alive >= SOFT_CAP_SCALE_ZERO_ALIVE:
+        return 0.0
+    span = SOFT_CAP_SCALE_ZERO_ALIVE - SOFT_CAP_SCALE_START_ALIVE
+    return SOFT_CAP_SCALE_AT_START * (SOFT_CAP_SCALE_ZERO_ALIVE - alive) / span
+
+
+# ---------------------------------------------------------------------------
+# WK160 item 3 — late-game HP ramp (declared before measurement).
+#
+# Enemy max HP scales linearly from 1.0x at LATE_RAMP_START_SEC (minute 10,
+# where the wk167 opening retune's ownership ends) to the LATE_RAMP_HP_CAP
+# (1.6x) at LATE_RAMP_FULL_SEC (minute 30), then holds. Damage is untouched.
+# Applied at spawn time (trickle spawner + wave events + their elites), after
+# difficulty scaling. Lair trickle is intentionally NOT ramped: ambient
+# mid-game pressure already shreds periphery buildings (findings ledger item
+# 8), so the late climb comes from waves while ambient stays flat.
+# ---------------------------------------------------------------------------
+
+LATE_RAMP_START_SEC = 600.0
+LATE_RAMP_FULL_SEC = 1800.0
+LATE_RAMP_HP_CAP = 1.6
+
+
+def late_game_hp_scale(elapsed_sec: float) -> float:
+    """HP multiplier for an enemy spawned ``elapsed_sec`` into the session."""
+    t = float(elapsed_sec)
+    if t <= LATE_RAMP_START_SEC:
+        return 1.0
+    progress = min(1.0, (t - LATE_RAMP_START_SEC) / (LATE_RAMP_FULL_SEC - LATE_RAMP_START_SEC))
+    return 1.0 + (LATE_RAMP_HP_CAP - 1.0) * progress
+
+
+def apply_late_game_hp_ramp(enemy, elapsed_sec: float) -> None:
+    """Scale a freshly spawned enemy's max HP by the late-game ramp (HP only)."""
+    scale = late_game_hp_scale(elapsed_sec)
+    if scale == 1.0:
+        return
+    enemy.max_hp = max(1, int(round(enemy.max_hp * scale)))
+    enemy.hp = enemy.max_hp
+
+
 def spawn_stagger_cap() -> int:
     """Per-tick enemy creation cap. 0 = staggering disabled (burst mode)."""
     raw = os.environ.get("KINGDOM_SPAWN_STAGGER", "1").strip()
@@ -183,7 +244,11 @@ class EnemySpawner(GameSystem):
     
     def update(self, ctx: SystemContext, dt: float) -> None:
         """Protocol update hook that appends spawned enemies to the shared context."""
-        spawned = self.spawn(dt, buildings=ctx.buildings)
+        alive = 0
+        for enemy in ctx.enemies:
+            if getattr(enemy, "is_alive", False):
+                alive += 1
+        spawned = self.spawn(dt, buildings=ctx.buildings, alive_enemies=alive)
         if spawned:
             ctx.enemies.extend(spawned)
 
@@ -201,9 +266,13 @@ class EnemySpawner(GameSystem):
             bag.extend([cls] * w)
         return self.rng.choice(bag)
 
-    def spawn(self, dt: float, *, buildings=None) -> list:
+    def spawn(self, dt: float, *, buildings=None, alive_enemies: int | None = None) -> list:
         """
         Update spawner and return list of newly spawned enemies.
+
+        ``alive_enemies`` (WK160 item 2): current living-enemy count for the
+        Agent-03-class soft cap — timer accumulation scales 0.5x at 60 alive
+        down to 0x at 80. ``None`` (legacy callers) means no scaling.
         """
         if not self.enabled:
             return []
@@ -218,7 +287,13 @@ class EnemySpawner(GameSystem):
         if self.difficulty is not None:
             interval_mult = self.difficulty.get_multiplier("spawn_interval")
 
-        self.spawn_timer += dt * 1000
+        # WK160 item 2: soft-cap timer scaling. The scale-1.0 branch keeps the
+        # legacy expression byte-identical (digest windows see < 60 alive).
+        timer_scale = 1.0 if alive_enemies is None else soft_cap_spawn_scale(alive_enemies)
+        if timer_scale != 1.0:
+            self.spawn_timer += dt * 1000 * timer_scale
+        else:
+            self.spawn_timer += dt * 1000
 
         current_interval = self.first_wave_interval_ms if self.total_spawned == 0 else self.spawn_interval
         effective_interval = current_interval * interval_mult
@@ -278,6 +353,8 @@ class EnemySpawner(GameSystem):
             # WK72: scaling consolidated into DifficultySystem.apply_to_enemy
             if self.difficulty is not None:
                 self.difficulty.apply_to_enemy(enemy)
+            # WK160 item 3: late-game HP ramp (no-op before minute 10).
+            apply_late_game_hp_ramp(enemy, self.elapsed_ms / 1000.0)
             self._pending_spawns.pop(0)
             new_enemies.append(enemy)
 

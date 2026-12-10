@@ -78,9 +78,14 @@ def test_per_frame_audio_path_reached_under_default_env(play_spy):
 
         # Audio must be subscribed on the engine event bus ('*' wildcard).
         subs = getattr(eng.event_bus, "_subscribers", [])
+
+        def _bound_self(cb):
+            # WK160 wraps presentation handlers in a session guard exposing __wrapped__.
+            inner = getattr(cb, "__wrapped__", cb)
+            return getattr(inner, "__self__", None)
+
         assert any(
-            t == "*" and getattr(cb, "__self__", None) is eng.audio_system
-            for t, cb in subs
+            t == "*" and _bound_self(cb) is eng.audio_system for t, cb in subs
         ), "AudioSystem.on_event is not subscribed on the engine EventBus"
 
         on_event_hits = []
@@ -88,7 +93,7 @@ def test_per_frame_audio_path_reached_under_default_env(play_spy):
         eng.audio_system.on_event = lambda ev: (on_event_hits.append(ev.get("type")), orig_on_event(ev))[1]
         # Re-point the bus subscription at the wrapped method.
         eng.event_bus._subscribers = [
-            (t, (eng.audio_system.on_event if (t == "*" and getattr(cb, "__self__", None) is eng.audio_system) else cb))
+            (t, (eng.audio_system.on_event if (t == "*" and _bound_self(cb) is eng.audio_system) else cb))
             for t, cb in subs
         ]
 

@@ -65,9 +65,9 @@ def test_actual_engine_first_spawn_obeys_replaced_current_building_list(engine, 
     seen = []
     spawn = engine.sim.spawner.spawn
 
-    def observe(dt, *, buildings=None):
+    def observe(dt, *, buildings=None, **kw):
         seen.append(buildings)
-        return spawn(dt, buildings=buildings)
+        return spawn(dt, buildings=buildings, **kw)
 
     monkeypatch.setattr(engine.sim.spawner, "spawn", observe)
     _tick(engine)

@@ -43,9 +43,31 @@ DEFAULT_LAIR_SPECS: list[LairSpawnSpec] = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# WK160 item 3 — late-game lair regrowth (declared before measurement).
+#
+# Once the wk167 opening window has fully closed (LAIR_OPENING_RAMP_END_SECONDS
+# = 900 s; the opening envelope itself is FROZEN and untouched here), the
+# world stops going quiet after the player razes the map: every
+# LAIR_REGROWTH_INTERVAL_SEC a single new lair rises IF fewer than
+# LAIR_REGROWTH_MIN_LIVE lairs are alive, at least
+# LAIR_REGROWTH_MIN_DIST_TILES from the castle, up to
+# LAIR_REGROWTH_SESSION_CAP regrown lairs per session. Each regrowth is
+# announced on the event bus ("lair_regrown" + hud_message) and the new lair
+# joins self.lairs/buildings, so attack-lair bounties can target it.
+# ---------------------------------------------------------------------------
+
+LAIR_REGROWTH_START_SEC = float(LAIR_OPENING_RAMP_END_SECONDS)
+LAIR_REGROWTH_INTERVAL_SEC = 240.0
+LAIR_REGROWTH_MIN_LIVE = 3
+LAIR_REGROWTH_MIN_DIST_TILES = 40
+LAIR_REGROWTH_SESSION_CAP = 5
+_REGROWTH_PLACEMENT_TRIES = 120
+
+
 class LairSystem(GameSystem):
     def __init__(self, world, difficulty: "DifficultySystem | None" = None,
-                 *, opening_start_ms: int | None = None):
+                 *, opening_start_ms: int | None = None, event_bus=None):
         self.world = world
         self.difficulty = difficulty
         self.lairs: list[MonsterLair] = []
@@ -58,6 +80,11 @@ class LairSystem(GameSystem):
         # active; pruned by liveness each tick so the cap measures simultaneous
         # lair-sourced attackers. Cleared when the window closes.
         self._opening_spawned_alive: list = []
+        # WK160 item 3: regrowth announcements (optional; None keeps the
+        # standalone/legacy construction contract silent).
+        self.event_bus = event_bus
+        self._regrowth_next_check_sec: float = LAIR_REGROWTH_START_SEC
+        self._regrown_total: int = 0
 
     def _distance_tiles(self, ax: int, ay: int, bx: int, by: int) -> float:
         dx = ax - bx
@@ -182,6 +209,10 @@ class LairSystem(GameSystem):
         if elapsed_sec < LAIR_OPENING_DORMANT_SECONDS:
             # Do not accumulate a timer debt that bursts on the activation tick.
             return []
+
+        # WK160 item 3: late-game regrowth (inert until the opening window
+        # closes; never touches the frozen opening envelope below).
+        self._maybe_regrow_lair(elapsed_sec, buildings)
         # Difficulty still composes with the session-relative opening envelope.
         interval_div = 1.0
         if self.difficulty is not None:
@@ -227,6 +258,92 @@ class LairSystem(GameSystem):
                 self.difficulty.apply_to_enemy(enemy)
 
         return spawned
+
+    # ------------------------------------------------------------------
+    # WK160 item 3 — late-game regrowth
+    # ------------------------------------------------------------------
+
+    def _castle_tile(self, buildings: list) -> tuple[int, int]:
+        castle = next(
+            (b for b in buildings or []
+             if getattr(b, "building_type", None) == "castle"),
+            None,
+        )
+        if castle is not None:
+            return (int(getattr(castle, "grid_x", MAP_WIDTH // 2)),
+                    int(getattr(castle, "grid_y", MAP_HEIGHT // 2)))
+        return (MAP_WIDTH // 2, MAP_HEIGHT // 2)
+
+    def _maybe_regrow_lair(self, elapsed_sec: float, buildings: list) -> "MonsterLair | None":
+        """Regrow at most ONE lair per LAIR_REGROWTH_INTERVAL_SEC check.
+
+        Conditions (all declared before measurement): the opening window has
+        closed (>= LAIR_REGROWTH_START_SEC), fewer than LAIR_REGROWTH_MIN_LIVE
+        lairs are alive, and fewer than LAIR_REGROWTH_SESSION_CAP lairs have
+        been regrown this session. A missed check accrues no debt: the
+        schedule simply advances past the gap (no multi-lair burst).
+        """
+        if elapsed_sec < self._regrowth_next_check_sec:
+            return None
+        # Advance the cadence past 'now' without accruing burst debt.
+        while self._regrowth_next_check_sec <= elapsed_sec:
+            self._regrowth_next_check_sec += LAIR_REGROWTH_INTERVAL_SEC
+
+        if self._regrown_total >= LAIR_REGROWTH_SESSION_CAP:
+            return None
+        # Standalone/legacy harnesses drive this system without world geometry
+        # (world=None); regrowth needs real placement queries, so stay inert.
+        if self.world is None or not hasattr(self.world, "is_buildable"):
+            return None
+        live = [lair for lair in self.lairs if getattr(lair, "hp", 0) > 0]
+        if len(live) >= LAIR_REGROWTH_MIN_LIVE:
+            return None
+
+        castle_gx, castle_gy = self._castle_tile(buildings)
+        rng = getattr(self, "rng", get_rng("lair_system"))
+        for _ in range(_REGROWTH_PLACEMENT_TRIES):
+            lair_cls = self._pick_lair_type()
+            tmp = lair_cls(0, 0)
+            w, h = tmp.size
+            gx = rng.randint(1, max(1, MAP_WIDTH - w - 2))
+            gy = rng.randint(1, max(1, MAP_HEIGHT - h - 2))
+            if self._distance_tiles(gx, gy, castle_gx, castle_gy) < LAIR_REGROWTH_MIN_DIST_TILES:
+                continue
+            if not self.world.is_buildable(gx, gy, w, h):
+                continue
+            if self._overlaps_existing(gx, gy, (w, h), buildings):
+                continue
+
+            lair = lair_cls(gx, gy)
+            # Post-window: slot 0 means the opening envelope reads full rate
+            # (local time is already past the ramp end), never a fresh ramp.
+            lair.opening_stagger_index = 0
+            self.lairs.append(lair)
+            buildings.append(lair)
+            invalidate_blocked_cache()
+            self._regrown_total += 1
+
+            if self.event_bus is not None:
+                display = str(lair.building_type).replace("_", " ").title()
+                self.event_bus.emit({
+                    "type": "lair_regrown",
+                    "lair_type": str(lair.building_type),
+                    "entity_id": str(getattr(lair, "entity_id", "")),
+                    "x": float(getattr(lair, "center_x", gx * 32)),
+                    "y": float(getattr(lair, "center_y", gy * 32)),
+                    "grid_x": int(gx),
+                    "grid_y": int(gy),
+                    "live_lairs": len(live) + 1,
+                    "regrown_total": int(self._regrown_total),
+                    "time_ms": int(sim_now_ms()),
+                })
+                self.event_bus.emit({
+                    "type": "hud_message",
+                    "text": f"A new {display} has risen in the wilds!",
+                    "color": (255, 120, 80),
+                })
+            return lair
+        return None
 
 
 

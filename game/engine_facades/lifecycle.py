@@ -134,6 +134,20 @@ def tick_simulation(engine: "GameEngine", dt: float) -> tuple[float, float]:
         except Exception:
             pass  # Audio is non-authoritative, including missing-device failures.
 
+    # WK160: apply a queued Restart at the same frame-safe point (outside event
+    # polling and outside the fixed-rate tick loop). The defeat modal's Restart
+    # click only sets engine._pending_restart; the actual session teardown +
+    # rebuild (engine.restart_session) must never run mid-tick or mid-flush.
+    if getattr(engine, "_pending_restart", False):
+        engine._pending_restart = False
+        try:
+            engine.restart_session()
+        except Exception:
+            # A failed restart must not leave a half-dead loop wedged.
+            from game.logging import get_logger
+
+            get_logger(__name__).exception("WK160 restart_session failed")
+
     # Apply any queued display settings change at a safe point (outside event polling).
     pending = getattr(engine, "_pending_display_settings", None)
     if pending:

@@ -7,7 +7,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from config import TILE_SIZE
-from game.content.bosses import BossAbilityDef, BossDef, BossPhaseDef, BOSS_DEFS, boss_def_for_enemy_type
+from game.content.bosses import (
+    BossAbilityDef,
+    BossDef,
+    BossPhaseDef,
+    BOSS_DEFS,
+    RUSK_BLACKBANNER_BOSS_DEF,
+    boss_def_for_enemy_type,
+)
 from game.content.elite_affixes import apply_elite_affixes, spawn_elite_enemy
 from game.entities.enemy import Goblin, scale_monster_damage
 from game.entities.combat_feedback import landed_payload
@@ -48,6 +55,10 @@ class _BossEncounterState:
     defeated_by: list[dict[str, object]] = field(default_factory=list)
     killed_hero: list[dict[str, object]] = field(default_factory=list)
     spawn_rng: object | None = None
+    # WK160 item 1 (D7): completed Rally uses (a use = a resolution that
+    # actually spawned at least one reinforcement; rejected/no-space
+    # resolutions consume nothing).
+    rally_uses_done: int = 0
 
 
 @dataclass(slots=True)
@@ -266,9 +277,15 @@ class BossEncounterSystem(GameSystem):
             if state.current_phase == "war_banner":
                 self._sync_war_banner(state, enemies)
             elif state.current_phase == "rally":
-                if not state.telegraph_started_at_ms:
+                # WK160 item 1 (D7): re-arm lifecycle. While a telegraph is
+                # pending, only resolution may run; otherwise a new telegraph
+                # begins once the declared cooldown has elapsed AND uses
+                # remain (the old code never cleared telegraph_started_at_ms,
+                # so Rally fired exactly once per encounter).
+                if state.telegraph_started_at_ms and not state.telegraph_resolved:
+                    self._maybe_resolve_rally(state, ctx, event_bus=event_bus, now_ms=now)
+                elif self._rally_ready_to_rearm(state, now):
                     self._begin_rally(state, event_bus=event_bus, now_ms=now)
-                self._maybe_resolve_rally(state, ctx, event_bus=event_bus, now_ms=now)
 
             phase_ability = self._ability_for_phase(state.boss_def, state.current_phase)
             if phase_ability is not None and str(phase_ability.trigger) == "cooldown":
@@ -631,6 +648,17 @@ class BossEncounterSystem(GameSystem):
         if isinstance(explicit_def, BossDef):
             return explicit_def
         boss_type = str(getattr(boss, "enemy_type", "") or "").strip()
+        # WK160 item 4: the type registry maps bandit_lord to the GENERIC
+        # "Bandit Warlord" def. Only the Blackbanner chain's own boss — the
+        # entity the chain attached its wk142 kill hook to at reveal time, or
+        # one already carrying the Rusk name — resolves to the named Rusk def.
+        # Wave/POI bandit lords therefore stop being "Rusk Blackbanner" and
+        # can no longer prime Blackbanner revenge state.
+        if boss_type == "bandit_lord" and (
+            bool(getattr(boss, "_wk142_blackbanner_kill_hook_attached", False))
+            or str(getattr(boss, "name", "") or "") == "Rusk Blackbanner"
+        ):
+            return RUSK_BLACKBANNER_BOSS_DEF
         definition = self.definitions.get(boss_type)
         if definition is not None:
             return definition
@@ -868,6 +896,20 @@ class BossEncounterSystem(GameSystem):
             time_ms=now_ms,
         )
 
+    def _rally_ready_to_rearm(self, state: _BossEncounterState, now_ms: int) -> bool:
+        """WK160 item 1 (D7): a new Rally telegraph may begin only when the
+        declared cooldown has elapsed since the last resolution and the boss
+        still has uses left. Rejected/no-space resolutions did not consume a
+        use, but they did restart the cooldown (otherwise a saturated field
+        would re-telegraph every tick)."""
+        rally = self._ability_for_phase(state.boss_def, "rally")
+        if rally is None:
+            return False
+        max_uses = rally.max_uses
+        if max_uses is not None and state.rally_uses_done >= int(max_uses):
+            return False
+        return now_ms >= state.ability_next_ready_at_ms
+
     def _maybe_resolve_rally(
         self,
         state: _BossEncounterState,
@@ -885,6 +927,8 @@ class BossEncounterSystem(GameSystem):
         rally = self._ability_for_phase(state.boss_def, "rally")
         if rally is None:
             state.telegraph_resolved = True
+            state.telegraph_started_at_ms = 0
+            state.telegraph_resolves_at_ms = 0
             return
 
         nearby_limit = int(rally.payload.get("nearby_limit", 4) or 4)
@@ -900,7 +944,16 @@ class BossEncounterSystem(GameSystem):
             spawn_count = min(spawn_cap, nearby_limit - nearby_count)
             spawned = self._spawn_goblin_reinforcements(state, ctx, spawn_count)
 
+        # WK160 item 1 (D7): a use is consumed only by an actual spawn; the
+        # telegraph timestamp is CLEARED (the wk139-era leak kept it set, so
+        # the declared 6 s cooldown never ran and Rally fired once), and the
+        # cooldown is measured from this resolution.
+        if spawned:
+            state.rally_uses_done += 1
         state.telegraph_resolved = True
+        state.telegraph_started_at_ms = 0
+        state.telegraph_resolves_at_ms = 0
+        state.ability_next_ready_at_ms = int(now_ms) + int(rally.cooldown_ms)
         self._emit(
             event_bus,
             GameEventType.BOSS_ABILITY_RESOLVED,
@@ -912,6 +965,8 @@ class BossEncounterSystem(GameSystem):
             spawned_count=len(spawned),
             spawned_enemy_ids=tuple(self._entity_id(enemy) for enemy in spawned),
             nearby_goblin_count=nearby_count,
+            rally_uses_done=int(state.rally_uses_done),
+            rally_max_uses=(None if rally.max_uses is None else int(rally.max_uses)),
             shape="circle",
             range_tiles=float(rally.payload.get("radius_tiles", 5.0) or 5.0),
             origin_position=self._entity_xy(boss),
@@ -991,17 +1046,36 @@ class BossEncounterSystem(GameSystem):
             (-TILE_SIZE, TILE_SIZE),
             (TILE_SIZE, TILE_SIZE),
         ]
+
+        def _resolve_offset(index: int):
+            dx, dy = offsets[index]
+            return resolve_enemy_birth_position(
+                ctx.world, ctx.buildings,
+                (max(1.0, boss_x + dx), max(1.0, boss_y + dy)),
+            )
+
+        # WK160 item 1 (D7): RNG-free preflight. Probe the ring in fixed order
+        # until one slot is legal; a fully blocked ring returns WITHOUT drawing
+        # from the rally RNG stream (no-space = no use, no draw), so a later
+        # re-arm replays the exact same stream state.
+        probed: dict[int, tuple[float, float] | None] = {}
+        any_legal = False
+        for index in range(len(offsets)):
+            probed[index] = _resolve_offset(index)
+            if probed[index] is not None:
+                any_legal = True
+                break
+        if not any_legal:
+            return []
+
         start = 0
         rng = state.spawn_rng
         if rng is not None and hasattr(rng, "randrange"):
             start = int(rng.randrange(len(offsets)))
         spawned: list[object] = []
         for index in range(spawn_count):
-            dx, dy = offsets[(start + index) % len(offsets)]
-            position = resolve_enemy_birth_position(
-                ctx.world, ctx.buildings,
-                (max(1.0, boss_x + dx), max(1.0, boss_y + dy)),
-            )
+            slot = (start + index) % len(offsets)
+            position = probed[slot] if slot in probed else _resolve_offset(slot)
             if position is None:
                 # Resolve this Rally on schedule; an impossible slot creates no
                 # entity/ID and is excluded from the resolved event's count.

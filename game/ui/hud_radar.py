@@ -143,6 +143,10 @@ def render_radar_minimap(
     if inner.width <= 0 or inner.height <= 0:
         return
 
+    # WK160 alert pack: publish the live inner rect so engine.alert_pack can
+    # hit-test radar ping / wave-arrow clicks (click-to-center).
+    hud._radar_inner_rect = pygame.Rect(inner)
+
     world = game_state.get("world")
     buildings = game_state.get("buildings") or []
     pin = hud._pin_slot
@@ -163,7 +167,18 @@ def render_radar_minimap(
         quest_markers = quest_marker_signature(game_state)
     except Exception:
         quest_markers = ()
-    force_key = (inner.width, inner.height, pin.hero_id, discovered, id(world), quest_markers)
+    # WK160 alert pack: under-attack pings + wave-direction arrow participate in
+    # the recompose key (empty tuple when no alert is live, so the cold path and
+    # its cached pixels are byte-identical to pre-WK160 frames).
+    alert_sig: tuple = ()
+    try:
+        _pack = getattr(game_state.get("engine"), "alert_pack", None)
+        if _pack is not None:
+            alert_sig = _pack.radar_signature(game_state)
+    except Exception:
+        alert_sig = ()
+    force_key = (inner.width, inner.height, pin.hero_id, discovered, id(world), quest_markers,
+                 alert_sig)
 
     hz = _radar_refresh_hz()
     now = int(sim_now_ms())
@@ -360,5 +375,15 @@ def _compose_radar_overlay(
         pygame.draw.circle(target, color, (rx, ry), 6, 2)
         pygame.draw.line(target, color, (rx - 4, ry), (rx + 4, ry), 1)
         pygame.draw.line(target, color, (rx, ry - 4), (rx, ry + 4), 1)
+
+    # WK160 alert pack: under-attack pings + wave-direction edge arrow (drawn
+    # last so threat markers stay visible over entity dots). Defensive: absent
+    # or headless engines draw nothing and the overlay is byte-identical.
+    try:
+        _pack = getattr(game_state.get("engine"), "alert_pack", None)
+        if _pack is not None:
+            _pack.compose_radar_alerts(target, local, game_state, world_w, world_h)
+    except Exception:
+        pass
 
     pygame.draw.rect(target, (60, 65, 80), local, 1)

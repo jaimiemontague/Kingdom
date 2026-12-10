@@ -34,6 +34,9 @@ GLOBALS = {
     'game.sim.determinism': ('_BASE_SEED','_GLOBAL_RNG'),
     'game.sim.timebase': ('_SIM_NOW_MS','_TIME_MULTIPLIER'),
     'ai.basic_ai': ('_AI_RNG',),
+    # WK159: hero-tax reads effective_tax_rate() from this authoritative module
+    # mirror of EconomySystem.tax_stance (reset per engine build).
+    'game.systems.economy': ('_ACTIVE_TAX_STANCE',),
     'game.entities.hero': ('_fallback_hero_seq',),
     'game.entities.enemy': ('_next_enemy_id',),
     'game.entities.guard': ('_next_guard_id',),

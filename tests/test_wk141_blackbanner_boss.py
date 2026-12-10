@@ -45,6 +45,10 @@ def test_rusk_blackbanner_registers_and_transitions_through_boss_phases():
     bus, events = _recording_bus()
     hero = _Hero(x=480.0, y=320.0)
     boss = BanditLord(480.0, 320.0)
+    # WK160 item 4: bare bandit_lords are now generic "Bandit Warlord"s; the
+    # named Rusk identity is granted only to the Blackbanner chain's own boss,
+    # identified by the kill-hook marker the chain attaches at reveal time.
+    boss._wk142_blackbanner_kill_hook_attached = True
     boss.target = hero
     ally = Bandit(512.0, 320.0)
     ctx = SystemContext(

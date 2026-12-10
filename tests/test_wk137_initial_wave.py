@@ -145,19 +145,20 @@ def test_initial_wave_timing() -> None:
     events = _collect_events(ctx)
 
     dt = 0.05
-    # Advance to just under 20s: no warning, no enemies.
-    while waves.elapsed_sec < 19.9:
+    # WK160 D9: the warning now leads the spawn by ~25 s (emission at ~5 s for
+    # the shipped 30 s trigger). Advance to just under 5s: no warning, no enemies.
+    while waves.elapsed_sec < 4.9:
         waves.update(ctx, dt)
-    assert not [e for e in events if e["type"] == "wave_incoming"], "warning fired before 20s"
-    assert len(ctx.enemies) == 0, "enemies spawned before 20s"
+    assert not [e for e in events if e["type"] == "wave_incoming"], "warning fired before 5s"
+    assert len(ctx.enemies) == 0, "enemies spawned before 5s"
 
-    # Step across the 20.0 boundary — wave_incoming "Goblin Warband" must arrive.
-    while waves.elapsed_sec < 20.1:
+    # Step across the 5.0 boundary — wave_incoming "Goblin Warband" must arrive.
+    while waves.elapsed_sec < 5.1:
         waves.update(ctx, dt)
     incoming = [e for e in events if e["type"] == "wave_incoming"]
-    assert len(incoming) == 1, f"expected 1 wave_incoming by 20.1s, got {len(incoming)}"
+    assert len(incoming) == 1, f"expected 1 wave_incoming by 5.1s, got {len(incoming)}"
     assert incoming[0]["name"] == "Goblin Warband"
-    assert len(ctx.enemies) == 0, "enemies spawned at warning time (20s), should be 30s"
+    assert len(ctx.enemies) == 0, "enemies spawned at warning time (~5s), should be 30s"
 
     # Step across the 30.0 boundary, then drain the WK128 stagger.
     while waves.elapsed_sec < 30.1:

@@ -167,7 +167,9 @@ class SimEngine:
         self.combat_system = CombatSystem()
         self.economy = EconomySystem()
         self.spawner = EnemySpawner(self.world, difficulty=self.difficulty_system)
-        self.lair_system = LairSystem(self.world, difficulty=self.difficulty_system, opening_start_ms=self._sim_now_ms)
+        # WK160 item 3 seam (Agent 05, flagged for Agent 03 review): pass the
+        # bus so late-game lair regrowth can announce itself (lairs.py).
+        self.lair_system = LairSystem(self.world, difficulty=self.difficulty_system, opening_start_ms=self._sim_now_ms, event_bus=self.event_bus)
         self.wave_event_system = WaveEventSystem(difficulty=self.difficulty_system)
         self.neutral_building_system = NeutralBuildingSystem(self.world)
         self.buff_system = BuffSystem()
@@ -176,6 +178,13 @@ class SimEngine:
         self.cleric_heal_system = ClericHealSystem()
         self.building_factory = BuildingFactory()
         self.bounty_system = BountySystem()
+        # WK159 item 4: royal-decree runtime state (SimEngine-owned; WK151
+        # architecture). ``_active_decree`` is a frozen RoyalDecreeSnapshot or
+        # None; expiry/cooldown advance ONLY inside update(). Inert (None/0)
+        # until the player command activates one — digest-safe by construction.
+        self._active_decree = None
+        self._decree_cooldown_until_ms = 0
+        self._decree_threat_cache = (-1, False)  # (sim_ms, threat_present)
         self.poi_interaction_system = POIInteractionSystem()
         # WK126: player-funded quests (Herald's Post). Mirrors bounty_system; the
         # system tick EARLY-RETURNS when there are no quests and givers spawn only
@@ -309,10 +318,38 @@ class SimEngine:
         # WK126: quest-ID counter (class-global on Quest, same family as above).
         from game.systems.quest import Quest as _Quest
         _Quest._NEXT_ID = 1
+        # WK160 (Restart on the WK151 1C reset contract): the remaining
+        # module/class-global carriers named by the contract. All are no-ops on
+        # the first build in a fresh process (empty/initial state), so the WK67
+        # keystone digest is unmoved; they only matter for 2nd+ in-process
+        # builds — exactly the production Restart path.
+        from game.systems.bounty import Bounty as _Bounty
+        _Bounty._NEXT_ID = 1
+        try:
+            # Ambient daily-life memory holds stale live target_ref objects from
+            # the previous session (WK151 1C bullet 1).
+            from ai.behaviors.daily_life import reset_ambient_memory as _reset_ambient
+            _reset_ambient()
+        except Exception:
+            pass
+        try:
+            # Pathfinding per-frame budget/diagnostic counters (WK151 1C bullet
+            # 3; the path cache + blocked-tile cache/key are already cleared by
+            # invalidate_blocked_cache() above).
+            from game.systems.perf_stats import reset_pathfinding as _reset_pf
+            _reset_pf()
+        except Exception:
+            pass
 
         # 3. Kingdom-wide research-unlock dict (module-global, mutated in place).
         for _research_key in _buildings_base.RESEARCH_UNLOCKS:
             _buildings_base.RESEARCH_UNLOCKS[_research_key] = False
+
+        # 3b. WK159: tax-stance module mirror (game/systems/economy.py). A stance
+        #     chosen in a prior in-process build must not leak into this one;
+        #     "normal" == exactly TAX_RATE, so this is a no-op on a fresh process.
+        from game.systems.economy import reset_tax_stance as _reset_tax_stance
+        _reset_tax_stance()
 
         # 4. Shared AI RNG re-seed Ã¢â‚¬â€ ONLY under deterministic mode. In normal play
         #    _AI_RNG stays at its shipped import-frozen state (zero real-play
@@ -687,10 +724,35 @@ class SimEngine:
         # SelectionState and recomputes selected_hero_profile (engine.py:1475-1486).
 
         castle = next((b for b in self.buildings if getattr(b, "building_type", None) == "castle"), None)
+
+        # WK159 item 6: income legibility read-model (realized vs pending shown
+        # DISTINCTLY). Realized = income ledger (tax deliveries + trading-post
+        # credits already in the treasury). Pending = gold en route: building
+        # tax stashes, the collector's carried gold, heroes' reserved taxed_gold.
+        _pending_buildings = sum(int(getattr(b, "stored_tax_gold", 0) or 0) for b in self.buildings)
+        _pending_collector = int(getattr(self.tax_collector, "carried_gold", 0) or 0)
+        _pending_heroes = sum(
+            int(getattr(h, "taxed_gold", 0) or 0)
+            for h in self.heroes
+            if getattr(h, "is_alive", True)
+        )
         return {
             "screen_w": int(screen_w),
             "screen_h": int(screen_h),
             "sim_now_ms": _ms,
+            # --- WK159 additive UI read-models (engine lane -> UI lane) ---
+            "income_per_min": int(self.economy.income_per_min(_ms)),
+            "income_breakdown_per_min": self.economy.income_breakdown_per_min(_ms),
+            "pending_tax_gold": int(_pending_buildings + _pending_collector + _pending_heroes),
+            "pending_tax_breakdown": {
+                "buildings": int(_pending_buildings),
+                "collector": int(_pending_collector),
+                "heroes": int(_pending_heroes),
+            },
+            "tax_stance": str(getattr(self.economy, "tax_stance", "normal")),
+            "tax_stance_state": self.tax_stance_state(),
+            "castle_tier_state": self.castle_tier_state(),
+            "decree_state": self.decree_state(),
             "display_mode": str(display_mode),
             "window_size": tuple(window_size),
             "gold": self.economy.player_gold,
@@ -780,7 +842,7 @@ class SimEngine:
             _read_model_kwargs["elite_enemies"] = _elite_views
         if "elite_encounters" in _view_fields:
             _read_model_kwargs["elite_encounters"] = _elite_views
-        return AiGameView(
+        view = AiGameView(
             world=WorldView(self.world),
             heroes=tuple(self.heroes),
             enemies=tuple(self.enemies),
@@ -795,6 +857,22 @@ class SimEngine:
             commands=SimCommandSink(self),
             **_read_model_kwargs,
         )
+        # WK159 item 4 (Call to Arms): attach the FROZEN decree snapshot to the
+        # view ONLY while the decree is active AND a real threat exists this
+        # tick (WK151 'active only while a real threat exists'). Attached via
+        # the established frozen-dataclass side-channel (same mechanism as the
+        # Mythos per-tick threat memo in ai/behaviors/defense.py) so AiGameView
+        # keeps its field list; defense.py reads it with getattr(view,
+        # "royal_decree", None) — absent == pre-WK159 behavior, byte-identical.
+        # Formalizing the field on AiGameView is flagged to Agent 03.
+        _decree = self._active_decree
+        if (
+            _decree is not None
+            and self._sim_now_ms < int(_decree.active_until_ms)
+            and self._decree_threat_present()
+        ):
+            object.__setattr__(view, "royal_decree", _decree)
+        return view
 
     def _active_read_model_views(self, system_attr: str, *getter_names: str) -> tuple:
         """Return a read-model tuple from a system, or () when unavailable."""
@@ -1134,6 +1212,558 @@ class SimEngine:
                 giver.is_open = True
         return quest
 
+    # ==================================================================
+    # WK159 — The Sovereign's Hand: engine-side command seams.
+    #
+    # Every command below is the AUTHORITATIVE path (validation + atomic
+    # treasury debit + state change + event). The UI lane emits these
+    # commands and renders the returned/read-model state; it never mutates
+    # economy or sim state itself. All of them are player-gated: never
+    # called in the WK67 digest scenario, so they are digest-safe by
+    # construction.
+    # ==================================================================
+
+    def _castle_building(self):
+        return next(
+            (b for b in self.buildings if getattr(b, "building_type", None) == "castle"),
+            None,
+        )
+
+    # ------------------------------------------------------------------
+    # Item 4 — Royal decree: Call to Arms (WK151 architecture, decision D6)
+    # ------------------------------------------------------------------
+    def _decree_threat_present(self) -> bool:
+        """True while a REAL threat exists: live enemies near the castle, or
+        any own building threatened (recent damage / enemy within 6 tiles).
+
+        Read-only + deterministic; memoized per sim tick (same value for every
+        caller within one update). Cheap early-out when no enemy is alive.
+        """
+        cache_ms, cache_val = self._decree_threat_cache
+        if cache_ms == self._sim_now_ms:
+            return cache_val
+        from game.systems.building_threat import building_threatened
+
+        result = False
+        enemies_alive = [e for e in self.enemies if getattr(e, "is_alive", False)]
+        if enemies_alive:
+            castle = self._castle_building()
+            if castle is not None and building_threatened(castle, enemies_alive, radius_tiles=20):
+                result = True
+            else:
+                for b in self.buildings:
+                    if getattr(b, "hp", 0) <= 0:
+                        continue
+                    if getattr(b, "is_neutral", False) or getattr(b, "is_poi", False):
+                        continue
+                    if getattr(b, "is_lair", False) or hasattr(b, "stash_gold"):
+                        continue
+                    if building_threatened(b, enemies_alive, radius_tiles=6):
+                        result = True
+                        break
+        self._decree_threat_cache = (self._sim_now_ms, result)
+        return result
+
+    def activate_decree(self, decree_id: str = "call_to_arms") -> dict:
+        """Proclaim a royal decree. Atomic: every failure charges nothing.
+
+        Validation order (WK151): disabled -> unknown -> already-active ->
+        cooldown -> no-threat -> insufficient gold. On success the scoring
+        snapshot is FROZEN here (later def/config changes never drift a live
+        decree) and expiry/cooldown advance only in update().
+        """
+        from game.content.decrees import RoyalDecreeSnapshot, decrees_enabled, get_decree
+
+        def _fail(reason: str) -> dict:
+            state = self.decree_state(decree_id)
+            state.update({"ok": False, "reason": reason})
+            return state
+
+        if not decrees_enabled():
+            return _fail("disabled")
+        decree = get_decree(decree_id)
+        if decree is None:
+            return _fail("unknown_decree")
+        now_ms = int(self._sim_now_ms)
+        if self._active_decree is not None and now_ms < int(self._active_decree.active_until_ms):
+            return _fail("already_active")
+        if now_ms < int(self._decree_cooldown_until_ms):
+            return _fail("cooldown")
+        if not self._decree_threat_present():
+            return _fail("no_threat")
+        if not self.economy.pay_decree(decree.decree_id, decree.cost):
+            return _fail("insufficient_gold")
+
+        snapshot = RoyalDecreeSnapshot(
+            decree_id=decree.decree_id,
+            name=decree.name,
+            activated_ms=now_ms,
+            active_until_ms=now_ms + int(decree.duration_ms),
+            cooldown_until_ms=now_ms + int(decree.duration_ms) + int(decree.cooldown_ms),
+            defend_willingness_bonus=float(decree.defend_willingness_bonus),
+            defend_radius_bonus_tiles=int(decree.defend_radius_bonus_tiles),
+        )
+        self._active_decree = snapshot
+        self._decree_cooldown_until_ms = int(snapshot.cooldown_until_ms)
+        self.event_bus.emit({
+            "type": "royal_decree_activated",
+            "decree_id": decree.decree_id,
+            "cost": int(decree.cost),
+            "active_until_ms": int(snapshot.active_until_ms),
+        })
+        self._emit_hud_message(f"Decree proclaimed: {decree.name}!", (255, 215, 0))
+        state = self.decree_state(decree_id)
+        state.update({"ok": True, "reason": None})
+        return state
+
+    def decree_state(self, decree_id: str = "call_to_arms") -> dict:
+        """Authoritative decree read-model for the UI lane (primitives only)."""
+        from game.content.decrees import decrees_enabled, get_decree
+
+        enabled = decrees_enabled()
+        decree = get_decree(decree_id)
+        now_ms = int(self._sim_now_ms)
+        active = (
+            self._active_decree is not None
+            and now_ms < int(self._active_decree.active_until_ms)
+            and str(self._active_decree.decree_id) == str(decree_id)
+        )
+        cooldown_remaining = max(0, int(self._decree_cooldown_until_ms) - now_ms)
+        if decree is None:
+            return {
+                "enabled": bool(enabled),
+                "decree_id": str(decree_id),
+                "known": False,
+                "active": False,
+                "can_activate": False,
+                "reason": "unknown_decree",
+            }
+        affordable = int(self.economy.player_gold) >= int(decree.cost)
+        threat = self._decree_threat_present() if enabled else False
+        reason = None
+        if not enabled:
+            reason = "disabled"
+        elif active:
+            reason = "already_active"
+        elif cooldown_remaining > 0:
+            reason = "cooldown"
+        elif not threat:
+            reason = "no_threat"
+        elif not affordable:
+            reason = "insufficient_gold"
+        return {
+            "enabled": bool(enabled),
+            "known": True,
+            "decree_id": str(decree.decree_id),
+            "name": str(decree.name),
+            "player_copy": str(decree.player_copy),
+            "cost": int(decree.cost),
+            "duration_ms": int(decree.duration_ms),
+            "cooldown_ms": int(decree.cooldown_ms),
+            "active": bool(active),
+            "activated_ms": int(self._active_decree.activated_ms) if active else None,
+            "active_until_ms": int(self._active_decree.active_until_ms) if active else None,
+            "remaining_ms": max(0, int(self._active_decree.active_until_ms) - now_ms) if active else 0,
+            "cooldown_until_ms": int(self._decree_cooldown_until_ms),
+            "cooldown_remaining_ms": 0 if active else cooldown_remaining,
+            "affordable": bool(affordable),
+            "threat_present": bool(threat),
+            "can_activate": bool(reason is None),
+            "reason": reason,
+        }
+
+    # ------------------------------------------------------------------
+    # Item 5 — Tax stance (Low / Normal / High)
+    # ------------------------------------------------------------------
+    def set_tax_stance(self, stance: str) -> dict:
+        """Set the kingdom tax stance. Normal == exactly today's TAX_RATE flow."""
+        before = str(getattr(self.economy, "tax_stance", "normal"))
+        ok = self.economy.set_tax_stance(stance)
+        state = self.tax_stance_state()
+        state["ok"] = bool(ok)
+        state["reason"] = None if ok else "unknown_stance"
+        if ok and state["stance"] != before:
+            self.event_bus.emit({
+                "type": "tax_stance_changed",
+                "stance": state["stance"],
+                "rate": float(state["rate"]),
+            })
+            self._emit_hud_message(
+                f"Tax stance: {state['stance'].title()} ({int(round(state['rate'] * 100))}%)",
+                (255, 215, 0),
+            )
+        return state
+
+    def tax_stance_state(self) -> dict:
+        """Authoritative tax-stance read-model for the UI lane."""
+        from game.systems.economy import TAX_STANCE_RATES
+
+        stance = str(getattr(self.economy, "tax_stance", "normal"))
+        return {
+            "stance": stance,
+            "rate": float(TAX_STANCE_RATES.get(stance, TAX_STANCE_RATES["normal"])),
+            "stances": {name: float(rate) for name, rate in TAX_STANCE_RATES.items()},
+        }
+
+    # ------------------------------------------------------------------
+    # Item 5 — Castle tiers ("Upgrade Castle", Palace contract revived)
+    # ------------------------------------------------------------------
+    def upgrade_castle(self) -> dict:
+        """Upgrade the castle to the next tier ($500 / $1000, Palace parity).
+
+        Atomic: unaffordable / max-tier / no-castle charge nothing. Effects:
+        HP contract + caps on the castle instance; gates apply to NEW
+        hires/builds only (existing buildings/heroes untouched).
+        """
+        from game.entities.buildings.base import (
+            CASTLE_MAX_TIER,
+            castle_tier,
+            castle_tier_gates,
+        )
+
+        def _fail(reason: str) -> dict:
+            state = self.castle_tier_state()
+            state.update({"ok": False, "reason": reason})
+            return state
+
+        castle = self._castle_building()
+        if castle is None:
+            return _fail("no_castle")
+        level = castle_tier(castle)
+        if level >= CASTLE_MAX_TIER:
+            return _fail("max_tier")
+        cost = int(castle_tier_gates(level)["upgrade_cost"])
+        if not self.economy.pay_castle_upgrade(cost, to_level=level + 1):
+            return _fail("insufficient_gold")
+
+        new_level = level + 1
+        gates = castle_tier_gates(new_level)
+        castle.level = new_level
+        # Palace.upgrade parity: the new HP contract applies in full.
+        castle.max_hp = int(gates["max_hp"])
+        castle.hp = int(gates["max_hp"])
+        castle.max_peasants = int(gates["max_peasants"])
+        castle.max_tax_collectors = int(gates["max_tax_collectors"])
+        castle.max_castle_guards = int(gates["max_castle_guards"])
+        self.event_bus.emit({
+            "type": "castle_upgraded",
+            "level": int(new_level),
+            "cost": int(cost),
+        })
+        self._emit_hud_message(f"Castle upgraded to Tier {new_level}!", (255, 215, 0))
+        state = self.castle_tier_state()
+        state.update({"ok": True, "reason": None})
+        return state
+
+    def castle_tier_state(self) -> dict:
+        """Authoritative castle-tier read-model for the UI lane."""
+        from game.entities.buildings.base import (
+            CASTLE_MAX_TIER,
+            castle_tier,
+            castle_tier_gates,
+            is_gated_guild_building_type,
+            is_temple_building_type,
+        )
+
+        castle = self._castle_building()
+        if castle is None:
+            return {"tier": 0, "max_tier": CASTLE_MAX_TIER, "can_upgrade": False, "reason": "no_castle"}
+        level = castle_tier(castle)
+        gates = castle_tier_gates(level)
+        cost = int(gates["upgrade_cost"])
+        guild_count = sum(
+            1 for b in self.buildings
+            if getattr(b, "hp", 0) > 0 and is_gated_guild_building_type(getattr(b, "building_type", ""))
+        )
+        temple_count = sum(
+            1 for b in self.buildings
+            if getattr(b, "hp", 0) > 0 and is_temple_building_type(getattr(b, "building_type", ""))
+        )
+        at_max = level >= CASTLE_MAX_TIER
+        affordable = (not at_max) and int(self.economy.player_gold) >= cost
+        reason = None
+        if at_max:
+            reason = "max_tier"
+        elif not affordable:
+            reason = "insufficient_gold"
+        return {
+            "tier": int(level),
+            "max_tier": int(CASTLE_MAX_TIER),
+            "upgrade_cost": 0 if at_max else cost,
+            "can_upgrade": bool(reason is None),
+            "affordable": bool(affordable),
+            "reason": reason,
+            "gates": {k: int(v) for k, v in gates.items()},
+            "next_gates": (
+                {k: int(v) for k, v in castle_tier_gates(level + 1).items()} if not at_max else None
+            ),
+            "counts": {
+                "guilds": int(guild_count),
+                "temples": int(temple_count),
+            },
+        }
+
+    def building_gate_state(self, building_type) -> dict:
+        """Castle-tier build gate for ONE building type (NEW builds only).
+
+        The placement facade refuses a gated build; the UI lane uses this to
+        grey the catalog entry with a reason. Non-gated types always pass.
+        """
+        from game.entities.buildings.base import (
+            castle_tier,
+            castle_tier_gates,
+            is_gated_guild_building_type,
+            is_temple_building_type,
+        )
+
+        bt = str(getattr(building_type, "value", building_type) or "").lower()
+        castle = self._castle_building()
+        level = castle_tier(castle) if castle is not None else 1
+        gates = castle_tier_gates(level)
+        if is_gated_guild_building_type(bt):
+            cap = int(gates["max_guilds"])
+            count = sum(
+                1 for b in self.buildings
+                if getattr(b, "hp", 0) > 0 and is_gated_guild_building_type(getattr(b, "building_type", ""))
+            )
+            allowed = count < cap
+            return {
+                "building_type": bt, "allowed": bool(allowed), "gate": "guilds",
+                "cap": cap, "count": int(count), "tier": int(level),
+                "reason": None if allowed else "guild_cap",
+            }
+        if is_temple_building_type(bt):
+            cap = int(gates["max_temples"])
+            count = sum(
+                1 for b in self.buildings
+                if getattr(b, "hp", 0) > 0 and is_temple_building_type(getattr(b, "building_type", ""))
+            )
+            allowed = count < cap
+            return {
+                "building_type": bt, "allowed": bool(allowed), "gate": "temples",
+                "cap": cap, "count": int(count), "tier": int(level),
+                "reason": None if allowed else "temple_cap",
+            }
+        return {"building_type": bt, "allowed": True, "gate": None, "cap": None,
+                "count": None, "tier": int(level), "reason": None}
+
+    def _castle_peasant_cap(self, castle) -> int:
+        """Baseline regular-peasant workforce cap (castle tier raises it).
+
+        Default 2 == the pre-WK159 hard-coded baseline (tier-1 Palace parity),
+        so an un-upgraded castle is digest-identical.
+        """
+        try:
+            return max(1, int(getattr(castle, "max_peasants", 2) or 2))
+        except (TypeError, ValueError):
+            return 2
+
+    # ------------------------------------------------------------------
+    # Items 2/3 — typed bounty targeting + authoritative placement command
+    # ------------------------------------------------------------------
+    def _tile_ever_seen(self, world_x: float, world_y: float) -> bool:
+        """True when the tile has ever been revealed (SEEN or VISIBLE)."""
+        gx, gy = self.world.world_to_grid(world_x, world_y)
+        vis = getattr(self.world, "visibility", None)
+        if vis is None or gy < 0 or gx < 0 or gy >= len(vis) or gx >= len(vis[gy]):
+            return False
+        return vis[gy][gx] != Visibility.UNSEEN
+
+    def _tile_currently_visible(self, world_x: float, world_y: float) -> bool:
+        gx, gy = self.world.world_to_grid(world_x, world_y)
+        vis = getattr(self.world, "visibility", None)
+        if vis is None or gy < 0 or gx < 0 or gy >= len(vis) or gx >= len(vis[gy]):
+            return False
+        return vis[gy][gx] == Visibility.VISIBLE
+
+    def _building_at_world(self, world_x: float, world_y: float):
+        for b in self.buildings:
+            if getattr(b, "hp", 0) <= 0:
+                continue
+            rect = b.get_rect() if hasattr(b, "get_rect") else None
+            if rect is not None and rect.collidepoint(world_x, world_y):
+                return b
+        return None
+
+    @staticmethod
+    def _is_own_defendable_building(building) -> bool:
+        if building is None or getattr(building, "hp", 1) <= 0:
+            return False
+        if getattr(building, "is_neutral", False) or getattr(building, "is_poi", False):
+            return False
+        if getattr(building, "is_lair", False) or hasattr(building, "stash_gold"):
+            return False
+        return True
+
+    def _duplicate_target_bounty(self, bounty_type: str, target) -> bool:
+        for b in self.bounty_system.get_unclaimed_bounties():
+            if getattr(b, "bounty_type", "") == bounty_type and getattr(b, "target", None) is target:
+                return True
+        return False
+
+    def attack_lair_bounty_cost(self, lair) -> int:
+        """Tier-scaled ATTACK_LAIR cost: base * threat_level (90 / 180 today)."""
+        from config import LAIR_BOUNTY_TIER_COST_MULT
+
+        threat_level = max(1, int(getattr(lair, "threat_level", 1) or 1))
+        return int(round(float(LAIR_BOUNTY_COST) * threat_level * float(LAIR_BOUNTY_TIER_COST_MULT)))
+
+    def resolve_typed_bounty_target(self, world_x: float, world_y: float) -> dict:
+        """AUTHORITATIVE eligibility read for an armed bounty at a world point.
+
+        The UI lane calls this (via the facade) for hover preview and passes
+        the resolved kind/target back as the expectation on placement; the
+        placement command re-resolves so eligibility can never be decided by
+        the UI. Primitives only.
+        """
+        from game.systems.building_threat import building_threatened
+
+        world_px_w = self.world.width * TILE_SIZE
+        world_px_h = self.world.height * TILE_SIZE
+        if not (0 <= world_x < world_px_w and 0 <= world_y < world_px_h):
+            return {"kind": None, "eligible": False, "reason": "out_of_bounds"}
+
+        building = self._building_at_world(world_x, world_y)
+        gold = int(self.economy.player_gold)
+
+        if building is not None and (getattr(building, "is_lair", False) or hasattr(building, "stash_gold")):
+            # Lairs are typed targets only once DISCOVERED (tile ever seen).
+            if self._tile_ever_seen(float(building.center_x), float(building.center_y)):
+                if self._duplicate_target_bounty(BountyType.ATTACK_LAIR.value, building):
+                    return {
+                        "kind": BountyType.ATTACK_LAIR.value, "eligible": False,
+                        "reason": "duplicate_bounty",
+                        "target_id": str(getattr(building, "entity_id", "")),
+                        "target_type": str(getattr(building, "building_type", "")),
+                    }
+                cost = self.attack_lair_bounty_cost(building)
+                return {
+                    "kind": BountyType.ATTACK_LAIR.value, "eligible": True, "reason": None,
+                    "cost": int(cost), "affordable": gold >= cost,
+                    "target_id": str(getattr(building, "entity_id", "")),
+                    "target_type": str(getattr(building, "building_type", "")),
+                    "threat_level": int(getattr(building, "threat_level", 1) or 1),
+                    "target_x": float(building.center_x), "target_y": float(building.center_y),
+                }
+            # Undiscovered lair == dark fog to the player: plain explore drop.
+            building = None
+
+        if building is not None and self._is_own_defendable_building(building):
+            if building_threatened(building, self.enemies, radius_tiles=6):
+                if self._duplicate_target_bounty(BountyType.DEFEND_BUILDING.value, building):
+                    return {
+                        "kind": BountyType.DEFEND_BUILDING.value, "eligible": False,
+                        "reason": "duplicate_bounty",
+                        "target_id": str(getattr(building, "entity_id", "")),
+                        "target_type": str(getattr(building, "building_type", "")),
+                    }
+                return {
+                    "kind": BountyType.DEFEND_BUILDING.value, "eligible": True, "reason": None,
+                    "cost": None,  # armed reward tier prices a defend bounty
+                    "target_id": str(getattr(building, "entity_id", "")),
+                    "target_type": str(getattr(building, "building_type", "")),
+                    "target_x": float(building.center_x), "target_y": float(building.center_y),
+                }
+            # Own-but-safe building: fall through to a plain explore drop.
+
+        visible_now = self._tile_currently_visible(world_x, world_y)
+        return {
+            "kind": BountyType.EXPLORE.value, "eligible": True, "reason": None,
+            "cost": None, "placed_tile_visible": bool(visible_now),
+            "pays_full": not visible_now,
+        }
+
+    def place_player_bounty(
+        self,
+        world_x: float,
+        world_y: float,
+        *,
+        reward: int,
+        expected_kind: str | None = None,
+        expected_target_id: str | None = None,
+    ) -> dict:
+        """THE authoritative armed-click bounty command (items 2/3).
+
+        Resolves the typed target at the click, validates eligibility +
+        affordability, debits the escrow atomically and places the bounty.
+        ``expected_kind`` / ``expected_target_id`` (from the UI's last
+        ``resolve_typed_bounty_target`` preview) make stale targets an
+        explicit no-charge failure instead of a silent explore drop.
+        """
+        resolved = self.resolve_typed_bounty_target(world_x, world_y)
+        state = dict(resolved)
+        state.update({"ok": False, "placed": False, "reward": int(reward)})
+
+        if resolved.get("reason") == "out_of_bounds":
+            return state
+        if expected_kind is not None and str(resolved.get("kind")) != str(expected_kind):
+            state["reason"] = "stale_target"
+            return state
+        if expected_target_id is not None and str(resolved.get("target_id", "")) != str(expected_target_id):
+            state["reason"] = "stale_target"
+            return state
+        if not resolved.get("eligible", False):
+            return state
+
+        kind = str(resolved["kind"])
+        target = None
+        placed_tile_visible = None
+        if kind == BountyType.ATTACK_LAIR.value:
+            cost = int(resolved["cost"])
+            target = self._building_at_world(world_x, world_y)
+            if target is None or str(getattr(target, "entity_id", "")) != str(resolved.get("target_id", "")):
+                state["reason"] = "stale_target"
+                return state
+        elif kind == BountyType.DEFEND_BUILDING.value:
+            cost = int(reward)
+            target = self._building_at_world(world_x, world_y)
+            if target is None or str(getattr(target, "entity_id", "")) != str(resolved.get("target_id", "")):
+                state["reason"] = "stale_target"
+                return state
+        else:
+            cost = int(reward)
+            placed_tile_visible = bool(resolved.get("placed_tile_visible", False))
+
+        if not self.economy.add_bounty(cost):
+            state.update({"reason": "insufficient_gold", "cost": int(cost)})
+            return state
+
+        bx, by = float(world_x), float(world_y)
+        if target is not None:
+            bx = float(getattr(target, "center_x", bx))
+            by = float(getattr(target, "center_y", by))
+        bounty = self.bounty_system.place_bounty(
+            bx,
+            by,
+            cost,
+            kind,
+            target=target,
+            placed_tile_visible=placed_tile_visible,
+            escrowed=True,
+        )
+        self.event_bus.emit({
+            "type": GameEventType.BOUNTY_PLACED.value,
+            "x": float(bx),
+            "y": float(by),
+            "bounty_type": kind,
+            "reward": int(cost),
+            "bounty_id": int(getattr(bounty, "bounty_id", 0) or 0),
+            "target_id": str(resolved.get("target_id", "") or ""),
+        })
+        state.update({
+            "ok": True,
+            "placed": True,
+            "reason": None,
+            "kind": kind,
+            "cost": int(cost),
+            "bounty_id": int(getattr(bounty, "bounty_id", 0) or 0),
+            "expires_at_ms": int(getattr(bounty, "expires_at_ms", 0) or 0),
+            "x": float(bx),
+            "y": float(by),
+            "gold_after": int(self.economy.player_gold),
+        })
+        return state
+
     def find_hero_by_id(self, hero_id: str):
         """Resolve a live hero by its stable ``hero_id`` (WK67 Move 6).
 
@@ -1402,8 +2032,11 @@ class SimEngine:
 
         # Peasants
         self.peasant_spawn_timer += dt
-        # Keep at least 2 "regular" peasants alive. BuilderPeasants are task-specific and
-        # should not suppress the baseline workforce for player-placed buildings.
+        # Keep the baseline "regular" peasant workforce alive. BuilderPeasants are
+        # task-specific and should not suppress the baseline workforce for
+        # player-placed buildings. WK159 item 5: the baseline cap is the castle
+        # tier contract (``castle.max_peasants``, default 2 == the pre-WK159
+        # hard-coded value; Upgrade Castle raises it — NEW spawns only).
         alive_regular_peasants = [
             p
             for p in self.peasants
@@ -1412,7 +2045,7 @@ class SimEngine:
         if (
             not getattr(self, "_worker_scale_shot_hold", False)
             and castle
-            and len(alive_regular_peasants) < 2
+            and len(alive_regular_peasants) < self._castle_peasant_cap(castle)
             and self.peasant_spawn_timer >= 5.0
         ):
             self.peasant_spawn_timer = 0.0
@@ -1450,7 +2083,10 @@ class SimEngine:
         alive_enemy_count = len([e for e in self.enemies if getattr(e, "is_alive", False)])
         remaining_slots = max(0, int(MAX_ALIVE_ENEMIES) - alive_enemy_count)
         if remaining_slots > 0:
-            new_enemies = self.spawner.spawn(dt, buildings=self.buildings)
+            # WK160 item 2 seam (Agent 05, flagged for Agent 03 review): the
+            # trickle spawner reads the live alive count for the soft cap
+            # (0.5x timers at 60 alive -> 0x at 80; see spawner.py).
+            new_enemies = self.spawner.spawn(dt, buildings=self.buildings, alive_enemies=alive_enemy_count)
             if new_enemies:
                 self.enemies.extend(new_enemies[:remaining_slots])
             alive_enemy_count = len([e for e in self.enemies if getattr(e, "is_alive", False)])
@@ -1564,23 +2200,108 @@ class SimEngine:
         # in the old presentation-layer path via CleanupManager).
         self._cleanup_destroyed_buildings()
 
+        # WK159 item 4: decree expiry advances ONLY here (never during reads).
+        if self._active_decree is not None and self._sim_now_ms >= int(self._active_decree.active_until_ms):
+            _expired_decree = self._active_decree
+            self._active_decree = None
+            self.event_bus.emit({
+                "type": "royal_decree_expired",
+                "decree_id": str(_expired_decree.decree_id),
+                "cooldown_until_ms": int(_expired_decree.cooldown_until_ms),
+            })
+            self._emit_hud_message(f"Decree ended: {_expired_decree.name}.", (220, 220, 255))
+
         # Bounties
         claimed = self.bounty_system.check_claims(self.heroes)
         bounty_claimed_events = []
         for bounty, hero in claimed:
-            self._emit_hud_message(f"{hero.name} claimed bounty: +${bounty.reward}!", (255, 215, 0))
+            # WK159 item 6: toast the ACTUAL payout (visible-tile explore pays
+            # a fraction); the event keeps the face-value reward and adds the
+            # paid amount so UI/telemetry can show both.
+            _paid = int(getattr(bounty, "paid_out", bounty.reward) or bounty.reward)
+            self._emit_hud_message(f"{hero.name} claimed bounty: +${_paid}!", (255, 215, 0))
             bounty_claimed_events.append(
                 {
                     "type": GameEventType.BOUNTY_CLAIMED.value,
                     "x": float(bounty.x),
                     "y": float(bounty.y),
                     "reward": bounty.reward,
+                    "paid": _paid,
                     "hero": hero.name,
                     "hero_id": str(getattr(hero, "hero_id", "") or ""),
                 }
             )
+            # WK159: explore placed on already-visible ground pays the hero a
+            # fraction; the remainder returns to the treasury exactly once.
+            _refund_due = int(getattr(bounty, "refund_due", 0) or 0)
+            if _refund_due > 0:
+                bounty.refund_due = 0
+                self.economy.refund_bounty_escrow(
+                    _refund_due,
+                    kind="bounty_visible_tile",
+                    reference=str(getattr(bounty, "bounty_id", "") or ""),
+                )
+                self.economy.note_income(self._sim_now_ms, "bounty_refund", _refund_due)
         if bounty_claimed_events:
             self.event_bus.emit_batch(bounty_claimed_events)
+
+        # WK159 items 2/3: lifecycle settlement (expiry with 50% no-fault
+        # refund + defend_building success/forfeit). Exactly-once: the system
+        # latches ``settled`` per bounty; the engine applies treasury refunds
+        # and emits one event per outcome. No RNG; inert while no bounty
+        # crosses a settlement condition (digest window never does).
+        _lifecycle_events = []
+        for outcome in self.bounty_system.update_lifecycle(
+            self._sim_now_ms, self.heroes, self.buildings, self.enemies
+        ):
+            _b = outcome["bounty"]
+            _kind = str(outcome["kind"])
+            if _kind == "claimed":
+                _hero = outcome["hero"]
+                self._emit_hud_message(
+                    f"{_hero.name} defended {str(getattr(_b.target, 'building_type', 'the building')).replace('_', ' ').title()}: +${_b.reward}!",
+                    (255, 215, 0),
+                )
+                _lifecycle_events.append({
+                    "type": GameEventType.BOUNTY_CLAIMED.value,
+                    "x": float(_b.x),
+                    "y": float(_b.y),
+                    "reward": int(_b.reward),
+                    "hero": str(_hero.name),
+                    "hero_id": str(getattr(_hero, "hero_id", "") or ""),
+                    "bounty_type": str(getattr(_b, "bounty_type", "") or ""),
+                })
+                continue
+            _refund = int(outcome.get("refund", 0) or 0)
+            if _refund > 0:
+                self.economy.refund_bounty_escrow(
+                    _refund,
+                    kind=f"bounty_{_kind}",
+                    reference=str(getattr(_b, "bounty_id", "") or ""),
+                )
+                self.economy.note_income(self._sim_now_ms, "bounty_refund", _refund)
+            _lifecycle_events.append({
+                "type": "bounty_expired" if _kind == "expired" else f"bounty_{_kind}",
+                "x": float(_b.x),
+                "y": float(_b.y),
+                "reward": int(_b.reward),
+                "refund": _refund,
+                "reason": str(outcome.get("reason", "") or ""),
+                "bounty_id": int(getattr(_b, "bounty_id", 0) or 0),
+                "bounty_type": str(getattr(_b, "bounty_type", "") or ""),
+            })
+            if _kind == "expired":
+                self._emit_hud_message(
+                    f"Bounty expired (${_b.reward}) — ${_refund} returned to the treasury.",
+                    (220, 220, 255),
+                )
+            elif _kind == "refunded":
+                self._emit_hud_message(
+                    f"Threat passed — bounty stood down (${_refund} returned).",
+                    (220, 220, 255),
+                )
+        if _lifecycle_events:
+            self.event_bus.emit_batch(_lifecycle_events)
         self.bounty_system.cleanup()
 
         # WK126: quests. QuestSystem.update EARLY-RETURNS (no events, no RNG, no
@@ -1618,7 +2339,26 @@ class SimEngine:
             placement_context=self,
         )
         if self.tax_collector:
+            # WK159 item 6: tax-delivery legibility. The collector deposits
+            # directly into economy.player_gold/total_tax_collected inside its
+            # update (tax_collector.py:~243); there was NO per-delivery event.
+            # Detect the deposit by total_tax_collected delta (that counter is
+            # ONLY incremented at the deposit site) and emit one event per
+            # delivery with the amount + the collector's position for the
+            # castle "+N" toast. Read-only instrumentation: no tx-log append
+            # (the WK67 digest hashes the log LENGTH), no RNG, no state writes
+            # beyond the UI-only income ledger.
+            _tax_before = int(getattr(self.economy, "total_tax_collected", 0) or 0)
             self.tax_collector.update(dt, self.buildings, self.economy, world=self.world)
+            _tax_delta = int(getattr(self.economy, "total_tax_collected", 0) or 0) - _tax_before
+            if _tax_delta > 0:
+                self.economy.note_income(self._sim_now_ms, "tax", _tax_delta)
+                self.event_bus.emit({
+                    "type": "tax_delivered",
+                    "amount": int(_tax_delta),
+                    "x": float(getattr(self.tax_collector, "x", 0.0)),
+                    "y": float(getattr(self.tax_collector, "y", 0.0)),
+                })
 
         # Buildings
         self._update_buildings(dt)
@@ -1663,12 +2403,77 @@ class SimEngine:
                 if callable(advance):
                     advance(now_ms)
 
+        # WK159 item 1 — probe-informed diminishing returns on passive-income
+        # spam (rule of record in config.PASSIVE_INCOME_DIMINISHING_LADDER:
+        # 1.0/0.75/0.5/0.25 by CONSTRUCTION ORDER per type; the first instance
+        # is exactly unchanged). entity_id is zero-padded monotonic, so string
+        # sort == construction order (deterministic, no RNG). The digest
+        # scenario has one marketplace and zero trading posts -> index 0 ->
+        # multiplier 1.0 -> byte-identical.
+        from config import PASSIVE_INCOME_DIMINISHING_LADDER as _LADDER
+
+        def _ladder_mult(index: int) -> float:
+            if index < 0:
+                return 1.0
+            if index >= len(_LADDER):
+                return float(_LADDER[-1])
+            return float(_LADDER[index])
+
+        _tp_order = {}
+        _mp_order = {}
+        for _b in sorted(
+            (b for b in self.buildings
+             if getattr(b, "hp", 0) > 0 and getattr(b, "is_constructed", True)),
+            key=lambda b: str(getattr(b, "entity_id", "")),
+        ):
+            if _b.building_type == "trading_post":
+                _tp_order[id(_b)] = len(_tp_order)
+            elif _b.building_type == "marketplace":
+                _mp_order[id(_b)] = len(_mp_order)
+
         building_ranged_events = []
         for building in self.buildings:
             if building.building_type == "trading_post" and hasattr(building, "update"):
+                # WK159 item 1: the N-th post earns the diminished per-interval
+                # income (10/8/5/2 g per 10 s). income_amount is the plain
+                # attribute TradingPost.update credits each interval, so the
+                # assignment IS the cap — economic.py stays untouched.
+                if hasattr(building, "income_amount"):
+                    building.income_amount = max(
+                        1, int(round(10 * _ladder_mult(_tp_order.get(id(building), 0))))
+                    )
+                # WK159 item 6/probe: attribute direct treasury credits from
+                # passive buildings (TradingPost.update does
+                # ``economy.player_gold += income`` with no event/tx). Delta
+                # detection keeps economic.py untouched and appends NOTHING to
+                # the transaction log (digest hashes its length) — the Playtest
+                # Lab taps every bus event, so the probe can decompose the
+                # residual faucet into tax vs trading-post income.
+                _gold_before = int(self.economy.player_gold)
                 building.update(dt, self.economy)
+                _gold_delta = int(self.economy.player_gold) - _gold_before
+                if _gold_delta > 0:
+                    self.economy.note_income(self._sim_now_ms, "trading_post", _gold_delta)
+                    self.event_bus.emit({
+                        "type": "trading_post_income",
+                        "amount": int(_gold_delta),
+                        "building_id": str(getattr(building, "entity_id", "") or ""),
+                        "x": float(getattr(building, "center_x", 0.0)),
+                        "y": float(getattr(building, "center_y", 0.0)),
+                    })
             elif building.building_type == "marketplace" and hasattr(building, "update"):
+                # WK159 item 1: diminishing passive stash accrual for the N-th
+                # marketplace (floor of accrual * multiplier; first unchanged).
+                # Applied as a post-accrual adjustment at the call site so the
+                # rng draw count/order inside Marketplace.update is identical.
+                _stash_before = int(getattr(building, "stored_tax_gold", 0) or 0)
                 building.update(dt, self.economy)
+                _accrued = int(getattr(building, "stored_tax_gold", 0) or 0) - _stash_before
+                if _accrued > 0:
+                    _mult = _ladder_mult(_mp_order.get(id(building), 0))
+                    _allowed = int(_accrued * _mult)
+                    if _allowed < _accrued:
+                        building.stored_tax_gold = _stash_before + _allowed
             elif building.building_type == "guardhouse" and hasattr(building, "update"):
                 # WK60: pass enemies list for arrow attacks (Feature 5)
                 should_spawn = building.update(dt, [g for g in self.guards if g.home_building == building], enemies=self.enemies)
@@ -1703,6 +2508,20 @@ class SimEngine:
                             self.guards.append(g)
                         else:
                             building._next_palace_spawn_attempt_ms = now_ms + 500
+            elif building.building_type == "castle":
+                # WK159 item 5: castle-tier honor guards (Palace contract revived
+                # onto the Castle). ``max_castle_guards`` is set ONLY by the
+                # Upgrade Castle command (tier 2 -> 1, tier 3 -> 2); the default
+                # 0 keeps an un-upgraded castle byte-identical to pre-WK159.
+                max_guards = int(getattr(building, "max_castle_guards", 0) or 0)
+                if max_guards > 0 and getattr(building, "is_constructed", True):
+                    current = len([g for g in self.guards if g.home_building == building])
+                    if current < max_guards and now_ms >= int(getattr(building, "_next_castle_spawn_attempt_ms", 0)):
+                        g = Guard(building.center_x + TILE_SIZE, building.center_y, home_building=building)
+                        if repair_spawn_position(g, self.world, self.buildings, building):
+                            self.guards.append(g)
+                        else:
+                            building._next_castle_spawn_attempt_ms = now_ms + 500
 
         for building in self.buildings:
             # WK122-BUG-B1: collect ALL ranged events. Buildings that fire a

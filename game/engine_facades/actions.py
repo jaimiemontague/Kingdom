@@ -209,6 +209,21 @@ def try_hire_hero(engine: "GameEngine"):
 def place_building(engine: "GameEngine", grid_x: int, grid_y: int):
     """Place the selected building."""
     building_type = engine.building_menu.selected_building
+    # WK159 item 5: castle-tier build gates (NEW builds only; existing
+    # buildings are never restricted). Authoritative check in the sim; the
+    # UI lane greys catalog entries from the same read-model.
+    # Defensive read: headless harnesses stub `sim` with plain namespaces, and the
+    # UI contract already treats gate absence as "allowed".
+    _gate_fn = getattr(engine.sim, "building_gate_state", None)
+    gate = _gate_fn(building_type) if callable(_gate_fn) else {"allowed": True}
+    if not gate.get("allowed", True):
+        gate_name = "guilds" if gate.get("gate") == "guilds" else "temples"
+        _show_goto_flag_error(
+            engine,
+            f"Castle Tier {gate.get('tier', 1)} allows {gate.get('cap', 0)} {gate_name} "
+            f"(you have {gate.get('count', 0)}). Upgrade the castle!",
+        )
+        return
     from game.sim.relocation import plan_placement_relocations, relocate_entity
     width, height = BUILDING_SIZES.get(building_type, (1, 1))
     relocations = plan_placement_relocations(engine.sim, (grid_x, grid_y, width, height))
@@ -257,6 +272,139 @@ def place_building(engine: "GameEngine", grid_x: int, grid_y: int):
     })
 
 
+BOUNTY_TIER_REWARDS = {
+    "low": int(BOUNTY_REWARD_LOW),
+    "med": int(BOUNTY_REWARD_MED),
+    "high": int(BOUNTY_REWARD_HIGH),
+}
+
+
+def reward_for_tier(tier: str | None) -> int:
+    """WK159 item 2: the reward-tier seam. The hidden Shift/Ctrl $60/$150
+    tiers become this explicit parameter ("low"|"med"|"high")."""
+    return BOUNTY_TIER_REWARDS.get(str(tier or "low").strip().lower(), int(BOUNTY_REWARD_LOW))
+
+
+def peek_bounty_target(
+    engine: "GameEngine", screen_pos: tuple[int, int], reward: int | None = None, tier: str | None = None
+) -> dict:
+    """WK159 items 2/3: authoritative hover-preview for an armed bounty.
+
+    Resolves the typed target under the pointer through the SIM resolver
+    (eligibility/affordability are never decided UI-side) and reports what a
+    click would do. The UI lane renders this and passes ``kind``/``target_id``
+    back to ``place_bounty_ex`` as the stale-target expectation.
+    """
+    if not _bounty_click_hits_world(engine, screen_pos):
+        return {"kind": None, "eligible": False, "reason": "hud_chrome"}
+    world_x, world_y = engine.pointer_world_xy((screen_pos[0], screen_pos[1]))
+    resolved = engine.sim.resolve_typed_bounty_target(world_x, world_y)
+    armed_reward = int(reward) if reward is not None else reward_for_tier(tier)
+    cost = int(resolved["cost"]) if resolved.get("cost") is not None else armed_reward
+    resolved.setdefault("affordable", int(engine.economy.player_gold) >= cost)
+    resolved["armed_reward"] = armed_reward
+    resolved["effective_cost"] = cost
+    return resolved
+
+
+def place_bounty_ex(
+    engine: "GameEngine",
+    screen_pos: tuple[int, int] | None = None,
+    reward: int | None = None,
+    tier: str | None = None,
+    expected_kind: str | None = None,
+    expected_target_id: str | None = None,
+) -> dict:
+    """WK159 items 2/3: the full armed-click bounty command (rich state).
+
+    Typed targeting through the real command path: clicking a DISCOVERED lair
+    places ATTACK_LAIR (tier-scaled cost = LAIR_BOUNTY_COST x threat_level);
+    clicking an OWN THREATENED building (building_threatened) places
+    DEFEND_BUILDING at the armed reward; anywhere else places explore (full
+    pay only on not-yet-VISIBLE ground). All validation + the atomic debit
+    happen in ``SimEngine.place_player_bounty``; this facade adds pointer
+    conversion + HUD feedback. Returns the authoritative state dict.
+    """
+    if screen_pos is not None and not _bounty_click_hits_world(engine, screen_pos):
+        return {"ok": False, "placed": False, "reason": "hud_chrome"}
+    mouse_pos = screen_pos
+    if mouse_pos is None:
+        mouse_pos = engine.input_manager.get_mouse_pos() if getattr(engine, "input_manager", None) else pygame.mouse.get_pos()
+    world_x, world_y = engine.pointer_world_xy((mouse_pos[0], mouse_pos[1]))
+    if screen_pos is not None and not (
+        0 <= world_x < engine.world.width * TILE_SIZE
+        and 0 <= world_y < engine.world.height * TILE_SIZE
+    ):
+        return {"ok": False, "placed": False, "reason": "out_of_bounds"}
+
+    # Reward-tier seam: explicit reward wins (legacy armed flow), else tier.
+    if reward is None:
+        reward = reward_for_tier(tier)
+
+    # Duck-typed engines (test stubs / external harnesses) without the WK159
+    # sim command keep the EXACT legacy explore-only contract.
+    if not callable(getattr(getattr(engine, "sim", None), "place_player_bounty", None)):
+        if not engine.economy.add_bounty(int(reward)):
+            engine.hud.add_message("Not enough gold for bounty!", (255, 100, 100))
+            if engine.audio_system is not None:
+                engine.audio_system.play_sfx("ui_error")
+            return {"ok": False, "placed": False, "reason": "insufficient_gold"}
+        engine.bounty_system.place_bounty(world_x, world_y, int(reward), BountyType.EXPLORE.value)
+        engine.hud.add_message(f"Bounty placed (${int(reward)}). Heroes will respond.", (255, 215, 0))
+        engine.event_bus.emit({
+            "type": GameEventType.BOUNTY_PLACED.value,
+            "x": float(world_x),
+            "y": float(world_y),
+        })
+        return {
+            "ok": True,
+            "placed": True,
+            "reason": None,
+            "kind": BountyType.EXPLORE.value,
+            "cost": int(reward),
+            "x": float(world_x),
+            "y": float(world_y),
+        }
+
+    state = engine.sim.place_player_bounty(
+        float(world_x),
+        float(world_y),
+        reward=int(reward),
+        expected_kind=expected_kind,
+        expected_target_id=expected_target_id,
+    )
+
+    hud = getattr(engine, "hud", None)
+    add_message = getattr(hud, "add_message", None)
+    if state.get("ok"):
+        kind = str(state.get("kind", "explore"))
+        cost = int(state.get("cost", reward))
+        if callable(add_message):
+            if kind == BountyType.ATTACK_LAIR.value:
+                target_name = str(state.get("target_type", "lair")).replace("_", " ").title()
+                add_message(f"Attack bounty posted: {target_name} (${cost}).", (255, 215, 0))
+            elif kind == BountyType.DEFEND_BUILDING.value:
+                target_name = str(state.get("target_type", "building")).replace("_", " ").title()
+                add_message(f"Defense bounty posted: {target_name} (${cost}).", (255, 215, 0))
+            elif state.get("placed_tile_visible"):
+                add_message(
+                    f"Bounty placed (${cost}) on explored ground — pays half on claim.",
+                    (255, 215, 0),
+                )
+            else:
+                add_message(f"Bounty placed (${cost}). Heroes will respond.", (255, 215, 0))
+    else:
+        reason = str(state.get("reason", "") or "")
+        error_text = {
+            "insufficient_gold": "Not enough gold for bounty!",
+            "duplicate_bounty": "That target already has a bounty.",
+            "stale_target": "Target is gone — bounty not placed.",
+        }.get(reason)
+        if error_text:
+            _show_goto_flag_error(engine, error_text)
+    return state
+
+
 def _bounty_click_hits_world(engine: "GameEngine", screen_pos: tuple[int, int]) -> bool:
     """UI padding and an Ursina raycast miss cannot confirm paid placement."""
     virtual_pos = screen_pos
@@ -274,19 +422,16 @@ def _bounty_click_hits_world(engine: "GameEngine", screen_pos: tuple[int, int]) 
 def place_bounty(
     engine: "GameEngine", screen_pos: tuple[int, int] | None = None, reward: int | None = None
 ) -> bool:
-    """Place a bounty, optionally confirming an armed reward at a map click."""
-    if screen_pos is not None and not _bounty_click_hits_world(engine, screen_pos):
-        return False
-    mouse_pos = screen_pos
-    if mouse_pos is None:
-        mouse_pos = engine.input_manager.get_mouse_pos() if getattr(engine, "input_manager", None) else pygame.mouse.get_pos()
-    world_x, world_y = engine.pointer_world_xy((mouse_pos[0], mouse_pos[1]))
-    if screen_pos is not None and not (
-        0 <= world_x < engine.world.width * TILE_SIZE
-        and 0 <= world_y < engine.world.height * TILE_SIZE
-    ):
-        return False
+    """Place a bounty, optionally confirming an armed reward at a map click.
 
+    WK159 items 2/3: this is now a thin bool wrapper over ``place_bounty_ex``
+    — the SAME armed click is target-typed by the sim resolver (discovered
+    lair -> ATTACK_LAIR at tier-scaled cost; own threatened building ->
+    DEFEND_BUILDING at the armed reward; else explore). Call sites
+    (input/mouse.py armed flow, EngineCommandHub) are unchanged. The
+    BOUNTY_PLACED event is emitted by the sim command (not here) so it fires
+    exactly once per placement.
+    """
     # Keep legacy direct callers' modifier tiers; armed input supplies its fixed reward.
     if reward is None:
         mods = engine.input_manager.get_key_mods() if getattr(engine, "input_manager", None) else {}
@@ -300,22 +445,10 @@ def place_bounty(
         else:
             reward = int(BOUNTY_REWARD_LOW)
 
-    if not engine.economy.add_bounty(reward):
-        engine.hud.add_message("Not enough gold for bounty!", (255, 100, 100))
-        if engine.audio_system is not None:
-            engine.audio_system.play_sfx("ui_error")
-        return False
-
-    engine.bounty_system.place_bounty(world_x, world_y, reward, BountyType.EXPLORE.value)
-    engine.hud.add_message(f"Bounty placed (${reward}). Heroes will respond.", (255, 215, 0))
-
-    # Queue bounty placement event for EventBus subscribers (Audio/VFX).
-    engine.event_bus.emit({
-        "type": GameEventType.BOUNTY_PLACED.value,
-        "x": float(world_x),
-        "y": float(world_y),
-    })
-    return True
+    state = place_bounty_ex(engine, screen_pos=screen_pos, reward=int(reward))
+    # Failure feedback (message + ui_error sfx) is routed inside
+    # place_bounty_ex via _show_goto_flag_error — no duplicate sfx here.
+    return bool(state.get("ok", False))
 
 
 def place_goto_flag(engine: "GameEngine", screen_pos: tuple[int, int] | None = None):
@@ -365,6 +498,52 @@ def place_goto_flag(engine: "GameEngine", screen_pos: tuple[int, int] | None = N
         "reward": int(GOTO_FLAG_COST),
     })
     return bounty
+
+
+# ---------------------------------------------------------------------------
+# WK159 items 4/5 — sovereign commands (castle upgrade / tax stance / decree).
+# Thin facades: the SIM command is authoritative (validation + atomic debit);
+# these add HUD feedback for the pygame/Ursina shell. The UI lane calls them
+# through EngineCommandHub and renders the returned state.
+# ---------------------------------------------------------------------------
+
+def try_upgrade_castle(engine: "GameEngine") -> dict:
+    """Upgrade Castle command ($500 / $1000 — Palace contract revived)."""
+    state = engine.sim.upgrade_castle()
+    if not state.get("ok"):
+        error_text = {
+            "insufficient_gold": f"Not enough gold to upgrade the castle (${state.get('upgrade_cost', 0)}).",
+            "max_tier": "The castle is already at its highest tier.",
+            "no_castle": "No castle to upgrade.",
+        }.get(str(state.get("reason")))
+        if error_text:
+            _show_goto_flag_error(engine, error_text)
+    return state
+
+
+def set_tax_stance(engine: "GameEngine", stance: str) -> dict:
+    """Tax stance command (low / normal / high; normal == today's 25%)."""
+    state = engine.sim.set_tax_stance(stance)
+    if not state.get("ok"):
+        _show_goto_flag_error(engine, "Unknown tax stance.")
+    return state
+
+
+def activate_decree(engine: "GameEngine", decree_id: str = "call_to_arms") -> dict:
+    """Royal decree command (WK151 architecture; Call to Arms first — D6)."""
+    state = engine.sim.activate_decree(decree_id)
+    if not state.get("ok"):
+        error_text = {
+            "insufficient_gold": f"Not enough gold to proclaim (${state.get('cost', 0)}).",
+            "cooldown": "The court must rest before another decree.",
+            "already_active": "A decree is already in force.",
+            "no_threat": "No threat warrants a Call to Arms right now.",
+            "disabled": None,  # hidden feature state: no toast
+            "unknown_decree": None,
+        }.get(str(state.get("reason")), None)
+        if error_text:
+            _show_goto_flag_error(engine, error_text)
+    return state
 
 
 def apply_hud_pin_action(engine: "GameEngine", action: str) -> None:
