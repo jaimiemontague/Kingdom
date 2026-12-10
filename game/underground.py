@@ -108,10 +108,14 @@ class UndergroundArea:
                             self.walkability[gz][gx] = True
 
         # 3. Build floor heightmap (Perlin noise for bumpy cave floor)
+        # WD D-3 chain: native C `noise` if its DLL loads, else the bit-exact
+        # pure-Python port (same float32 results; base=0 keeps every C PERM
+        # read in bounds). Never None, so the floor is never flat for lack
+        # of a DLL.
         try:
             from noise import pnoise2
         except ImportError:
-            pnoise2 = None
+            from game.sim.perlin_compat import pnoise2
 
         # Keep native permutation indices in bounds (base=0). Stable, bounded
         # coordinate offsets vary the visual floor without Python hash or RNG.

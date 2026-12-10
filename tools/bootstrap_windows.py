@@ -22,7 +22,8 @@ NATIVE_BUILD_HINT = (
     "noise 1.2.2 may need a native build on Python 3.13. Install Visual Studio "
     "2022 Build Tools with the Desktop development with C++ workload, MSVC "
     "x64/x86 tools and a Windows SDK, then retry. See "
-    ".cursor/plans/windows_development_setup.md."
+    ".cursor/plans/windows_development_setup.md. (If the installed native DLL "
+    "is blocked at import, the game uses its bit-exact pure-Python port.)"
 )
 
 # Metadata excludes direct-install URLs and environment variables (which can
@@ -46,21 +47,44 @@ for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
     if version not in req.specifier:
         raise RuntimeError(f"{req.name} {version} does not satisfy {req.specifier}")
 
-import noise
 import numpy
 import pygame
 from panda3d.core import PandaSystem
 from PIL import Image
 
+# Perlin noise (WD D-3): the game uses native `noise` when its DLL loads and
+# otherwise the bit-exact pure-Python port game.sim.perlin_compat. A blocked
+# native DLL (e.g. Windows App Control) is therefore NOT fatal; any native/port
+# disagreement IS (it would make worlds machine-dependent).
+from game.sim.perlin_compat import pnoise2 as port_pnoise2
+try:
+    import noise
+except ImportError:
+    noise = None
+# (x, y, kwargs, expected float hex) -- the underground probe is a value the
+# native DLL itself produced in wk155 evidence.
+probes = [
+    (0.25, 0.5, {"base": 1}, None),
+    (124.5 * 0.04, 77.0 * 0.04, {"base": 1}, "0x1.ea9ea00000000p-5"),
+    (5 * 0.3 + 53.1875, 17 * 0.3 + 10.4609375, {"octaves": 2, "base": 0}, "-0x1.63f0ae0000000p-4"),
+]
+for x, y, kwargs, expected in probes:
+    port_value = port_pnoise2(x, y, **kwargs)
+    assert isinstance(port_value, float)
+    assert expected is None or port_value.hex() == expected, "pure-Python noise port drifted"
+    if noise is not None:
+        assert noise.pnoise2(x, y, **kwargs).hex() == port_value.hex(), (
+            "native noise and the pure-Python port disagree")
+
 surface = pygame.Surface((2, 2), pygame.SRCALPHA, 32)
 pixels = pygame.surfarray.pixels2d(surface)
 assert isinstance(pixels, numpy.ndarray) and pixels.shape == (2, 2)
 del pixels
-assert isinstance(noise.pnoise2(0.25, 0.5, base=1), float)
 print(json.dumps({
     "python": sys.version,
     "executable": sys.executable,
     "platform": platform.platform(),
+    "noise_impl": "native" if noise is not None else "pure-python port (native noise not importable)",
     "packages": sorted({f"{d.metadata['Name']}=={d.version}" for d in metadata.distributions()}),
 }, indent=2))
 '''

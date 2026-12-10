@@ -20,10 +20,15 @@ from typing import TYPE_CHECKING
 from game.sim.determinism import get_rng
 from game.world_zones import get_zone_blend
 
+# Perlin source chain (WD D-3): native C `noise` when its DLL loads, else the
+# bit-exact pure-Python port (identical float32 results for every in-bounds
+# call). Never None any more: a blocked/missing DLL used to leave the whole
+# world FLAT (heightmap=None). The C extension raises plain ImportError when
+# e.g. Windows App Control blocks `_perlin` ("DLL load failed ...").
 try:
     from noise import pnoise2 as _pnoise2
 except ImportError:
-    _pnoise2 = None
+    from game.sim.perlin_compat import pnoise2 as _pnoise2
 
 if TYPE_CHECKING:
     from game.world import World
@@ -173,7 +178,8 @@ def generate_heightmap(world) -> None:
     Water tiles are clamped to TERRAIN_WATER_LEVEL.
     """
     if _pnoise2 is None:
-        # noise package unavailable — leave heightmap as None (flat terrain).
+        # Unreachable via the import chain since WD D-3 (port fallback); kept so
+        # a caller/test can still force flat terrain by setting _pnoise2 = None.
         return
 
     from game.world import TileType

@@ -11,25 +11,21 @@ import sys
 import pytest
 
 # `noise` is an optional native C extension. On Jaimie's current machine the
-# Windows Application Control policy blocks the compiled `_perlin` DLL, so a
-# bare `import noise` makes the WHOLE suite's collection error out (plain
-# ImportError raised from inside the package, not ModuleNotFoundError). Guard
-# it conditionally: every test still collects and reports SKIPPED (visible
-# under -rs) when the DLL is blocked, and runs in full on machines where
-# `noise` loads. (Module-level pytest.importorskip would skip identically but
-# exits 5/NO_TESTS_COLLECTED on a solo run under pytest 9, so the collected
-# skipif form is used.) Durable fix: WD-D3 pure-Python noise parity port
-# (wave wk157).
+# Windows Application Control policy blocks the compiled `_perlin` DLL (plain
+# ImportError raised from inside the package, not ModuleNotFoundError), so a
+# bare `import noise` would error the WHOLE suite's collection. WD D-3 (wk157)
+# made game.underground fall back to the bit-exact pure-Python port
+# game.sim.perlin_compat, so these tests now ALWAYS run, against whichever
+# source the production chain picks: the native module where it loads, else
+# the port. `noise_source` is the module whose `pnoise2` underground calls.
+import game.sim.perlin_compat as perlin_compat
+
 try:
     import noise
 except ImportError:  # e.g. "An Application Control policy has blocked this file"
     noise = None
 
-pytestmark = pytest.mark.skipif(
-    noise is None,
-    reason="native 'noise' C extension unavailable "
-           "(e.g. Windows App Control blocks the _perlin DLL on this machine)",
-)
+noise_source = noise if noise is not None else perlin_compat
 
 from config import UNDERGROUND_CAVE_NOISE_FREQ, UNDERGROUND_DEPTH
 from game.entities.poi import PointOfInterest, POI_DEFINITIONS
@@ -39,9 +35,9 @@ from game.underground import generate_underground_area
 
 @pytest.mark.parametrize("position", [(169, 90), (0, 0), (255, 255), (64, 128)])
 def test_native_floor_inputs_use_safe_base_and_keep_sample_spacing(monkeypatch, position):
-    """Reject unsafe inputs before entering C; retain the actual C implementation."""
+    """Reject unsafe inputs before entering the Perlin source (C or its port)."""
     calls = []
-    native = noise.pnoise2
+    native = noise_source.pnoise2
 
     def checked_noise(x, y, **kwargs):
         # With base0, the512-entry permutation table's nested sums are<=510.
@@ -52,7 +48,7 @@ def test_native_floor_inputs_use_safe_base_and_keep_sample_spacing(monkeypatch, 
         calls.append((x, y))
         return native(x, y, **kwargs)
 
-    monkeypatch.setattr(noise, "pnoise2", checked_noise)
+    monkeypatch.setattr(noise_source, "pnoise2", checked_noise)
     poi = PointOfInterest(*position, POI_DEFINITIONS["poi_cave_entrance"])
     area = generate_underground_area(poi, random.Random(147))
     assert len(calls) == area.total_width * area.total_height
@@ -68,14 +64,17 @@ def test_noise_availability_cannot_change_gameplay_layout_or_rng(monkeypatch, po
     native_rng, fallback_rng = random.Random(123), random.Random(123)
     stdlib_before, shared_before = random.getstate(), get_rng().getstate()
     with_noise = generate_underground_area(poi, native_rng)
-    # Missing optional native dependency must retain the original flat fallback.
+    # Missing native dependency engages the bit-exact port (WD D-3), replacing
+    # the old flat fallback: the floor must be IDENTICAL, not flat. (With the C
+    # lib installed this compares native vs port; here both are the port.)
     monkeypatch.setitem(sys.modules, "noise", None)
     without_noise = generate_underground_area(poi, fallback_rng)
     native_fields, fallback_fields = asdict(with_noise), asdict(without_noise)
-    native_fields.pop("floor_heightmap")
+    native_floor = native_fields.pop("floor_heightmap")
     floor = fallback_fields.pop("floor_heightmap")
     assert native_fields == fallback_fields
-    assert all(h == -UNDERGROUND_DEPTH for row in floor for h in row)
+    assert [[h.hex() for h in row] for row in floor] == [[h.hex() for h in row] for row in native_floor]
+    assert any(h != -UNDERGROUND_DEPTH for row in floor for h in row)
     assert native_rng.getstate() == fallback_rng.getstate()
     assert random.getstate() == stdlib_before
     assert get_rng().getstate() == shared_before
