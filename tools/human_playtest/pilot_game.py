@@ -10,6 +10,7 @@ session is ready. Direct launch (foreground, logs to this console):
 
     .venv\\Scripts\\python.exe tools\\human_playtest\\pilot_game.py
     .venv\\Scripts\\python.exe tools\\human_playtest\\pilot_game.py --windowed --pace realtime
+    .venv\\Scripts\\python.exe tools\\human_playtest\\pilot_game.py --fullscreen   # monitor-sized view; coords stay 1600x900
 
 The session directory (frames/, session.json, transcript.jsonl, referee.jsonl)
 defaults to docs/screenshots/human_playtest/<UTC stamp>_<pace>/ (gitignored).
@@ -36,7 +37,11 @@ def parse_args(argv=None) -> argparse.Namespace:
                       help="render to an offscreen buffer - no window on the desktop (default)")
     view.add_argument("--windowed", dest="windowed", action="store_true",
                       help="show the game window so a human can watch (real mouse/keyboard input is disabled)")
-    ap.set_defaults(windowed=False)
+    view.add_argument("--fullscreen", dest="fullscreen", action="store_true",
+                      help="show the game fullscreen on the primary monitor for a human to watch: a borderless "
+                           "monitor-sized view mirroring the unchanged 1600x900 game buffer (no display-mode "
+                           "change; the view has no input devices)")
+    ap.set_defaults(windowed=False, fullscreen=False)
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=900)
     ap.add_argument("--session-dir", default="", help="session directory (default: auto under --session-root)")
@@ -124,7 +129,8 @@ def main(argv=None) -> int:
     bridge.install_pre_boot()
     print(f"[pilot] session dir: {session_dir}", flush=True)
     print(f"[pilot] booting real game: {' '.join(game_argv[1:])} pace={ns.pace} "
-          f"window={'windowed' if ns.windowed else 'offscreen'} {ns.width}x{ns.height}", flush=True)
+          f"window={'fullscreen' if ns.fullscreen else ('windowed' if ns.windowed else 'offscreen')} "
+          f"{ns.width}x{ns.height}", flush=True)
 
     reason, crashed, code = "game loop returned", False, 0
     try:

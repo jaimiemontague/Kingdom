@@ -25,13 +25,36 @@ P=".venv/Scripts/python.exe tools/human_playtest/pilot.py"
 |---|---|
 | Start a session (boots the real game, ~15 s, prints the session dir) | `$P start` |
 | …watchable window for Jaimie (real mouse/keyboard on it are ignored) | `$P start --windowed` |
+| …**fullscreen** on Jaimie's primary monitor (coordinates stay 1600×900) | `$P start --fullscreen` |
 | …game runs continuously instead of freezing between turns | `$P start --pace realtime` |
 | …quick-start kingdom (guilds + 10 heroes) | `$P start --playtest-start` |
 | …mark your last click + pointer on every frame (calibration) | `$P start --annotate` |
 | Check it's alive / what state it's in | `$P status` |
 | Quit cleanly | `$P quit` |
 | Game hung? Force-kill it | `$P kill` |
-| Scripted acceptance smoke (own session, exits nonzero on failure) | `$P selftest` |
+| Scripted acceptance smoke (own session, exits nonzero on failure) | `$P selftest` (`--windowed` / `--fullscreen` variants) |
+
+`--offscreen` (default), `--windowed` and `--fullscreen` are mutually exclusive.
+
+### Fullscreen sessions (`--fullscreen`)
+
+* The game still renders exactly as in `--offscreen` mode into a **1600×900** buffer:
+  your click coordinates, `frame` PNGs and every HUD position in this manual are
+  unchanged (the boot frame is bit-identical to an offscreen session's).
+* A borderless window the size of the primary monitor shows that image scaled up
+  (letterboxed if the monitor is not 16:9), plus a small **cyan crosshair where you are
+  pointing** (live view only — never in your PNGs). An 8-second banner tells the viewer
+  the AI is playing.
+* Nothing changes the monitor's display mode. The view has no keyboard/mouse attached,
+  so a human's input cannot reach the game.
+* For the human watching: **Alt+Tab** (or the Windows key) switches away; the session keeps
+  running and captures are unaffected. **Alt+F4 on the view** closes only the view — the
+  game keeps running offscreen (`status` then reports the view as closed). `quit` closes
+  the view and the desktop is exactly as before.
+* `$P viewshot` saves what the viewer's monitor shows (monitor resolution) — for
+  show-and-tell / verification only; never click using its pixels.
+* The view refreshes up to 30×/s; long `step`s run about half the offscreen speed
+  (5 s of play ≈ 4 s wall vs ≈ 2 s offscreen).
 
 Other `start` flags: `--seed N` (SIM_SEED), `--llm [--provider X]` (LLM heroes; default
 is `--no-llm`), `--audio` (default silent), `--returning-player` (default: every session
@@ -110,6 +133,7 @@ over the map edge-scrolls the camera** during any frames that run — park it mi
 | `hold NAME SECONDS` | hold for that long, then release | `hold w 1.5` pans north |
 | `text "STRING"` | types like a keyboard (letters, digits, US punctuation) | **only into an open text field** (command line / chat) — otherwise every letter fires its hotkey |
 | `step [N\|Ns\|Nt]` / `wait` | let play time pass, then capture | default 1 s |
+| `viewshot` | `--fullscreen` only: save the monitor-resolution view the human sees | not a play frame |
 | `quit` | clean shutdown | |
 
 Exit codes: `0` ok · `1` refused / bad args (reason in `error`) · `2` no session / game not
@@ -260,6 +284,16 @@ Zero edits to `game/`, `ai/`, `config.py`, `main.py`, `tests/`. `pilot_game.py` 
   wrapped; step pace uses Panda's non-real-time clock (dt = 1/60) and a frame-driven
   `pygame.time.get_ticks` (HUD timers only; the sim never reads it).
 * **Capture**: `base.win.getScreenshot()` in a Panda task at sort 55 (after igLoop renders).
+* **Fullscreen** (`FullscreenView` in bridge.py): `base.win` stays the 1600×900 offscreen
+  buffer; `addRenderTexture(RTMCopyTexture)` copies each game frame on the GPU, and a
+  second borderless monitor-sized window (`base.openWindow`, shared GSG, sort 100, no input
+  devices) draws it on a letterboxed card. Ursina sets `coordinate-system y-up-left`, so the
+  view scene uses `Point3.rfu(...)` and a fixed bin, never raw x/y/z. Windows' compositor
+  throttles every windowed present to the refresh rate (measured: a trivial loop drops from
+  ~1700 to ~60–76 fps), so the view presents only when dirty, ≤30 Hz, with trailing presents;
+  `viewshot` waits one loop iteration (not a game frame) for a forced present.
+  True exclusive fullscreen was not used: it switches the monitor's display mode and makes
+  the visible window the capture source.
 * **Referee**: event-bus `*` tap + periodic snapshots → `referee.jsonl`, never on the pilot channel.
 * **Protocol**: one JSON line per TCP connection on 127.0.0.1 (port + token in `session.json`).
 * **Selftest-only oracle**: `--oracle` enables a privileged `oracle` command (hero screen

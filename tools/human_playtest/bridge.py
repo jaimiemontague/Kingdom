@@ -184,6 +184,12 @@ class Capture:
 
 
 @dataclass
+class Iterations:
+    """Wait N main-loop iterations WITHOUT running game frames (renders only)."""
+    n: int = 1
+
+
+@dataclass
 class Request:
     cmd: str
     args: dict
@@ -201,6 +207,7 @@ class Job:
     seq: int
     started_mono: float = field(default_factory=time.monotonic)
     frames_left: int = 0
+    iters_left: int = 0
     sim_open: bool = False
     capture: Capture | None = None
 
@@ -319,13 +326,269 @@ class InputInjector:
         return sorted(self.held)
 
 
+class FullscreenView:
+    """Borderless, monitor-sized window that MIRRORS the 1600x900 game buffer.
+
+    The game keeps rendering into its offscreen buffer exactly as in --offscreen
+    mode (same window.size, HUD canvas, pick math and capture path), so the
+    pilot's coordinate contract cannot change. Each rendered game frame is
+    GPU-copied into a texture (RTMCopyTexture) and drawn, scaled and letterboxed,
+    on this window. Nothing here changes the monitor's display mode, and the
+    window has NO input devices attached: the human's mouse/keyboard cannot reach
+    the game. Alt+Tab / minimize / closing this view never affect the game or its
+    captures. A cyan crosshair shows where the pilot is pointing (live view only;
+    never in captured PNGs).
+    """
+
+    BANNER_SECONDS = 8.0
+    # Windows' compositor throttles every windowed present to the display refresh
+    # (measured: a trivial Panda loop drops from ~1700 to ~60-76 fps with a
+    # visible 2560x1440 window). Presenting the view every game frame therefore
+    # capped the GAME at ~20 fps. The view is only presented when its content
+    # changed, at most PRESENT_HZ times a second, with trailing presents so the
+    # final frame of a step always reaches the screen; game frames in between run
+    # at full speed.
+    PRESENT_HZ = 30.0
+    TRAILING_PRESENTS = 2
+    KEEPALIVE_S = 1.0
+
+    def __init__(self, bridge: "PilotBridge"):
+        self.bridge = bridge
+        self.win = None
+        self.tex = None
+        self.card = None
+        self.marker = None
+        self.banner = None
+        self.state = "not opened"
+        self.monitor: dict = {}
+        self.content_rect_px: list[int] = []
+        self._hw = self._hh = 1.0
+        self._opened_mono = 0.0
+        self._active = True
+        self._pending = True
+        self._force = False
+        self._trailing = 0
+        self._last_present = 0.0
+        self._last_marker: tuple | None = None
+        self.presents = 0
+
+    def open(self, base) -> None:
+        from panda3d.core import (
+            Camera, CardMaker, GraphicsOutput, LineSegs, NodePath, OrthographicLens, Point3,
+            SamplerState, TextNode, Texture, TransparencyAttrib, WindowProperties,
+        )
+        from ursina import window
+
+        mon = getattr(window, "main_monitor", None)
+        if mon is not None:
+            mx, my, mw, mh = int(mon.x), int(mon.y), int(mon.width), int(mon.height)
+        else:
+            mx, my, mw, mh = 0, 0, 1920, 1080
+        self.monitor = {"x": mx, "y": my, "width": mw, "height": mh}
+
+        tex = Texture("kingdom-pilot-view")
+        tex.setMinfilter(SamplerState.FT_linear)
+        tex.setMagfilter(SamplerState.FT_linear)
+        base.win.addRenderTexture(tex, GraphicsOutput.RTMCopyTexture)
+        self.tex = tex
+
+        props = WindowProperties()
+        props.setTitle("Kingdom Sim - PILOT VIEW (AI playing; your input is ignored)")
+        props.setUndecorated(True)
+        props.setOrigin(mx, my)
+        props.setSize(mw, mh)
+        props.setFixedSize(True)
+        win = base.openWindow(props=props, type="onscreen", gsg=base.win.getGsg(),
+                              makeCamera=False, keepCamera=False, requireWindow=True,
+                              name="kingdom-pilot-view")
+        if win is None:
+            raise RuntimeError("could not open the fullscreen view window")
+        win.setClearColor((0, 0, 0, 1))
+        win.setClearColorActive(True)
+        win.setSort(100)  # render after the game buffer copies this frame's image
+        self.win = win
+
+        # Square-unit 2D scene: right in [-aspect, aspect], up in [-1, 1]. Ursina sets
+        # 'coordinate-system y-up-left', so every position uses Point3.rfu(right,
+        # forward, up) (never raw x/y/z) and layering uses a fixed bin, not depth.
+        aspect = mw / float(mh)
+        content = self.bridge.width / float(self.bridge.height)
+        hh = min(1.0, aspect / content)
+        hw = hh * content
+        self._hw, self._hh = hw, hh
+        cw, ch = int(round(hw / aspect * mw)), int(round(hh * mh))
+        self.content_rect_px = [(mw - cw) // 2, (mh - ch) // 2, cw, ch]
+
+        root = NodePath("kingdom-pilot-view-root")
+        root.setDepthTest(False)
+        root.setDepthWrite(False)
+        cam = Camera("kingdom-pilot-view-cam")
+        lens = OrthographicLens()
+        lens.setFilmSize(2.0 * aspect, 2.0)
+        lens.setNearFar(-100, 100)
+        cam.setLens(lens)
+        dr = win.makeDisplayRegion()
+        dr.setCamera(root.attachNewNode(cam))
+
+        cm = CardMaker("kingdom-pilot-view-card")
+        cm.setFrame(-hw, hw, -hh, hh)
+        self.card = root.attachNewNode(cm.generate())
+        self.card.setTexture(tex)
+        self.card.setBin("fixed", 0)
+
+        px = 2.0 / mh  # one screen pixel in scene units
+        ls = LineSegs("kingdom-pilot-pointer")
+        ls.setThickness(2.0)
+        ls.setColor(0.25, 1.0, 1.0, 1.0)
+        for (a, b) in (((-14, 0), (-4, 0)), ((4, 0), (14, 0)), ((0, -14), (0, -4)), ((0, 4), (0, 14))):
+            ls.moveTo(Point3.rfu(a[0] * px, 0, a[1] * px))
+            ls.drawTo(Point3.rfu(b[0] * px, 0, b[1] * px))
+        self.marker = root.attachNewNode(ls.create())
+        self.marker.setBin("fixed", 10)
+
+        tn = TextNode("kingdom-pilot-banner")
+        tn.setText("PILOT VIEW - the AI is playing. Your mouse/keyboard are ignored here.\n"
+                   "Alt+Tab to switch away (the session keeps running). It closes when the pilot quits.")
+        tn.setAlign(TextNode.ACenter)
+        tn.setTextColor(1, 1, 1, 1)
+        tn.setCardColor(0, 0, 0, 0.7)
+        tn.setCardAsMargin(0.6, 0.6, 0.3, 0.3)
+        self.banner = root.attachNewNode(tn)
+        self.banner.setScale(0.035)
+        self.banner.setPos(Point3.rfu(0, 0, hh - 0.32))
+        self.banner.setTransparency(TransparencyAttrib.MAlpha)
+        self.banner.setBin("fixed", 20)
+        self._opened_mono = time.monotonic()
+        self.state = "open"
+
+    def request_present(self) -> None:
+        self._force = True
+
+    def _set_active(self, on: bool) -> None:
+        if on != self._active:
+            self.win.setActive(bool(on))
+            self._active = bool(on)
+        if on:
+            self.presents += 1
+
+    def update(self, game_frame_ran: bool = False) -> None:
+        if self.win is None or self.state != "open":
+            return
+        try:
+            if not self.win.isValid() or not self.win.getProperties().getOpen():
+                self._closed_by_user()
+                return
+            try:
+                from panda3d.core import TextureStage
+
+                self.card.setTexScale(TextureStage.getDefault(), self.tex.getTexScale())
+            except Exception:
+                pass
+            from panda3d.core import Point3
+
+            ptr = self.bridge.pointer
+            right = -self._hw + (ptr.x + 0.5) / float(self.bridge.width) * 2.0 * self._hw
+            up = self._hh - (ptr.y + 0.5) / float(self.bridge.height) * 2.0 * self._hh
+            dirty = bool(game_frame_ran)
+            mk = (round(right, 5), round(up, 5))
+            if mk != self._last_marker:
+                self._last_marker = mk
+                self.marker.setPos(Point3.rfu(right, 0, up))
+                dirty = True
+            if self.banner is not None and time.monotonic() - self._opened_mono > self.BANNER_SECONDS:
+                self.banner.removeNode()
+                self.banner = None
+                dirty = True
+            if dirty:
+                self._pending = True
+            now = time.monotonic()
+            if self._force or (self._pending and now - self._last_present >= 1.0 / self.PRESENT_HZ):
+                self._force = self._pending = False
+                self._trailing = self.TRAILING_PRESENTS
+                self._last_present = now
+                self._set_active(True)
+            elif not self._pending and self._trailing > 0:
+                self._trailing -= 1
+                self._last_present = now
+                self._set_active(True)
+            elif now - self._last_present >= self.KEEPALIVE_S:
+                self._last_present = now
+                self._set_active(True)
+            else:
+                self._set_active(False)
+        except Exception as exc:
+            self.state = f"error: {exc!r}"[:200]
+
+    def _closed_by_user(self) -> None:
+        self.state = "closed by user (game continues offscreen)"
+        try:
+            from ursina import application
+
+            application.base.win.clearRenderTextures()
+            application.base.graphicsEngine.removeWindow(self.win)
+        except Exception:
+            pass
+        self.win = None
+
+    def screenshot(self, path: Path) -> list[int]:
+        from panda3d.core import Filename, PNMImage
+
+        if self.win is None or self.state != "open":
+            raise Refusal(f"fullscreen view is not open ({self.state})")
+        if not self._active:
+            raise RuntimeError("view did not render this iteration (internal pacing error)")
+        tex = self.win.getScreenshot()
+        if tex is None:
+            raise RuntimeError("view readback failed")
+        img = PNMImage()
+        if not tex.store(img) or not img.write(Filename.fromOsSpecific(str(path))):
+            raise RuntimeError("view PNG write failed")
+        return [int(img.getXSize()), int(img.getYSize())]
+
+    def info(self) -> dict:
+        out = {"state": self.state, "monitor": self.monitor, "content_rect_px": self.content_rect_px,
+               "presents": self.presents, "present_hz_max": self.PRESENT_HZ,
+               "strategy": "borderless monitor-sized mirror of the 1600x900 game buffer (no display-mode change)"}
+        try:
+            from ursina import application
+
+            bw = application.base.win
+            t = self.tex
+            out["geometry"] = {
+                "buffer_size": [bw.getXSize(), bw.getYSize()],
+                "buffer_fb_size": [bw.getFbXSize(), bw.getFbYSize()],
+                "tex_size": [t.getXSize(), t.getYSize()],
+                "tex_pad": [t.getPadXSize(), t.getPadYSize()],
+                "tex_scale": [round(t.getTexScale()[0], 4), round(t.getTexScale()[1], 4)],
+            }
+            if self.win is not None:
+                vp = self.win.getProperties()
+                dr = self.win.getDisplayRegion(self.win.getNumDisplayRegions() - 1)
+                out["geometry"].update({
+                    "view_size": [self.win.getXSize(), self.win.getYSize()],
+                    "view_fb_size": [self.win.getFbXSize(), self.win.getFbYSize()],
+                    "view_props": [vp.getXOrigin(), vp.getYOrigin(), vp.getXSize(), vp.getYSize()],
+                    "view_dr_px": [dr.getPixelWidth(), dr.getPixelHeight()],
+                    "view_dr_dims": [round(v, 3) for v in dr.getDimensions()],
+                    "view_regions": self.win.getNumDisplayRegions(),
+                })
+        except Exception as exc:
+            out["geometry"] = f"unavailable: {exc!r}"[:120]
+        return out
+
+
 class PilotBridge:
     def __init__(self, opts):
         self.opts = opts
         self.width = int(opts.width)
         self.height = int(opts.height)
         self.pace = str(opts.pace)
-        self.windowed = bool(opts.windowed)
+        self.fullscreen = bool(getattr(opts, "fullscreen", False))
+        # Fullscreen renders the game OFFSCREEN (identical code path) + a mirror view.
+        self.windowed = bool(opts.windowed) and not self.fullscreen
+        self.display = "fullscreen" if self.fullscreen else ("windowed" if self.windowed else "offscreen")
+        self.view: FullscreenView | None = None
+        self.view_error: str | None = None
         self.session_dir = Path(opts.session_dir).resolve()
         self.frames_dir = self.session_dir / "frames"
         self.frames_dir.mkdir(parents=True, exist_ok=True)
@@ -400,7 +663,7 @@ class PilotBridge:
         self.referee.write({
             "kind": "session",
             "pace": self.pace,
-            "window": "windowed" if self.windowed else "offscreen",
+            "window": self.display,
             "resolution": [self.width, self.height],
             "seed": os.environ.get("SIM_SEED", "1"),
             "playtest_start": os.environ.get("KINGDOM_PLAYTEST_START", "") == "1",
@@ -422,6 +685,13 @@ class PilotBridge:
         if application.window_type == "offscreen":
             # A real window gets this on its first aspectRatioChanged event.
             window.update_aspect_ratio()
+            if self.fullscreen:
+                try:
+                    self.view = FullscreenView(self)
+                    self.view.open(base)
+                except Exception as exc:  # keep the session usable; report it
+                    self.view_error = f"{type(exc).__name__}: {exc}"
+                    self._log("fullscreen view failed (session continues offscreen):\n" + traceback.format_exc())
         else:
             self._isolate_real_input(base)
             try:
@@ -482,7 +752,10 @@ class PilotBridge:
 
         taskMgr.add(self._post_render_task, "kingdom-pilot-post-render", sort=55)
         self.referee.attach(eng)
-        self._log(f"attached: pace={self.pace} window={'windowed' if self.windowed else 'offscreen'} "
+        if self.fullscreen:
+            self.session_info["view"] = self._view_info()
+            self._write_session("booting")
+        self._log(f"attached: pace={self.pace} window={self.display} "
                   f"size={tuple(window.size)} port={self._server.port if self._server else None}")
 
     @staticmethod
@@ -514,6 +787,9 @@ class PilotBridge:
             self._post_render()
         except Exception:
             self._log("post-render error:\n" + traceback.format_exc())
+        if self.view is not None:
+            # live mirror: throttled present, pointer crosshair, banner, user-closed detection
+            self.view.update(bool(getattr(self, "_iter_ran", False)))
         if self._quit_req is not None and self._quit_req.done.is_set():
             self._finish_quit()
         return Task.cont
@@ -522,6 +798,7 @@ class PilotBridge:
         self.loop_iters += 1
         ran = self._ran_game_frame
         self._ran_game_frame = False
+        self._iter_ran = ran
         self._render_was_active = self._window_active
         if ran:
             self.referee.on_frame()
@@ -546,6 +823,10 @@ class PilotBridge:
             elif job.frames_left > 0 and ran:
                 job.frames_left -= 1
                 if job.frames_left == 0:
+                    self._drive(job, None)
+            elif job.iters_left > 0:
+                job.iters_left -= 1
+                if job.iters_left == 0:
                     self._drive(job, None)
 
         if self.job is None and self._quit_req is None:
@@ -579,7 +860,7 @@ class PilotBridge:
 
     def _serve_next(self) -> None:
         if self.pace == "step":
-            block = IDLE_BLOCK_WINDOWED_S if self.windowed else IDLE_BLOCK_OFFSCREEN_S
+            block = IDLE_BLOCK_OFFSCREEN_S if self.display == "offscreen" else IDLE_BLOCK_WINDOWED_S
             try:
                 req = self.cmd_q.get(timeout=block)
             except queue.Empty:
@@ -637,6 +918,9 @@ class PilotBridge:
             if isinstance(instr, Frames):
                 job.frames_left = max(1, int(instr.n))
                 job.sim_open = bool(instr.sim)
+                return
+            if isinstance(instr, Iterations):
+                job.iters_left = max(1, int(instr.n))
                 return
             if isinstance(instr, Capture):
                 # Jobs only run inside the post-render pass, and every handler
@@ -806,8 +1090,9 @@ class PilotBridge:
         paused, mult, label = self._sim_paused()
         return {
             "resolution": [int(window.size[0]), int(window.size[1])],
-            "window": "windowed" if self.windowed else "offscreen",
+            "window": self.display,
             "window_type": application.window_type,
+            **({"view": self._view_info()} if self.fullscreen else {}),
             "pace": self.pace,
             "sim_paused": paused,
             "speed_multiplier": mult,
@@ -1007,6 +1292,29 @@ class PilotBridge:
     def _cmd_quit(self, args: dict) -> dict:
         return {"quitting": True, **self._clocks()}
 
+    def _view_info(self) -> dict:
+        if self.view is not None:
+            return self.view.info()
+        return {"state": f"failed: {self.view_error}" if self.view_error else "not opened"}
+
+    def _cmd_viewshot(self, args: dict):
+        """Fullscreen only: save what the human sees (the scaled mirror window).
+
+        Pixels only, at the MONITOR's resolution - for verification / show-and-tell.
+        Play from 'frame' PNGs: their 1600x900 coordinates are the ones you click.
+        Forces one view present (a loop iteration, NOT a game frame - pure read),
+        then reads the view's back buffer right after it rendered.
+        """
+        if self.view is None or self.view.win is None:
+            raise Refusal(f"viewshot needs a --fullscreen session with an open view ({self._view_info()['state']})")
+        self.view.request_present()
+        yield Iterations(1)   # the view renders the current game image this iteration
+        self.frame_seq += 1
+        path = self.frames_dir / f"view_{self.frame_seq:04d}.png"
+        size = self.view.screenshot(path)
+        return {"path": str(path), "frame": self.frame_seq, "size": size, **self._clocks(),
+                "view": self.view.info(), "note": "monitor-resolution view; click using frame PNG coordinates"}
+
     def _cmd_oracle(self, args: dict) -> dict:
         """PRIVILEGED (selftest only): where heroes project on screen + selection.
 
@@ -1099,7 +1407,7 @@ class PilotBridge:
             "token": self.token,
             "pid": os.getpid(),
             "pace": self.pace,
-            "window": "windowed" if self.windowed else "offscreen",
+            "window": self.display,
             "resolution": [self.width, self.height],
             "started_utc": self._started_utc,
             "updated_utc": _utc(),

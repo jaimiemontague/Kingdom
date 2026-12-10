@@ -129,7 +129,10 @@ def start_game(ns: argparse.Namespace) -> dict:
     session_dir.mkdir(parents=True, exist_ok=True)
     cmd = [_game_python(), str(PILOT_GAME), "--session-dir", str(session_dir), "--pace", ns.pace,
            "--width", str(ns.width), "--height", str(ns.height)]
-    cmd.append("--windowed" if ns.windowed else "--offscreen")
+    if getattr(ns, "fullscreen", False):
+        cmd.append("--fullscreen")
+    else:
+        cmd.append("--windowed" if ns.windowed else "--offscreen")
     for flag in ("annotate", "audio", "llm", "playtest_start", "returning_player", "fps_overlay",
                  "allow_dev", "oracle"):
         if getattr(ns, flag, False):
@@ -267,6 +270,21 @@ def _diff_fraction(a: str, b: str, thresh: int = 24) -> float:
     return sum(hist[thresh:]) / float(A.size[0] * A.size[1])
 
 
+def _view_vs_frame(view_png: str, frame_png: str, content_rect) -> dict:
+    """Downscale the view's content area to the frame size and compare (0..255 mean abs diff)."""
+    from PIL import Image, ImageChops, ImageStat
+
+    V = Image.open(view_png).convert("RGB")
+    F = Image.open(frame_png).convert("RGB")
+    if content_rect:
+        x, y, w, h = content_rect
+        V = V.crop((x, y, x + w, y + h))
+    V = V.resize(F.size, Image.Resampling.BILINEAR)
+    diff = ImageStat.Stat(ImageChops.difference(V, F).convert("L")).mean[0]
+    bright = ImageStat.Stat(V.convert("L")).mean[0]
+    return {"mean_abs_diff": round(diff, 2), "view_mean_brightness": round(bright, 1)}
+
+
 def run_selftest(ns: argparse.Namespace) -> int:
     checks: list[dict] = []
     evidence: dict[str, str] = {}
@@ -277,9 +295,11 @@ def run_selftest(ns: argparse.Namespace) -> int:
         return bool(ok)
 
     start_ns = argparse.Namespace(
-        session_root=ns.session_root, pace="step", windowed=ns.windowed, width=1600, height=900,
+        session_root=ns.session_root, pace="step", windowed=ns.windowed, fullscreen=ns.fullscreen,
+        width=1600, height=900,
         annotate=True, audio=False, llm=False, provider="", playtest_start=True, returning_player=False,
-        fps_overlay=False, allow_dev=False, oracle=True, seed=ns.seed, session_name="selftest",
+        fps_overlay=False, allow_dev=False, oracle=True, seed=ns.seed,
+        session_name="selftest_fullscreen" if ns.fullscreen else "selftest",
         timeout=ns.timeout,
     )
     info = None
@@ -292,6 +312,13 @@ def run_selftest(ns: argparse.Namespace) -> int:
 
         st = send("status")
         check("status: fixed 1600x900", st.get("resolution") == [1600, 900], st.get("resolution"))
+        if ns.fullscreen:
+            view = st.get("view") or {}
+            mon = view.get("monitor") or {}
+            check("fullscreen: monitor-sized view open; game buffer stays 1600x900 offscreen",
+                  st.get("window") == "fullscreen" and view.get("state") == "open"
+                  and st.get("window_type") == "offscreen" and mon.get("width", 0) > 0,
+                  {"window": st.get("window"), "window_type": st.get("window_type"), "view": view})
         check("status: step pace + welcome card pauses sim", st.get("pace") == "step" and st.get("sim_paused") is True,
               {"pace": st.get("pace"), "sim_paused": st.get("sim_paused")})
 
@@ -345,6 +372,25 @@ def run_selftest(ns: argparse.Namespace) -> int:
         frac2 = _diff_fraction(fb["path"], fc["path"], thresh=16)
         check("key backtick: frame visibly changed (speed widget)", frac2 > 0.00002, {"changed_fraction": round(frac2, 6)})
 
+        # Coordinate contract: click the speed widget's '>>>' (Normal) button at the
+        # position documented in PILOT.md - it must resume the game at Normal.
+        send("click", {"x": 1428, "y": 784, "button": "left"})
+        st = send("status")
+        fd = send("frame")
+        evidence["06_documented_hud_click_normal"] = fd["path"]
+        check("documented HUD coords: click '>>>' at (1428,784) resumes Normal",
+              st.get("speed_label") == "Normal" and st.get("sim_paused") is False,
+              {"speed": st.get("speed_label"), "sim_paused": st.get("sim_paused")})
+
+        if ns.fullscreen:
+            vs = send("viewshot")
+            evidence["07_fullscreen_view_monitor_res"] = vs["path"]
+            mon = (vs.get("view") or {}).get("monitor") or {}
+            vstat = _view_vs_frame(vs["path"], fd["path"], (vs.get("view") or {}).get("content_rect_px"))
+            check("fullscreen: view PNG is monitor-sized and mirrors the 1600x900 frame",
+                  vs.get("size") == [mon.get("width"), mon.get("height")] and vstat["mean_abs_diff"] < 12.0,
+                  {"view_size": vs.get("size"), **vstat})
+
         q = send("quit")
         pid = info.get("pid")
         deadline = time.monotonic() + 30.0
@@ -386,7 +432,9 @@ def build_parser() -> argparse.ArgumentParser:
         g = p.add_mutually_exclusive_group()
         g.add_argument("--windowed", dest="windowed", action="store_true")
         g.add_argument("--offscreen", dest="windowed", action="store_false")
-        p.set_defaults(windowed=False)
+        g.add_argument("--fullscreen", dest="fullscreen", action="store_true",
+                       help="fullscreen view on the primary monitor (coordinates stay 1600x900)")
+        p.set_defaults(windowed=False, fullscreen=False)
         p.add_argument("--width", type=int, default=P.DEFAULT_WIDTH)
         p.add_argument("--height", type=int, default=P.DEFAULT_HEIGHT)
         p.add_argument("--audio", action="store_true")
@@ -436,6 +484,8 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("step", "wait"):
         p = sub.add_parser(name, parents=[common], help="let play time pass then capture a frame: '2' = 2 s, '40t' = 40 sim ticks")
         p.add_argument("amount", nargs="?", default="1")
+    sub.add_parser("viewshot", parents=[common],
+                   help="--fullscreen sessions: save what the human sees (monitor resolution; not for clicking)")
     sub.add_parser("quit", parents=[common], help="quit the game cleanly")
     sub.add_parser("kill", parents=[common], help="force-kill a hung game process")
     p = sub.add_parser("zoom", help="LOCAL: crop + upscale a region of a PNG for close inspection")
@@ -447,7 +497,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("png")
     p.add_argument("--step", type=int, default=100)
     p = sub.add_parser("selftest", help="scripted acceptance smoke (boots its own session); nonzero on failure")
-    p.add_argument("--windowed", action="store_true")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--windowed", action="store_true")
+    g.add_argument("--fullscreen", action="store_true", help="run the smoke in a --fullscreen session")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--session-root", default="")
     p.add_argument("--timeout", type=float, default=300.0, help="boot timeout seconds")
