@@ -8,6 +8,7 @@ behavior-affecting enhancement (it would shift the WK67 digest) and is intention
 done here — see the WK120 plan §0."""
 from __future__ import annotations
 
+from ai import lair_hunting
 from ai.behaviors import bounty_pursuit, movement, quest_offer
 from ai.behaviors.targeting import release_cross_layer_target
 from ai.behaviors.view_compat import as_ai_view, view_to_legacy_context
@@ -74,7 +75,9 @@ def _recall_commitment(hero, view, now_ms: int) -> dict | None:
         }
     if bounty_pursuit.bounty_commitment_active(hero, view, now_ms=now_ms):
         return {"kind": "bounty", "target": dict(hero.target), "name": "bounty"}
-    return None
+    # WK170b: a tracking/marching/assaulting natural lair-hunt member obeys the
+    # same contract (pure read; None for every hero that never joined a hunt).
+    return lair_hunting.recall_commitment(hero)
 
 
 def _commitment_resists_recall(hero, building, *, now_ms: int) -> bool:
@@ -108,7 +111,7 @@ def _recall_gate(ai, hero, view, building, now_ms: int, *, recall_kind: str) -> 
         if now_ms - last >= _RECALL_ANNOUNCE_GAP_MS:
             hero._recall_resist_announced_ms = int(now_ms)
             hero._recall_resist_count = int(getattr(hero, "_recall_resist_count", 0) or 0) + 1
-            what = "the quest" if commitment["kind"] == "chain" else "the bounty"
+            what = {"chain": "the quest", "lair_hunt": "the hunt"}.get(commitment["kind"], "the bounty")
             ai.record_decision(
                 hero,
                 action="resist_recall",
@@ -308,7 +311,8 @@ def _defer_new_meal_for_chain(ai, hero, view) -> bool:
     if isinstance(target, dict) and target.get("type") == "buy_meal":
         return False
     stand = ai.hunger_behavior.find_nearest_food_stand(hero, view.buildings)
-    return _chain_assignee_defers_need(hero, view, stand)
+    # WK170b: same rule for a tracking/marching/assaulting lair-hunt member (pure read).
+    return _chain_assignee_defers_need(hero, view, stand) or lair_hunting.member_defers_need(hero, stand)
 
 
 def _maybe_resume_after_recall(ai, hero, view, now_ms: int) -> bool:
@@ -518,6 +522,14 @@ def update_hero(ai, hero, dt: float, view) -> None:
         if bounty_pursuit.bounty_commitment_active(hero, view, now_ms=sim_now_ms()):
             if ai.bounty_behavior.resume_committed_bounty(ai, hero, view):
                 return
+
+    # WK170b: natural lair-hunting drive (background layer — every defense /
+    # survival / meal / bounty tier above has already claimed the hero if it
+    # wanted to; quests/bounties/chains are never poached). DIGEST RAIL: the
+    # first statement of lair_hunting.tick is a sim-clock gate (8:00), so the
+    # WK67 300-tick scenario is byte-identical (no read, write, or roll).
+    if lair_hunting.tick(ai, hero, view, int(sim_now_ms())):
+        return
 
     # Check if hero should go home to rest (priority check, only if home is safe).
     # WK161: a far-afield chain assignee above 50% HP does not walk home for a scratch.

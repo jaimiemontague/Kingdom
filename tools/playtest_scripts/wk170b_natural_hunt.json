@@ -1,0 +1,146 @@
+{
+  "name": "wk170b_natural_hunt",
+  "description": "WK170b: quest/chain sovereign for the natural lair-hunting drive (ai/lair_hunting.py), designed for --playtest-start (10 heroes, guilds, market, inn). ZERO bounties. Same quest/chain schedule as quest_focused v2 (slay 3:06 + 28:00, find_poi 4:00 + 20:00, explore_far 6:36, raid_lair 12:00 = the one player lever on a lair; chains blackbanners_toll 3:12, relic_of_the_old_shrine 8:00, ashwings_hoard 22:00), herald posts moved clear of the quick-start market/inn, no guild builds, light reinforcement hires. Run A/B with KINGDOM_LAIR_HUNT=0 (control) vs default (drive on), same seeds, concurrently. (The normal-start quest_focused minus its bounties lost the castle by 1.9-12.9 min in BOTH arms: tmp/wk170b/soak_quest_on|off.)",
+  "commands": [
+    {
+      "at_sim_min": 0.1,
+      "verb": "hire",
+      "args": {}
+    },
+    {
+      "at_sim_min": 0.2,
+      "verb": "hire",
+      "args": {}
+    },
+    {
+      "at_sim_min": 3.0,
+      "verb": "build",
+      "args": {
+        "building_type": "herald_post",
+        "grid_dx": 2,
+        "grid_dy": -7
+      }
+    },
+    {
+      "at_sim_min": 3.1,
+      "verb": "quest",
+      "args": {
+        "quest_type": "slay_enemy_type",
+        "target": "goblin",
+        "count": 3,
+        "reward": 60
+      }
+    },
+    {
+      "at_sim_min": 3.2,
+      "verb": "chain",
+      "args": {
+        "chain_type": "blackbanners_toll"
+      }
+    },
+    {
+      "at_sim_min": 4.0,
+      "verb": "quest",
+      "args": {
+        "quest_type": "find_poi",
+        "reward": 60
+      }
+    },
+    {
+      "at_sim_min": 5.0,
+      "verb": "hire",
+      "args": {}
+    },
+    {
+      "at_sim_min": 6.5,
+      "verb": "build",
+      "args": {
+        "building_type": "herald_post",
+        "grid_dx": 14,
+        "grid_dy": -10
+      }
+    },
+    {
+      "at_sim_min": 6.6,
+      "verb": "quest",
+      "args": {
+        "quest_type": "explore_far",
+        "dist_tiles": 40,
+        "reward": 140
+      }
+    },
+    {
+      "at_sim_min": 8.0,
+      "verb": "chain",
+      "args": {
+        "chain_type": "relic_of_the_old_shrine"
+      }
+    },
+    {
+      "at_sim_min": 10.0,
+      "verb": "hire",
+      "args": {}
+    },
+    {
+      "at_sim_min": 11.5,
+      "verb": "build",
+      "args": {
+        "building_type": "herald_post",
+        "grid_dx": -14,
+        "grid_dy": 12
+      }
+    },
+    {
+      "at_sim_min": 12.0,
+      "verb": "quest",
+      "args": {
+        "quest_type": "raid_lair",
+        "reward": 140
+      }
+    },
+    {
+      "at_sim_min": 16.0,
+      "verb": "hire",
+      "args": {}
+    },
+    {
+      "at_sim_min": 19.5,
+      "verb": "build",
+      "args": {
+        "building_type": "herald_post",
+        "grid_dx": 2,
+        "grid_dy": 15
+      }
+    },
+    {
+      "at_sim_min": 20.0,
+      "verb": "quest",
+      "args": {
+        "quest_type": "find_poi",
+        "reward": 60
+      }
+    },
+    {
+      "at_sim_min": 22.0,
+      "verb": "chain",
+      "args": {
+        "chain_type": "ashwings_hoard"
+      }
+    },
+    {
+      "at_sim_min": 24.0,
+      "verb": "hire",
+      "args": {}
+    },
+    {
+      "at_sim_min": 28.0,
+      "verb": "quest",
+      "args": {
+        "quest_type": "slay_enemy_type",
+        "target": "goblin",
+        "count": 3,
+        "reward": 60
+      }
+    }
+  ]
+}

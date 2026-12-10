@@ -43,6 +43,7 @@ _COMMITTED_DESTINATION_TYPES = frozenset({
     "visit_poi",  # WK55: personality-driven POI visit
     "buy_meal",  # WK61-R10: hunger meal at food stand
     "quest_offer",  # WK126-T5: walking to a quest-giver NPC (commit window)
+    "lair_hunt",  # WK170b: natural lair-hunt muster/march leg (ai/lair_hunting.py)
 })
 
 # Debug logging (set to True to see AI decision logs).
