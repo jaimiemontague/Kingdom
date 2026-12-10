@@ -50,6 +50,64 @@ _RECENT_TARGET_COOLDOWN_MS = 45_000
 _AMBIENT_ARRIVAL_RADIUS_TILES = 1.5
 _AMBIENT_ARRIVE_LINGER_MS = 10_000
 
+# WK161 (W9 "Heroes You Believe") — ambient throttle + trace hygiene.
+# Alternatives are re-scored at most once per sim-second per hero; between
+# evaluations an IDLE hero with a live motive simply re-publishes its current
+# trip (a "hold") without rebuilding/rescoring every candidate. Holds are
+# counted, not traced: the bounded 20-entry behavior_trace now records only
+# real transitions (switches, arrivals, expiries). Critically hurt heroes are
+# never throttled (the urgent safety bypass re-scores every call). Everything
+# here sits behind the 6 s digest activation gate in ``try_daily_life``.
+_AMBIENT_EVAL_INTERVAL_MS = 1_000
+
+# WK161: an un-arrived trip expires this long after its commit_until_ms.
+_AMBIENT_TRIP_EXPIRY_GRACE_MS = 30_000
+
+# WK161 — the 6 s digest activation gate (WK67 canonical sample is ~5.1 s).
+# Every WK161 behavior below (and the legacy-dice fold) is inert before it.
+_DIGEST_ACTIVATION_GATE_MS = 6_000
+
+# WK161 arrival dwell: the WK167 arrive-consume linger becomes a timed payoff
+# AT the actual target. Deterministic 6-12 s per motive (crc32-salted — no RNG
+# draw, so no other stream shifts).
+_DWELL_RANGE_MS: dict[str, tuple[int, int]] = {
+    "kingdom_roam": (6_000, 9_000),
+    "wilderness_explore": (6_000, 8_000),
+    "poi_scout": (8_000, 12_000),
+    "monster_patrol": (6_000, 8_000),
+    "rescue_hero": (6_000, 8_000),
+    "revenge_hero": (6_000, 8_000),
+    "safe_rest": (9_000, 12_000),
+    "social_linger": (8_000, 12_000),
+    "opportunity_check": (6_000, 10_000),
+    "home_or_guild_time": (8_000, 12_000),
+    "road_watch": (8_000, 12_000),
+}
+# Primitives whose arrival handler performs the payoff INSIDE the building
+# (drink / inn rest / home rest): the visit itself is the dwell.
+_INSIDE_PAYOFF_PRIMITIVES = frozenset({"get_drink", "rest_inn", "going_home"})
+# Rest targets that used to "resolve home" (the generic going_home arrival
+# teleported the hero into its home guild). WK161: rest AT them instead.
+_REST_AT_TARGET_SLUGS = frozenset({
+    "castle", "house", "temple", "temple_agrela", "temple_dauros", "temple_fervus",
+    "temple_krypta", "temple_krolm", "temple_helia", "temple_lunord",
+})
+
+# WK161 legacy-dice fold: the idle drink (12%/tick) and POI (8%/tick) rolls
+# get 60 s per-hero cooldowns, never fire inside a building or during an
+# ambient dwell, and register as ambient trips. Pre-gate they are untouched.
+_LEGACY_DICE_COOLDOWN_MS = 60_000
+
+# WK161 social linger: social/inn clusters skip the crowding penalty and get a
+# small co-linger bonus per hero already dwelling there (capped).
+_SOCIAL_SLUGS = frozenset({
+    "inn", "castle", "marketplace", "trading_post",
+    "warrior_guild", "ranger_guild", "rogue_guild", "wizard_guild",
+})
+_CO_LINGER_BONUS = 1.5
+_CO_LINGER_BONUS_CAP = 3.0
+_SOCIAL_PARTNER_RADIUS_TILES = 4.0
+
 _CLASS_BIAS: dict[str, dict[str, float]] = {
     "warrior": {
         "monster_patrol": 8.0,
@@ -299,6 +357,28 @@ def get_ambient_memory(hero: Any) -> dict[str, Any]:
             "trip_issued": False,
             "issued_target_position": None,
             "linger_until_ms": 0,
+            # WK161: evaluation throttle + hold accounting (holds are not traced).
+            "next_eval_ms": 0,
+            "no_pick_until_ms": 0,
+            "eval_count": 0,
+            "hold_count": 0,
+            "last_hold": None,
+            # WK161: arrival dwell / payoff bookkeeping (read by the hero panel).
+            "visit_count": 0,
+            "dwell_motive": "",
+            "dwell_target_key": "",
+            "dwell_target_ref": None,
+            "dwell_detail": "",
+            "dwell_kind": "",
+            "dwell_primitive": "",
+            "dwell_started_ms": 0,
+            "dwell_partner": "",
+            # WK161: legacy dice cooldowns (sim-ms deadlines).
+            "drink_roll_until_ms": 0,
+            "poi_roll_until_ms": 0,
+            # WK161: last real motive switch (event payload mirror for the panel).
+            "last_motive_event": None,
+            "motive_event_seq": 0,
         }
         _AMBIENT_MEMORY[key] = mem
     return mem
@@ -325,6 +405,20 @@ def get_ambient_snapshot(hero: Any) -> dict[str, Any]:
         "trip_issued": bool(mem.get("trip_issued", False)),
         "issued_target_position": mem.get("issued_target_position"),
         "linger_until_ms": int(mem.get("linger_until_ms", 0) or 0),
+        "next_eval_ms": int(mem.get("next_eval_ms", 0) or 0),
+        "eval_count": int(mem.get("eval_count", 0) or 0),
+        "hold_count": int(mem.get("hold_count", 0) or 0),
+        "last_hold": dict(mem["last_hold"]) if isinstance(mem.get("last_hold"), dict) else None,
+        "visit_count": int(mem.get("visit_count", 0) or 0),
+        "dwell_motive": str(mem.get("dwell_motive", "") or ""),
+        "dwell_target_key": str(mem.get("dwell_target_key", "") or ""),
+        "dwell_detail": str(mem.get("dwell_detail", "") or ""),
+        "dwell_kind": str(mem.get("dwell_kind", "") or ""),
+        "dwell_started_ms": int(mem.get("dwell_started_ms", 0) or 0),
+        "dwell_partner": str(mem.get("dwell_partner", "") or ""),
+        "drink_roll_until_ms": int(mem.get("drink_roll_until_ms", 0) or 0),
+        "poi_roll_until_ms": int(mem.get("poi_roll_until_ms", 0) or 0),
+        "last_motive_event": dict(mem["last_motive_event"]) if isinstance(mem.get("last_motive_event"), dict) else None,
     }
 
 
@@ -486,6 +580,10 @@ def build_daily_life_candidates(ai: Any, hero: Any, view: Any, *, now_ms: int | 
         )
 
     rest_target, rest_primitive = _pick_safe_rest_target(hero, castle, home, buildings)
+    if rest_target is not None and rest_primitive == "going_home" and rest_target is not home:
+        # WK161: a temple/castle/house that is not the hero's home is rested
+        # AT (the generic going_home arrival resolved it to the home guild).
+        rest_primitive = "rest_at_target"
     if rest_target is not None:
         rx, ry = _target_center(rest_target)
         d_tiles = _distance_tiles(hero, rx, ry)
@@ -688,9 +786,54 @@ def score_daily_life_candidate(
         if now_ms < motive_until:
             score -= 8.0
 
-    score -= _crowding_penalty(candidate, hero, view)
+    if candidate.motive == "social_linger":
+        # WK161 social linger that is social: heroes sharing this social spot
+        # (heading there, dwelling there, or inside it) are company, not a
+        # crowd — they are exempt from the crowding penalty, and those already
+        # THERE add a small capped co-linger bonus. Unrelated heroes passing
+        # through the cluster still spread the kingdom as before.
+        score -= _crowding_penalty(candidate, hero, view, company_exempt=True, now_ms=now_ms)
+        score += _co_linger_bonus(candidate, hero, view, now_ms=now_ms)
+    else:
+        score -= _crowding_penalty(candidate, hero, view)
     score += _stable_tiebreak(hero, candidate)
     return score
+
+
+def _social_company_state(other: Any, candidate: AmbientCandidate, *, now_ms: int) -> str:
+    """WK161: '' | 'heading' | 'present' — is ``other`` company at this social spot?"""
+    ref = candidate.target_ref
+    if ref is not None and getattr(other, "is_inside_building", False) and getattr(other, "inside_building", None) is ref:
+        return "present"
+    omem = _AMBIENT_MEMORY.get(_hero_key(other))
+    if omem is None:
+        return ""
+    if (
+        not omem.get("active_motive")
+        and now_ms < int(omem.get("linger_until_ms", 0) or 0)
+        and str(omem.get("dwell_motive", "") or "") == "social_linger"
+        and str(omem.get("dwell_target_key", "") or "") == candidate.target_key
+    ):
+        return "present"
+    if (
+        str(omem.get("active_motive", "") or "") == "social_linger"
+        and str(omem.get("active_target_key", "") or "") == candidate.target_key
+    ):
+        return "heading"
+    return ""
+
+
+def _co_linger_bonus(candidate: AmbientCandidate, hero: Any, view: Any, *, now_ms: int) -> float:
+    """WK161: +1.5 per other hero already at this social target, capped at +3."""
+    bonus = 0.0
+    for other in list(getattr(view, "heroes", ()) or ()):
+        if other is hero or not getattr(other, "is_alive", True):
+            continue
+        if _social_company_state(other, candidate, now_ms=now_ms) == "present":
+            bonus += _CO_LINGER_BONUS
+            if bonus >= _CO_LINGER_BONUS_CAP:
+                return _CO_LINGER_BONUS_CAP
+    return bonus
 
 
 def _find_active_ambient_candidate(candidates: list[AmbientCandidate], mem: dict[str, Any]) -> AmbientCandidate | None:
@@ -767,6 +910,16 @@ def _append_behavior_trace(
     mem["behavior_trace"] = trace
 
 
+def _note_ambient_hold(mem: dict[str, Any], *, now_ms: int, reason: str, significance_delta: float) -> None:
+    """WK161: count a hold and keep only the latest one (not in the trace)."""
+    mem["hold_count"] = int(mem.get("hold_count", 0) or 0) + 1
+    mem["last_hold"] = {
+        "t": int(now_ms),
+        "reason": str(reason or ""),
+        "significance_delta": round(float(significance_delta), 3),
+    }
+
+
 def _finalize_ambient_selection(
     hero: Any,
     candidate: AmbientCandidate,
@@ -812,16 +965,9 @@ def _continue_ambient_behavior(
     if not _reapply_ambient_target(ai, hero, view, mem, now_ms=now_ms):
         return False
     mem["active_significance"] = round(float(current_significance), 3)
-    _append_behavior_trace(
-        mem,
-        now_ms=now_ms,
-        from_motive=candidate.motive,
-        to_motive=candidate.motive,
-        reason=reason,
-        significance_delta=significance_delta,
-        from_target_key=candidate.target_key,
-        to_target_key=candidate.target_key,
-    )
+    # WK161: holds are counted, never traced — the bounded trace is reserved
+    # for real transitions (it used to be flooded by repeated holds).
+    _note_ambient_hold(mem, now_ms=now_ms, reason=reason, significance_delta=significance_delta)
     _record_ambient_decision(
         ai,
         hero,
@@ -859,7 +1005,131 @@ def _mark_trip_issued(hero: Any, mem: dict[str, Any]) -> None:
         mem["issued_target_position"] = None
 
 
-def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, now_ms: int) -> bool:
+def _ambient_trip_arrived(hero: Any, mem: dict[str, Any]) -> bool:
+    """WK167 arrival test, widened in WK161 to the ACTUAL target building.
+
+    Arrived = within movement's 1.5-tile arrival radius of the destination
+    published to the hero (WK167), OR inside the target building (drink/rest
+    visits), OR within the building's footprint reach (an IDLE hero standing
+    at the wall of its target building has arrived even if the exact
+    adjacent-tile waypoint was cleared a step early).
+    """
+    target_xy = mem.get("active_target_xy")
+    dest = mem.get("issued_target_position")
+    if not (isinstance(dest, (tuple, list)) and len(dest) == 2):
+        dest = target_xy
+    if _distance_tiles(hero, float(dest[0]), float(dest[1])) <= _AMBIENT_ARRIVAL_RADIUS_TILES:
+        return True
+    ref = mem.get("active_target_ref", None)
+    if ref is None:
+        return False
+    if getattr(hero, "is_inside_building", False) and getattr(hero, "inside_building", None) is ref:
+        return True
+    if getattr(ref, "building_type", None) is None or getattr(ref, "is_lair", False):
+        return False
+    size = getattr(ref, "size", None)
+    try:
+        half_tiles = max(float(size[0]), float(size[1])) / 2.0
+    except (TypeError, ValueError, IndexError):
+        half_tiles = 0.5
+    cx, cy = _target_center(ref)
+    return _distance_tiles(hero, cx, cy) <= half_tiles + _AMBIENT_ARRIVAL_RADIUS_TILES
+
+
+def _dwell_ms(hero: Any, motive: str, target_key: str, visit_n: int) -> int:
+    """WK161: deterministic 6-12 s dwell for an arrived ambient trip (no RNG)."""
+    lo, hi = _DWELL_RANGE_MS.get(motive, (6_000, 12_000))
+    salt = zlib.crc32(f"{_hero_key(hero)}:dwell:{motive}:{target_key}:{int(visit_n)}".encode("utf-8"))
+    return int(lo + salt % max(1, (hi - lo + 1)))
+
+
+def _arrival_payoff(
+    ai: Any,
+    hero: Any,
+    mem: dict[str, Any],
+    *,
+    motive: str,
+    primitive: str,
+    ref: Any,
+    target_key: str,
+    visit_n: int,
+) -> tuple[str, int]:
+    """WK161: the timed payoff AT the actual target. Returns (kind, dwell_ms).
+
+    * drink / inn rest / home rest: the arrival handler already performs the
+      payoff inside the building — the visit itself is the dwell (remaining
+      ``inside_timer`` while still inside, else nothing extra).
+    * rest motives at a temple / castle / house that is not home: a wounded
+      hero rests INSIDE that building (standard heal contract; the castle
+      also takes the hero's taxes, as the direct-prompt castle rest does).
+    * everything else: a deterministic 6-12 s dwell standing at the target.
+    """
+    inside = bool(getattr(hero, "is_inside_building", False))
+    inside_ref = getattr(hero, "inside_building", None) if inside else None
+    if primitive in _INSIDE_PAYOFF_PRIMITIVES:
+        if inside_ref is not None and (ref is None or inside_ref is ref):
+            remaining = int(max(0.0, float(getattr(hero, "inside_timer", 0.0) or 0.0)) * 1000.0)
+            return ("drink" if primitive == "get_drink" else "inside_visit", remaining)
+        return ("visit_done", 0)
+    slug = _building_slug(ref)
+    if (
+        motive in {"safe_rest", "home_or_guild_time"}
+        and ref is not None
+        and slug in _REST_AT_TARGET_SLUGS
+        and not inside
+        and int(getattr(hero, "hp", 0) or 0) < int(getattr(hero, "max_hp", 0) or 0)
+        and not getattr(ref, "is_under_attack", False)
+        and float(getattr(ref, "hp", 1) or 0) > 0
+    ):
+        starter = getattr(hero, "start_resting_at_building", None)
+        if callable(starter) and starter(ref):
+            if slug == "castle":
+                transfer = getattr(hero, "transfer_taxes_to_home", None)
+                if callable(transfer):
+                    transfer()
+            return ("rest", 0)
+    return ("linger", _dwell_ms(hero, motive, target_key, visit_n))
+
+
+def _find_social_partner(hero: Any, ref: Any, target_key: str, view: Any, *, now_ms: int) -> Any | None:
+    """WK161: another hero genuinely sharing this social spot (deterministic)."""
+    if view is None:
+        return None
+    best: tuple[float, str, Any] | None = None
+    for other in list(getattr(view, "heroes", ()) or ()):
+        if other is hero or not getattr(other, "is_alive", True):
+            continue
+        together = False
+        if ref is not None and getattr(other, "is_inside_building", False) and getattr(other, "inside_building", None) is ref:
+            together = True
+        else:
+            omem = _AMBIENT_MEMORY.get(_hero_key(other))
+            if (
+                omem is not None
+                and not omem.get("active_motive")
+                and now_ms < int(omem.get("linger_until_ms", 0) or 0)
+                and str(omem.get("dwell_target_key", "") or "") == target_key
+            ):
+                together = True
+            elif (
+                getattr(other, "state", None) == HeroState.IDLE
+                and not getattr(other, "is_inside_building", False)
+                and not getattr(hero, "is_inside_building", False)
+                and _distance_tiles(hero, float(getattr(other, "x", 0.0)), float(getattr(other, "y", 0.0))) <= _SOCIAL_PARTNER_RADIUS_TILES
+                and omem is not None
+                and not omem.get("active_motive")
+                and now_ms < int(omem.get("linger_until_ms", 0) or 0)
+            ):
+                together = True
+        if not together:
+            continue
+        key = (_distance_tiles(hero, float(getattr(other, "x", 0.0)), float(getattr(other, "y", 0.0))), _hero_key(other), other)
+        if best is None or key[:2] < best[:2]:
+            best = key
+    return best[2] if best is not None else None
+
+
+def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, now_ms: int, view: Any = None) -> bool:
     """WK167 flicker fix: consume a published ambient trip that has arrived.
 
     movement.handle_moving's generic arrival branch clears the hero to IDLE
@@ -871,6 +1141,11 @@ def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, no
     clear the active trip and start a short linger at the destination.
     Draw-neutral: no RNG is consumed here, and nothing below runs before the
     6s digest activation gate in ``try_daily_life``.
+
+    WK161: the linger is now the arrival DWELL — a timed payoff at the actual
+    target (see ``_arrival_payoff``): 6-12 s deterministic, rest INSIDE a
+    temple/castle/house for wounded heroes, the inside drink/rest visit for
+    inn/home trips, and a paired social bark when a friend is already there.
     """
     if not bool(mem.get("trip_issued", False)):
         return False
@@ -884,19 +1159,32 @@ def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, no
     # destination at the goal) is consumed here.
     if getattr(hero, "target_position", None):
         return False
-    dest = mem.get("issued_target_position")
-    if not (isinstance(dest, (tuple, list)) and len(dest) == 2):
-        dest = target_xy
-    if _distance_tiles(hero, float(dest[0]), float(dest[1])) > _AMBIENT_ARRIVAL_RADIUS_TILES:
+    if not _ambient_trip_arrived(hero, mem):
         return False
 
     target_key = str(mem.get("active_target_key", "") or "")
+    primitive = str(mem.get("active_primitive", "") or "")
+    ref = mem.get("active_target_ref", None)
+    detail = str(mem.get("active_detail", "") or "")
     cooldown_ms = int(_MOTIVE_TARGET_COOLDOWN_MS.get(motive, _RECENT_TARGET_COOLDOWN_MS))
     cooldowns = dict(mem.get("target_cooldowns", {}) or {})
     if target_key:
         cooldowns[target_key] = int(now_ms + cooldown_ms)
     motive_cooldowns = dict(mem.get("motive_cooldowns", {}) or {})
     motive_cooldowns[motive] = int(now_ms + cooldown_ms)
+    visit_n = int(mem.get("visit_count", 0) or 0) + 1
+    # Drop the residual pure-destination task dict so the dwelling hero reads
+    # as cleanly idle. Task dicts with dedicated arrival/interaction handlers
+    # (visit_poi, going_home, rest_inn, get_drink, ...) are left untouched.
+    tgt = getattr(hero, "target", None)
+    if isinstance(tgt, dict) and str(tgt.get("type", "") or "") in {"patrol", "explore_frontier"}:
+        hero.target = None
+    payoff_kind, dwell_ms = _arrival_payoff(
+        ai, hero, mem, motive=motive, primitive=primitive, ref=ref, target_key=target_key, visit_n=visit_n,
+    )
+    partner = None
+    if motive == "social_linger":
+        partner = _find_social_partner(hero, ref, target_key, view, now_ms=now_ms)
     mem.update(
         {
             "active_motive": "",
@@ -904,13 +1192,23 @@ def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, no
             "active_target_xy": None,
             "active_target_ref": None,
             "active_primitive": "",
+            "active_detail": "",
             "commit_until_ms": 0,
             "active_significance": 0.0,
             "trip_issued": False,
             "issued_target_position": None,
-            "linger_until_ms": int(now_ms + _AMBIENT_ARRIVE_LINGER_MS),
+            "linger_until_ms": int(now_ms + max(0, int(dwell_ms))),
             "target_cooldowns": cooldowns,
             "motive_cooldowns": motive_cooldowns,
+            "visit_count": visit_n,
+            "dwell_motive": motive,
+            "dwell_target_key": target_key,
+            "dwell_target_ref": ref,
+            "dwell_detail": detail,
+            "dwell_primitive": primitive,
+            "dwell_kind": payoff_kind,
+            "dwell_started_ms": int(now_ms),
+            "dwell_partner": str(getattr(partner, "name", "") or "") if partner is not None else "",
         }
     )
     _append_behavior_trace(
@@ -923,27 +1221,36 @@ def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, no
         from_target_key=target_key,
         to_target_key=target_key,
     )
-    # Drop the residual pure-destination task dict so the lingering hero reads
-    # as cleanly idle. Task dicts with dedicated arrival/interaction handlers
-    # (visit_poi, going_home, rest_inn, get_drink, ...) are left untouched.
-    tgt = getattr(hero, "target", None)
-    if isinstance(tgt, dict) and str(tgt.get("type", "") or "") in {"patrol", "explore_frontier"}:
-        hero.target = None
-    _set_ambient_intent(ai, hero, "idle")
+    if payoff_kind != "rest":
+        _set_ambient_intent(ai, hero, "idle")
     _record_ambient_decision(
         ai,
         hero,
         action=motive,
-        reason=f"daily life: arrived at {motive} destination; lingering",
+        reason=f"daily life: arrived at {motive} destination; {payoff_kind}",
         intent=getattr(hero, "intent", "idle") or "idle",
         inputs_summary={
             "motive": motive,
             "target_key": target_key,
             "target_xy": tuple(round(float(v), 3) for v in target_xy),
             "linger_until_ms": int(mem.get("linger_until_ms", 0) or 0),
+            "payoff": payoff_kind,
         },
         now_ms=now_ms,
     )
+    # Arrival barks only where the payoff is worth announcing: a friend to
+    # share the spot with, or rest finally taken AT a temple/castle/house.
+    if partner is not None or payoff_kind == "rest":
+        phrase, bark = _motive_phrases(
+            motive, primitive, ref, detail, phase="dwell", hero=hero,
+            partner_name=str(getattr(partner, "name", "") or "") if partner is not None else "",
+            payoff=payoff_kind,
+        )
+        _emit_motive_event(
+            view, hero, mem, motive=motive, from_motive=motive, phase="dwell", phrase=phrase, bark=bark,
+            reason="paired_dwell" if partner is not None else "rest_at_target", target_key=target_key,
+            now_ms=now_ms, partner=partner,
+        )
     return True
 
 
@@ -962,6 +1269,106 @@ def _ambient_linger_active(hero: Any, mem: dict[str, Any], *, now_ms: int) -> bo
     return True
 
 
+def _inside_timed_visit(hero: Any) -> bool:
+    """WK161: IDLE inside a building with a running visit timer (drink etc.)."""
+    if not getattr(hero, "is_inside_building", False):
+        return False
+    if getattr(hero, "state", None) != HeroState.IDLE:
+        return False
+    try:
+        return float(getattr(hero, "inside_timer", 0.0) or 0.0) > 0.0
+    except (TypeError, ValueError):
+        return False
+
+
+def _active_target_still_valid(mem: dict[str, Any]) -> bool:
+    """WK161: cheap liveness read for the throttled hold path (no scoring).
+
+    A destroyed building / dead enemy / depleted POI forces a real evaluation
+    so a hold never re-publishes a trip to something that no longer exists.
+    """
+    ref = mem.get("active_target_ref", None)
+    if ref is None:
+        return True
+    if getattr(ref, "is_depleted", False):
+        return False
+    if hasattr(ref, "hp"):
+        try:
+            if float(getattr(ref, "hp", 1) or 0) <= 0:
+                return False
+        except (TypeError, ValueError):
+            return False
+    if hasattr(ref, "is_alive") and not bool(getattr(ref, "is_alive", True)):
+        return False
+    return True
+
+
+def _ambient_trip_expired(mem: dict[str, Any], *, now_ms: int) -> bool:
+    """WK161: commit_until_ms honored as the trip's expiry (plus fixed grace)."""
+    commit_until = int(mem.get("commit_until_ms", 0) or 0)
+    if commit_until <= 0 or not str(mem.get("active_motive", "") or ""):
+        return False
+    return int(now_ms) >= commit_until + _AMBIENT_TRIP_EXPIRY_GRACE_MS
+
+
+def _expire_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, now_ms: int, reason: str = "commit_expired") -> None:
+    """WK161: abandon an overdue (or lost) trip: cool its target, clear it, trace it."""
+    motive = str(mem.get("active_motive", "") or "")
+    target_key = str(mem.get("active_target_key", "") or "")
+    cooldowns = dict(mem.get("target_cooldowns", {}) or {})
+    if target_key:
+        cooldowns[target_key] = int(now_ms + int(_MOTIVE_TARGET_COOLDOWN_MS.get(motive, _RECENT_TARGET_COOLDOWN_MS)))
+    mem.update(
+        {
+            "active_motive": "",
+            "active_target_key": "",
+            "active_target_xy": None,
+            "active_target_ref": None,
+            "active_primitive": "",
+            "active_detail": "",
+            "commit_until_ms": 0,
+            "active_significance": 0.0,
+            "trip_issued": False,
+            "issued_target_position": None,
+            "target_cooldowns": cooldowns,
+        }
+    )
+    _append_behavior_trace(
+        mem,
+        now_ms=now_ms,
+        from_motive=motive,
+        to_motive="",
+        reason=reason,
+        significance_delta=0.0,
+        from_target_key=target_key,
+        to_target_key="",
+    )
+    _record_ambient_decision(
+        ai,
+        hero,
+        action=motive or "daily_life",
+        reason=(
+            f"daily life: gave up on {motive} (commitment expired before arrival)"
+            if reason == "commit_expired" else f"daily life: dropped {motive} ({reason})"
+        ),
+        intent=getattr(hero, "intent", "idle") or "idle",
+        inputs_summary={"motive": motive, "target_key": target_key},
+        now_ms=now_ms,
+    )
+
+
+def _hold_without_evaluation(ai: Any, hero: Any, view: Any, mem: dict[str, Any], *, now_ms: int) -> bool:
+    """WK161: re-publish the live trip between throttled evaluations.
+
+    No candidate enumeration, no scoring, no RNG, no trace entry — the hold is
+    counted in ``hold_count``/``last_hold`` only.
+    """
+    if not _reapply_ambient_target(ai, hero, view, mem, now_ms=now_ms):
+        return False
+    _note_ambient_hold(mem, now_ms=now_ms, reason="throttled_hold", significance_delta=0.0)
+    return True
+
+
 def try_daily_life(ai: Any, hero: Any, view: Any) -> bool:
     """Choose or continue a deterministic ambient daily-life activity."""
     view = as_ai_view(view)
@@ -971,7 +1378,7 @@ def try_daily_life(ai: Any, hero: Any, view: Any) -> bool:
 
     # Digest-safe activation gate: keep WK67's first few sim-seconds byte-stable
     # while the new ambient layer warms up later in play.
-    if now_ms < 6_000:
+    if now_ms < _DIGEST_ACTIVATION_GATE_MS:
         return False
 
     # Never step on live bounty commitments.
@@ -982,24 +1389,73 @@ def try_daily_life(ai: Any, hero: Any, view: Any) -> bool:
             if bounty_pursuit.bounty_commitment_active(hero, view, now_ms=now_ms):
                 return False
 
+    # WK161: an active quest-chain assignee has a job — no daily-life errands
+    # (an Inn trip between legs used to walk the scout home). The task router
+    # puts it straight back on its leg; resupply/survival use the chain moment.
+    chains = getattr(view, "quest_chains", ()) or ()
+    if chains:
+        from ai.quest_chain_context import assigned_active_chain
+
+        if assigned_active_chain(hero, chains) is not None:
+            return False
+
     mem = get_ambient_memory(hero)
 
     # WK167 flicker fix: consume a published ambient trip that reached (or was
     # cleared at) its destination instead of re-issuing the identical
-    # destination, then linger briefly at the visited spot.
-    if _consume_arrived_ambient_trip(ai, hero, mem, now_ms=now_ms):
+    # destination, then dwell at the visited spot (WK161: timed payoff).
+    if _consume_arrived_ambient_trip(ai, hero, mem, now_ms=now_ms, view=view):
+        return True
+    # WK161: a hero inside a building on a timed visit (drink/shop) is mid-
+    # payoff — ambient never re-routes it from inside (that re-issue is what
+    # let rich heroes loop drink after drink without ever leaving the Inn).
+    if _inside_timed_visit(hero):
         return True
     if _ambient_linger_active(hero, mem, now_ms=now_ms):
         return True
 
+    # WK161 ambient throttle: alternatives are re-scored at most ~1/s. Between
+    # evaluations a live trip is simply re-published (hold, not traced) and a
+    # hero that found nothing worth doing falls straight through to patrol.
+    # Critically hurt heroes always re-score (urgent safety bypass below).
+    hp_now = float(getattr(hero, "health_percent", 1.0) or 1.0)
+    if hp_now > _CRITICAL_HEALTH_BYPASS_PCT:
+        if str(mem.get("active_motive", "") or ""):
+            if (
+                now_ms < int(mem.get("next_eval_ms", 0) or 0)
+                and not _ambient_trip_expired(mem, now_ms=now_ms)
+                and _active_target_still_valid(mem)
+            ):
+                if _hold_without_evaluation(ai, hero, view, mem, now_ms=now_ms):
+                    return True
+        elif now_ms < int(mem.get("no_pick_until_ms", 0) or 0):
+            return False
+    mem["next_eval_ms"] = int(now_ms + _AMBIENT_EVAL_INTERVAL_MS)
+    mem["eval_count"] = int(mem.get("eval_count", 0) or 0) + 1
+
     candidates = build_daily_life_candidates(ai, hero, view, now_ms=now_ms)
     if not candidates:
+        mem["no_pick_until_ms"] = int(now_ms + _AMBIENT_EVAL_INTERVAL_MS)
         return False
 
     current = _find_active_ambient_candidate(candidates, mem)
+    # WK161: commit_until_ms is now an enforced deadline. A trip still being
+    # re-published (hero IDLE short of its target) past its commitment window
+    # plus a fixed grace is abandoned — target cooled, motive re-decided —
+    # instead of being held forever toward a blocked/unreachable spot. Hurt
+    # heroes keep the urgent-safety path below.
+    if current is not None and hp_now > _CRITICAL_HEALTH_BYPASS_PCT and _ambient_trip_expired(mem, now_ms=now_ms):
+        _expire_ambient_trip(ai, hero, mem, now_ms=now_ms)
+        current = None
+    elif current is None and str(mem.get("active_motive", "") or ""):
+        # WK161: the remembered trip is no longer a candidate (target gone /
+        # out of range / superseded) — drop it so memory (and the hero panel)
+        # never keeps claiming a destination the hero abandoned.
+        _expire_ambient_trip(ai, hero, mem, now_ms=now_ms, reason="trip_lost")
     if current is None:
         best, best_score = _pick_best_ambient_candidate(ai, hero, view, candidates, now_ms=now_ms)
         if best is None or best_score < 5.0:
+            mem["no_pick_until_ms"] = int(now_ms + _AMBIENT_EVAL_INTERVAL_MS)
             return False
         _apply_ambient_candidate(
             ai,
@@ -1147,6 +1603,11 @@ def _apply_ambient_target(ai: Any, hero: Any, view: Any, candidate: AmbientCandi
             route_to_building(hero, world, buildings, target_ref)
         if _building_slug(target_ref) == "inn":
             hero.target = {"type": "rest_inn", "inn": target_ref}
+        elif candidate.primitive == "rest_at_target":
+            # WK161: walk to the ACTUAL rest target; the arrival-consume payoff
+            # rests the hero there (see _arrival_payoff) instead of the
+            # going_home arrival teleporting it into its home guild.
+            hero.target = {"type": "patrol"}
         else:
             hero.target = {"type": "going_home"}
         hero.state = HeroState.MOVING
@@ -1208,6 +1669,9 @@ def _apply_ambient_candidate(
     # WK167: remember the destination actually published to the hero so the
     # arrival-consume check matches movement's arrival test exactly.
     _mark_trip_issued(hero, get_ambient_memory(hero))
+    # WK161 legacy-dice fold: an ambient Inn drink / POI visit also starts the
+    # matching 60 s legacy-roll cooldown (one drink cadence, whichever source).
+    _stamp_fold_cooldowns(get_ambient_memory(hero), candidate, now_ms=now_ms)
     _finalize_ambient_selection(
         hero,
         candidate,
@@ -1237,6 +1701,18 @@ def _apply_ambient_candidate(
         },
         now_ms=now_ms,
     )
+    # WK161: real switch -> motive_changed (holds never reach this function).
+    _announce_switch(
+        view, hero, candidate, previous_motive=previous_motive, previous_target_key=previous_target_key,
+        reason=reason, now_ms=now_ms,
+    )
+
+
+def _stamp_fold_cooldowns(mem: dict[str, Any], candidate: AmbientCandidate, *, now_ms: int) -> None:
+    if candidate.primitive == "get_drink":
+        mem["drink_roll_until_ms"] = int(now_ms + _LEGACY_DICE_COOLDOWN_MS)
+    elif candidate.motive == "poi_scout":
+        mem["poi_roll_until_ms"] = int(now_ms + _LEGACY_DICE_COOLDOWN_MS)
 
 
 def _reapply_ambient_target(ai: Any, hero: Any, view: Any, mem: dict[str, Any], *, now_ms: int) -> bool:
@@ -1252,7 +1728,7 @@ def _reapply_ambient_target(ai: Any, hero: Any, view: Any, mem: dict[str, Any], 
                 return False
     if motive == "revenge_hero" and target_ref is not None and not getattr(target_ref, "is_alive", False):
         return False
-    if primitive in {"going_home", "rest_inn", "get_drink", "patrol"} and target_ref is not None:
+    if primitive in {"going_home", "rest_inn", "get_drink", "patrol", "rest_at_target"} and target_ref is not None:
         buildings = list(getattr(view, "buildings", ()) or ())
         world = getattr(view, "world", None)
         route_to_building(hero, world, buildings, target_ref)
@@ -1311,6 +1787,8 @@ def _write_ambient_memory(hero: Any, candidate: AmbientCandidate, *, now_ms: int
             "active_target_xy": tuple(float(v) for v in candidate.target_xy),
             "active_target_ref": candidate.target_ref,
             "active_primitive": candidate.primitive,
+            "active_detail": candidate.detail,
+            "active_source": "",
             "commit_until_ms": commit_until,
             "target_cooldowns": cooldowns,
             "motive_cooldowns": motive_cooldowns,
@@ -1670,7 +2148,14 @@ def _pick_best_by_score(hero: Any, items: list[Any], *, motive: str) -> Any | No
     return scored[0][2]
 
 
-def _crowding_penalty(candidate: AmbientCandidate, hero: Any, view: Any) -> float:
+def _crowding_penalty(
+    candidate: AmbientCandidate,
+    hero: Any,
+    view: Any,
+    *,
+    company_exempt: bool = False,
+    now_ms: int = 0,
+) -> float:
     heroes = list(getattr(view, "heroes", ()) or ())
     if not heroes:
         return 0.0
@@ -1681,6 +2166,8 @@ def _crowding_penalty(candidate: AmbientCandidate, hero: Any, view: Any) -> floa
     for other in heroes:
         if other is hero or not getattr(other, "is_alive", True):
             continue
+        if company_exempt and _social_company_state(other, candidate, now_ms=now_ms):
+            continue  # WK161: company at a social spot is not crowding
         other_key = _hero_active_cluster(other)
         if other_key == cluster:
             penalty += 6.0
@@ -1777,3 +2264,480 @@ def _distance_tiles(hero: Any, x: float, y: float) -> float:
 
 def _cluster_key(x: float, y: float) -> str:
     return f"{int(float(x) // (TILE_SIZE * _CLUSTER_TILE_SPAN))}:{int(float(y) // (TILE_SIZE * _CLUSTER_TILE_SPAN))}"
+
+
+# ---------------------------------------------------------------------------
+# WK161 (W9 "Heroes You Believe") — motive semantics, motive_changed events,
+# legacy-dice fold. Read-only phrase helpers are shared with the hero panel
+# (``describe_hero_motive``) so the panel and the overhead barks never
+# disagree. Phrases only name the hero's REAL target (building type / POI
+# display name / enemy name / quest phase) — never an invented destination.
+# ---------------------------------------------------------------------------
+
+_PLACE_NAMES: dict[str, str] = {
+    "inn": "Inn",
+    "castle": "Castle",
+    "marketplace": "Marketplace",
+    "blacksmith": "Blacksmith",
+    "trading_post": "Trading Post",
+    "herald_post": "Herald's Post",
+    "warrior_guild": "Warrior Guild",
+    "ranger_guild": "Ranger Guild",
+    "rogue_guild": "Rogue Guild",
+    "wizard_guild": "Wizard Guild",
+    "temple": "Temple",
+    "temple_agrela": "Temple of Agrela",
+    "temple_dauros": "Temple of Dauros",
+    "temple_fervus": "Temple of Fervus",
+    "temple_krypta": "Temple of Krypta",
+    "temple_krolm": "Temple of Krolm",
+    "temple_helia": "Temple of Helia",
+    "temple_lunord": "Temple of Lunord",
+    "guardhouse": "Guardhouse",
+    "palace": "Palace",
+    "house": "House",
+    "farm": "Farm",
+    "food_stand": "Food Stand",
+}
+
+# Readable intent labels per ambient motive (panel "Intent:" line).
+MOTIVE_INTENT_LABELS: dict[str, str] = {
+    "kingdom_roam": "Roaming the kingdom",
+    "wilderness_explore": "Exploring",
+    "poi_scout": "Scouting",
+    "monster_patrol": "Hunting monsters",
+    "rescue_hero": "Rescuing an ally",
+    "revenge_hero": "Seeking revenge",
+    "safe_rest": "Resting up",
+    "social_linger": "Socializing",
+    "opportunity_check": "Looking for work",
+    "home_or_guild_time": "Going home",
+    "road_watch": "Keeping watch",
+}
+
+
+def place_name(ref: Any, detail: str = "") -> str:
+    """Display name of an ambient target (building / POI / enemy), real only."""
+    if ref is not None:
+        poi_def = getattr(ref, "poi_def", None)
+        if poi_def is not None:
+            name = str(getattr(poi_def, "display_name", "") or "").strip()
+            if name:
+                return name
+        slug = _building_slug(ref)
+        if slug:
+            if getattr(ref, "is_lair", False):
+                return slug.replace("_", " ").title()
+            return _PLACE_NAMES.get(slug, slug.replace("_", " ").title())
+        name = str(getattr(ref, "name", "") or "").strip()
+        if name:
+            return name
+        etype = str(getattr(ref, "enemy_type", "") or "").strip()
+        if etype:
+            return etype.replace("_", " ").title()
+    text = str(detail or "").strip()
+    slug_text = text.lower()
+    if slug_text in _PLACE_NAMES:
+        return _PLACE_NAMES[slug_text]
+    return text.replace("_", " ").title() if "_" in text else text
+
+
+def _the(name: str) -> str:
+    """'the Inn' / 'the Old Shrine' but not 'the Ashwing the Red'."""
+    if not name:
+        return "the spot"
+    low = name.lower()
+    if low.startswith("the ") or low.startswith("a "):
+        return name
+    return f"the {name}"
+
+
+def _motive_phrases(
+    motive: str,
+    primitive: str,
+    ref: Any,
+    detail: str,
+    *,
+    phase: str,
+    hero: Any = None,
+    partner_name: str = "",
+    payoff: str = "",
+    source: str = "",
+) -> tuple[str, str]:
+    """(panel phrase, overhead bark) for a motive in a phase ('moving'|'dwell')."""
+    place = place_name(ref, detail)
+    slug = _building_slug(ref)
+    home = getattr(hero, "home_building", None) if hero is not None else None
+    dwell = phase == "dwell"
+    if source == "drink" or (motive == "social_linger" and slug == "inn"):
+        if dwell and partner_name:
+            return (f"Sharing a drink with {partner_name}", f"Shares a drink with {partner_name}")
+        if dwell:
+            return ("Sharing a drink at the Inn", "Ahh, that hits the spot.")
+        if source == "drink":
+            return ("Off to the Inn for a drink", "Time for a drink!")
+        return ("Off to the Inn", "Off to the Inn!")
+    if motive == "social_linger":
+        if dwell and partner_name:
+            return (f"Chatting with {partner_name} at {_the(place)}", f"Chats with {partner_name}")
+        if dwell:
+            return (f"Passing the time at {_the(place)}", "")
+        return (f"Off to {_the(place)} for company", f"Off to {_the(place)}.")
+    if motive in {"safe_rest", "home_or_guild_time"}:
+        is_home = ref is not None and ref is home
+        if slug == "inn":
+            return ("Resting at the Inn", "") if dwell else ("Off to the Inn to rest", "Need a rest.")
+        if is_home or primitive == "going_home":
+            return ("Resting at home", "") if dwell else ("Heading home to rest", "Heading home.")
+        if dwell:
+            if payoff == "rest":
+                return (f"Resting at {_the(place)}", f"Rests at {_the(place)}.")
+            if motive == "safe_rest":
+                return (f"Recovering at {_the(place)}", "")
+            return (f"Spending time at {_the(place)}", "")
+        if motive == "safe_rest":
+            hurt = hero is not None and int(getattr(hero, "hp", 0) or 0) < int(getattr(hero, "max_hp", 0) or 0)
+            if hurt:
+                return (f"Heading to {_the(place)} to rest", "Need a rest.")
+            # Temperament (cautious clerics), not wounds: no false "need".
+            return (f"Heading to {_the(place)} for a quiet moment", "A quiet moment.")
+        return (f"Visiting {_the(place)}", f"Off to {_the(place)}.")
+    if motive == "poi_scout":
+        if dwell:
+            return (f"Investigating {_the(place)}", "")
+        return (f"Scouting {_the(place)}", f"To {_the(place)}!")
+    if motive == "wilderness_explore":
+        return ("Surveying the wilds", "") if dwell else ("Exploring the frontier", "Into the unknown!")
+    if motive == "kingdom_roam":
+        return (f"Taking in {_the(place)}", "") if dwell else (f"Strolling to {_the(place)}", f"Off to {_the(place)}.")
+    if motive == "opportunity_check":
+        return (f"Browsing {_the(place)}", "") if dwell else (f"Looking for work at {_the(place)}", f"Any work at {_the(place)}?")
+    if motive == "road_watch":
+        return ("Keeping watch on the road", "") if dwell else ("Watching the road", "I'll watch the road.")
+    if motive == "monster_patrol":
+        return (f"Hunting {_the(place)}", f"Hunting {_the(place)}!")
+    if motive == "rescue_hero":
+        who = str(detail or place or "an ally")
+        return (f"Rescuing {who}", f"Hold on, {who}!")
+    if motive == "revenge_hero":
+        who = str(detail or place or "the killer")
+        return (f"Seeking revenge on {who}", "For the fallen!")
+    return (motive.replace("_", " ").capitalize(), "")
+
+
+def _emit_motive_event(
+    view: Any,
+    hero: Any,
+    mem: dict[str, Any],
+    *,
+    motive: str,
+    from_motive: str,
+    phase: str,
+    phrase: str,
+    bark: str,
+    reason: str,
+    target_key: str,
+    now_ms: int,
+    partner: Any = None,
+) -> None:
+    """WK161: publish a REAL motive switch (never a hold) as ``motive_changed``.
+
+    Mirrors the record into ambient memory (``last_motive_event``) for the
+    panel, and emits on the sim event bus through the sim-owned CommandSink
+    (same seam as ai/behaviors/quest_offer.py). Plain-data payload only.
+    """
+    seq = int(mem.get("motive_event_seq", 0) or 0) + 1
+    mem["motive_event_seq"] = seq
+    partner_name = str(getattr(partner, "name", "") or "") if partner is not None else ""
+    partner_id = str(getattr(partner, "hero_id", "") or "") if partner is not None else ""
+    mem["last_motive_event"] = {
+        "seq": seq,
+        "t": int(now_ms),
+        "motive": str(motive or ""),
+        "from_motive": str(from_motive or ""),
+        "phase": str(phase or ""),
+        "phrase": str(phrase or ""),
+        "bark": str(bark or ""),
+        "reason": str(reason or ""),
+        "target_key": str(target_key or ""),
+        "partner": partner_name,
+    }
+    sink = getattr(view, "commands", None) if view is not None else None
+    sim = getattr(sink, "_sim", None)
+    bus = getattr(sim, "event_bus", None) if sim is not None else None
+    if bus is None:
+        return
+    from game.events import GameEventType
+
+    bus.emit(
+        {
+            "type": GameEventType.MOTIVE_CHANGED.value,
+            "hero_id": str(getattr(hero, "hero_id", "") or ""),
+            "hero": str(getattr(hero, "name", "") or ""),
+            "motive": str(motive or ""),
+            "from_motive": str(from_motive or ""),
+            "phase": str(phase or ""),
+            "phrase": str(phrase or ""),
+            "bark": str(bark or ""),
+            "reason": str(reason or ""),
+            "target_key": str(target_key or ""),
+            "partner": partner_name,
+            "partner_id": partner_id,
+            "x": float(getattr(hero, "x", 0.0) or 0.0),
+            "y": float(getattr(hero, "y", 0.0) or 0.0),
+            "layer": int(getattr(hero, "layer", 0) or 0),
+            "time_ms": int(now_ms),
+        }
+    )
+
+
+def _announce_switch(
+    view: Any,
+    hero: Any,
+    candidate: AmbientCandidate,
+    *,
+    previous_motive: str,
+    previous_target_key: str,
+    reason: str,
+    now_ms: int,
+    source: str = "",
+) -> None:
+    """Emit ``motive_changed`` only when (motive, target) really changed."""
+    if previous_motive == candidate.motive and previous_target_key == candidate.target_key:
+        return
+    mem = get_ambient_memory(hero)
+    phrase, bark = _motive_phrases(
+        candidate.motive, candidate.primitive, candidate.target_ref, candidate.detail,
+        phase="moving", hero=hero, source=source,
+    )
+    _emit_motive_event(
+        view, hero, mem, motive=candidate.motive, from_motive=previous_motive, phase="moving",
+        phrase=phrase, bark=bark, reason=reason, target_key=candidate.target_key, now_ms=now_ms,
+    )
+
+
+def legacy_dice_roll_allowed(hero: Any, kind: str) -> bool:
+    """WK161 legacy-dice fold gate for exploration's idle drink/POI rolls.
+
+    Pre-gate (< 6 s sim) this is ALWAYS True and touches nothing, so the WK67
+    canonical replay draws the identical RNG sequence. Post-gate a roll is
+    skipped (no RNG draw) while the hero is inside a building, while an
+    ambient dwell is running, or inside the per-kind 60 s cooldown.
+    """
+    now_ms = int(sim_now_ms())
+    if now_ms < _DIGEST_ACTIVATION_GATE_MS:
+        return True
+    if getattr(hero, "is_inside_building", False):
+        return False
+    mem = _AMBIENT_MEMORY.get(_hero_key(hero))
+    if mem is None:
+        return True
+    if not str(mem.get("active_motive", "") or "") and now_ms < int(mem.get("linger_until_ms", 0) or 0):
+        return False
+    key = "drink_roll_until_ms" if kind == "drink" else "poi_roll_until_ms"
+    return now_ms >= int(mem.get(key, 0) or 0)
+
+
+def note_legacy_dice_trip(ai: Any, hero: Any, view: Any, kind: str, ref: Any) -> None:
+    """WK161: fold a fired legacy drink/POI roll into the ambient layer.
+
+    Stamps the 60 s per-kind cooldown and registers the trip as the hero's
+    active ambient motive (social_linger @Inn / poi_scout @POI) so arrival
+    consume, dwell, cooldowns, the panel phrase and the bark all apply. Inert
+    before the 6 s gate (the pre-gate roll path is byte-identical).
+    """
+    now_ms = int(sim_now_ms())
+    if now_ms < _DIGEST_ACTIVATION_GATE_MS or ref is None:
+        return
+    mem = get_ambient_memory(hero)
+    if kind == "drink":
+        mem["drink_roll_until_ms"] = int(now_ms + _LEGACY_DICE_COOLDOWN_MS)
+        tx, ty = _target_center(ref)
+        candidate = AmbientCandidate(
+            motive="social_linger",
+            target_key=_entity_key("social", ref),
+            target_xy=(tx, ty),
+            primitive="get_drink",
+            target_ref=ref,
+            commit_ms=_commit_ms(hero, "social_linger", _entity_key("social", ref)),
+            cooldown_ms=_MOTIVE_TARGET_COOLDOWN_MS["social_linger"],
+            cluster_key=_cluster_key(tx, ty),
+            detail=str(getattr(ref, "building_type", "inn") or "inn"),
+        )
+    else:
+        mem["poi_roll_until_ms"] = int(now_ms + _LEGACY_DICE_COOLDOWN_MS)
+        tx, ty = _poi_center_world(ref) if getattr(ref, "poi_def", None) is not None else _target_center(ref)
+        poi_def = getattr(ref, "poi_def", None)
+        candidate = AmbientCandidate(
+            motive="poi_scout",
+            target_key=_entity_key("poi", ref),
+            target_xy=(tx, ty),
+            primitive="visit_poi",
+            target_ref=ref,
+            commit_ms=_commit_ms(hero, "poi_scout", _entity_key("poi", ref)),
+            cooldown_ms=_MOTIVE_TARGET_COOLDOWN_MS["poi_scout"],
+            cluster_key=_cluster_key(tx, ty),
+            detail=str(getattr(poi_def, "display_name", "poi") if poi_def is not None else "poi"),
+        )
+    previous_motive = str(mem.get("active_motive", "") or "")
+    previous_target_key = str(mem.get("active_target_key", "") or "")
+    _mark_trip_issued(hero, mem)
+    _finalize_ambient_selection(
+        hero,
+        candidate,
+        now_ms=now_ms,
+        significance=0.0,
+        previous_motive=previous_motive,
+        previous_target_key=previous_target_key,
+        reason=f"legacy_{kind}_roll",
+        significance_delta=0.0,
+    )
+    mem["next_eval_ms"] = int(now_ms + _AMBIENT_EVAL_INTERVAL_MS)
+    mem["active_source"] = "drink" if kind == "drink" else "poi_roll"
+    _announce_switch(
+        view, hero, candidate, previous_motive=previous_motive, previous_target_key=previous_target_key,
+        reason=f"legacy_{kind}_roll", now_ms=now_ms, source="drink" if kind == "drink" else "",
+    )
+
+
+def describe_hero_motive(hero: Any, *, now_ms: int | None = None) -> dict[str, Any] | None:
+    """WK161 read-only semantics for the hero panel (Agent 08 reads, 06 owns).
+
+    Returns ``{"phrase", "intent_label", "motive", "phase", "since_ms"}``
+    describing what the hero is REALLY doing right now, or None when there is
+    nothing better than the panel's own state label. Never mutates anything,
+    never creates ambient memory, and only names real targets.
+    """
+    if hero is None:
+        return None
+    if now_ms is None:
+        now_ms = int(sim_now_ms())
+    state = getattr(hero, "state", None)
+    target = getattr(hero, "target", None)
+    ttype = str(target.get("type", "") or "") if isinstance(target, dict) else ""
+    mem = _AMBIENT_MEMORY.get(_hero_key(hero))
+
+    def _out(phrase: str, label: str, motive: str, phase: str, since: int = 0) -> dict[str, Any]:
+        # Only ambient motives / quest chains override the panel's intent
+        # label; task/state phrases leave the (already precise) intent alone.
+        override = label if phase in {"moving", "dwell"} or motive == "quest_chain" else ""
+        return {
+            "phrase": phrase,
+            "intent_label": override,
+            "motive": motive,
+            "phase": phase,
+            "since_ms": int(since),
+            "ambient": phase in {"moving", "dwell"},
+        }
+
+    if state == HeroState.CAPTURED or getattr(hero, "is_captured", False):
+        return None
+    # Commitments first: they outrank ambient memory (which may be stale).
+    if ttype == "visit_poi" and target.get("quest_chain_id"):
+        title = str(target.get("quest_chain_phase_title", "") or target.get("quest_chain_phase_id", "") or "quest")
+        tname = str(target.get("target_name", "") or "")
+        return _out(f"Questing: {title}" + (f" ({tname})" if tname else ""), "Pursuing a quest chain", "quest_chain", "task")
+    if ttype == "bounty":
+        return None  # the bounty intent label is already precise
+    if state == HeroState.FIGHTING:
+        enemy = target if (target is not None and not isinstance(target, dict)) else None
+        name = place_name(enemy) if enemy is not None else ""
+        return _out(f"Fighting {_the(name)}" if name else "Fighting", "Engaging enemy", "combat", "state")
+    if state == HeroState.RETREATING:
+        return _out("Retreating to safety", "Returning to safety", "retreat", "state")
+    if ttype == "defend_castle":
+        return _out("Defending the Castle", "Defending building", "defense", "task")
+    if ttype == "defend_neutral":
+        b = target.get("building")
+        return _out(f"Defending {_the(place_name(b))}", "Defending building", "defense", "task")
+    if state == HeroState.RESTING:
+        b = getattr(hero, "inside_building", None) or getattr(hero, "home_building", None)
+        if b is not None and b is getattr(hero, "home_building", None):
+            return _out("Resting at home", "Resting", "rest", "state")
+        return _out(f"Resting at {_the(place_name(b))}" if b is not None else "Resting", "Resting", "rest", "state")
+    if state == HeroState.SHOPPING or ttype == "shopping":
+        b = getattr(hero, "inside_building", None)
+        if b is None and isinstance(target, dict):
+            b = target.get("marketplace") or target.get("blacksmith")
+        return _out(f"Shopping at {_the(place_name(b))}" if b is not None else "Shopping", "Shopping", "shopping", "task")
+    if ttype == "buy_meal":
+        return _out("Off to grab a meal", "Getting a meal", "meal", "task")
+    if ttype == "quest_offer":
+        return _out("Visiting the Herald's Post for work", "Seeking a quest", "quest_offer", "task")
+    # Ambient daily life (the motive layer this sprint makes visible).
+    if mem is not None:
+        motive = str(mem.get("active_motive", "") or "")
+        issued = mem.get("issued_target_position")
+        tp = getattr(hero, "target_position", None)
+        executing = (
+            state == HeroState.MOVING
+            and isinstance(issued, (tuple, list)) and isinstance(tp, (tuple, list))
+            and abs(float(tp[0]) - float(issued[0])) <= 1.0 and abs(float(tp[1]) - float(issued[1])) <= 1.0
+        ) or (state == HeroState.IDLE and not tp and now_ms < int(mem.get("next_eval_ms", 0) or 0))
+        if motive and executing:
+            phrase, _bark = _motive_phrases(
+                motive, str(mem.get("active_primitive", "") or ""), mem.get("active_target_ref"),
+                str(mem.get("active_detail", "") or ""), phase="moving", hero=hero,
+                source=str(mem.get("active_source", "") or ""),
+            )
+            return _out(phrase, MOTIVE_INTENT_LABELS.get(motive, "Daily life"), motive, "moving",
+                        int(mem.get("last_switch_ms", 0) or 0))
+        dwell_motive = str(mem.get("dwell_motive", "") or "")
+        if dwell_motive and now_ms < int(mem.get("linger_until_ms", 0) or 0) and state == HeroState.IDLE:
+            phrase, _bark = _motive_phrases(
+                dwell_motive, str(mem.get("dwell_primitive", "") or ""), mem.get("dwell_target_ref"),
+                str(mem.get("dwell_detail", "") or ""), phase="dwell", hero=hero,
+                partner_name=str(mem.get("dwell_partner", "") or ""), payoff=str(mem.get("dwell_kind", "") or ""),
+            )
+            return _out(phrase, MOTIVE_INTENT_LABELS.get(dwell_motive, "Daily life"), dwell_motive, "dwell",
+                        int(mem.get("dwell_started_ms", 0) or 0))
+    # Inside a building on a timed visit (drink / brief stop).
+    if getattr(hero, "is_inside_building", False):
+        b = getattr(hero, "inside_building", None)
+        if _building_slug(b) == "inn":
+            return _out("Having a drink at the Inn", "Socializing", "drink", "state")
+        return _out(f"Inside {_the(place_name(b))}" if b is not None else "Inside", "Visiting", "inside", "state")
+    if ttype == "get_drink":
+        return _out("Off to the Inn for a drink", "Socializing", "drink", "task")
+    if ttype == "rest_inn":
+        return _out("Off to the Inn to rest", "Returning to safety", "rest", "task")
+    if ttype == "going_home":
+        return _out("Heading home to rest", "Returning to safety", "rest", "task")
+    if ttype == "visit_poi":
+        poi = target.get("poi") or target.get("target_ref")
+        if poi is not None:
+            return _out(f"Scouting {_the(place_name(poi))}", "Scouting", "poi_scout", "task")
+    if ttype == "explore_frontier" or ttype == "journey_explore":
+        return _out("Exploring the frontier", "Exploring", "explore", "task")
+    if ttype == "direct_prompt":
+        return _out("Following your orders", "Following orders", "direct_prompt", "task")
+    if ttype == "patrol" and state == HeroState.MOVING:
+        return _out("Patrolling", "Patrolling", "patrol", "task")
+    return None
+
+
+def announce_commitment(
+    view: Any,
+    hero: Any,
+    *,
+    now_ms: int,
+    motive: str,
+    phrase: str,
+    bark: str,
+    reason: str,
+) -> None:
+    """WK161: publish a commitment decision (e.g. a hero resisting the castle
+    rally to finish its quest) as a ``motive_changed`` event.
+
+    Called by the task router at most once per resist episode. Never creates
+    ambient memory for a hero that has none (crowding reads treat "no memory"
+    differently), and is inert before the digest activation gate.
+    """
+    if int(now_ms) < _DIGEST_ACTIVATION_GATE_MS:
+        return
+    mem = _AMBIENT_MEMORY.get(_hero_key(hero))
+    scratch: dict[str, Any] = mem if mem is not None else {}
+    _emit_motive_event(
+        view, hero, scratch, motive=motive, from_motive=str(scratch.get("active_motive", "") or ""),
+        phase="commitment", phrase=phrase, bark=bark, reason=reason, target_key="", now_ms=int(now_ms),
+    )

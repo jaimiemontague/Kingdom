@@ -842,7 +842,16 @@ class UrsinaRenderer:
             selected_id = str(
                 getattr(sel, "hero_id", None) or getattr(sel, "entity_id", None) or id(sel)
             )
-        pool.sync(sources, zoom_ratio=zoom / default_zoom, selected_id=selected_id)
+        # WK161 (W9): the frame's presentation-event ring + render clock feed
+        # the bounded overhead motive-bark layer inside the label pool.
+        pool.sync(
+            sources,
+            zoom_ratio=zoom / default_zoom,
+            selected_id=selected_id,
+            presentation_events=getattr(frame, "presentation_events", ()),
+            render_time_ms=float(getattr(frame, "render_time_ms", 0.0) or 0.0),
+            presentation_session_id=getattr(frame, "presentation_session_id", None),
+        )
 
     def _ensure_shadow_bounds_once(self) -> None:
         if (

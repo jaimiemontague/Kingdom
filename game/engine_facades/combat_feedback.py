@@ -16,6 +16,8 @@ _EVENT_TYPES = frozenset({
     "castle_destroyed", "lair_cleared", "ranged_projectile", "projectile_impact",
     "boss_encounter_started", "boss_phase_changed", "boss_ability_telegraphed",
     "boss_ability_resolved", "boss_defeated",
+    # WK161 (W9): real motive switches -> pooled overhead barks (render-only).
+    "motive_changed",
 })
 _FIELDS = frozenset({
     "attacker", "attacker_id", "target", "target_id", "target_kind", "attack_seq",
@@ -31,6 +33,8 @@ _FIELDS = frozenset({
     "direction", "position", "target_hero_id", "target_hero_name", "warning_event",
     "impact_event", "detail", "status", "hit_count", "hit_hero_ids",
     "killed_hero_ids", "spawned_count", "spawned_enemy_ids", "lair_type",
+    # WK161 motive_changed payload (plain strings; hero_id/hero/x/y/layer above).
+    "motive", "from_motive", "phase", "phrase", "bark", "partner", "partner_id",
 })
 _INVALID = object()
 

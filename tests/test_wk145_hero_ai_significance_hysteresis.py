@@ -248,8 +248,11 @@ def test_no_rapid_flicker_under_near_tie_pressure_with_trace(monkeypatch) -> Non
 
     _seed_behavior(hero, current, now_ms=19_000, last_switch_ms=19_000, significance=30.0, commit_until_ms=19_500)
 
+    # WK161: alternatives are re-scored at most once per sim-second, so the
+    # near-tie flip-flop is driven on a 1 s cadence (every call is a full
+    # evaluation) to keep exercising the hysteresis it was written for.
     def _score_fn(ai_obj, hero_obj, candidate_obj, view_obj, *, now_ms=None, ignore_memory_penalties=False):
-        phase = ((int(now_ms or 0) - 20_000) // 500) % 2
+        phase = ((int(now_ms or 0) - 20_000) // 1_000) % 2
         if candidate_obj.motive == "social_linger":
             return 31.0 if phase == 0 else 30.0
         if candidate_obj.motive == "home_or_guild_time":
@@ -259,20 +262,24 @@ def test_no_rapid_flicker_under_near_tie_pressure_with_trace(monkeypatch) -> Non
     monkeypatch.setattr(daily_life, "build_daily_life_candidates", lambda *_a, **_k: [current, challenger])
     monkeypatch.setattr(daily_life, "score_daily_life_candidate", _score_fn)
 
-    for ts in range(20_000, 30_000, 500):
+    hold_deltas: list[float] = []
+    for ts in range(20_000, 40_000, 1_000):
         clock["now"] = ts
         assert daily_life.try_daily_life(ai, hero, view) is True
+        last_hold = daily_life.get_ambient_snapshot(hero)["last_hold"]
+        assert last_hold is not None and last_hold["reason"] == "hysteresis_hold"
+        hold_deltas.append(abs(float(last_hold["significance_delta"])))
 
     snapshot = daily_life.get_ambient_snapshot(hero)
     trace = snapshot["behavior_trace"]
 
     assert snapshot["active_motive"] == "social_linger"
     assert snapshot["switch_count"] == 0
-    assert len(trace) == 20
-    assert [entry["t"] for entry in trace] == sorted(entry["t"] for entry in trace)
-    assert {entry["to"] for entry in trace} == {"social_linger"}
-    assert all(entry["reason"] == "hysteresis_hold" for entry in trace)
-    assert max(abs(float(entry["significance_delta"])) for entry in trace) == 1.0
+    # WK161: holds are counted, never traced (the trace used to be flooded).
+    assert trace == []
+    assert snapshot["hold_count"] == 20
+    assert snapshot["eval_count"] == 20
+    assert max(hold_deltas) == 1.0
 
 
 def test_significant_new_motive_overwhelms_current_behavior_once(monkeypatch) -> None:
@@ -299,7 +306,9 @@ def test_significant_new_motive_overwhelms_current_behavior_once(monkeypatch) ->
     monkeypatch.setattr(daily_life, "score_daily_life_candidate", _score_fn)
 
     assert daily_life.try_daily_life(ai, hero, view) is True
-    clock["now"] = 29_000
+    # WK161: next full re-score is >= 1 s later (throttle); the hold after the
+    # switch is counted, not traced.
+    clock["now"] = 29_600
     assert daily_life.try_daily_life(ai, hero, view) is True
 
     snapshot = daily_life.get_ambient_snapshot(hero)
@@ -313,9 +322,9 @@ def test_significant_new_motive_overwhelms_current_behavior_once(monkeypatch) ->
     assert switches[0]["to"] == "revenge_hero"
     assert switches[0]["reason"] == "significance_overwhelm"
     assert float(switches[0]["significance_delta"]) > 6.0
-    assert trace[-1]["from"] == "revenge_hero"
-    assert trace[-1]["to"] == "revenge_hero"
-    assert trace[-1]["reason"] == "hysteresis_hold"
+    assert trace == switches
+    assert snapshot["hold_count"] == 1
+    assert snapshot["last_hold"]["reason"] == "hysteresis_hold"
 
 
 def test_critical_health_bypasses_hysteresis_immediately_toward_safety(monkeypatch) -> None:
@@ -352,9 +361,11 @@ def test_critical_health_bypasses_hysteresis_immediately_toward_safety(monkeypat
     assert snapshot["switch_count"] == 1
     assert trace[0]["reason"] == "urgent_safety_bypass"
     assert float(trace[0]["significance_delta"]) < 0.0
-    assert trace[-1]["from"] == "safe_rest"
-    assert trace[-1]["to"] == "safe_rest"
-    assert trace[-1]["reason"] == "urgent_safety_hold"
+    # WK161: critically hurt heroes are never throttled — the 500 ms follow-up
+    # still re-scores and holds safety; the hold is counted, not traced.
+    assert len(trace) == 1
+    assert snapshot["eval_count"] == 2
+    assert snapshot["last_hold"]["reason"] == "urgent_safety_hold"
 
 
 def test_existing_wk144_spread_still_holds(monkeypatch) -> None:

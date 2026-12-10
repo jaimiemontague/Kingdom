@@ -117,6 +117,33 @@ def activity_label_from_state(state: str, target: str = "") -> str:
     return current.replace("_", " ").capitalize() if current else "Unknown"
 
 
+# Generic intent-refresh records ("idle - moving") that used to overwrite the
+# real ambient decision in the "Last decision" line.
+_GENERIC_DECISION_REASONS = frozenset({"moving", "no urgent goal"})
+
+
+def hero_motive_description(hero: Any) -> dict[str, Any] | None:
+    """WK161 (W9): the AI's read-only motive semantics for ``hero``.
+
+    Maps the hero's REAL ambient motive / task / dwell to a readable phrase
+    ("Scouting the Old Shrine", "Off to the Inn", "Heading home to rest")
+    instead of the generic "Moving / Intent: Idle". Agent 06 owns the
+    semantics (``ai.behaviors.daily_life.describe_hero_motive``); this panel
+    only reads them. Never raises; None means "use the state label".
+    """
+    try:
+        from ai.behaviors.daily_life import describe_hero_motive
+    except Exception:
+        return None
+    try:
+        info = describe_hero_motive(hero, now_ms=int(sim_now_ms()))
+    except Exception:
+        return None
+    if not isinstance(info, dict) or not str(info.get("phrase", "") or "").strip():
+        return None
+    return info
+
+
 class HeroPanel:
     """Render detailed selected-hero information."""
 
@@ -254,6 +281,30 @@ class HeroPanel:
         if state == "IDLE":
             return "Idle"
         return state.title() if state else "Idle"
+
+    @staticmethod
+    def _ambient_decision_line(hero: Any, decision_line: str, motive_info: dict[str, Any]) -> str:
+        """WK161: replace the generic "idle - moving" refresh record with the
+        hero's real ambient choice (same phrase the bark announced)."""
+        try:
+            last = None
+            if hasattr(hero, "get_intent_snapshot"):
+                snap = hero.get_intent_snapshot(now_ms=int(sim_now_ms()))
+                if isinstance(snap, dict):
+                    last = snap.get("last_decision")
+            generic = True
+            if isinstance(last, dict):
+                action = str(last.get("action", "") or "")
+                reason = str(last.get("reason", "") or "").strip().lower()
+                generic = action in ("idle", "") and reason in _GENERIC_DECISION_REASONS
+            if not generic:
+                return decision_line
+            since = int(motive_info.get("since_ms", 0) or 0)
+            age = max(0.0, (float(sim_now_ms()) - float(since)) / 1000.0) if since > 0 else None
+            text = str(motive_info["phrase"])
+            return f"Last decision: {text}" + (f" ({age:.0f}s ago)" if age is not None else "")
+        except Exception:
+            return decision_line
 
     def _format_last_decision(
         self, hero: Any, *, last_decision_override: dict[str, Any] | None = None
@@ -769,6 +820,15 @@ class HeroPanel:
         # The sim's current state/target describe observed activity. Its recorded
         # intent can lag behind that state, so never label intent as "Now".
         activity = activity_label_from_state(state_display, target_display)
+        # WK161 (W9 visible motive): prefer the AI's real motive phrase over
+        # the bare state ("Moving") and, for ambient motives, over the generic
+        # "Intent: Idle" that the intent refresh writes for every walk.
+        motive_info = hero_motive_description(hero)
+        if motive_info is not None:
+            activity = str(motive_info["phrase"])
+            label = str(motive_info.get("intent_label", "") or "")
+            if label and intent_display in ("Idle", "Moving", ""):
+                intent_display = label
         for activity_line in _wrap_text(self.theme.font_body, f"Activity: {activity}", bar_width)[:2]:
             TextLabel.render(surface, self.theme.font_body, activity_line,
                              (panel_x + pad, y - scroll_off), (230, 210, 135))
@@ -776,6 +836,8 @@ class HeroPanel:
         decision_line, decision_color = self._format_last_decision(
             hero, last_decision_override=ld_override if isinstance(ld_override, dict) else None
         )
+        if motive_info is not None and motive_info.get("ambient"):
+            decision_line = self._ambient_decision_line(hero, decision_line, motive_info)
         reason_lines = _wrap_text(self.theme.font_small, decision_line, bar_width)
         for index, reason_line in enumerate(reason_lines[:3]):
             if index == 2 and len(reason_lines) > 3:

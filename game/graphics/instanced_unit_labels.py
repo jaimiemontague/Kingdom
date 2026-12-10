@@ -82,6 +82,15 @@ def _env_float(name: str, default: float) -> float:
         return float(default)
 
 
+def _new_overlay_text():
+    """One overlay Text node (shared by name labels and WK161 barks)."""
+    lbl = Text(text=" ", parent=scene, origin=(0, 0), billboard=True)
+    # Same overlay contract as legacy labels: always_on_top + depth off +
+    # bin fixed,110 (WK124) + mark_scene_ignore (skipped by ursina's walk).
+    configure_ks_overlay(lbl)
+    return lbl
+
+
 class InstancedUnitLabelPool:
     """Bounded, reusable pool of world-space ``Text`` labels for instanced units."""
 
@@ -113,6 +122,11 @@ class InstancedUnitLabelPool:
         self._projected_corner = Point2()
         self._world_point = Point3()
         self._camera_corner = Point3()
+        # WK161 (W9): pooled overhead motive barks (own bounded pool; fed from
+        # the presentation-event ring — see game/graphics/hero_barks.py).
+        from game.graphics.hero_barks import HeroBarkLayer
+
+        self._barks = HeroBarkLayer(text_factory=_new_overlay_text)
 
     # ------------------------------------------------------------------
     # Introspection (tests / debug)
@@ -161,10 +175,7 @@ class InstancedUnitLabelPool:
                 except Exception:
                     pass
             return None
-        lbl = Text(text=" ", parent=scene, origin=(0, 0), billboard=True)
-        # Same overlay contract as legacy labels: always_on_top + depth off +
-        # bin fixed,110 (WK124) + mark_scene_ignore (skipped by ursina's walk).
-        configure_ks_overlay(lbl)
+        lbl = _new_overlay_text()
         self._created_total += 1
         return lbl
 
@@ -224,6 +235,9 @@ class InstancedUnitLabelPool:
         *,
         zoom_ratio: float = 1.0,
         selected_id: str | None = None,
+        presentation_events: Sequence = (),
+        render_time_ms: float | None = None,
+        presentation_session_id=None,
     ) -> None:
         """Assign pooled labels to instanced units for this frame.
 
@@ -231,7 +245,14 @@ class InstancedUnitLabelPool:
         blended world pos) tuples, already frustum-filtered. ``zoom_ratio``:
         ``frame.zoom / frame.default_zoom``. ``selected_id``: stable id of the
         selected hero — its labels bypass the zoom LOD.
+
+        WK161: ``presentation_events`` / ``render_time_ms`` /
+        ``presentation_session_id`` (from the frame) feed the bounded
+        overhead-bark layer; omitted (legacy callers) == no barks.
         """
+        barks = self._barks if render_time_ms is not None else None
+        if barks is not None:
+            barks.ingest(presentation_events, presentation_session_id)
         visible = self._labels_visible(float(zoom_ratio))
 
         if visible:
@@ -343,6 +364,19 @@ class InstancedUnitLabelPool:
             if self._reserve_label(txt, scl, pos, y_off, up):
                 desired[key] = data
 
+        # WK161: overhead motive barks last — names and gold keep their space;
+        # the selected hero's bark always shows (down to the bark zoom floor).
+        if barks is not None:
+            barks.sync(
+                ordered,
+                render_time_ms=float(render_time_ms),
+                zoom_ratio=float(zoom_ratio),
+                selected_id=selected_id,
+                up=up,
+                reserve=self._reserve_label,
+                hero_spec=HERO_SPEC,
+            )
+
         # Release labels whose key is no longer desired (disable ONCE, gated on
         # the real _enabled attr — no per-frame unstash storms).
         for key in [k for k in self._assigned if k not in desired]:
@@ -405,6 +439,9 @@ class InstancedUnitLabelPool:
     def destroy(self) -> None:
         import ursina as _u
 
+        barks = getattr(self, "_barks", None)
+        if barks is not None:
+            barks.destroy()
         for lbl in list(self._assigned.values()) + list(self._free):
             try:
                 _u.destroy(lbl)

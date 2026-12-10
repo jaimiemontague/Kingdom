@@ -329,6 +329,27 @@ def select_focus_quest_chain(hero: Any, chains: Iterable[Any] | None) -> dict[st
     return None
 
 
+def assigned_active_chain(hero: Any, chains: Iterable[Any] | None) -> dict[str, Any] | None:
+    """WK161 (recall-resist read): the ACTIVE chain assigned to ``hero``, summarized.
+
+    Cheap pre-filter on the raw snapshots (status + assignee) before the one
+    full ``summarize_quest_chain`` — called from the task router only when a
+    castle/home recall would otherwise fire. Pure read; never mutates.
+    """
+    if not chains:
+        return None
+    hero_id = _norm_str(_value(hero, "hero_id", _value(hero, "id", "")))
+    if not hero_id:
+        return None
+    for chain in chains:
+        if _norm_str(_value(chain, "status", "")).lower() != "active":
+            continue
+        if _norm_str(_value(chain, "assigned_hero_id", "")) != hero_id:
+            continue
+        return summarize_quest_chain(chain)
+    return None
+
+
 def quest_chain_status_allowed_actions(
     chain: dict[str, Any],
     *,

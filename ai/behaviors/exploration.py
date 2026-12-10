@@ -356,6 +356,13 @@ def _idle_take_bounty(ai: Any, hero: Any, view: Any) -> bool:
 
 def _idle_seek_meal(ai: Any, hero: Any, view: Any) -> bool:
     """WK61-R10: hungry heroes seek food stands before discretionary explore/shopping."""
+    # WK161: a far-afield chain assignee defers a new meal trip (same rule as
+    # the task router's hunger tier; inert without an assigned active chain).
+    if getattr(hero, "hunger_urgent", False) and getattr(ai, "hunger_behavior", None) is not None:
+        from ai import task_router
+
+        if task_router._defer_new_meal_for_chain(ai, hero, view):
+            return False
     hunger_behavior = getattr(ai, "hunger_behavior", None)
     if hunger_behavior is not None and hunger_behavior.maybe_seek_meal_idle(ai, hero, view):
         return True
@@ -437,6 +444,13 @@ def _idle_engage_nearby_enemy(ai: Any, hero: Any, view: Any) -> bool:
 
 def _idle_get_drink(ai: Any, hero: Any, view: Any) -> bool:
     """WK11: Get a drink at Inn (IDLE, full health, 10+ gold, ~10–15% chance per idle cycle)."""
+    from ai.behaviors import daily_life
+
+    # WK161 legacy-dice fold: post-6s-gate only (always True before it, so the
+    # WK67 replay's RNG draw order is untouched) — no roll inside a building,
+    # during an ambient dwell, or within 60 s of the last drink trip.
+    if not daily_life.legacy_dice_roll_allowed(hero, "drink"):
+        return False
     buildings = view.buildings
 
     # No enemies are nearby here — the engage step already short-circuited if any
@@ -461,16 +475,25 @@ def _idle_get_drink(ai: Any, hero: Any, view: Any) -> bool:
             route_to_building(hero, view.world, buildings, inn)
             hero.state = HeroState.MOVING
             hero.target = {"type": "get_drink", "inn": inn}
+            daily_life.note_legacy_dice_trip(ai, hero, view, "drink", inn)  # WK161 (post-gate only)
             return True
     return False
 
 
 def _idle_visit_poi(ai: Any, hero: Any, view: Any) -> bool:
     """WK55: Personality-driven POI visit (chance-gated to avoid constant POI chasing)."""
+    from ai.behaviors import daily_life
     from ai.behaviors.poi_awareness import maybe_visit_poi
+
+    # WK161 legacy-dice fold (see _idle_get_drink): post-gate cooldown/dwell gate.
+    if not daily_life.legacy_dice_roll_allowed(hero, "poi"):
+        return False
     if ai._ai_rng.random() < 0.08:  # ~8% per idle tick
         if maybe_visit_poi(ai, hero, view):
             ai._debug_log(f"{hero.name} -> visiting personality-matched POI")
+            tgt = getattr(hero, "target", None)
+            poi = tgt.get("poi") if isinstance(tgt, dict) else None
+            daily_life.note_legacy_dice_trip(ai, hero, view, "poi", poi)  # WK161 (post-gate only)
             return True
     return False
 

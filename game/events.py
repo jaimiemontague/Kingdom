@@ -63,6 +63,11 @@ class GameEventType(str, Enum):
     LLM_RESPONSE = "llm_response"
     # wk37 Stage2: sim -> presentation bridge for user-facing HUD toasts
     HUD_MESSAGE = "hud_message"
+    # WK161 (W9): a hero's ambient motive REALLY changed (never emitted on
+    # holds). Plain-data payload: hero_id/hero, motive/from_motive, phase
+    # ("moving"|"dwell"), phrase (panel text), bark (overhead text), reason,
+    # partner/partner_id (paired social dwell), x/y/layer, time_ms.
+    MOTIVE_CHANGED = "motive_changed"
 
 
 # WK165 P2-17 (audit quest_audit_20261209): BOSS_DEFEATED killer contract.

@@ -251,7 +251,10 @@ class BasicAI:
 
         # WK11: Prefer Inn when closer than home guild.
         inns = [b for b in buildings if getattr(b, "building_type", None) == BuildingType.INN and getattr(b, "is_constructed", True)]
-        if inns and hero.home_building:
+        # WK161: only a hero who can pay stays at the Inn — a broke hero was
+        # routed in, ejected (gold < 1) and re-routed ~20x per second (calm-town
+        # probe: 600+ Inn entries in 90 s). Broke heroes rest at home instead.
+        if inns and hero.home_building and int(getattr(hero, "gold", 0) or 0) >= 1:
             hero_dist_home = hero.distance_to(hero.home_building.center_x, hero.home_building.center_y)
             closest_inn = min(inns, key=lambda b: hero.distance_to(b.center_x, b.center_y))
             if hero.distance_to(closest_inn.center_x, closest_inn.center_y) < hero_dist_home:
