@@ -116,6 +116,10 @@ class UrsinaTerrainFogCollab:
         from game.graphics import ursina_terrain_fog_visibility
         return ursina_terrain_fog_visibility.sync_visibility_gated_terrain(self, world, fog_revision)
 
+    def reset_world_fog_state(self) -> None:
+        from game.graphics import ursina_terrain_fog_visibility
+        return ursina_terrain_fog_visibility.reset_world_fog_state(self)
+
     def _build_terrain_chunks(self) -> None:
         from game.graphics import ursina_terrain_fog_visibility
         return ursina_terrain_fog_visibility._build_terrain_chunks(self)

@@ -168,6 +168,30 @@ def sync_visibility_gated_terrain(owner, world, fog_revision: int) -> None:
     _sync_instanced_trees_fog(owner, world, fog_revision)
 
 
+def reset_world_fog_state(owner) -> None:
+    """Forget every fog/visibility cache derived from the previous ``World``.
+
+    Restart bug (2026-12): ``engine.restart_session`` builds a NEW ``World``
+    (same seed, so the same tiles and the same terrain props), but this
+    renderer, its terrain props and their fog bits outlive the session.
+    ``sync_visibility_gated_terrain`` takes a delta path keyed on
+    ``_terrain_visible_tiles_seen`` (the old world's currently-VISIBLE set), so
+    props on tiles the dead session had explored (SEEN, not VISIBLE) were never
+    revisited and stayed shown. Resetting the caches to their construction
+    values makes the next frame behave like a fresh launch: one full prop pass
+    against the new world's grid, a fog texture re-upload, a full chunk-cull
+    pass, a full instanced-tree fog pass and one tree-growth rescale pass.
+
+    Called only when the snapshot's ``World`` object changes (not per frame).
+    """
+    owner._r._terrain_visibility_revision_seen = -1
+    owner._r._terrain_visible_tiles_seen = None
+    owner._r._fog_revision_seen = -1
+    owner._last_cull_fog_revision = -1
+    owner._instanced_trees_last_fog_rev = -1
+    owner._last_growth_by_tile = None
+
+
 def _build_terrain_chunks(owner) -> None:
     """Group terrain entities into spatial chunks for frustum culling."""
     chunks: dict[tuple[int, int], list] = {}

@@ -308,6 +308,9 @@ class UrsinaRenderer:
         self._visibility_gated_terrain_by_tile: dict[tuple[int, int], list[Entity]] = {}
         self._terrain_visibility_revision_seen = -1
         self._terrain_visible_tiles_seen: set[tuple[int, int]] | None = None
+        # The World the fog/visibility caches above describe. Restart swaps in
+        # a new World; update() resets those caches when the identity changes.
+        self._fog_world = None
 
         # The shared HUD owns the player status bar. Keep the old native
         # diagnostics opt-in so they cannot duplicate/overlap that bar.
@@ -616,6 +619,12 @@ class UrsinaRenderer:
         if _stage_profile: _rec("02_get_visible_tile_rect", _t0); _t0 = time.perf_counter()
 
         world = getattr(snapshot, "world", None) or self._world
+        # Restart (engine.restart_session) builds a NEW World while this renderer
+        # and its terrain props persist: drop the dead session's fog caches so
+        # props it explored don't stay visible. One identity compare per frame.
+        if world is not self._fog_world:
+            self._fog_world = world
+            self._terrain_fog.reset_world_fog_state()
         fog_revision = int(getattr(snapshot, "fog_revision", 0))
         # WK68 R2 (Agent 09): feed the one-time terrain build the frozen BuildingDTOs.
         # _building_occupied_tiles reads b.grid_x/grid_y/size — now carried by the DTO.
