@@ -1,61 +1,63 @@
 ---
-description: QA gates that must pass before any work is considered done.
+description: QA gates that must pass before work is considered done.
 globs:
 alwaysApply: true
 ---
 
 # QA Gates
 
-Every agent must run the relevant gates after making changes. Do not report work as "done" if gates fail.
+## Fast gate (after every code change)
 
-## Gate 1: QA Smoke (mandatory for all code changes)
-
-```
-python tools/qa_smoke.py --quick
+```powershell
+.venv\Scripts\python.exe tools\qa_smoke.py --quick
 ```
 
-Runs: determinism guard + headless sim profiles (bounty, stuck recovery, economy, mock LLM). Must exit 0.
+Runs the determinism guard, the unit tests in parallel (pytest-xdist, tests
+marked `slow` skipped), and the headless observe_sync smoke profiles in
+parallel. Budget: about 2 minutes. Run the focused tests for the files you
+touched first; they are faster still.
 
-## Gate 2: Asset Validation (mandatory if you touched assets/)
+## Full gate (before a commit)
 
-```
-python tools/validate_assets.py --report
-```
-
-Checks that all declared assets exist, filenames are correct, and attribution is present. Target: 0 errors.
-
-## Gate 3: Determinism Guard (runs automatically inside Gate 1)
-
-```
-python tools/determinism_guard.py
+```powershell
+.venv\Scripts\python.exe tools\qa_smoke.py --full
 ```
 
-Scans for `time.time()`, `random.random()`, and other non-deterministic patterns in simulation code. Must PASS.
+Same as `--quick` plus every `slow` test. Budget: about 5 minutes.
 
-## Gate 4: Manual Smoke (before releases only)
+## Asset validation (if you touched assets/ or manifests)
 
+```powershell
+.venv\Scripts\python.exe tools\validate_assets.py --report
 ```
-python main.py --no-llm          # Play for 5 minutes
-python main.py --provider mock   # Play for 5 minutes
+
+## Determinism guard (inside both gates)
+
+```powershell
+.venv\Scripts\python.exe tools\determinism_guard.py
 ```
 
-Check: no crashes, heroes move, combat works, buildings construct, UI responsive.
+Scans sim code for wall-clock time and global RNG. Must pass.
 
-## Exact commands for the human (all agents)
+## Slow tests
 
-Whenever you ask **Jaimie** to verify something manually — in Cursor chat, agent logs, or PM prompts — include the **full terminal command** (from project root), not a vague instruction.
+Mark a test `@pytest.mark.slow` (or the whole file with
+`pytestmark = pytest.mark.slow`) when it takes more than ~5 s: long soaks,
+multi-minute sims, subprocess matrices. The fast gate must stay fast.
 
-- **Good**: `python main.py` (default Ursina) or `python main.py --renderer pygame` when the 2D path must be tested
-- **Bad**: “run the Ursina build” / “start the game and check placement”
+## FPS guardrails (if you touched per-frame / render code)
 
-Use fenced code blocks or a single line per command. Include env vars when required, e.g. `set KINGDOM_URSINA_DEBUG_INPUT=1` (Windows) or `export KINGDOM_URSINA_DEBUG_INPUT=1` (Unix), then the `python ...` line on the next line if the shell needs two steps.
+Read [`11-fps-performance-guardrails.mdc`](11-fps-performance-guardrails.mdc)
+first and confirm you have not reintroduced a known cost. Live FPS checks run on
+Jaimie's machine at Fast speed, zoomed out, with a big monster swarm.
 
-## Gate 5: FPS guardrails (mandatory if you touched per-frame / render code)
+## Commands for the human
 
-If your change touches any per-frame path — `game/graphics/ursina_*`, the HUD render/upload, the sim tick loop, or anything that runs every frame — you MUST first read [`11-fps-performance-guardrails.mdc`](11-fps-performance-guardrails.mdc) and confirm you have not reintroduced a known cost (full-window HUD upload, uncached per-frame `get_game_state()`, unbounded per-frame allocation, removed sim dt-clamp, a `p3d_*`-named custom GLSL sampler). Headless agents cannot screenshot/FPS-verify `ursina_*`; ship with the headless gates above + a verbatim diff and defer the live FPS check to Jaimie at **Fast speed + zoomed out + the 80-monster swarm** (a normal-speed probe under-represents the lag).
+Whenever you ask Jaimie to verify something, give the full PowerShell command
+from the repo root, e.g. `.venv\Scripts\python.exe main.py`, not "launch the
+game".
 
-## What to do if a gate fails
+## If a gate fails
 
-1. Fix the issue if it's in your domain
-2. If the failure is pre-existing (not caused by your changes), note it in your log and move on
-3. If the failure is in another agent's domain, file it as a bug in your log and notify PM
+Fix it. If the failure is pre-existing and unrelated, say so plainly in your
+report with the failing test name; don't call the gate green.

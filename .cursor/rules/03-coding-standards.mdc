@@ -1,5 +1,5 @@
 ---
-description: Coding standards and constraints that every agent must follow when writing code.
+description: Coding standards and constraints for anyone writing code in this repo.
 globs: "**/*.py"
 alwaysApply: false
 ---
@@ -35,16 +35,10 @@ These rules exist because the game must support deterministic replay and future 
 3. Keep functions under ~80 lines; extract helpers for clarity
 4. Use `getattr(obj, "field", default)` defensively when reading optional attributes
 
-## File Ownership
-
-- Stay in your lane. If your task touches files outside your domain, coordinate with the owning agent
-- If you must make a cross-domain change, document it in your agent log and notify the owner
-- `config.py` is shared — changes here need PM awareness
-
 ## Testing Your Changes
 
-After every code change, run:
+After a code change, run the focused tests for what you touched plus the fast gate:
 ```
 python tools/qa_smoke.py --quick
 ```
-This must PASS before you report your work as done.
+Before a commit, run the full gate (`python tools/qa_smoke.py --full`). See `04-qa-gates.mdc`.

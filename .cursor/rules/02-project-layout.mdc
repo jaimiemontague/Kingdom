@@ -22,7 +22,7 @@ Kingdom/
 ├── main.py                          # Entry: default Ursina; --renderer pygame for 2D
 ├── config.py                        # Tuning constants, costs, sizes, colors
 ├── requirements.txt
-├── CHANGELOG.md                     # Version history (update on release only; Jaimie/Agent 13)
+├── CHANGELOG.md                     # Version history (update on release only; Jaimie approves)
 │
 ├── game/
 │   ├── sim_engine.py                # SimEngine — sim core, build_snapshot, get_game_state
@@ -61,8 +61,8 @@ Kingdom/
 │   └── refactor/                    # engine access inventory, refactor notes
 │
 └── .cursor/
-    ├── rules/                       # Studio SOPs
-    └── plans/                       # Sprint + master plans; agent_logs/ per–agent JSON
+    ├── rules/                       # Engineering rules (layout, coding, gates, assets, FPS)
+    └── plans/                       # Roadmaps + sprint history docs
 ```
 
 ## Key constants location

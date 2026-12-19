@@ -18,3 +18,4 @@ noise>=1.2.2
 # Build / test
 pyinstaller>=6.0.0
 pytest
+pytest-xdist  # parallel tests for tools/qa_smoke.py (wk175)

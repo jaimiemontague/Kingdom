@@ -10,6 +10,70 @@ from config import TILE_SIZE
 from game.systems.economy import EconomySystem
 
 
+# --- Slow tests (wk175 fast gate) -------------------------------------------
+# `qa_smoke --quick` deselects `slow` tests (`-m "not slow"`); `--full` runs
+# them. A test belongs here when it takes more than ~8 s on its own: long soaks,
+# multi-minute sims, subprocess matrices. New slow tests can use
+# `@pytest.mark.slow` (or `pytestmark = pytest.mark.slow`) instead of this list.
+_SLOW_FILES = frozenset({
+    "test_wk124_ranger_idle_soak.py",      # ~45 s late-game roam soak
+    "test_wk126_quest_soak.py",            # ~290 s quest soaks (15 sim-min)
+    "test_wk131_items_soak.py",            # ~170 s item soaks
+    "test_wk137_initial_wave_balance.py",  # ~130 s warband balance matrix
+    "test_wk170a_raid_integration.py",     # ~10 s live-engine raid march
+})
+_SLOW_TESTS = frozenset({
+    "test_wk164_playtest_lab.py::test_fingerprint_identical_across_subprocess_runs",
+    "test_wk68_determinism_reset.py::test_per_build_reset_makes_in_process_builds_deterministic",
+})
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "slow: takes more than ~8 s; skipped by qa_smoke --quick, run by --full"
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    slow_mark = pytest.mark.slow
+    for item in items:
+        fname = item.path.name
+        if fname in _SLOW_FILES or f"{fname}::{item.name}" in _SLOW_TESTS:
+            item.add_marker(slow_mark)
+    _spread_slow_tests_across_xdist_workers(config, items)
+
+
+def _spread_slow_tests_across_xdist_workers(config, items) -> None:
+    """Under pytest-xdist, put one slow test at the head of each worker's first chunk.
+
+    xdist hands every worker a run of consecutive items to start with:
+    ``len(items) // workers`` long under ``--dist worksteal`` (what qa_smoke
+    uses; idle workers then steal from the END of busy workers' queues), a
+    quarter of that under the default ``--dist load``. Placing slow test k at
+    position k * chunk starts the long soaks at t=0 on different workers instead
+    of queueing back to back on one worker. Serial runs keep the normal order.
+    Deterministic, so every worker collects the same order.
+    """
+    import os
+
+    workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "0") or 0)
+    if workers <= 1:
+        return
+    slow = [it for it in items if it.get_closest_marker("slow")]
+    if not slow:
+        return
+    fast = [it for it in items if not it.get_closest_marker("slow")]
+    dist = str(getattr(config.option, "dist", "load") or "load")
+    chunk = len(items) // workers if dist == "worksteal" else (len(items) // workers) // 4
+    chunk = max(2, chunk)
+    ordered = []
+    for k, it in enumerate(slow):
+        ordered.append(it)
+        ordered.extend(fast[k * (chunk - 1):(k + 1) * (chunk - 1)])
+    ordered.extend(fast[len(slow) * (chunk - 1):])
+    items[:] = ordered
+
+
 @dataclass
 class FakeWorld:
     blocked_tiles: set[tuple[int, int]]
@@ -177,6 +241,29 @@ class FakeBuilding:
     def on_cleared(self, hero: object | None = None) -> dict[str, int]:
         _ = hero
         return {"gold": int(self.clear_gold), "threat_level": int(self.threat_level)}
+
+
+@pytest.fixture(autouse=True)
+def _pygame_display_and_font_ready():
+    """Every test starts with pygame's display + font modules initialised.
+
+    ~200 tests end with ``pygame.quit()`` and some tests silently relied on an
+    earlier test in the same file having called ``pygame.init()``. Under
+    pytest-xdist a file's tests can land on different workers, right after a
+    quit, and then fail (seen: test_wk52_watch_card chevron test, ~1 run in 10).
+    Only display + font are touched (no display mode is set, the mixer is left
+    alone so audio tests keep their own init parameters). Cheap when already up.
+    """
+    try:
+        import pygame
+    except Exception:  # pragma: no cover - pygame is a hard dependency
+        yield
+        return
+    if not pygame.display.get_init():
+        pygame.display.init()
+    if not pygame.font.get_init():
+        pygame.font.init()
+    yield
 
 
 @pytest.fixture(autouse=True, scope="module")

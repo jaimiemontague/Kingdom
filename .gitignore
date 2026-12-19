@@ -75,3 +75,10 @@ local/
 # Claude Code local worktrees / settings (nested copy of repo; do not commit)
 .claude/
 
+
+# Scratch harnesses + measurement output (wk175: keep git status readable)
+tmp/
+.cursor/plans/evidence/
+.studio_gateway/
+.mythos_soak_runner_*.py
+gates_head_*.log

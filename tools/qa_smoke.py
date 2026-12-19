@@ -1,20 +1,28 @@
 """
 QA smoke runner (headless).
 
-Wraps tools/observe_sync.py into a few standard profiles so QA/regressions can be run
-as a single command that returns a useful exit code.
+Gates:
+  python tools/qa_smoke.py --quick   # per change: determinism guard + unit tests
+                                     # (parallel, `slow` deselected) + smoke profiles
+                                     # (parallel). Budget ~2 min.
+  python tools/qa_smoke.py --full    # before a commit: same, slow tests included.
 
-Examples:
-  python tools/qa_smoke.py --quick
+Single profile:
   python tools/qa_smoke.py --seconds 30 --heroes 20 --seed 3
+
+wk175: the old --quick ran the whole suite serially then 15 profiles one by one
+(~27 min). Tests now run under pytest-xdist and profiles run concurrently.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -38,7 +46,7 @@ def _run_determinism_guard(*, title: str) -> int:
     return int(completed.returncode)
 
 
-def _run_profile(args_list: list[str], *, title: str) -> int:
+def _profile_env_cmd(args_list: list[str]) -> tuple[dict, list[str]]:
     env = os.environ.copy()
     seed_parser = argparse.ArgumentParser(add_help=False)
     seed_parser.add_argument("--seed", type=int, default=3)
@@ -49,8 +57,11 @@ def _run_profile(args_list: list[str], *, title: str) -> int:
     # Extra safety for headless environments (Windows + CI runners).
     env.setdefault("SDL_VIDEODRIVER", "dummy")
     env.setdefault("SDL_AUDIODRIVER", "dummy")
+    return env, [sys.executable, str(OBSERVE), *args_list]
 
-    cmd = [sys.executable, str(OBSERVE), *args_list]
+
+def _run_profile(args_list: list[str], *, title: str) -> int:
+    env, cmd = _profile_env_cmd(args_list)
     print(f"\n[qa_smoke] === {title} ===")
     print("[qa_smoke] cmd:", " ".join(cmd))
     completed = subprocess.run(cmd, env=env, cwd=str(PROJECT_ROOT))
@@ -58,11 +69,51 @@ def _run_profile(args_list: list[str], *, title: str) -> int:
     return int(completed.returncode)
 
 
-def _run_pytest(*, title: str) -> int:
-    cmd = [sys.executable, "-m", "pytest", str(TESTS_DIR), "-rs"]
+def _run_profiles_parallel(profiles: list[tuple[str, list[str]]]) -> int:
+    """Run every profile concurrently; print a one-line verdict each, full output on failure."""
+    print(f"\n[qa_smoke] === smoke profiles ({len(profiles)}, parallel) ===")
+
+    def one(item: tuple[str, list[str]]) -> tuple[str, int, float, str, str]:
+        title, args_list = item
+        env, cmd = _profile_env_cmd(args_list)
+        t0 = time.perf_counter()
+        completed = subprocess.run(
+            cmd, env=env, cwd=str(PROJECT_ROOT), capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        out = (completed.stdout or "") + (completed.stderr or "")
+        return title, int(completed.returncode), time.perf_counter() - t0, " ".join(cmd), out
+
+    rc = 0
+    with ThreadPoolExecutor(max_workers=len(profiles)) as pool:
+        for title, prc, secs, cmd_text, out in pool.map(one, profiles):
+            verdict = "ok" if prc == 0 else f"FAIL rc={prc}"
+            print(f"[qa_smoke]   {verdict:<10} {secs:5.1f}s  {title}")
+            if prc != 0:
+                print(f"[qa_smoke]   cmd: {cmd_text}")
+                print(out[-6000:])
+                rc = rc or prc
+    print(f"[qa_smoke] exit_code={rc}")
+    return rc
+
+
+def _run_pytest(*, title: str, include_slow: bool) -> int:
+    cmd = [sys.executable, "-m", "pytest", str(TESTS_DIR), "-q", "-rs"]
+    if importlib.util.find_spec("xdist") is not None:
+        # worksteal: idle workers take queued tests from busy ones, so the slow
+        # soaks (sorted first by tests/conftest.py) spread across workers instead
+        # of running back to back in the first worker's initial chunk.
+        cmd += ["-n", "auto", "--dist", "worksteal"]
+    else:
+        print("[qa_smoke] WARN: pytest-xdist missing (pip install -r requirements.txt); running serially")
+    if not include_slow:
+        cmd += ["-m", "not slow"]
     print(f"\n[qa_smoke] === {title} ===")
     print("[qa_smoke] cmd:", " ".join(cmd))
-    completed = subprocess.run(cmd, cwd=str(PROJECT_ROOT))
+    env = os.environ.copy()
+    env.setdefault("SDL_VIDEODRIVER", "dummy")
+    env.setdefault("SDL_AUDIODRIVER", "dummy")
+    completed = subprocess.run(cmd, cwd=str(PROJECT_ROOT), env=env)
     print(f"[qa_smoke] exit_code={completed.returncode}")
     return int(completed.returncode)
 
@@ -73,7 +124,10 @@ def main() -> int:
     ap.add_argument("--heroes", type=int, default=10, help="number of warrior heroes (base)")
     ap.add_argument("--seed", type=int, default=3, help="rng seed")
     ap.add_argument("--realtime", action="store_true", help="advance pygame clock similarly to realtime")
-    ap.add_argument("--quick", action="store_true", help="run a small set of standard smoke profiles")
+    ap.add_argument("--quick", action="store_true",
+                    help="fast gate: determinism guard + unit tests (no slow) + smoke profiles, all parallel")
+    ap.add_argument("--full", action="store_true",
+                    help="full gate: like --quick but runs the slow tests too (before a commit)")
     ap.add_argument("--llm", action="store_true", help="include mock-LLM path (single profile mode only)")
     ap.add_argument("--no-enemies", action="store_true", help="disable enemies (single profile mode only)")
     ap.add_argument("--bounty", action="store_true", help="add an explore bounty (single profile mode only)")
@@ -84,7 +138,8 @@ def main() -> int:
         print(f"[qa_smoke] ERROR: missing {OBSERVE}")
         return 2
 
-    if ns.quick:
+    if ns.quick or ns.full:
+        gate_t0 = time.perf_counter()
         profiles: list[tuple[str, list[str]]] = []
         base = [
             "--seconds",
@@ -164,7 +219,8 @@ def main() -> int:
 
         # Unit tests are part of the mandatory verification gate.
         if TESTS_DIR.exists():
-            rc = _run_pytest(title="pytest (unit tests)")
+            label = "pytest (all tests, parallel)" if ns.full else "pytest (fast tests, parallel; slow deselected)"
+            rc = _run_pytest(title=label, include_slow=bool(ns.full))
             if rc != 0:
                 print("\n[qa_smoke] DONE:", f"FAIL (rc={rc})")
                 return rc
@@ -174,13 +230,11 @@ def main() -> int:
             print("\n[qa_smoke] DONE: FAIL (rc=2)")
             return 2
 
-        for title, a in profiles:
-            prc = _run_profile(a, title=title)
-            if prc != 0:
-                rc = prc
-                break
+        rc = _run_profiles_parallel(profiles)
 
-        print("\n[qa_smoke] DONE:", "PASS" if rc == 0 else f"FAIL (rc={rc})")
+        elapsed = time.perf_counter() - gate_t0
+        print(f"\n[qa_smoke] elapsed {elapsed:.0f}s ({'full' if ns.full else 'quick'} gate)")
+        print("[qa_smoke] DONE:", "PASS" if rc == 0 else f"FAIL (rc={rc})")
         return rc
 
     # Single-profile mode (fully configurable)
