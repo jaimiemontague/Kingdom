@@ -150,10 +150,16 @@ class HeroEconomyMixin:
         # WK61-R4-BUG-004: route shop-sale tax to the building stash (TaxCollector collects later).
         price = int(item.get("price", 0))
         if price > 0:
-            tax_amount = int(price * _hero_tax_rate())
-            if tax_amount > 0:
-                shop = self._shop_for_tax_deposit(shop_building)
-                if shop is not None:
+            shop = self._shop_for_tax_deposit(shop_building)
+            if shop is not None:
+                rate = _hero_tax_rate()
+                if getattr(shop, "building_type", None) == "marketplace":
+                    # wk181: the market keeps a bigger cut of its sales.
+                    from config import MARKETPLACE_SALE_TAX_MULT
+
+                    rate = min(1.0, rate * float(MARKETPLACE_SALE_TAX_MULT))
+                tax_amount = int(price * rate)
+                if tax_amount > 0:
                     shop.add_tax_gold(tax_amount)
         return True
 

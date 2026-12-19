@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from ai.behaviors import shopping
-from config import FOOD_MEAL_COST_GOLD, TAX_RATE
+from config import FOOD_MEAL_COST_GOLD, MARKETPLACE_SALE_TAX_MULT, TAX_RATE
 from game.entities.buildings.economic import Marketplace
 from game.entities.hero import Hero
 from game.entities.neutral_buildings import FoodStand
@@ -97,7 +97,7 @@ def test_marketplace_potion_purchase_still_deposits_tax() -> None:
 
     assert started_journey is False
     assert hero.potions == 1
-    expected_tax = int(marketplace.potion_price * TAX_RATE)
+    expected_tax = int(marketplace.potion_price * min(1.0, TAX_RATE * MARKETPLACE_SALE_TAX_MULT))  # wk181 market cut
     assert marketplace.stored_tax_gold == expected_tax
 
 

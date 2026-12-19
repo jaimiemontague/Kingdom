@@ -182,7 +182,8 @@ def test_l3_shipped_normal_ramp() -> None:
 #
 # Economy (config-only): HERO_HIRE_COST 100 -> 300, STARTING_GOLD 2100 -> 6300
 # (21 hires, as before), NEUTRAL_TAX_PER_MINUTE house/farm halved (food stand unchanged),
-# MARKETPLACE_PASSIVE_TAX_* halved.
+# MARKETPLACE_PASSIVE_TAX_* halved (wk181 raised the market again; its band is
+# no longer pinned here, only its wiring).
 
 import game.systems.economy as econ_mod  # noqa: E402
 import game.entities.buildings.economic as economic_mod  # noqa: E402
@@ -196,7 +197,6 @@ def test_l2_shipped_economy_values() -> None:
     # fills both starting guilds and keeps 5 hires in reserve for the warband
     assert config.STARTING_GOLD - config.GUILD_MAX_HEROES * 2 * config.HERO_HIRE_COST == 5 * config.HERO_HIRE_COST
     assert config.NEUTRAL_TAX_PER_MINUTE == {"house": 4.5, "farm": 6.0, "food_stand": 10.0}
-    assert (config.MARKETPLACE_PASSIVE_TAX_MIN, config.MARKETPLACE_PASSIVE_TAX_MAX) == (50, 200)
 
 
 def test_l2_hire_charges_the_configured_cost() -> None:
@@ -234,5 +234,7 @@ def test_l2_town_income_follows_the_knob(monkeypatch) -> None:
 
 
 def test_l2_marketplace_passive_band_follows_the_knob() -> None:
-    assert economic_mod.MARKETPLACE_PASSIVE_TAX_MIN == 50
-    assert economic_mod.MARKETPLACE_PASSIVE_TAX_MAX == 200
+    assert economic_mod.MARKETPLACE_PASSIVE_TAX_MIN == config.MARKETPLACE_PASSIVE_TAX_MIN
+    assert economic_mod.MARKETPLACE_PASSIVE_TAX_MAX == config.MARKETPLACE_PASSIVE_TAX_MAX
+    assert economic_mod.MARKETPLACE_PASSIVE_TAX_INTERVAL_MS == config.MARKETPLACE_PASSIVE_TAX_INTERVAL_MS
+    assert 0 < config.MARKETPLACE_PASSIVE_TAX_MIN <= config.MARKETPLACE_PASSIVE_TAX_MAX

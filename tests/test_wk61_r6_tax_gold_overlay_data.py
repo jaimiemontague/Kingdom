@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from config import NON_TAX_STASH_BUILDING_TYPES, TAX_RATE, TAX_STASH_BUILDING_TYPES
+from config import MARKETPLACE_SALE_TAX_MULT, NON_TAX_STASH_BUILDING_TYPES, TAX_RATE, TAX_STASH_BUILDING_TYPES
 from game.entities.buildings.base import Building
 from game.entities.buildings.castle import Castle
 from game.entities.buildings.defensive import Guardhouse
@@ -79,7 +79,7 @@ def test_marketplace_shop_purchase_updates_overlay_field() -> None:
     ok = hero.buy_item({"name": "Healing Potion", "type": "potion", "price": 20, "effect": 50})
 
     assert ok is True
-    expected = int(20 * TAX_RATE)
+    expected = int(20 * min(1.0, TAX_RATE * MARKETPLACE_SALE_TAX_MULT))  # wk181 market cut
     assert marketplace.stored_tax_gold == expected
     assert marketplace.get_overlay_tax_gold() == expected
 

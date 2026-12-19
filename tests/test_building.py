@@ -6,7 +6,7 @@ import pytest
 
 from config import BUILDING_SIZES
 from game.entities.buildings.base import Building, RESEARCH_UNLOCKS
-from config import GUARDHOUSE_MAX_HP, TAX_RATE
+from config import GUARDHOUSE_MAX_HP, MARKETPLACE_SALE_TAX_MULT, TAX_RATE
 from game.entities.buildings.defensive import Guardhouse
 from game.entities.buildings.economic import Blacksmith, Marketplace
 from game.entities.buildings.guilds import WarriorGuild
@@ -142,7 +142,8 @@ def test_marketplace_accumulates_shop_tax_in_stored_tax_gold() -> None:
     ok = hero.buy_item({"name": "Healing Potion", "type": "potion", "price": 20, "effect": 50})
 
     assert ok is True
-    assert marketplace.stored_tax_gold == int(20 * TAX_RATE)
+    # wk181: the market keeps MARKETPLACE_SALE_TAX_MULT x the usual cut
+    assert marketplace.stored_tax_gold == int(20 * min(1.0, TAX_RATE * MARKETPLACE_SALE_TAX_MULT))
 
 
 def test_guardhouse_has_hp_targetable_and_exposes_state() -> None:

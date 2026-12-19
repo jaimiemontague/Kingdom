@@ -136,11 +136,16 @@ FOOD_MEAL_COST_GOLD = 5
 FOOD_MEAL_HUNGER_RESET = True
 
 # WK61-R11: marketplace passive taxable income (hold-G stash, not player treasury)
-MARKETPLACE_PASSIVE_TAX_INTERVAL_MS = 120_000
-# WK174 L2: marketplace passive trickle halved (same single draw per interval).
-# ONE-LINE REVERT: MIN 100 / MAX 400.
-MARKETPLACE_PASSIVE_TAX_MIN = 50
-MARKETPLACE_PASSIVE_TAX_MAX = 200
+# wk181 (Jaimie 2026-12-19: "the market needs to generate more taxable gold"):
+# the trickle draws every minute (was every 2) at 75-175, so a standing market
+# banks ~125/min (was ~62) and the collector always finds something there; and
+# the market keeps MARKETPLACE_SALE_TAX_MULT x the usual tax cut of what heroes
+# spend in it (heroes pay the same price; capped at the whole price).
+# REVERT to wk174: interval 120_000, MIN 50 / MAX 200, MULT 1.0.
+MARKETPLACE_PASSIVE_TAX_INTERVAL_MS = 60_000
+MARKETPLACE_PASSIVE_TAX_MIN = 75
+MARKETPLACE_PASSIVE_TAX_MAX = 175
+MARKETPLACE_SALE_TAX_MULT = 2.0
 
 
 # Speed tiers (wk12 Chronos: 5-tier player-facing speed control)

@@ -5,9 +5,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from ai.behaviors import shopping
-from config import TAX_RATE
+from config import MARKETPLACE_SALE_TAX_MULT, TAX_RATE
 from game.entities.buildings.economic import Marketplace
 from game.entities.hero import Hero
+
+
+def _market_tax(price: int) -> int:
+    """The market's cut of a sale (wk181: MARKETPLACE_SALE_TAX_MULT x the tax rate)."""
+    return int(price * min(1.0, TAX_RATE * float(MARKETPLACE_SALE_TAX_MULT)))
 
 
 class _JourneyBehavior:
@@ -90,7 +95,7 @@ def test_marketplace_potion_purchase_via_do_shopping_deposits_tax() -> None:
     assert started_journey is False
     assert hero.potions == 1
     assert economy.calls == [("PotionBuyer", "Healing Potion", 20)]
-    expected_tax = int(marketplace.potion_price * TAX_RATE)
+    expected_tax = _market_tax(marketplace.potion_price)
     assert marketplace.stored_tax_gold == expected_tax
     assert marketplace.get_overlay_tax_gold() == expected_tax
 
@@ -110,4 +115,4 @@ def test_marketplace_potion_buy_item_after_pop_out_uses_pending_shop() -> None:
     )
 
     assert ok is True
-    assert marketplace.stored_tax_gold == int(20 * TAX_RATE)
+    assert marketplace.stored_tax_gold == _market_tax(20)
