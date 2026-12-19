@@ -241,11 +241,17 @@ def _record_pick_result(kind: str, stable_id: str) -> None:
 
 
 def _stable_live_id(kind: str, ent) -> str:
-    return str(
-        getattr(ent, "hero_id", None)
-        or getattr(ent, "entity_id", None)
-        or f"{kind}:{id(ent)}"
-    )
+    """The id the render feed keys this unit by (``UnitDTO.entity_id``).
+
+    Must be the SAME function the snapshot uses, or the displayed-pose resolver
+    can never map a feed entry back to its live entity. wk180: the tax
+    collector has no hero_id/entity_id, so the DTO falls back to ``id(ent)``;
+    the old ``f"{kind}:{id(ent)}"`` fallback here never matched it and the
+    tax collector was unclickable in the 3D view.
+    """
+    from game.sim.render_dto import _stable_entity_id
+
+    return _stable_entity_id(ent)
 
 
 def unit_half_extents_wu(kind: str, dto_or_ent) -> tuple[float, float]:

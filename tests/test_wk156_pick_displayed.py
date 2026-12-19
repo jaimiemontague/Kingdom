@@ -241,3 +241,26 @@ def test_rank_min_half_extent_keeps_far_sprites_clickable():
     cands = [("hero", "h1", 100.0, 100.0, 0.5, 0.5, "H")]  # sub-pixel sprite
     best = up.rank_pick_candidates(cands, (103.0, 103.0))
     assert best is not None
+
+
+# ---------------------------------------------------------------------------
+# wk180: feed ids must round-trip to live entities for EVERY unit kind
+# ---------------------------------------------------------------------------
+def test_tax_collector_is_clickable_via_real_render_dto(monkeypatch):
+    """wk180 (Jaimie: "i cant select the tax collector by clicking on him").
+
+    The TaxCollector has no hero_id/entity_id, so the snapshot keys its DTO by
+    the render_dto fallback. The picker's live-id lookup must use that same
+    function, or the feed entry never resolves and the click falls through.
+    Uses the REAL ``unit_dto_from`` so the two can't silently drift again.
+    """
+    from game.entities.tax_collector import TaxCollector
+    from game.sim.render_dto import unit_dto_from
+
+    castle = types.SimpleNamespace(center_x=400.0, center_y=300.0)
+    tc = TaxCollector(castle)
+    dto = unit_dto_from(tc, "tax_collector")
+    _install_env(monkeypatch, [("tax_collector", dto, (1.0, 0.3, 1.0))])
+    cx, cy = _stub_project(1.0, 0.3, 1.0, 1920, 1080)
+    hit = up.pick_unit_at_screen((int(cx), int(cy)), tax_collector=tc)
+    assert hit == ("tax_collector", tc)
