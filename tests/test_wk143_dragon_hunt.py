@@ -91,7 +91,7 @@ def test_ashwings_hoard_chain_unfolds_from_scout_to_claim_and_spawns_named_boss(
     assert chain.facts["prep_target_prepared"] is True
     assert chain.facts["boss_target_weakness_known"] is True
 
-    boss.take_damage(999)
+    boss.take_damage(boss.hp)  # lethal whatever the boss HP (wk175)
     set_sim_now_ms(1_300)
     boss_system.update(ctx, 1 / 60)
     assert boss_system.get_active_boss_snapshots() == ()

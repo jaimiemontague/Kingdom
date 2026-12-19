@@ -24,6 +24,23 @@ from game.entities.hero import HeroState
 _REPO = Path(__file__).resolve().parents[1]
 T0 = 20 * 60_000  # well past the ramp (WK174: starts 2:00, full at 8:00)
 
+# The hunt state machine is tested against a FIXED threat table (the pre-wk175
+# monster HP); monster HP itself is balance (config.py) and is measured with
+# tools/raid_pressure_probe.py. Import this fixture by name to use it elsewhere.
+_FIXTURE_MONSTER_HP = {
+    "goblin": 40.0, "wolf": 30.0, "skeleton": 55.0, "skeleton_archer": 40.0,
+    "spider": 18.0, "bandit": 42.0, "goblin_warchief": 80.0, "bandit_lord": 300.0,
+    "demon_overlord": 500.0, "dragon": 650.0,
+}
+
+
+@pytest.fixture(autouse=True)
+def _fixed_threat_table(monkeypatch):
+    for name, hp in _FIXTURE_MONSTER_HP.items():
+        base = lh._ENEMY_BASE.get(name)
+        if base is not None:
+            monkeypatch.setitem(lh._ENEMY_BASE, name, (hp, base[1], base[2]))
+
 
 # ---------------------------------------------------------------------------
 # Fakes

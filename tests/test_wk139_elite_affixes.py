@@ -13,7 +13,7 @@ from game.content.elite_affixes import (
     roll_elite_affixes,
     spawn_elite_enemy,
 )
-from game.entities.enemy import Goblin
+from game.entities.enemy import ENEMY_STATS, Goblin
 from game.sim.timebase import set_sim_now_ms
 
 
@@ -54,7 +54,7 @@ def test_banner_bearer_ironhide_frenzied_apply_spawn_time_effects():
     assert elite.elite_spawn_markers == ("banner", "shield", "rage")
     assert elite.defense == 3
     base_attack = int(elite.attack_power)
-    expected_ironhide_hp = 48
+    expected_ironhide_hp = round(ENEMY_STATS["goblin"].hp * 1.2)  # ironhide: +20% HP
     assert elite.max_hp == expected_ironhide_hp
     assert elite.hp == expected_ironhide_hp
     assert elite.get_attack_bonus() == 2

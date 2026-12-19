@@ -26,6 +26,7 @@ from tests.test_wk170b_lair_hunting import (
     _ai,
     _arrive,
     _den,
+    _fixed_threat_table,  # noqa: F401  (autouse: fixed pre-wk175 threat table)
     _party,
     _view,
 )

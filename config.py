@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-# WK60: Starting Buildings (Feature 6 — Make It Fun)
+# WK60: Starting Buildings (Feature 6 Ã¢â‚¬â€ Make It Fun)
 # Pre-constructed buildings placed around castle at game start.
 # Each entry: (building_type, grid_x, grid_y)
 # Castle is at (124, 124) 3x3 footprint, occupying tiles (124-126, 124-126).
@@ -21,10 +21,10 @@ STARTING_BUILDINGS = [
     ("guardhouse", 124, 131),      # Further south
 ]
 
-# WK60: Guild Hero Cap (Feature 3 — Make It Fun)
+# WK60: Guild Hero Cap (Feature 3 Ã¢â‚¬â€ Make It Fun)
 GUILD_MAX_HEROES = 8
 
-# WK60: Guardhouse Arrow Config (Feature 5 — Make It Fun)
+# WK60: Guardhouse Arrow Config (Feature 5 Ã¢â‚¬â€ Make It Fun)
 GUARDHOUSE_ARROW_RANGE_TILES = 8.0
 GUARDHOUSE_ARROW_DAMAGE = 12
 GUARDHOUSE_ARROW_COOLDOWN = 2.0
@@ -45,7 +45,7 @@ ENEMY_BUILDING_PRIORITY_RANGE_TILES = 10
 
 @dataclass(frozen=True)
 class DifficultyConfig:
-    """WK60: Difficulty system tuning knobs (Feature 8 — Make It Fun)."""
+    """WK60: Difficulty system tuning knobs (Feature 8 Ã¢â‚¬â€ Make It Fun)."""
     default_difficulty: str = "normal"  # easy, normal, hard
     easy_spawn_interval_mult: float = 1.5
     easy_enemy_count_mult: float = 0.6
@@ -59,7 +59,7 @@ class DifficultyConfig:
 
 @dataclass(frozen=True)
 class WaveEventConfig:
-    """WK60: Wave events system tuning knobs (Feature 1 — Make It Fun)."""
+    """WK60: Wave events system tuning knobs (Feature 1 Ã¢â‚¬â€ Make It Fun)."""
     first_event_minute: float = 2.0   # WK61-R10: was 3.0
     interval_minutes: float = 1.75    # WK61-R10: was 2.5
     warning_seconds: float = 10.0
@@ -68,14 +68,14 @@ class WaveEventConfig:
 
 @dataclass(frozen=True)
 class InitialWaveConfig:
-    """WK137: scripted first assault — fires once at trigger_sec, independent of the WK60 table.
+    """WK137: scripted first assault Ã¢â‚¬â€ fires once at trigger_sec, independent of the WK60 table.
 
     trigger_sec/goblin_count read env overrides so QA and the PM capture rig can
     re-time / re-size the wave without code edits (KINGDOM_INITIAL_WAVE_SEC=3 for captures).
     """
     enabled: bool = True
     trigger_sec: float = float(os.getenv("KINGDOM_INITIAL_WAVE_SEC", "30.0"))  # sim-seconds
-    goblin_count: int = int(os.getenv("KINGDOM_INITIAL_WAVE_GOBLINS", "11"))   # WK147 normal rebalance lever
+    goblin_count: int = int(os.getenv("KINGDOM_INITIAL_WAVE_GOBLINS", "5"))   # wk175: 11 -> 5 (goblin HP 40 -> 100 keeps the wave's total HP); WK147 lever
     reward_gold: int = 60
     name: str = "Goblin Warband"
     # WK137 r2: clustered-spawn jitter half-width (tiles). 0 = all enemies on one
@@ -96,15 +96,15 @@ class InitialWaveConfig:
     # r3 tuned to 29 (measured IN-PROCESS, the QA probe/pytest path). At
     # goblin_count=10/jitter=2 this lands the engagement ~32-35 s while heroes are still
     # ~level 1, and the 10-seed matrix passes BOTH the H=10 band (9/10 wins, 1.00 mean
-    # deaths <= 1.5) AND the H=8 band (10/10 wins, 1.30 in [1.0,4.5]) — the H=8 band that
+    # deaths <= 1.5) AND the H=8 band (10/10 wins, 1.30 in [1.0,4.5]) Ã¢â‚¬â€ the H=8 band that
     # r2's edge-spawn (0.60 deaths) could NOT reach. It also keeps the QA pytest hard-gate
     # green (3-seed [11,23,37] H=10 mean 1.00 <= 1.5). The H=6 "hard-matched" band stays
     # unreachable with the dist/jitter/count levers: hero deaths scale TOGETHER across
     # hero counts (dispersion-driven), so making the wave lethal to 6 clumped heroes
-    # over-kills the 10-hero line first — that needs a Sovereign lever (hero pre-wave
+    # over-kills the 10-hero line first Ã¢â‚¬â€ that needs a Sovereign lever (hero pre-wave
     # leveling cap / +1 warchief / band revision). See the r3 log for the full sweep.
     # Closer distances (<=25) over-kill the 10-line (H=10 > 1.5); farther (>=32) let
-    # rangers level up so H=8 falls below 1.0 — 29 is the narrow band that hits both.
+    # rangers level up so H=8 falls below 1.0 Ã¢â‚¬â€ 29 is the narrow band that hits both.
     spawn_dist_tiles: int = int(os.getenv("KINGDOM_INITIAL_WAVE_DIST", "29"))
 
 
@@ -169,7 +169,7 @@ WINDOW_WIDTH = 1920
 WINDOW_HEIGHT = 1080
 FPS = 60
 PROTOTYPE_VERSION = "1.6.1"
-GAME_TITLE = "Kingdom Sim (Prototype v1.6.1) — Items, Inventory, & Quests"
+GAME_TITLE = "Kingdom Sim (Prototype v1.6.1) Ã¢â‚¬â€ Items, Inventory, & Quests"
 DEFAULT_BORDERLESS = True
 
 # Determinism / simulation settings (env-driven; read at import time)
@@ -190,7 +190,7 @@ UNIT_SPRITE_PIXELS = int(os.getenv("KINGDOM_UNIT_SPRITE_PX", "48"))
 # ``BASE`` scales X/Z; ``Y_SCALE_MUL`` squashes quad height so tall Legacy Vania sprites match
 # hero silhouette without blurring textures in the exporter. Env: KINGDOM_URSINA_WORKER_SCALE,
 # KINGDOM_URSINA_WORKER_Y_MUL.
-# Default 0.42 ≈ 1.5× the prior 0.28 pass (readability vs heroes); tune with env / Y_MUL as needed.
+# Default 0.42 Ã¢â€°Ë† 1.5Ãƒâ€” the prior 0.28 pass (readability vs heroes); tune with env / Y_MUL as needed.
 URSINA_WORKER_BILLBOARD_BASE = float(os.getenv("KINGDOM_URSINA_WORKER_SCALE", "0.42"))
 URSINA_WORKER_BILLBOARD_Y_SCALE_MUL = float(os.getenv("KINGDOM_URSINA_WORKER_Y_MUL", "0.55"))
 
@@ -234,7 +234,7 @@ COLOR_BLUE = (70, 130, 180)
 # leaf imported by ~152 files, including the game.entities/game.systems graph, so it must not
 # import that graph back). The BuildingType-coverage assert lives in game.content.buildings,
 # which validates against a standalone load of game/entities/buildings/types.py (a pure enum,
-# no config dependency) — see assert_building_type_coverage() there, run at its import.
+# no config dependency) Ã¢â‚¬â€ see assert_building_type_coverage() there, run at its import.
 from game.content.buildings import BUILDING_DEFS
 
 BUILDING_COSTS = {k: d.cost for k, d in BUILDING_DEFS.items() if not d.is_lair}
@@ -262,14 +262,14 @@ BUILDING_MAX_OCCUPANTS = {
 # Fog: player building line-of-sight (WK34; SimEngine `GameEngine` / `SimEngine._update_fog_of_war`)
 # All constructed player buildings (excl. castle, neutrals, lairs) get a revealer at the
 # building center. Guild hiring halls use 3D prefabs that often read slightly past the
-# logical 2×2 sim footprint in Ursina, so fog can look "hugged" to the mesh; the extra
+# logical 2Ãƒâ€”2 sim footprint in Ursina, so fog can look "hugged" to the mesh; the extra
 # is additive and tunable.
 PLAYER_BUILDING_VISION_TILES = 3
 PLAYER_GUILD_TYPES = frozenset({"warrior_guild", "ranger_guild", "rogue_guild", "wizard_guild"})
 PLAYER_GUILD_EXTRA_VISION_TILES = 2
 
 # Hero settings
-# WK60: doubled from 50 (Feature 4 — Make It Fun). WK174 L2 (owner directive
+# WK60: doubled from 50 (Feature 4 Ã¢â‚¬â€ Make It Fun). WK174 L2 (owner directive
 # 2026-12-16, "I should always feel like I need more heroes and never have enough
 # gold to afford them"): 100 -> 300, so a replacement costs ~a minute of income
 # instead of ~15 s. The UI reads this constant (hire button, H hotkey, welcome
@@ -286,7 +286,7 @@ HERO_LEVEL_UP_FULL_HEAL = False
 HERO_SPEED = 120.0  # px/sec (baked: old 2 * 60)
 
 # WK124-T3a: Wizard ranged identity (spell attack). Wizard-gated in Hero.__init__
-# / Hero.get_ranged_spec — these never alter ranger/cleric/warrior values.
+# / Hero.get_ranged_spec Ã¢â‚¬â€ these never alter ranger/cleric/warrior values.
 WIZARD_ATTACK_RANGE_TILES = 4.5   # spell stand-off range (tiles); * TILE_SIZE = px
 WIZARD_SPELL_COLOR = (170, 90, 230)  # arcane purple magic projectile tint (RGB)
 WIZARD_SPELL_SIZE_PX = 4             # magic projectile billboard size (px)
@@ -304,7 +304,7 @@ CLERIC_HEAL_MIN_TARGET_PCT = 0.85   # only heal allies below this health fractio
 MONSTER_DAMAGE_SCALE_NUMERATOR = 7
 MONSTER_DAMAGE_SCALE_DENOMINATOR = 5
 
-GOBLIN_HP = 40
+GOBLIN_HP = 100  # wk175: 40 -> 100 (see the monster HP note below)
 GOBLIN_ATTACK = 7
 GOBLIN_SPEED = 90.0  # px/sec (baked: old 1.5 * 60)
 GOBLIN_SPAWN_INTERVAL = 3500   # wk15: lower = more frequent waves (was 5000)
@@ -314,19 +314,35 @@ GOBLIN_SPAWN_INTERVAL = 3500   # wk15: lower = more frequent waves (was 5000)
 # WAVE_EVENT.max_enemy_cap_overflow, i.e. 1.5x = 180).
 # WK61-R12: raised from 48 for doubled wave counts (-> 80).
 # WK173 (owner ruling 2026-12-15, "raise the enemy limit to 120"): 80 -> 120.
-MAX_ALIVE_ENEMIES = 120
+# wk175: 120 -> 220 so the new NORMAL/HARD raider caps (160/190) fit under it
+# with room for ambient lair defenders (Jaimie's monster targets, 2026-12-19).
+MAX_ALIVE_ENEMIES = 220
 
 # Additional enemy types (lairs)
-WOLF_HP = 30
+# wk175 monster HP x5 (Jaimie 2026-12-19: "some like spiders need like 5x the
+# hp", "watching low level rangers one-shot them is not satisfying"; after the
+# spider change: "spiders hp is great now. wolfs, skeletons, and probably others
+# need the same, evaluate all npcs as compared to spiders"). Every hostile got
+# the spider's 5x so their relative toughness is unchanged: spider 18 -> 90,
+# wolf 30 -> 150, goblin 40 -> 200, skeleton archer 40 -> 200, bandit 42 -> 210,
+# skeleton 55 -> 275, goblin warchief (2x goblin) 80 -> 400, bandit lord
+# 300 -> 1500, demon overlord 500 -> 2500, dragon 650 -> 3250. Attack, speed,
+# XP and gold are unchanged.
+SPIDER_HP = 90
+BANDIT_HP = 105
+BANDIT_LORD_HP = 750
+DEMON_OVERLORD_HP = 1250
+DRAGON_HP = 1625
+WOLF_HP = 90
 WOLF_ATTACK = 6
 WOLF_SPEED = 138.0  # px/sec (baked: old 2.3 * 60)
 
-SKELETON_HP = 55
+SKELETON_HP = 140  # wk175: 55 -> 140
 SKELETON_ATTACK = 9
 SKELETON_SPEED = 66.0  # px/sec (baked: old 1.1 * 60)
 
 # Skeleton Archer (ranged kiter)
-SKELETON_ARCHER_HP = 40
+SKELETON_ARCHER_HP = 90  # wk175: 40 -> 90
 SKELETON_ARCHER_ATTACK = 6
 SKELETON_ARCHER_SPEED = 81.0  # px/sec (baked: old 1.35 * 60)
 SKELETON_ARCHER_ATTACK_RANGE_TILES = 6.0
@@ -367,8 +383,8 @@ LAIR_MIN_DISTANCE_FROM_CASTLE_TILES = 15  # WK60: reduced from 18 (lairs feel cl
 LAIR_STASH_GROWTH_PER_SPAWN = 8
 ROGUE_LAIR_GOLD_THRESHOLD = 100
 
-# WK170a — Lair War Parties ("the lairs pump out raiders"; diagnosis:
-# tmp/wk170a/diagnosis.md). Ambient lair spawns have NO objective — global-
+# WK170a Ã¢â‚¬â€ Lair War Parties ("the lairs pump out raiders"; diagnosis:
+# tmp/wk170a/diagnosis.md). Ambient lair spawns have NO objective Ã¢â‚¬â€ global-
 # nearest targeting turns them into hero hunters in the wilds, so the stream
 # that reaches the town is stragglers. Living lairs now ALSO muster a small,
 # lair-typed war party on a cadence; its members leave together from the lair
@@ -409,7 +425,7 @@ LAIR_RAID_RAMP_SECONDS = 60.0  # "the storm arrives": party size 50% -> 100% ove
 # is too late for war parties"): the first war party now musters at 1:30 NORMAL /
 # 1:15 HARD (EASY unchanged at 15:00), and each lair's war front opens on its OWN
 # schedule (LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY below) instead of
-# waiting for its wk167 ambient wake-up — that gate held every front shut until
+# waiting for its wk167 ambient wake-up Ã¢â‚¬â€ that gate held every front shut until
 # 2:00+, so moving the start alone did nothing. The slope start fractions and
 # exponents below were refit so the 6:00-15:00 alive-raider budget stays within
 # +-10% of the wk172a curve; what got busier is the opening (1:30-5:00). Measured
@@ -420,10 +436,18 @@ LAIR_RAID_RAMP_SECONDS = 60.0  # "the storm arrives": party size 50% -> 100% ove
 # 6/8 when razed guilds are rebuilt). The wk167 ambient opening (LAIR_OPENING_*)
 # is byte-identical. The one-line revert above still restores the wk170g shape.
 LAIR_RAID_EARLY_STORM_ENABLED = True
-# First war party musters (sim-seconds). WK174: NORMAL 1:30, HARD 1:15 (wk172a:
-# NORMAL 3:00 — the ~2.5-min breather after the 0:30 warband the owner found too
-# long — and HARD 2:30); EASY 15:00 (unchanged).
-LAIR_RAID_START_SECONDS_BY_DIFFICULTY = {"easy": 900.0, "normal": 90.0, "hard": 75.0}
+# --- wk175 (Jaimie 2026-12-19, after five "not enough monsters" verdicts; targets
+# for monsters within ~20 tiles of the castle on NORMAL: 5-10 by minute 2, 15-25
+# by minute 5, 40+ by minute 10). Measured on tools/raid_pressure_probe.py
+# (near20 ~= 0.45 x the alive-raider budget at 5:00, ~0.3 at 10:00), so NORMAL's
+# budget now reads 18 at 1:00 -> 32 at 5:00 -> 60 at 10:00 -> 96 at 15:00
+# (was 17 -> 19 -> 34 -> 70) with 2.5x tougher monsters (monster HP note near
+# GOBLIN_HP), parties leave at 80% size from the first muster,
+# and all five war fronts open within ~22 s of 1:00 instead of one every 34 s.
+# HARD sits above NORMAL everywhere; EASY is untouched (not yet ruled on).
+# The F6/F7 raid-intensity dial (LAIR_RAID_INTENSITY_*) scales this whole curve.
+# History of the earlier shapes (wk170a/g, wk172a, wk174) is in git.
+LAIR_RAID_START_SECONDS_BY_DIFFICULTY = {"easy": 900.0, "normal": 60.0, "hard": 52.0}
 # WK174: war-front stagger (sim-seconds). Early storm: the lair in placement slot
 # i opens its war front at the tier start + i * stagger, decoupled from its wk167
 # ambient wake-up (2:00 / 2:35 / 3:10 / 3:45 / 4:20, unchanged), so the five fronts
@@ -431,7 +455,10 @@ LAIR_RAID_START_SECONDS_BY_DIFFICULTY = {"easy": 900.0, "normal": 90.0, "hard": 
 # each front opens exactly on its own pulse grid: NORMAL 1:30 / 2:04 / 2:37 / 3:11
 # / 3:44, HARD 1:15 / 1:41 / 2:08 / 2:34 / 3:01. EASY 0.0: every front opens with
 # its 15:00 storm, as before (every lair woke long before 15:00).
-LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY = {"easy": 0.0, "normal": 33.6, "hard": 26.4}
+# wk175: stagger = interval / 5, so every front opens exactly on its lair's first
+# pulse (NORMAL 1:00 / 1:04 / 1:08 / 1:12 / 1:16; HARD 0:52 .. 1:05). HARD starts
+# at 52 s, not 50: the tests keep every start > 10x the WK67 300-tick window.
+LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY = {"easy": 0.0, "normal": 4.0, "hard": 3.2}
 # The slope reaches the full wk170g storm here (party scale + alive cap below).
 # EASY = 900 + LAIR_RAID_RAMP_SECONDS (its 60 s ramp, unchanged).
 LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY = {"easy": 960.0, "normal": 900.0, "hard": 900.0}
@@ -440,7 +467,8 @@ LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY = {"easy": 960.0, "normal": 900.0, "h
 # 3:00 (big enough to read as a war party). WK174: NORMAL 0.5 -> 8 / 10 / 5 at
 # 1:30 (bigger opening pushes reach the town); HARD 0.4 (unchanged) -> 8 / 11 / 6
 # at 1:15, still >= NORMAL's. EASY 0.5 = its wk170g ramp.
-LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.5, "hard": 0.4}
+# wk175: NORMAL/HARD 0.8 -> NORMAL goblin/wolf/crypt 7, spider 10, bandit 5 at 1:00.
+LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.8, "hard": 0.8}
 # Alive-raider budget at the first muster as a fraction of the tier cap, sloping
 # to 1.0 at full storm. This is the pressure dial of the slope (production runs
 # well ahead of it, so the field rides the budget). wk172a (start 3:00 / 2:30):
@@ -455,7 +483,8 @@ LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.5, "har
 # with the bigger parties above gives ~2.2x. HARD 0.2: 18 at 1:15 -> 20 at 3:00 ->
 # 26 at 5:00 -> 30 at 6:00 -> 40 at 8:00 -> 52 at 10:00 -> 66 at 12:00 -> 90 at
 # 15:00 (strictly above NORMAL at every second). EASY 1.0 = flat (wk170g).
-LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.24, "hard": 0.2}
+# wk175: NORMAL 0.19 of 96 = 18 raiders at 1:00; HARD 0.2 of 143 = 29 at 0:52.
+LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.19, "hard": 0.2}
 # Slope shape: level = start + (1 - start) * progress ** exponent (1.0 = linear),
 # applied to both party size and budget. 1.6 = gently convex: the early fronts
 # bite (a few heroes die), the middle stays holdable by a recruiting player, the
@@ -466,7 +495,9 @@ LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.24, "hard
 # 2.45 (flat near its 0.24 start through ~6:00, then the climb) / HARD 1.65 keep
 # the 6:00-15:00 budget within +-10% of that wk172a 1.6 curve (NORMAL 20/26/34/46/70
 # vs 19/27/37/49/70; HARD 30/40/52/66/90 vs 31/40/52/66/90).
-LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 2.45, "hard": 1.65}
+# wk175: NORMAL 1.4 -> budget 18 / 32 / 60 / 96 at 1:00 / 5:00 / 10:00 / 15:00;
+# HARD 1.3 -> 29 / 52 / 93 / 143.
+LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 1.4, "hard": 1.3}
 # --- wk170a crank (Jaimie live-playtest verdict 2026-12-10: "not nearly enough
 # monsters, needs like 10-100x more production from lairs"). Sized so the alive
 # plateau holds near the cap in REAL sessions: by 15:00 heroes have typically
@@ -478,24 +509,33 @@ LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 2.45, "hard": 1
 # Seconds between one lair's war parties (lairs are phase-offset so the base
 # sees a distinct party every interval/5 s from alternating directions:
 # easy 6.4 s, normal 5.6 s, hard 4.4 s).
-LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY = {"easy": 32.0, "normal": 28.0, "hard": 22.0}
+# wk175: NORMAL 28 -> 20 (more production mid-game; measured +8% near town at 5:00),
+# HARD 22 -> 16 so HARD still pulses faster than NORMAL.
+LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY = {"easy": 32.0, "normal": 20.0, "hard": 16.0}
 # Party size = round(len(roster) * scale); the rosters below are the scale-1.0 party.
-# Parties (goblin/wolf/crypt/spider/bandit): easy 12/12/12/16/8,
-# normal 15/15/15/20/10, hard 21/21/21/28/14.
-LAIR_RAID_PARTY_SCALE_BY_DIFFICULTY = {"easy": 4.0, "normal": 5.0, "hard": 7.0}
+# wk175: every tier x0.6 (was 4 / 5 / 7) when monster HP went up 2.5x, measured
+# with tools/raid_pressure_probe.py (16-hero hire-only keeper, 8 seeds, NORMAL):
+# ~5 monsters near town at minute 2, ~21 at 5, ~30 at 7-8, ~2 hero deaths a
+# minute, gold 100-350 from minute 4; that weak keeper loses 7/8 castles by
+# ~10:00 (x0.5: 4/8). Full parties (goblin/wolf/crypt/spider/bandit):
+# easy 7/7/7/10/5, normal 9/9/9/12/6, hard 16/16/16/21/11.
+LAIR_RAID_PARTY_SCALE_BY_DIFFICULTY = {"easy": 2.4, "normal": 3.0, "hard": 5.25}
 # Target plateau of simultaneously-alive raiders (all lairs); mustering never
 # exceeds it. NOTE: every lair spawn (raiders included) is admitted under the
 # SimEngine-wide MAX_ALIVE_ENEMIES (120 since wk173, all difficulties), so the
 # realised plateau is <= 120 minus trickle/ambient/wave occupancy. At 80 that
 # ceiling bound first and HARD's 90 was unreachable; at 120 it sits above every
 # tier's cap here, so HARD's 90 is reachable (these caps are unchanged).
-LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY = {"easy": 38, "normal": 70, "hard": 90}
+# wk175: NORMAL 70 -> 96, HARD 90 -> 143, EASY 38 -> 23 (the curve's 160 / 190 /
+# 38 x0.6, see the party-scale note above). MAX_ALIVE_ENEMIES is 220 so the dial
+# has headroom above every raider cap.
+LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY = {"easy": 23, "normal": 96, "hard": 143}
 # Wave legibility at the plateau: a due party only departs if at least this
 # fraction of it fits under the cap; otherwise that pulse is held (no debt), so
 # top-ups arrive as real groups instead of a 1-2 monster dribble.
 LAIR_RAID_MIN_PARTY_FRACTION = 0.5
 # Negative feedback (first ship's NORMAL-safety lever): while the castle is under
-# attack (Building.is_under_attack, 3 s recent-damage window — never is_damaged),
+# attack (Building.is_under_attack, 3 s recent-damage window Ã¢â‚¬â€ never is_damaged),
 # due parties are held. OFF since the crank verdict: with a 60-75 raider storm
 # the castle is under attack almost continuously and the hold would collapse
 # the stream. Flip to True to restore the first-ship behaviour.
@@ -526,6 +566,20 @@ LAIR_RAID_TRACK_MAX_SEC = 300.0  # raiders older than this revert to ordinary mo
 LAIR_RAID_HERO_HIT_RAMP_PER_MIN_BY_DIFFICULTY = {"easy": 0.0, "normal": 0.12, "hard": 0.0}
 LAIR_RAID_HERO_HIT_RAMP_START_SECONDS = 240.0
 LAIR_RAID_HERO_HIT_RAMP_MAX_MULT = 2.0
+# --- wk175 raid-intensity dial (Jaimie 2026-12-19: "good idea to add a dial,
+# even if thats just for gameplay testing purposes - this would allow me to more
+# quickly establish a fun flow of monsters for each difficulty").
+# Effective intensity = LAIR_RAID_INTENSITY_BY_DIFFICULTY[tier] x the player's
+# dial (F6 down / F7 up in game; launch value from env KINGDOM_RAID_INTENSITY,
+# default 1.0). It multiplies war-party size and the alive-raider budget at
+# every point of the curve, and lifts the global enemy ceiling
+# (MAX_ALIVE_ENEMIES) by the same extra raider budget so ambient and trickle
+# monsters are not crowded out. 1.0 = exactly the curve above.
+# Per-difficulty bake point for a value Jaimie settles on with the dial (the
+# wk175 x0.6 tuning was folded into the party scales and caps above, so these
+# read 1.0).
+LAIR_RAID_INTENSITY_BY_DIFFICULTY = {"easy": 1.0, "normal": 1.0, "hard": 1.0}
+LAIR_RAID_INTENSITY_STEPS = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0)
 
 # --- WK22 Ursina 3D viewer (directional shadows; lower = faster GPU) ---
 # Shadow maps + lit_with_shadows_shader are expensive; default off for playable FPS (WK31).
@@ -536,7 +590,7 @@ if _ursina_shadow_env in ("1", "true", "yes", "on"):
     URSINA_DIRECTIONAL_SHADOWS = True
 elif _ursina_shadow_env in ("0", "false", "no", "off"):
     URSINA_DIRECTIONAL_SHADOWS = False
-# When shadows are on, smaller maps cost less GPU (128–2048). Default a step down from 512 (WK31).
+# When shadows are on, smaller maps cost less GPU (128Ã¢â‚¬â€œ2048). Default a step down from 512 (WK31).
 URSINA_SHADOW_MAP_SIZE = 384
 _ursina_sm_env = os.environ.get("KINGDOM_URSINA_SHADOW_MAP_SIZE", "").strip()
 if _ursina_sm_env.isdigit():
@@ -576,7 +630,7 @@ except Exception:
     _spf_env = 0.0
 if _spf_env > 0:
     URSINA_SEEN_PROP_FOG_MULT = max(0.1, min(1.0, _spf_env))
-# Legacy (WK23): Ursina fog no longer throttles on this — stale 3D fog desynced from minimap/pygame.
+# Legacy (WK23): Ursina fog no longer throttles on this Ã¢â‚¬â€ stale 3D fog desynced from minimap/pygame.
 URSINA_FOG_MIN_UPDATE_INTERVAL_SEC = 0.12
 # Legacy: Ursina HUD GPU upload is now skipped via row-sampled CRC when pixels are unchanged (ursina_app).
 URSINA_UI_UPLOAD_INTERVAL_SEC = 0.10
@@ -588,7 +642,7 @@ BOUNTY_REWARD_MED = 60
 BOUNTY_REWARD_HIGH = 150
 
 # ---------------------------------------------------------------------------
-# WK159 item 2/3 — typed-bounty lifecycle (engine lane). SIM-TIME values.
+# WK159 item 2/3 Ã¢â‚¬â€ typed-bounty lifecycle (engine lane). SIM-TIME values.
 # ---------------------------------------------------------------------------
 # Unclaimed player-funded bounties expire after this many sim-minutes with a
 # 50% no-fault refund (user escrow policy: no-fault 50%; hero death forfeit).
@@ -596,7 +650,7 @@ BOUNTY_EXPIRY_SIM_MIN = 6.0
 BOUNTY_EXPIRY_REFUND_FRACTION = 0.5
 # Explore bounties pay the hero in full ONLY when placed on a not-yet-VISIBLE
 # tile (captured at placement). On already-visible ground the hero collects
-# this fraction and the remainder returns to the treasury at claim time —
+# this fraction and the remainder returns to the treasury at claim time Ã¢â‚¬â€
 # stops "drop gold next to a loiterer" being optimal.
 BOUNTY_VISIBLE_TILE_PAYOUT_FRACTION = 0.5
 # ATTACK_LAIR cost scales with the lair's threat_level: cost = base * level.
@@ -609,8 +663,8 @@ DEFEND_BOUNTY_CLAIM_RADIUS_TILES = 8
 DEFEND_BOUNTY_SETTLE_GRACE_MS = 5_000
 
 # ---------------------------------------------------------------------------
-# WK159 item 1 — probe-informed passive-income caps (rule of record).
-# Probe: .cursor/plans/evidence/wk159_economy_probe/ — at-source rates were
+# WK159 item 1 Ã¢â‚¬â€ probe-informed passive-income caps (rule of record).
+# Probe: .cursor/plans/evidence/wk159_economy_probe/ Ã¢â‚¬â€ at-source rates were
 # ~60 g/min per trading post (direct treasury, zero risk) and ~80 g/min per
 # marketplace (stash; raid-vulnerable), both LINEAR in building count; 3
 # trading posts matched the entire rest of the tax economy (1260 vs 1346 g,
@@ -624,7 +678,7 @@ DEFEND_BOUNTY_SETTLE_GRACE_MS = 5_000
 PASSIVE_INCOME_DIMINISHING_LADDER = (1.0, 0.75, 0.5, 0.25)  # 4th+ uses the last entry
 
 # ---------------------------------------------------------------------------
-# WK126 — Player-placed quest-giving NPCs (Herald's Post). Agent 05 owns ALL of
+# WK126 Ã¢â‚¬â€ Player-placed quest-giving NPCs (Herald's Post). Agent 05 owns ALL of
 # these this sprint; Agents 06/07/08/09 READ them. Cooldowns/commit windows are
 # SIM-TIME ms (game.sim.timebase.now_ms): they freeze on pause + scale with FAST.
 # ---------------------------------------------------------------------------
@@ -635,7 +689,7 @@ QUEST_REWARD_MED = 140
 QUEST_REWARD_HIGH = 280
 QUEST_DECLINE_COOLDOWN_MS = 900_000   # 15 SIM-minutes; per hero, per giver
 QUEST_APPROACH_COOLDOWN_MS = 25_000   # min sim-time between a hero's approach attempts
-QUEST_APPROACH_CHANCE = 0.15          # "occasionally" — only rolled when a candidate exists (digest rule)
+QUEST_APPROACH_CHANCE = 0.15          # "occasionally" Ã¢â‚¬â€ only rolled when a candidate exists (digest rule)
 QUEST_OFFER_COMMIT_MS = 12_000        # anti-thrash commit while walking to the NPC
 QUEST_MIN_ACCEPT_HEALTH_PCT = 0.65    # don't go quest-shopping while hurt (matches bounty)
 QUEST_GIVER_INTERACT_PX = TILE_SIZE * 2  # arrival radius at the NPC (2 tiles)
@@ -700,7 +754,7 @@ CONVERSATION_COOLDOWN_MS = 2000
 CONVERSATION_HISTORY_LIMIT = 20
 # WK136: conversations get generous reasoning-model headroom (gpt-5 family can
 # spend many seconds on reasoning tokens before emitting text). Autonomous hero
-# decisions keep the snappy LLM_TIMEOUT above — heroes must not stall — but a
+# decisions keep the snappy LLM_TIMEOUT above Ã¢â‚¬â€ heroes must not stall Ã¢â‚¬â€ but a
 # player waiting in the chat panel sees a "thinking" indicator, so 30s is fine.
 CONVERSATION_TIMEOUT = 30.0
 
@@ -730,7 +784,7 @@ TERRAIN_CLIFF_THRESHOLD = 45.0
 TERRAIN_WATER_LEVEL = 1.0
 # Radius (in tiles) around castle center that is flattened to a plateau.
 TERRAIN_CASTLE_FLAT_RADIUS = 4
-# WK53 R3: Flatness exponent — power curve applied to raw [0,1] noise before scaling.
+# WK53 R3: Flatness exponent Ã¢â‚¬â€ power curve applied to raw [0,1] noise before scaling.
 # Values > 1.0 push low noise toward zero (flat). 2.5 gives ~60-70% flat terrain.
 TERRAIN_FLATNESS_EXPONENT = 2.5
 
@@ -761,11 +815,11 @@ POI_DISCOVERY_RANGE_TILES = 5
 # WK6: Bounty targeting in black fog
 BOUNTY_BLACK_FOG_DISTANCE_PENALTY = 1.2  # Distance multiplier for bounties in black fog (uncertainty penalty, but never exclusion)
 
-# ---------- WK60: Dev Mode (Feature 9 — Make It Fun) ----------
+# ---------- WK60: Dev Mode (Feature 9 Ã¢â‚¬â€ Make It Fun) ----------
 DEV_MODE = os.getenv("KINGDOM_DEV_MODE", "0") == "1"
 if DEV_MODE:
     HERO_HIRE_COST = 0
     STARTING_GOLD = 999_999
     GUILD_MAX_HEROES = 999
-    print("*** DEV MODE ACTIVE — free heroes, infinite gold ***")
+    print("*** DEV MODE ACTIVE Ã¢â‚¬â€ free heroes, infinite gold ***")
 

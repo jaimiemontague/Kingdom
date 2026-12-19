@@ -18,6 +18,7 @@ _PYGAME_KEY_MAP = {
     pygame.K_u: 'u', pygame.K_v: 'v', pygame.K_w: 'w', pygame.K_x: 'x', pygame.K_y: 'y',
     pygame.K_z: 'z',
     pygame.K_F1: 'f1', pygame.K_F2: 'f2', pygame.K_F3: 'f3', pygame.K_F4: 'f4',
+    pygame.K_F6: 'f6', pygame.K_F7: 'f7',
     pygame.K_F12: 'f12',
     pygame.K_EQUALS: '=', pygame.K_KP_PLUS: '+',
     pygame.K_MINUS: '-', pygame.K_KP_MINUS: '-',

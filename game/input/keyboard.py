@@ -302,6 +302,20 @@ def handle_keydown(ih: "InputHandler", event):
         if hasattr(c, "dev_tools_panel") and hasattr(c.dev_tools_panel, "toggle"):
             c.dev_tools_panel.toggle()
 
+    elif event.key in ('f6', 'f7'):
+        # wk175 raid-intensity dial (gameplay-testing knob): F6 down, F7 up.
+        _sim = getattr(_eng, "sim", None)
+        _ls = getattr(_sim, "lair_system", None) or getattr(_eng, "lair_system", None)
+        if _ls is not None and callable(getattr(_ls, "step_raid_dial", None)):
+            _ls.step_raid_dial(1 if event.key == 'f7' else -1)
+            _hud = getattr(c, "hud", None)
+            if _hud is not None and hasattr(_hud, "add_message"):
+                # The dial reads relative to the difficulty's tuned default (x1).
+                _hud.add_message(
+                    f"Raid intensity x{_ls.raid_dial:g}  (F6 less / F7 more)",
+                    (255, 150, 80),
+                )
+
     elif event.key == 'f12':
         # Manual screenshot capture
         c.capture_screenshot()

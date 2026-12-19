@@ -135,7 +135,7 @@ def test_boss_defeat_records_memory_and_archives_the_snapshot():
 
     set_sim_now_ms(1000)
     system.register_boss(boss, event_bus=bus, now_ms=1000)
-    boss.take_damage(999)
+    boss.take_damage(boss.hp)  # lethal whatever the boss HP (wk175)
 
     set_sim_now_ms(2000)
     system.update(ctx, 1 / 60)

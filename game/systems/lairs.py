@@ -5,6 +5,7 @@ Lair system: places monster lairs in the world and updates them to spawn enemies
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -42,6 +43,9 @@ from config import (
     LAIR_RAID_HERO_HIT_RAMP_PER_MIN_BY_DIFFICULTY,
     LAIR_RAID_HERO_HIT_RAMP_START_SECONDS,
     LAIR_RAID_HERO_HIT_RAMP_MAX_MULT,
+    LAIR_RAID_INTENSITY_BY_DIFFICULTY,
+    LAIR_RAID_INTENSITY_STEPS,
+    MAX_ALIVE_ENEMIES,
 )
 from game.entities.lair import (
     GoblinCamp, WolfDen, SkeletonCrypt, SpiderNest, BanditCamp, MonsterLair,
@@ -300,6 +304,16 @@ def raid_party_size(roster_len: int, difficulty=None, elapsed_sec: float | None 
     return max(1, _round_half_up(base * (start_fraction + (1.0 - start_fraction) * level)))
 
 
+def _env_raid_dial() -> float:
+    """wk175: launch value of the raid-intensity dial (env KINGDOM_RAID_INTENSITY)."""
+    raw = os.environ.get("KINGDOM_RAID_INTENSITY", "").strip()
+    try:
+        value = float(raw) if raw else 1.0
+    except ValueError:
+        value = 1.0
+    return min(20.0, max(0.1, value))
+
+
 class LairSystem(GameSystem):
     def __init__(self, world, difficulty: "DifficultySystem | None" = None,
                  *, opening_start_ms: int | None = None, event_bus=None):
@@ -334,6 +348,43 @@ class LairSystem(GameSystem):
         self._raid_announced: bool = False
         self._raid_pulses_held_siege: int = 0
         self._raid_pulses_held_cap: int = 0
+        # wk175 raid-intensity dial (player/tester knob; F6/F7 in game).
+        self.raid_dial: float = _env_raid_dial()
+
+    # ------------------------------------------------------------------
+    # wk175 raid-intensity dial
+    # ------------------------------------------------------------------
+
+    def raid_intensity(self) -> float:
+        """Effective intensity: the difficulty's baked value x the player's dial."""
+        base = float(LAIR_RAID_INTENSITY_BY_DIFFICULTY.get(_raid_tier(self.difficulty), 1.0))
+        return max(0.0, base * float(self.raid_dial))
+
+    def step_raid_dial(self, direction: int) -> float:
+        """Move the dial one LAIR_RAID_INTENSITY_STEPS notch up (>0) or down (<0)."""
+        steps = tuple(float(s) for s in LAIR_RAID_INTENSITY_STEPS)
+        cur = float(self.raid_dial)
+        if direction > 0:
+            nxt = next((s for s in steps if s > cur + 1e-9), steps[-1])
+        else:
+            nxt = next((s for s in reversed(steps) if s < cur - 1e-9), steps[0])
+        self.raid_dial = nxt
+        return nxt
+
+    def max_alive_enemies(self) -> int:
+        """Global enemy ceiling: MAX_ALIVE_ENEMIES plus the dial's extra raider budget."""
+        base = int(MAX_ALIVE_ENEMIES)
+        intensity = self.raid_intensity()
+        if intensity <= 1.0:
+            return base
+        full = int(LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY.get(_raid_tier(self.difficulty), 0))
+        return base + max(0, _round_half_up(full * intensity) - full)
+
+    def _scaled_by_intensity(self, value: int) -> int:
+        intensity = self.raid_intensity()
+        if intensity == 1.0:
+            return value  # exact pre-dial arithmetic at the default
+        return max(1, _round_half_up(value * intensity)) if value > 0 else value
 
     def _distance_tiles(self, ax: int, ay: int, bx: int, by: int) -> float:
         dx = ax - bx
@@ -588,7 +639,8 @@ class LairSystem(GameSystem):
     def _muster_raid_parties(self, elapsed_sec: float, buildings: list) -> None:
         interval = raid_interval_sec(self.difficulty)
         # Early storm: the alive-raider budget slopes up to the tier cap.
-        alive_cap = raid_alive_cap(self.difficulty, elapsed_sec)
+        # wk175: x the raid-intensity dial (1.0 -> unchanged).
+        alive_cap = self._scaled_by_intensity(raid_alive_cap(self.difficulty, elapsed_sec))
         n_slots = max(1, int(LAIR_INITIAL_COUNT))
         start = raid_start_sec(self.difficulty)
         besieged = False
@@ -628,7 +680,7 @@ class LairSystem(GameSystem):
                 continue  # castle under attack: this party is held (no debt)
 
             roster = lair.raid_roster()
-            size = raid_party_size(len(roster), self.difficulty, elapsed_sec)
+            size = self._scaled_by_intensity(raid_party_size(len(roster), self.difficulty, elapsed_sec))
             room = alive_cap - len(self._raiders) - len(self._raid_pending)
             min_party = max(1, _round_half_up(size * float(LAIR_RAID_MIN_PARTY_FRACTION)))
             if size <= 0 or room < min_party:

@@ -459,7 +459,7 @@ def test_ashwing_hoard_snapshot_at_cave_center_claims_from_diagonal_corner(direc
     quest_system.update(ctx, 1 / 60)
     assert chain.current_phase_id == SLAY_ASHWING
     boss = ctx.enemies[0]
-    boss.take_damage(999)
+    boss.take_damage(boss.hp)  # lethal whatever the boss HP (wk175)
     assert boss.is_alive is False
     chain.facts["boss_target_defeated"] = True
     set_sim_now_ms(1_300)

@@ -129,7 +129,7 @@ def test_blackbanner_revenge_loop_records_memory_and_completes_when_rusk_falls()
     assert revenge_chain.assigned_hero_id == avenger.hero_id
 
     boss.target = avenger
-    boss.take_damage(999)
+    boss.take_damage(boss.hp)  # lethal whatever the boss HP (wk175)
     set_sim_now_ms(2200)
     boss_system.update(ctx, 1 / 60)
     assert boss_system.get_active_boss_snapshots() == ()

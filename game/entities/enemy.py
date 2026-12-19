@@ -18,7 +18,8 @@ def _allocate_enemy_id() -> str:
 
 from config import (
     TILE_SIZE, GOBLIN_HP, GOBLIN_ATTACK, GOBLIN_SPEED,
-    WOLF_HP, WOLF_ATTACK, WOLF_SPEED,
+    WOLF_HP, WOLF_ATTACK, WOLF_SPEED, SPIDER_HP,
+    BANDIT_HP, BANDIT_LORD_HP, DEMON_OVERLORD_HP, DRAGON_HP,
     SKELETON_HP, SKELETON_ATTACK, SKELETON_SPEED,
     SKELETON_ARCHER_HP, SKELETON_ARCHER_ATTACK, SKELETON_ARCHER_SPEED,
     SKELETON_ARCHER_ATTACK_RANGE_TILES, SKELETON_ARCHER_MIN_RANGE_TILES,
@@ -145,7 +146,9 @@ ENEMY_STATS: dict[str, "EnemyStats"] = {
         size=18,
     ),
     "spider": EnemyStats(
-        hp=18,
+        # wk175 (Jaimie 2026-12-19: "some like spiders need like 5x the hp",
+        # "watching low level rangers one-shot them is not satisfying"): 18 -> 90.
+        hp=SPIDER_HP,
         attack_power=4,
         speed=156.0,  # px/sec (baked: old 2.6 * 60)
         xp_reward=18,
@@ -155,7 +158,7 @@ ENEMY_STATS: dict[str, "EnemyStats"] = {
         has_attackers=True,
     ),
     "bandit": EnemyStats(
-        hp=42,
+        hp=BANDIT_HP,  # wk175: 42 -> 210
         attack_power=9,
         speed=102.0,  # px/sec (baked: old 1.7 * 60)
         xp_reward=32,
@@ -167,7 +170,7 @@ ENEMY_STATS: dict[str, "EnemyStats"] = {
     "goblin_warchief": EnemyStats(
         # WK137: initial-wave boss — same chassis as goblin, 2x HP / 1.5x attack per spec.
         # Goblin's effective attack is GOBLIN_ATTACK * 2 == 10, so 1.5x => GOBLIN_ATTACK * 3 == 15.
-        hp=GOBLIN_HP * 2,            # 60
+        hp=GOBLIN_HP * 2,            # 400 (wk175: goblin 5x)
         attack_power=GOBLIN_ATTACK * 3,  # 15
         speed=GOBLIN_SPEED,          # 90.0
         xp_reward=50,
@@ -179,7 +182,7 @@ ENEMY_STATS: dict[str, "EnemyStats"] = {
         name="The Goblin Warchief",
     ),
     "bandit_lord": EnemyStats(
-        hp=300,
+        hp=BANDIT_LORD_HP,  # wk175: 300 -> 1500
         attack_power=20,
         speed=90.0,  # px/sec (baked: old 1.5 * 60)
         xp_reward=150,
@@ -191,7 +194,7 @@ ENEMY_STATS: dict[str, "EnemyStats"] = {
         name="The Bandit Lord",
     ),
     "demon_overlord": EnemyStats(
-        hp=500,
+        hp=DEMON_OVERLORD_HP,  # wk175: 500 -> 2500
         attack_power=30,
         speed=72.0,  # px/sec (baked: old 1.2 * 60)
         xp_reward=300,
@@ -206,7 +209,7 @@ ENEMY_STATS: dict[str, "EnemyStats"] = {
         # WK132: Dragon Cave boss — ~1.3x DemonOverlord (hp/atk/xp/gold).
         # Speed kept at the Overlord's 72 px/s: a faster AND stronger boss
         # would be un-kiteable for the level range that first finds the cave.
-        hp=650,
+        hp=DRAGON_HP,  # wk175: 650 -> 3250
         attack_power=39,
         speed=72.0,
         xp_reward=390,

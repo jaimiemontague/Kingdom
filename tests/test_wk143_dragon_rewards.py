@@ -77,7 +77,7 @@ def test_ashwings_hoard_reward_grants_legendary_armor_title_and_memory():
     quest_system.update(ctx, 1 / 60)
     assert chain.current_phase_id == SLAY_ASHWING
 
-    boss.take_damage(999)
+    boss.take_damage(boss.hp)  # lethal whatever the boss HP (wk175)
     set_sim_now_ms(1_300)
     boss_system.update(ctx, 1 / 60)
     quest_system.update(ctx, 1 / 60)

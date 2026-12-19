@@ -400,7 +400,7 @@ def test_normal_warband_composition_timing_and_stats_untouched():
         ticks += 1
     goblins = [e for e in ctx.enemies if e.enemy_type == "goblin"]
     chiefs = [e for e in ctx.enemies if e.enemy_type == "goblin_warchief"]
-    assert len(goblins) == we._initial_cfg.goblin_count == 11
+    assert len(goblins) == we._initial_cfg.goblin_count  # wk175: 5 (goblin HP 2.5x)
     assert len(chiefs) == 1
     assert not any(getattr(e, "is_elite", False) for e in ctx.enemies)
     assert all(e.max_hp == ENEMY_STATS["goblin"].hp for e in goblins)               # no ramp, no resize

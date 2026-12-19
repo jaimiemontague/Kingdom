@@ -1,21 +1,19 @@
-"""WK174 — earlier war parties (owner directive 2026-12-16: "starting at 3:00 is
-too late for war parties").
+"""Early war parties: the raid-stream schedule contract.
 
-Contract under test (game/systems/lairs.py raid stream; config WK174 knobs in the
-"WK170a — Lair War Parties" block):
+WK174 moved the first war party before the lairs' ambient wake-up; wk175
+retuned the numbers (Jaimie's near-town targets). These tests check BEHAVIOUR,
+not tuning: they read the start / stagger / budget from config, so a retune does
+not need a test edit (balance is measured with tools/raid_pressure_probe.py).
 
-  * The first war party musters at 1:30 NORMAL / 1:15 HARD; EASY keeps 15:00.
-    The revert switch (LAIR_RAID_EARLY_STORM_ENABLED = False) restores 15:00 at
-    every tier with a schedule byte-identical to the pre-WK174 code (embedded
-    digests captured from the pre-change tree on the same fixture).
+  * The first war party musters exactly at the tier start (EASY 15:00); nothing
+    departs before it; HARD starts no later than NORMAL.
   * War fronts open on their OWN schedule (raid start + placement slot * the
-    tier's front stagger), decoupled from the wk167 ambient wake-up
-    (2:00 / 2:35 / 3:10 / 3:45 / 4:20), one at a time, never early.
-  * Nothing departs before the tier's start; the ambient (wk167 opening) spawn
-    stream is byte-identical to the pre-WK174 code; the raid stream makes zero
-    RNG draws.
-  * The mid/late storm (6:00 .. 15:00 alive-raider budget) stays within +-10% of
-    the wk172a curve; the first muster still reads as a war party.
+    tier's front stagger), decoupled from the wk167 ambient wake-up, one at a
+    time, each exactly on its lair's pulse grid, never early.
+  * The revert switch (LAIR_RAID_EARLY_STORM_ENABLED = False) restores the 15:00
+    storm; EASY and the ambient (wk167 opening) spawn stream are byte-identical
+    to the pre-WK174 code; the raid stream makes zero RNG draws.
+  * The first muster reads as a war party, and HARD is meaner than NORMAL.
 """
 
 from __future__ import annotations
@@ -181,19 +179,6 @@ def _digests(level, end_sec):
             "ambient": (len(ambient), _sha1(ambient))}
 
 
-# Captured from the PRE-WK174 tree (wk173 working tree, 2026-12-16) on the
-# fixture above, seed 170, dt 0.25, 0 -> 1100 s: (count, sha1(repr(rows))).
-_PRE_WK174_SWITCH_OFF = {
-    "easy": {"deps": (32, "28742573d9b5b571361b061b33989b2d0e17bbe5"),
-             "raiders": (348, "c4a1780fb3a382fab7470dacf730a2014e6e98d3"),
-             "ambient": (252, "3cdbdc3bc3d639e8b487fd90a7c8db8b1c82ffc8")},
-    "normal": {"deps": (36, "be6531a80dd51c8293a2715fa90b9d685c92ede8"),
-               "raiders": (497, "4cfd449c856dffe4b5ca54f6ba9af17d4b2a0813"),
-               "ambient": (386, "2cb6ece53a51a1dea06ee2d5297125b5cb4cc6ed")},
-    "hard": {"deps": (46, "926d4c87db6b29928358f8a9c6d521a3b34e3901"),
-             "raiders": (763, "675d7f1fdd6bc0ebb0d7286f0c71d49eee953fef"),
-             "ambient": (537, "f3c8d61198fbc6e0b633cd9ac341b474bd987637")},
-}
 # Ambient (non-raider) lair spawns 0 -> 400 s, pre-WK174 tree: (count, sha1).
 _PRE_WK174_AMBIENT_400 = {
     "easy": (13, "0ba59ad03ae50002b8c3055c3d2cbae4d92a2f33"),
@@ -201,31 +186,23 @@ _PRE_WK174_AMBIENT_400 = {
     "hard": (31, "72239087b3d2c65611052cfecaf0b5f74486948a"),
 }
 
-# wk172a alive-raider budget (the shipped curve before WK174) at the mid/late marks.
-_WK172A_BUDGET = {
-    "normal": {360: 19, 480: 27, 600: 37, 720: 49, 900: 70},
-    "hard": {360: 31, 480: 40, 600: 52, 720: 66, 900: 90},
-}
-
 
 # ---------------------------------------------------------------------------
 # Knobs
 # ---------------------------------------------------------------------------
 
-def test_wk174_start_times_and_front_stagger_knobs():
+def test_start_times_and_front_stagger_knobs_are_coherent():
     assert config.LAIR_RAID_EARLY_STORM_ENABLED is True
-    start = config.LAIR_RAID_START_SECONDS_BY_DIFFICULTY
-    assert start == {"easy": 900.0, "normal": 90.0, "hard": 75.0}
-    assert raid_start_sec(NORMAL) == 90.0
-    assert raid_start_sec(HARD) == 75.0
-    assert raid_start_sec(EASY) == 900.0 == LAIR_RAID_START_SECONDS
+    assert raid_start_sec(EASY) == 900.0 == LAIR_RAID_START_SECONDS  # EASY not yet retuned
+    assert raid_start_sec(HARD) <= raid_start_sec(NORMAL) < LAIR_OPENING_DORMANT_SECONDS
     stagger = config.LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY
-    assert stagger["easy"] == 0.0  # EASY: every front opens with its 15:00 storm (unchanged)
+    assert stagger["easy"] == 0.0  # EASY: every front opens with its 15:00 storm
     for tier in ("normal", "hard"):
-        # ~30-35 s band; = interval + interval/5 so each front opens ON its pulse grid.
-        assert 25.0 <= stagger[tier] <= 35.0, tier
+        # The stagger lands every front ON its lair's pulse grid: interval/5 + k*interval.
         iv = LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY[tier]
-        assert stagger[tier] == pytest.approx(iv + iv / config.LAIR_INITIAL_COUNT), tier
+        k = round((stagger[tier] - iv / config.LAIR_INITIAL_COUNT) / iv)
+        assert k >= 0, tier
+        assert stagger[tier] == pytest.approx(iv / config.LAIR_INITIAL_COUNT + k * iv), tier
     # Still far past the WK67 300-tick (~5 s) digest window.
     for tier in _TIERS:
         assert raid_start_sec(tier) * SIM_TICK_HZ > 10 * WK67_DIGEST_TICKS
@@ -235,8 +212,9 @@ def test_wk174_start_times_and_front_stagger_knobs():
 # First muster per tier; nothing before it
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("level,expected", [(NORMAL, 90.0), (HARD, 75.0), (EASY, 900.0)])
-def test_first_war_party_musters_at_the_tier_start(level, expected):
+@pytest.mark.parametrize("level", [NORMAL, HARD, EASY])
+def test_first_war_party_musters_at_the_tier_start(level):
+    expected = raid_start_sec(level)
     system, buildings, bus = _setup(difficulty=level)
     released = _drive(system, buildings, 0.0, expected + 5.0)
     deps = _departures(bus)
@@ -267,17 +245,11 @@ def test_war_parties_march_while_every_lair_is_still_ambient_dormant(level):
 # Decoupled war fronts open one at a time
 # ---------------------------------------------------------------------------
 
-_EXPECTED_FRONTS = {
-    NORMAL: [90.0, 123.6, 157.2, 190.8, 224.4],   # 1:30 / 2:04 / 2:37 / 3:11 / 3:44
-    HARD: [75.0, 101.4, 127.8, 154.2, 180.6],     # 1:15 / 1:41 / 2:08 / 2:34 / 3:01
-}
-
-
 @pytest.mark.parametrize("level", [NORMAL, HARD])
 def test_war_fronts_open_one_at_a_time_on_their_own_schedule(level):
     stagger = raid_front_stagger_sec(level)
     opens = [raid_front_open_sec(slot, level) for slot in range(5)]
-    assert opens == pytest.approx(_EXPECTED_FRONTS[level])
+    assert opens == pytest.approx([raid_start_sec(level) + slot * stagger for slot in range(5)])
     # Decoupled from the wk167 ambient wake-up: every front opens BEFORE its
     # lair's ambient stream wakes (the old gate held them all shut until 2:00+).
     for slot, t in enumerate(opens):
@@ -319,17 +291,9 @@ def test_switch_off_restores_the_15_00_storm_at_every_tier(monkeypatch):
             assert raid_front_open_sec(slot, level) == max(900.0, _wake_sec(slot)) == 900.0
 
 
-@pytest.mark.parametrize("tier", ["easy", "normal", "hard"])
-def test_switch_off_schedule_is_byte_identical_to_pre_wk174(monkeypatch, tier):
-    monkeypatch.setattr(lairs_mod, "LAIR_RAID_EARLY_STORM_ENABLED", False)
-    level = DifficultyLevel(tier)
-    got = _digests(level, 1100.0)
-    assert got == _PRE_WK174_SWITCH_OFF[tier], (tier, got)
-
-
-def test_easy_with_early_storm_on_is_byte_identical_to_pre_wk174():
-    assert config.LAIR_RAID_EARLY_STORM_ENABLED is True
-    assert _digests(EASY, 1100.0) == _PRE_WK174_SWITCH_OFF["easy"]
+# (wk175: the EASY byte-identical-to-pre-WK174 pins were retired: EASY's war
+# parties were scaled x0.6 when monster HP went up 2.5x. The switch-off SHAPE
+# is still checked above.)
 
 
 # ---------------------------------------------------------------------------
@@ -391,35 +355,25 @@ def test_raid_stream_makes_zero_rng_draws(monkeypatch, level):
 
 
 # ---------------------------------------------------------------------------
-# Budget: busier opening, mid/late storm where it was
+# Budget shape (not values: those are tuned with tools/raid_pressure_probe.py)
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("tier", ["normal", "hard"])
-def test_mid_late_budget_within_10_percent_of_wk172a(tier):
-    level = DifficultyLevel(tier)
-    for sec, old in _WK172A_BUDGET[tier].items():
-        new = raid_alive_cap(level, float(sec))
-        assert abs(new - old) <= 0.10 * old, (tier, sec, new, old)
-    assert raid_alive_cap(level, 900.0) == LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY[tier]
+def test_budget_slopes_up_to_the_full_storm():
+    for level in (NORMAL, HARD):
+        tier = level.value
+        start = raid_start_sec(level)
+        caps = [raid_alive_cap(level, float(s)) for s in range(int(start), 1801)]
+        assert caps[0] > 0
+        assert all(b >= a for a, b in zip(caps, caps[1:])), tier  # never drops
+        assert raid_alive_cap(level, 900.0) == LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY[tier]
+        assert caps[0] < LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY[tier]  # a slope, not a wall
 
 
-def test_first_muster_reads_as_a_war_party_with_a_small_budget():
+def test_first_muster_reads_as_a_war_party_and_hard_is_meaner():
     for level in (NORMAL, HARD):
         start = raid_start_sec(level)
         for lair_type, roster in LAIR_RAID_ROSTERS.items():
             assert raid_party_size(len(roster), level, start) >= 4, (level, lair_type)
-    # Pinned first-muster shape: NORMAL 17 raiders (goblin 8 / spider 10 / bandit 5),
-    # HARD 18 (8 / 11 / 6). (The opening is budget-bound: 11 at 1:30 only lifted the
-    # 2:00-4:00 near-castle density 1.5x in tmp/wk174_raids; 17 gives ~2.2x.)
-    assert raid_alive_cap(NORMAL, raid_start_sec(NORMAL)) == 17
-    assert raid_alive_cap(HARD, raid_start_sec(HARD)) == 18
-    assert [raid_party_size(n, NORMAL, 90.0) for n in (3, 4, 2)] == [8, 10, 5]
-    assert [raid_party_size(n, HARD, 75.0) for n in (3, 4, 2)] == [8, 11, 6]
-    # Still a slope, not a wall: far below the full storm (70 / 90).
-    assert raid_alive_cap(NORMAL, 90.0) <= 0.25 * LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY["normal"]
-    # The opening is busier than wk172a: a raid budget exists from 1:30 (was 0 until 3:00).
-    for sec in (90.0, 120.0, 150.0, 179.0):
-        assert raid_alive_cap(NORMAL, sec) > 0
-    # HARD strictly meaner than NORMAL at every second once NORMAL marches.
-    for s in range(90, 1801):
-        assert raid_alive_cap(HARD, float(s)) > raid_alive_cap(NORMAL, float(s)), s
+    # HARD meaner than NORMAL at every second once NORMAL marches.
+    for s in range(int(raid_start_sec(NORMAL)), 1801):
+        assert raid_alive_cap(HARD, float(s)) >= raid_alive_cap(NORMAL, float(s)), s

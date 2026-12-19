@@ -466,6 +466,13 @@ def _run_decline_soak(seed: int) -> dict:
     from game.sim.timebase import now_ms as sim_now_ms
 
     pygame.init()
+    # wk175: lair war parties are off for THIS soak. It proves the 15-min decline
+    # cooldown, which needs living heroes reaching the giver; with the wk175
+    # storm the first decline slid to ~15.6 sim-min (heroes busy or dead), past
+    # what a 20-min run can watch. The main soak keeps the full world.
+    import game.systems.lairs as _lairs_mod
+
+    _lairs_mod.LAIR_RAID_STREAM_ENABLED = False
     brain = LLMBrain("mock")  # seeded MockProvider: reward < 50g -> DECLINE
     try:
         engine, castle, posts = _build_engine(seed, llm_brain=brain)

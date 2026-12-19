@@ -1217,6 +1217,7 @@
       "difficulty",
       "event_bus",
       "lairs",
+      "raid_dial",
       "rng",
       "spawn_enemies",
       "world"

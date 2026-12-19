@@ -2108,9 +2108,12 @@ class SimEngine:
         for guard in self.guards:
             guard.update(dt, self.enemies, world=self.world, buildings=self.buildings)
 
-        # Spawning (cap)
+        # Spawning (cap). wk175: the raid-intensity dial lifts the ceiling by
+        # its extra raider budget (exactly MAX_ALIVE_ENEMIES at dial <= 1.0).
+        _max_alive_fn = getattr(self.lair_system, "max_alive_enemies", None)
+        max_alive = int(_max_alive_fn()) if callable(_max_alive_fn) else int(MAX_ALIVE_ENEMIES)
         alive_enemy_count = len([e for e in self.enemies if getattr(e, "is_alive", False)])
-        remaining_slots = max(0, int(MAX_ALIVE_ENEMIES) - alive_enemy_count)
+        remaining_slots = max(0, max_alive - alive_enemy_count)
         if remaining_slots > 0:
             # WK160 item 2 seam (Agent 05, flagged for Agent 03 review): the
             # trickle spawner reads the live alive count for the soft cap
@@ -2119,7 +2122,7 @@ class SimEngine:
             if new_enemies:
                 self.enemies.extend(new_enemies[:remaining_slots])
             alive_enemy_count = len([e for e in self.enemies if getattr(e, "is_alive", False)])
-            remaining_slots = max(0, int(MAX_ALIVE_ENEMIES) - alive_enemy_count)
+            remaining_slots = max(0, max_alive - alive_enemy_count)
             if remaining_slots > 0:
                 lair_enemies = self.lair_system.spawn_enemies(dt, self.buildings)
                 if lair_enemies:

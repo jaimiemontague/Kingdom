@@ -54,10 +54,18 @@ def _hero(hid, x, y, *, cls="warrior", level=1, potions=0):
     return hero
 
 
+# Fixture monsters keep fixed HP (the pre-wk175 values) so these tests check the
+# odds model's thresholds with known inputs; monster HP itself is balance
+# (config.py, wk175) and is measured with tools/raid_pressure_probe.py.
+_FIXTURE_HP = {"goblin": 40, "spider": 18}
+
+
 def _goblins(n, x, y, *, target=None, etype="goblin"):
     out = []
     for i in range(n):
         enemy = Enemy(float(x) + (i % 3) * 10.0, float(y) + (i // 3) * 10.0, etype)
+        if etype in _FIXTURE_HP:
+            enemy.hp = enemy.max_hp = _FIXTURE_HP[etype]
         enemy.target = target
         out.append(enemy)
     return out

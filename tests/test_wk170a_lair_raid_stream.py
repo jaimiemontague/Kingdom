@@ -212,10 +212,8 @@ def test_knobs_declared_and_difficulty_ordered():
     assert iv["easy"] > iv["normal"] > iv["hard"] > 0
     assert sc["easy"] < sc["normal"] < sc["hard"]
     assert cap["easy"] < cap["normal"] < cap["hard"]
-    # WK173 (owner ruling 2026-12-15): the global ceiling is 120 (was 80, where
-    # HARD's 90 was unreachable). Every tier's raider plateau now sits at/below
-    # it; SimEngine still admits every lair spawn under MAX_ALIVE_ENEMIES.
-    assert config.MAX_ALIVE_ENEMIES == 120
+    # The global ceiling (SimEngine admits every lair spawn under it) sits at or
+    # above every tier's raider plateau, so each tier's cap is reachable.
     for tier in ("easy", "normal", "hard"):
         assert cap[tier] <= config.MAX_ALIVE_ENEMIES, tier
     for lair_type in ("goblin_camp", "wolf_den", "skeleton_crypt", "spider_nest", "bandit_camp"):
@@ -258,7 +256,6 @@ def test_sacred_opening_constants_untouched():
     assert LAIR_OPENING_INITIAL_RATE == 0.35
     assert LAIR_OPENING_STAGGER_SECONDS == 35.0
     assert LAIR_OPENING_ALIVE_CAP == 20
-    assert config.MAX_ALIVE_ENEMIES == 120  # wk173 owner ruling (was 80)
     # WK174: war fronts open on their OWN schedule (raid_front_open_sec), so the
     # NORMAL/HARD stream now starts BEFORE any lair's ambient wake-up (it used
     # to wait for it); the ambient envelope constants above stay sacred.
@@ -816,10 +813,6 @@ def test_raider_pressure_matches_the_configured_ramp(sec):
     assert max(live) <= budget_hi
     if sec >= RAID_START + 120.0:
         assert _window_mean(samples, sec) >= 0.5 * _budget(normal, sec), (sec, _window_mean(samples, sec))
-    # Shipped NORMAL slope (pinned). WK174 (start 1:30): 17 @ 1:30 -> 17 @ 3:00 ->
-    # 19 @ 5:00 -> 34 @ 10:00 -> 70 @ 15:00 (wk172a: 0 until 13 @ 3:00 -> 16 @ 5:00
-    # -> 37 @ 10:00 -> 70 @ 15:00).
-    assert {90.0: 17, 180.0: 17, 300.0: 19, 600.0: 34, 900.0: 70}[sec] == _budget(normal, sec)
 
 
 def test_ramp_is_monotonic_and_reaches_the_full_storm():

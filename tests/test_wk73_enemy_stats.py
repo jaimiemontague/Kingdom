@@ -107,57 +107,57 @@ CLASS_NAMES = {
 # ---------------------------------------------------------------------------
 EXPECTED_STATS = {
     "goblin": dict(
-        hp=40, max_hp=40, attack_power=14, speed=90.0,
+        hp=100, max_hp=100, attack_power=14, speed=90.0,
         xp_reward=25, gold_reward=15, color=(139, 69, 19), size=18,
         has_attackers=True, is_boss=False,
     ),
     "wolf": dict(
-        hp=30, max_hp=30, attack_power=6, speed=138.0,
+        hp=90, max_hp=90, attack_power=6, speed=138.0,
         xp_reward=20, gold_reward=9, color=(160, 160, 160), size=18,
         has_attackers=False, is_boss=False,
     ),
     "skeleton": dict(
-        hp=55, max_hp=55, attack_power=9, speed=66.0,
+        hp=140, max_hp=140, attack_power=9, speed=66.0,
         xp_reward=35, gold_reward=21, color=(220, 220, 240), size=18,
         has_attackers=False, is_boss=False,
     ),
     "spider": dict(
-        hp=18, max_hp=18, attack_power=4, speed=156.0,
+        hp=90, max_hp=90, attack_power=4, speed=156.0,  # wk175: 18 -> 90 (Jaimie)
         xp_reward=18, gold_reward=8, color=(30, 30, 30), size=18,
         has_attackers=True, is_boss=False,
     ),
     "bandit": dict(
-        hp=42, max_hp=42, attack_power=9, speed=102.0,
+        hp=105, max_hp=105, attack_power=9, speed=102.0,
         xp_reward=32, gold_reward=18, color=(120, 80, 50), size=18,
         has_attackers=True, is_boss=False,
     ),
     # WK137: Goblin Warchief — initial-wave boss; 2x goblin HP / 1.5x goblin attack.
     "goblin_warchief": dict(
-        hp=80, max_hp=80, attack_power=21, speed=90.0,
+        hp=200, max_hp=200, attack_power=21, speed=90.0,
         xp_reward=50, gold_reward=40, color=(96, 48, 12), size=24,
         has_attackers=True, is_boss=True, name="The Goblin Warchief",
     ),
     "bandit_lord": dict(
-        hp=300, max_hp=300, attack_power=20, speed=90.0,
+        hp=750, max_hp=750, attack_power=20, speed=90.0,
         xp_reward=150, gold_reward=200, color=(180, 100, 30), size=28,
         has_attackers=True, is_boss=True, name="The Bandit Lord",
     ),
     "demon_overlord": dict(
-        hp=500, max_hp=500, attack_power=30, speed=72.0,
+        hp=1250, max_hp=1250, attack_power=30, speed=72.0,
         xp_reward=300, gold_reward=500, color=(200, 30, 30), size=32,
         has_attackers=True, is_boss=True, name="The Demon Overlord",
     ),
     # WK132: Dragon Cave boss — NEW type (not a pre-WK73 literal); values are
     # the WK132 design of record (~1.3x DemonOverlord, speed kept at 72).
     "dragon": dict(
-        hp=650, max_hp=650, attack_power=39, speed=72.0,
+        hp=1625, max_hp=1625, attack_power=39, speed=72.0,
         xp_reward=390, gold_reward=650, color=(220, 60, 20), size=36,
         has_attackers=True, is_boss=True, name="The Dragon",
     ),
     # SkeletonArcher: behavioral subclass (not in ENEMY_STATS). Stats + ranged
     # fields captured verbatim from its __init__. No `attackers`.
     "skeleton_archer": dict(
-        hp=40, max_hp=40, attack_power=6, speed=81.0,
+        hp=90, max_hp=90, attack_power=6, speed=81.0,
         xp_reward=35, gold_reward=21, color=(200, 200, 220), size=18,
         has_attackers=False, is_boss=False,
         attack_range=192.0, min_range=64.0, attack_cooldown_max=1400,

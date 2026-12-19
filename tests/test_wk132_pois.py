@@ -18,6 +18,7 @@ from __future__ import annotations
 import random
 
 from config import TILE_SIZE
+from game.entities.enemy import ENEMY_STATS
 from game.entities.poi import POI_DEFINITIONS, PointOfInterest
 from game.sim.determinism import get_rng, set_sim_seed
 from game.sim.timebase import set_sim_now_ms
@@ -439,8 +440,8 @@ def test_dragon_cave_spawns_dragon_boss():
     assert boss.enemy_type == "dragon"
     assert boss.is_boss is True
     assert boss.name == "The Dragon"
-    # ~1.3x DemonOverlord (hp 500 -> 650, atk 30 -> 39).
-    assert boss.hp == 650 and boss.max_hp == 650
+    # ~1.3x DemonOverlord (atk 30 -> 39); HP from config (wk175: 650 -> 1625).
+    assert boss.hp == boss.max_hp == ENEMY_STATS["dragon"].hp
     assert boss.attack_power == 39
     assert poi.is_interacted is True
     # One-time spawn: no re-trigger.

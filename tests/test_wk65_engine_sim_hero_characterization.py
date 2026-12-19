@@ -174,7 +174,9 @@ _EXPECTED_DIGEST = {
     "n_peasants": 1,
     "sim_now_ms": 10200,
     "enemy_type_counts": {"skeleton_archer": 1},
-    "enemy_hp": [40],
+    # wk175 monster HP (Jaimie): the same archer, 40 -> 90 HP; every other value
+    # above is unchanged and the WK67 keystone digest is intact.
+    "enemy_hp": [__import__("config").SKELETON_ARCHER_HP],
 }
 
 
