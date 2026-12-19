@@ -38,6 +38,10 @@ from config import (
     LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY,
     LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY,
     LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY,
+    LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY,
+    LAIR_RAID_HERO_HIT_RAMP_PER_MIN_BY_DIFFICULTY,
+    LAIR_RAID_HERO_HIT_RAMP_START_SECONDS,
+    LAIR_RAID_HERO_HIT_RAMP_MAX_MULT,
 )
 from game.entities.lair import (
     GoblinCamp, WolfDen, SkeletonCrypt, SpiderNest, BanditCamp, MonsterLair,
@@ -96,11 +100,15 @@ _REGROWTH_PLACEMENT_TRIES = 120
 #
 # Ambient lair spawns keep their exact wk167 behaviour (they are the lair's
 # "defender share": global-nearest hero hunters). ON TOP of that, from the
-# tier's raid start (early storm: NORMAL 3:00 / HARD 2:30 / EASY 15:00), every
-# AWAKE living lair musters a lair-typed war party each
+# tier's raid start (early storm: NORMAL 3:00 / HARD 2:30 / EASY 15:00; WK174:
+# NORMAL 1:30 / HARD 1:15, EASY unchanged), every living lair whose war front
+# has opened musters a lair-typed war party each
 # LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY seconds (lairs phase-offset by their
 # placement slot, so the town sees a party every interval/5 s from alternating
-# directions). Party size and the alive-raider budget slope from the tier's
+# directions). WK174: a lair's war front opens on its OWN schedule
+# (raid_front_open_sec: raid start + slot * front stagger), decoupled from its
+# wk167 ambient wake-up, which it used to wait for (that held every front shut
+# until 2:00+). Party size and the alive-raider budget slope from the tier's
 # start fractions to the full wk170g storm (raid_storm_level). Raiders
 # have their own budget: they never consume the wk167 opening ambient cap, so
 # the opening's ambient spawn sequence is identical with or without them. Party
@@ -115,12 +123,14 @@ _REGROWTH_PLACEMENT_TRIES = 120
 #     inside the town, or after LAIR_RAID_TRACK_MAX_SEC.
 # Destroying a lair drops its un-departed members and ends its schedule.
 # Bounded by LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY and the global MAX_ALIVE_ENEMIES
-# (see _RAID_RELEASE_PER_CALL); near the cap a pulse that cannot field at least
+# (120 since wk173 — above every tier's raider cap, so HARD's 90 is reachable;
+# see _RAID_RELEASE_PER_CALL); near the cap a pulse that cannot field at least
 # LAIR_RAID_MIN_PARTY_FRACTION of its party is held, so top-ups stay waves —
 # at every point of the slope (party and budget scale together).
-# Zero RNG draws; inert before raid_start_sec() (>= 150 s, and no lair wakes
-# before LAIR_OPENING_DORMANT_SECONDS = 120 s: both far past the WK67 300-tick
-# ~5 s digest window).
+# Zero RNG draws; inert before raid_start_sec() (WK174: >= 75 s — was >= 150 s —
+# still far past the WK67 300-tick ~5 s digest window). Before the first ambient
+# wake-up (LAIR_OPENING_DORMANT_SECONDS = 120 s) ONLY the raid stream runs; the
+# ambient loop stays exactly as dormant as before.
 # ---------------------------------------------------------------------------
 
 # Correctness guarantee, not a tuning knob: SimEngine only calls spawn_enemies
@@ -132,6 +142,12 @@ _RAID_RELEASE_PER_CALL = 1
 
 # Difficulty-less harnesses (unit fixtures) read the NORMAL tier.
 _RAID_DEFAULT_TIER = "normal"
+
+# WK173 S1 (owner ruling 2026-12-15: "herald's post probably shouldn't be an
+# enemy objective"): building types a war party never MARCHES on. Raiders may
+# still strike one incidentally (Enemy.find_target's nearest-threat scan), but
+# the objective picker skips it, and a raider still holding one re-picks.
+_RAID_EXCLUDED_OBJECTIVE_TYPES = frozenset({"herald_post"})
 
 
 def _raid_tier(difficulty) -> str:
@@ -172,6 +188,53 @@ def raid_full_storm_sec(difficulty=None) -> float:
     if not LAIR_RAID_EARLY_STORM_ENABLED:
         return start + max(0.0, float(LAIR_RAID_RAMP_SECONDS))
     return max(start, float(LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY[_raid_tier(difficulty)]))
+
+
+# WK174: front-open comparisons tolerate float noise far below the 1 ms sim clock
+# (a front stagger of interval + interval/5 lands exactly on the lair's pulse grid,
+# which is accumulated by repeated addition).
+_RAID_FRONT_EPS_SEC = 1e-6
+
+
+def raid_front_stagger_sec(difficulty=None) -> float:
+    """WK174: seconds between consecutive lairs' war-front openings (early storm)."""
+    if not LAIR_RAID_EARLY_STORM_ENABLED:
+        return 0.0
+    return max(0.0, float(LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY.get(_raid_tier(difficulty), 0.0)))
+
+
+def raid_front_open_sec(slot: int, difficulty=None) -> float:
+    """WK174: sim-second the war front of the lair in placement ``slot`` opens.
+
+    Early storm: raid_start_sec + slot * raid_front_stagger_sec — the lair's OWN
+    schedule, independent of its wk167 ambient wake-up, so NORMAL/HARD fronts
+    open one by one from the tier start (NORMAL 1:30 / 2:04 / 2:37 / 3:11 / 3:44).
+    Revert switch (wk170g shape): the later of the stream start and the lair's
+    wk167 ambient wake-up (the pre-WK174 rule).
+    """
+    slot = max(0, int(slot))
+    start = raid_start_sec(difficulty)
+    if not LAIR_RAID_EARLY_STORM_ENABLED:
+        wake = float(LAIR_OPENING_DORMANT_SECONDS) + slot * max(0.0, float(LAIR_OPENING_STAGGER_SECONDS))
+        return max(start, wake)
+    return start + slot * raid_front_stagger_sec(difficulty)
+
+
+def raid_hero_hit_mult(difficulty=None, elapsed_sec: float = 0.0) -> float:
+    """WK174 L3: multiplier a raider released at session-second ``elapsed_sec``
+    applies to its raw hit on a HERO (Enemy.do_attack; buildings untouched).
+
+    1.0 before LAIR_RAID_HERO_HIT_RAMP_START_SECONDS, then +rate per sim-minute,
+    capped at LAIR_RAID_HERO_HIT_RAMP_MAX_MULT. A 0.0 rate (the one-line revert,
+    and EASY/HARD) returns exactly 1.0. Pure: no RNG, no state.
+    """
+    rate = float(LAIR_RAID_HERO_HIT_RAMP_PER_MIN_BY_DIFFICULTY.get(_raid_tier(difficulty), 0.0))
+    if rate <= 0.0:
+        return 1.0
+    over_min = max(0.0, float(elapsed_sec) - float(LAIR_RAID_HERO_HIT_RAMP_START_SECONDS)) / 60.0
+    if over_min <= 0.0:
+        return 1.0
+    return min(max(1.0, float(LAIR_RAID_HERO_HIT_RAMP_MAX_MULT)), 1.0 + rate * over_min)
 
 
 def raid_storm_progress(difficulty=None, elapsed_sec: float | None = None) -> float:
@@ -394,7 +457,12 @@ class LairSystem(GameSystem):
         elapsed_sec = max(0.0, (int(sim_now_ms()) - self._opening_start_ms) / 1000.0)
         if elapsed_sec < LAIR_OPENING_DORMANT_SECONDS:
             # Do not accumulate a timer debt that bursts on the activation tick.
-            return []
+            # WK174: NORMAL/HARD war fronts open before any lair's ambient
+            # wake-up (1:30 / 1:15), so ONLY the raid stream runs here (it is
+            # inert — returns [] — before the tier start, and always on EASY /
+            # with the revert switch). Ambient timers, the opening-cap
+            # bookkeeping and regrowth stay exactly as dormant as before.
+            return self._update_raid_stream(elapsed_sec, buildings)
 
         # WK160 item 3: late-game regrowth (inert until the opening window
         # closes; never touches the frozen opening envelope below).
@@ -463,9 +531,17 @@ class LairSystem(GameSystem):
         return f"{lair.building_type}:{int(lair.grid_x)}:{int(lair.grid_y)}"
 
     @staticmethod
+    def _is_excluded_objective_type(building) -> bool:
+        """WK173 S1: a building type war parties never march on (Herald's Post)."""
+        return _type_str(getattr(building, "building_type", None)) in _RAID_EXCLUDED_OBJECTIVE_TYPES
+
+    @staticmethod
     def _is_raid_objective(building) -> bool:
-        """A live, attackable, surface PLAYER-side building (never a lair/POI)."""
+        """A live, attackable, surface PLAYER-side building (never a lair/POI,
+        never a WK173 S1 excluded type such as the Herald's Post)."""
         if building is None or getattr(building, "is_lair", False):
+            return False
+        if LairSystem._is_excluded_objective_type(building):
             return False
         if getattr(building, "hp", 0) <= 0:
             return False
@@ -523,6 +599,11 @@ class LairSystem(GameSystem):
         for lair in list(self.lairs):
             if getattr(lair, "hp", 0) <= 0:
                 continue
+            if not callable(getattr(lair, "raid_roster", None)):
+                # WK174: not a war-party lair (every MonsterLair has a roster;
+                # legacy/stub harness lairs do not). Now that fronts can open
+                # before 2:00 such stubs meet the stream earlier: never muster.
+                continue
             key = self._raid_key(lair)
             nxt = self._raid_next_sec.get(key)
             if nxt is None:
@@ -540,8 +621,8 @@ class LairSystem(GameSystem):
             while nxt <= elapsed_sec:
                 nxt += interval
             self._raid_next_sec[key] = nxt
-            if self._opening_rate(elapsed_sec, int(getattr(lair, "opening_stagger_index", 0))) <= 0.0:
-                continue  # lair not yet awake (wk167 staggered onset): no party, no debt
+            if not self._raid_front_open(lair, elapsed_sec):
+                continue  # this lair's war front has not opened yet: no party, no debt
             if besieged:
                 self._raid_pulses_held_siege += 1
                 continue  # castle under attack: this party is held (no debt)
@@ -562,6 +643,15 @@ class LairSystem(GameSystem):
             self._raid_parties_total += 1
             self._emit_raid_departed(lair, objective, size)
         self._raid_seeded = True
+
+    def _raid_front_open(self, lair, elapsed_sec: float) -> bool:
+        """WK174: has this lair's war front opened (see raid_front_open_sec)?"""
+        slot = int(getattr(lair, "opening_stagger_index", 0))
+        if not LAIR_RAID_EARLY_STORM_ENABLED:
+            # wk170g shape (revert switch): the pre-WK174 gate, verbatim — the
+            # lair's own wk167 staggered ambient wake-up.
+            return self._opening_rate(elapsed_sec, slot) > 0.0
+        return float(elapsed_sec) + _RAID_FRONT_EPS_SEC >= raid_front_open_sec(slot, self.difficulty)
 
     def _emit_raid_departed(self, lair, objective, size: int) -> None:
         if self.event_bus is None:
@@ -611,6 +701,8 @@ class LairSystem(GameSystem):
             if self.difficulty is not None:
                 self.difficulty.apply_to_enemy(raider)
             raider.lair_raider = True
+            # WK174 L3: hero-hit ramp (1.0 when the knob is off -> no effect).
+            raider.raid_hero_hit_mult = raid_hero_hit_mult(self.difficulty, elapsed_sec)
             raider.raid_lair_type = _type_str(lair.building_type)
             raider._raid_objective = objective
             raider._raid_hp_seen = int(raider.hp)
@@ -651,7 +743,9 @@ class LairSystem(GameSystem):
             objective = getattr(raider, "_raid_objective", None)
             if not self._is_raid_objective(objective) or id(objective) not in present:
                 point = self._target_point(objective) if objective is not None else None
-                if point is not None:
+                # WK173 S1: an excluded-type objective (Herald's Post) did not
+                # "fall" — always re-pick, never release into town still on it.
+                if point is not None and not self._is_excluded_objective_type(objective):
                     dx = point[0] - float(raider.x)
                     dy = point[1] - float(raider.y)
                     if dx * dx + dy * dy <= release_sq:

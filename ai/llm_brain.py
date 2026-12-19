@@ -1,10 +1,22 @@
 """
 LLM Brain - coordinates LLM decision making for heroes.
 Uses async calls to prevent blocking the game loop.
+
+WK174: real (network) providers are served by a small bounded worker pool
+(default 6 concurrent requests, env LLM_MAX_CONCURRENCY, clamped 1-16) so a
+15-19 hero roster at ~1.5 s per call is not throttled by one serial worker.
+The mock provider (requested OR substituted by the provider fallback) keeps
+exactly ONE worker and strict FIFO ordering, as before.
+Decision requests are latest-wins per hero: a hero's newer request replaces
+its still-queued one in place, and a reply to a superseded in-flight request
+is discarded instead of answering the newer one. Conversation requests are
+never superseded or dropped, and with the pool they are taken ahead of queued
+decision traffic.
 """
 import json
+import os
 import threading
-import queue
+from collections import deque
 from typing import Optional
 from ai.decision_moments import decision_moment_from_prompt_dict
 from ai.decision_output_validator import validate_autonomous_decision
@@ -29,13 +41,30 @@ try:
 except ImportError:
     GameEventType = None
 
+# WK174: worker-pool size for real providers (mock always uses ONE worker).
+DEFAULT_LLM_MAX_CONCURRENCY = 6
+LLM_MAX_CONCURRENCY_MIN = 1
+LLM_MAX_CONCURRENCY_MAX = 16
+# Total wall-time budget stop() spends joining workers (same as the old single join).
+_STOP_JOIN_BUDGET_S = 2.0
+
+
+def resolve_llm_max_concurrency() -> int:
+    """Pool size for real providers: env LLM_MAX_CONCURRENCY (default 6), clamped 1-16."""
+    raw = str(os.getenv("LLM_MAX_CONCURRENCY", "") or "").strip()
+    try:
+        value = int(raw) if raw else DEFAULT_LLM_MAX_CONCURRENCY
+    except ValueError:
+        value = DEFAULT_LLM_MAX_CONCURRENCY
+    return max(LLM_MAX_CONCURRENCY_MIN, min(LLM_MAX_CONCURRENCY_MAX, value))
+
 
 class LLMBrain:
     """
     Manages LLM decision requests and responses.
-    Uses a separate thread for API calls to avoid blocking.
+    Uses background worker thread(s) for API calls to avoid blocking.
     """
-    
+
     def __init__(self, provider_name: str = None):
         self.provider_name = provider_name or LLM_PROVIDER
         # WK134: loud provider-fallback signal. True when the REQUESTED provider
@@ -45,25 +74,58 @@ class LLMBrain:
         self.provider_fallback_reason = ""
         self._fallback_notice_sent = False
         self.provider = self._create_provider()
-        
-        # Request queue: (hero_key, context) or (hero_key, payload, mode) for conversation
-        self.request_queue = queue.Queue()
-        
+
         # Response storage: hero_key -> decision
         self.responses = {}
         # Conversation responses: hero_key -> raw text (wk14)
         self.conversation_responses = {}
+        # WK174: ONE lock guards the responses, the pending-work queue and the
+        # supersession bookkeeping, so "is this reply still current?" and
+        # "store it" are a single atomic step.
         self.response_lock = threading.Lock()
-        
-        # Background worker thread
-        self.worker_thread = None
+        self._work_available = threading.Condition(self.response_lock)
+        # Pending work in FIFO order: ("conversation", hero_key, payload) or
+        # ("decision", hero_key) — a decision's context lives in
+        # _queued_decisions so a newer request can replace it in place.
+        self._queue = deque()
+        self._queued_decisions = {}  # hero_key -> (seq, context), queued, not started
+        self._decision_seq = {}  # hero_key -> seq of the hero's newest decision request
+        self._in_flight = 0
+        self._stats = {
+            "decision_requests": 0,
+            "conversation_requests": 0,
+            "superseded_queued": 0,
+            "superseded_in_flight": 0,
+            "decisions_delivered": 0,
+            "conversations_delivered": 0,
+            "max_queue_depth": 0,
+        }
+
+        # WK174: worker pool. Mock (requested or fallback) = ONE worker, strict
+        # FIFO (today's ordering); real providers = bounded pool, conversation
+        # requests taken ahead of queued decisions.
+        serial = self._uses_serial_worker()
+        self.max_workers = 1 if serial else resolve_llm_max_concurrency()
+        self._conversation_priority = not serial
+        self.worker_threads = []
+        self.worker_thread = None  # first worker (backward compatible attribute)
         self.running = False
-        
+        self._generation = 0
+
         # WK18: Optional event bus for AI monitoring dev tools (set by engine/main).
         self._event_bus = None
-        
-        # Start the worker
+
+        # Start the worker(s)
         self.start()
+
+    def _uses_serial_worker(self) -> bool:
+        """WK174: mock providers (requested or fallback) keep one FIFO worker."""
+        if self.provider_fallback or self.provider_name == "mock":
+            return True
+        try:
+            return str(getattr(self.provider, "name", "") or "") == "mock"
+        except Exception:
+            return True
     
     def set_event_bus(self, event_bus) -> None:
         """Set EventBus for emitting LLM prompt/response events (called by engine/main)."""
@@ -138,45 +200,111 @@ class LLMBrain:
         return provider
     
     def start(self):
-        """Start the background worker thread."""
+        """Start the background worker thread(s)."""
         if self.running:
             return
-        
-        self.running = True
-        self.worker_thread = threading.Thread(target=self._worker_loop, daemon=True)
-        self.worker_thread.start()
-    
-    def stop(self):
-        """Stop the background worker."""
-        self.running = False
-        if self.worker_thread:
-            self.worker_thread.join(timeout=2.0)
-    
-    def _worker_loop(self):
-        """Background worker that processes LLM requests (decision or conversation)."""
-        while self.running:
-            hero_key = None
-            mode = None
-            context = None
-            try:
-                item = self.request_queue.get(timeout=0.5)
-                if len(item) == 2:
-                    hero_key, context = item
-                    mode = "decision"
-                else:
-                    hero_key, payload, mode = item
-                    context = payload
 
+        with self._work_available:
+            self._generation += 1
+            generation = self._generation
+        self.running = True
+        self.worker_threads = [
+            threading.Thread(
+                target=self._worker_loop,
+                args=(generation,),
+                name=f"LLMBrainWorker-{i}",
+                daemon=True,
+            )
+            for i in range(self.max_workers)
+        ]
+        self.worker_thread = self.worker_threads[0]
+        for worker in self.worker_threads:
+            worker.start()
+
+    def stop(self):
+        """Stop the background worker(s); joins all of them within one bounded budget.
+
+        A worker blocked inside a provider call that ignores its timeout is a
+        daemon thread and is left behind after the budget (as before) — it
+        exits on its own once the call returns (its generation is retired).
+        """
+        self.running = False
+        with self._work_available:
+            self._generation += 1
+            self._work_available.notify_all()
+        workers = [w for w in self.worker_threads if w is not threading.current_thread()]
+        # Idle workers exit at once (notify_all); the budget is split per worker
+        # so the total stays bounded without reading a clock (determinism guard).
+        per_worker = _STOP_JOIN_BUDGET_S / max(1, len(workers))
+        for worker in workers:
+            worker.join(timeout=per_worker)
+
+    def queue_depth(self) -> int:
+        """Requests waiting for a worker (not yet started)."""
+        with self.response_lock:
+            return len(self._queue)
+
+    def stats(self) -> dict:
+        """Snapshot of queue/pool counters (diagnostics, dev tools, harnesses)."""
+        with self.response_lock:
+            out = dict(self._stats)
+            out["queue_depth"] = len(self._queue)
+            out["in_flight"] = self._in_flight
+        out["workers"] = self.max_workers
+        return out
+
+    def _next_request(self, generation: int):
+        """Take the next request for a worker, or None (timeout / shutdown)."""
+        with self._work_available:
+            if not self._queue and self.running and generation == self._generation:
+                self._work_available.wait(timeout=0.5)
+            if not self.running or generation != self._generation or not self._queue:
+                return None
+            index = 0
+            if self._conversation_priority:
+                # Player chat never waits behind queued autonomous decisions.
+                for i, entry in enumerate(self._queue):
+                    if entry[0] == "conversation":
+                        index = i
+                        break
+            entry = self._queue[index]
+            del self._queue[index]
+            if entry[0] == "conversation":
+                self._in_flight += 1
+                return "conversation", entry[1], entry[2], 0
+            hero_key = entry[1]
+            queued = self._queued_decisions.pop(hero_key, None)
+            if queued is None:  # defensive: bookkeeping out of sync — skip the token
+                return None
+            self._in_flight += 1
+            seq, context = queued
+            return "decision", hero_key, context, seq
+
+    def _deliver_decision(self, hero_key, seq: int, decision) -> None:
+        """Store a decision unless a newer request from this hero superseded it."""
+        with self.response_lock:
+            if self._decision_seq.get(hero_key) != seq:
+                self._stats["superseded_in_flight"] += 1
+                return
+            self.responses[hero_key] = decision
+            self._stats["decisions_delivered"] += 1
+
+    def _worker_loop(self, generation: int = 0):
+        """Background worker that processes LLM requests (decision or conversation)."""
+        while self.running and generation == self._generation:
+            item = self._next_request(generation)
+            if item is None:
+                continue
+            mode, hero_key, context, seq = item
+            try:
                 if mode == "conversation":
                     text = self._process_conversation(hero_key, context)
                     with self.response_lock:
                         self.conversation_responses[hero_key] = text
+                        self._stats["conversations_delivered"] += 1
                 else:
                     decision = self._process_request(hero_key, context)
-                    with self.response_lock:
-                        self.responses[hero_key] = decision
-            except queue.Empty:
-                continue
+                    self._deliver_decision(hero_key, seq, decision)
             except Exception as e:
                 print(f"LLM worker error: {e}")
                 if hero_key and mode == "conversation":
@@ -195,6 +323,9 @@ class LLMBrain:
                             hc,
                             pm,
                         )
+            finally:
+                with self.response_lock:
+                    self._in_flight -= 1
     
     def _process_request(self, hero_key, context: dict) -> dict:
         """Process a single LLM request. WK65: legacy non-autonomous decision-prompt
@@ -373,8 +504,27 @@ class LLMBrain:
             )
 
     def request_decision(self, hero_key, context: dict):
-        """Queue a decision request for a hero."""
-        self.request_queue.put((hero_key, context))
+        """Queue a decision request for a hero (WK174: latest request wins).
+
+        A still-queued request from the same hero is replaced in place (it keeps
+        its place in line, with the new context); an in-flight one is left to
+        finish but its reply is discarded. Any undelivered older reply is
+        dropped so it can never answer this request.
+        """
+        with self._work_available:
+            self.responses.pop(hero_key, None)
+            seq = self._decision_seq.get(hero_key, 0) + 1
+            self._decision_seq[hero_key] = seq
+            self._stats["decision_requests"] += 1
+            if hero_key in self._queued_decisions:
+                self._queued_decisions[hero_key] = (seq, context)
+                self._stats["superseded_queued"] += 1
+                return
+            self._queued_decisions[hero_key] = (seq, context)
+            self._queue.append(("decision", hero_key))
+            if len(self._queue) > self._stats["max_queue_depth"]:
+                self._stats["max_queue_depth"] = len(self._queue)
+            self._work_available.notify()
 
     def request_conversation(
         self,
@@ -389,7 +539,13 @@ class LLMBrain:
             "conversation_history": conversation_history,
             "player_message": player_message,
         }
-        self.request_queue.put((hero_key, payload, "conversation"))
+        # Never superseded or dropped (WK174); FIFO with the mock's single worker.
+        with self._work_available:
+            self._stats["conversation_requests"] += 1
+            self._queue.append(("conversation", hero_key, payload))
+            if len(self._queue) > self._stats["max_queue_depth"]:
+                self._stats["max_queue_depth"] = len(self._queue)
+            self._work_available.notify()
 
     def get_conversation_response(self, hero_key) -> Optional[dict]:
         """Get and consume a conversation response for the hero, if ready."""

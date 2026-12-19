@@ -113,7 +113,15 @@ WAVE_EVENT = WaveEventConfig()
 INITIAL_WAVE = InitialWaveConfig()
 
 # WK61-R10: economy pacing (playtest polish)
-NEUTRAL_TAX_PER_MINUTE = {"house": 9.0, "farm": 12.0, "food_stand": 10.0}
+# WK174 L2 (owner directive 2026-12-16: "never enough gold to afford heroes"):
+# house and farm income halved. Measured: passive town income (one house per
+# living hero, one farm per 2, one food stand per 3; they never despawn) + the
+# marketplace trickle was ~62% of the treasury's building income, so the purse
+# refilled no matter how many heroes died. The food stand stays at 10/min: it
+# sits beside the castle and halving it perturbed the 0:30 warband guardrail
+# (tests/test_wk137 H10 mean 4.2 -> 4.6 via the tax collector's route) for
+# ~15 gold/min. ONE-LINE REVERT: {"house": 9.0, "farm": 12.0, "food_stand": 10.0}.
+NEUTRAL_TAX_PER_MINUTE = {"house": 4.5, "farm": 6.0, "food_stand": 10.0}
 ECONOMY_TAX_RATE_MULT = 1.4  # optional shop-sale multiplier; not applied to global TAX_RATE
 
 # WK61-R10: spawner pacing
@@ -129,8 +137,10 @@ FOOD_MEAL_HUNGER_RESET = True
 
 # WK61-R11: marketplace passive taxable income (hold-G stash, not player treasury)
 MARKETPLACE_PASSIVE_TAX_INTERVAL_MS = 120_000
-MARKETPLACE_PASSIVE_TAX_MIN = 100
-MARKETPLACE_PASSIVE_TAX_MAX = 400
+# WK174 L2: marketplace passive trickle halved (same single draw per interval).
+# ONE-LINE REVERT: MIN 100 / MAX 400.
+MARKETPLACE_PASSIVE_TAX_MIN = 50
+MARKETPLACE_PASSIVE_TAX_MAX = 200
 
 
 # Speed tiers (wk12 Chronos: 5-tier player-facing speed control)
@@ -259,10 +269,20 @@ PLAYER_GUILD_TYPES = frozenset({"warrior_guild", "ranger_guild", "rogue_guild", 
 PLAYER_GUILD_EXTRA_VISION_TILES = 2
 
 # Hero settings
-HERO_HIRE_COST = 100  # WK60: doubled from 50 (Feature 4 — Make It Fun)
+# WK60: doubled from 50 (Feature 4 — Make It Fun). WK174 L2 (owner directive
+# 2026-12-16, "I should always feel like I need more heroes and never have enough
+# gold to afford them"): 100 -> 300, so a replacement costs ~a minute of income
+# instead of ~15 s. The UI reads this constant (hire button, H hotkey, welcome
+# card). STARTING_GOLD scales with it (16 hires). ONE-LINE REVERT: 100.
+HERO_HIRE_COST = 300
 HERO_BASE_HP = 60  # WK61-TUNE-004: reduced from 100 (heroes fragile early, tough with levels)
 HERO_BASE_ATTACK = 10
 HERO_BASE_DEFENSE = 5
+# WK174 L1 (owner ruling 2026-12-16, "the no free full heal sounds like a good
+# idea"): a level-up heals only the max HP it adds (+20), no longer a full heal,
+# so a wounded hero who levels mid-fight stays wounded. ONE-LINE REVERT: True
+# restores the old full heal on level-up.
+HERO_LEVEL_UP_FULL_HEAL = False
 HERO_SPEED = 120.0  # px/sec (baked: old 2 * 60)
 
 # WK124-T3a: Wizard ranged identity (spell attack). Wizard-gated in Hero.__init__
@@ -289,9 +309,12 @@ GOBLIN_ATTACK = 7
 GOBLIN_SPEED = 90.0  # px/sec (baked: old 1.5 * 60)
 GOBLIN_SPAWN_INTERVAL = 3500   # wk15: lower = more frequent waves (was 5000)
 
-# Safety cap: reduce overall monster density for release stability.
-# (~2/3 reduction from 60 -> 20)
-MAX_ALIVE_ENEMIES = 80         # WK61-R12: raised from 48 for doubled wave counts
+# Global ceiling on simultaneously-alive enemies (SimEngine admission rule for
+# trickle + lair spawns; wave events may overflow it by
+# WAVE_EVENT.max_enemy_cap_overflow, i.e. 1.5x = 180).
+# WK61-R12: raised from 48 for doubled wave counts (-> 80).
+# WK173 (owner ruling 2026-12-15, "raise the enemy limit to 120"): 80 -> 120.
+MAX_ALIVE_ENEMIES = 120
 
 # Additional enemy types (lairs)
 WOLF_HP = 30
@@ -353,7 +376,7 @@ ROGUE_LAIR_GOLD_THRESHOLD = 100
 # fight back when struck (leashed), and free-roam only once their objective
 # falls. Destroying a lair ends its parties. The wk167 opening is untouched:
 # the stream starts when the opening window closes and ramps in. Bounded by its
-# own concurrent cap and the global MAX_ALIVE_ENEMIES (never raised).
+# own concurrent cap and the global MAX_ALIVE_ENEMIES (80 -> 120 in wk173).
 LAIR_RAID_STREAM_ENABLED = True
 # wk170g LATE shape (every tier): stream starts when the opening window closes,
 # party size 50% -> 100% over the first minute, flat alive cap. Since the early
@@ -382,32 +405,68 @@ LAIR_RAID_RAMP_SECONDS = 60.0  # "the storm arrives": party size 50% -> 100% ove
 # five war fronts open one by one. EASY keeps the late 15:00 storm (a newcomer
 # still gets a life); the 0:30 warband, wk137 bands and LAIR_OPENING_* are
 # untouched. ONE-LINE REVERT: set False -> the wk170g shape at every tier.
+# --- WK174 (owner directive 2026-12-16, after playing Normal: "starting at 3:00
+# is too late for war parties"): the first war party now musters at 1:30 NORMAL /
+# 1:15 HARD (EASY unchanged at 15:00), and each lair's war front opens on its OWN
+# schedule (LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY below) instead of
+# waiting for its wk167 ambient wake-up — that gate held every front shut until
+# 2:00+, so moving the start alone did nothing. The slope start fractions and
+# exponents below were refit so the 6:00-15:00 alive-raider budget stays within
+# +-10% of the wk172a curve; what got busier is the opening (1:30-5:00). Measured
+# (tmp/wk174_raids/, 8 seeds, LLM off, heroes' lair-hunt drive 2:00 -> 8:00): with
+# re-hiring toward 12 heroes, enemies within 20 tiles of the castle over 2:00-4:00
+# rose 2.4 -> 5.4 and the first raider comes within 12 tiles of the castle at
+# 1:43-2:26 (was 3:08-3:31), while 20:00 survival held (6/8 -> 6/8; also 6/8 ->
+# 6/8 when razed guilds are rebuilt). The wk167 ambient opening (LAIR_OPENING_*)
+# is byte-identical. The one-line revert above still restores the wk170g shape.
 LAIR_RAID_EARLY_STORM_ENABLED = True
-# First war party musters (sim-seconds). NORMAL 3:00 (a ~2.5-min breather after
-# the 0:30 warband), HARD 2:30, EASY 15:00 (unchanged).
-LAIR_RAID_START_SECONDS_BY_DIFFICULTY = {"easy": 900.0, "normal": 180.0, "hard": 150.0}
+# First war party musters (sim-seconds). WK174: NORMAL 1:30, HARD 1:15 (wk172a:
+# NORMAL 3:00 — the ~2.5-min breather after the 0:30 warband the owner found too
+# long — and HARD 2:30); EASY 15:00 (unchanged).
+LAIR_RAID_START_SECONDS_BY_DIFFICULTY = {"easy": 900.0, "normal": 90.0, "hard": 75.0}
+# WK174: war-front stagger (sim-seconds). Early storm: the lair in placement slot
+# i opens its war front at the tier start + i * stagger, decoupled from its wk167
+# ambient wake-up (2:00 / 2:35 / 3:10 / 3:45 / 4:20, unchanged), so the five fronts
+# still open one by one. NORMAL/HARD = interval + interval/5 (28+5.6 / 22+4.4) so
+# each front opens exactly on its own pulse grid: NORMAL 1:30 / 2:04 / 2:37 / 3:11
+# / 3:44, HARD 1:15 / 1:41 / 2:08 / 2:34 / 3:01. EASY 0.0: every front opens with
+# its 15:00 storm, as before (every lair woke long before 15:00).
+LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY = {"easy": 0.0, "normal": 33.6, "hard": 26.4}
 # The slope reaches the full wk170g storm here (party scale + alive cap below).
 # EASY = 900 + LAIR_RAID_RAMP_SECONDS (its 60 s ramp, unchanged).
 LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY = {"easy": 960.0, "normal": 900.0, "hard": 900.0}
 # Party size at the first muster as a fraction of the full party, sloping to 1.0
-# at full storm. NORMAL 0.35 -> goblin/wolf/crypt 5, spider 7, bandit 4 at 3:00
-# (big enough to read as a war party). EASY 0.5 = its wk170g ramp.
-LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.35, "hard": 0.4}
+# at full storm. wk172a: NORMAL 0.35 -> goblin/wolf/crypt 5, spider 7, bandit 4 at
+# 3:00 (big enough to read as a war party). WK174: NORMAL 0.5 -> 8 / 10 / 5 at
+# 1:30 (bigger opening pushes reach the town); HARD 0.4 (unchanged) -> 8 / 11 / 6
+# at 1:15, still >= NORMAL's. EASY 0.5 = its wk170g ramp.
+LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.5, "hard": 0.4}
 # Alive-raider budget at the first muster as a fraction of the tier cap, sloping
 # to 1.0 at full storm. This is the pressure dial of the slope (production runs
-# well ahead of it, so the field rides the budget). NORMAL 70 cap: 13 raiders at
-# 3:00 -> 16 at 5:00 -> 27 at 8:00 -> 37 at 10:00 -> 49 at 12:00 -> 70 at 15:00.
-# HARD 90 cap: 22 at 2:30 -> 27 at 5:00 -> 40 at 8:00 -> 66 at 12:00 -> 90.
-# EASY 1.0 = flat (wk170g).
-LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.18, "hard": 0.24}
+# well ahead of it, so the field rides the budget). wk172a (start 3:00 / 2:30):
+# NORMAL 0.18 of the 70 cap: 13 raiders at 3:00 -> 16 at 5:00 -> 27 at 8:00 -> 37
+# at 10:00 -> 49 at 12:00 -> 70 at 15:00; HARD 0.24 of 90: 22 at 2:30 -> 27 at
+# 5:00 -> 40 at 8:00 -> 66 at 12:00 -> 90.
+# WK174 refit (start 1:30 / 1:15; 6:00-15:00 within +-10% of wk172a):
+# NORMAL 0.24: 17 at 1:30 -> 17 at 3:00 -> 19 at 5:00 -> 20 at 6:00 -> 26 at 8:00
+# -> 34 at 10:00 -> 46 at 12:00 -> 70 at 15:00. The opening is budget-bound (the
+# field rides the budget and pulses are held at it), so the 2:00-4:00 pressure is
+# this start value: 0.15 (11 raiders) only lifted near-castle density 1.5x; 0.24
+# with the bigger parties above gives ~2.2x. HARD 0.2: 18 at 1:15 -> 20 at 3:00 ->
+# 26 at 5:00 -> 30 at 6:00 -> 40 at 8:00 -> 52 at 10:00 -> 66 at 12:00 -> 90 at
+# 15:00 (strictly above NORMAL at every second). EASY 1.0 = flat (wk170g).
+LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.24, "hard": 0.2}
 # Slope shape: level = start + (1 - start) * progress ** exponent (1.0 = linear),
 # applied to both party size and budget. 1.6 = gently convex: the early fronts
 # bite (a few heroes die), the middle stays holdable by a recruiting player, the
 # last minutes climb into the storm. Measured: linear (1.0, cap 0.15) had the
 # re-hiring 12-hero player losing the castle at ~13:45 on 3/8 NORMAL seeds;
 # 1.6 held all four canonical seeds to 22:00 (2.0 let one static-8 seed hold to
-# 10:08 - too soft).
-LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 1.6, "hard": 1.6}
+# 10:08 - too soft). WK174: with the slope now starting at 1:30 / 1:15, NORMAL
+# 2.45 (flat near its 0.24 start through ~6:00, then the climb) / HARD 1.65 keep
+# the 6:00-15:00 budget within +-10% of that wk172a 1.6 curve (NORMAL 20/26/34/46/70
+# vs 19/27/37/49/70; HARD 30/40/52/66/90 vs 31/40/52/66/90).
+LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 2.45, "hard": 1.65}
 # --- wk170a crank (Jaimie live-playtest verdict 2026-12-10: "not nearly enough
 # monsters, needs like 10-100x more production from lairs"). Sized so the alive
 # plateau holds near the cap in REAL sessions: by 15:00 heroes have typically
@@ -426,9 +485,10 @@ LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY = {"easy": 32.0, "normal": 28.0, "hard": 22
 LAIR_RAID_PARTY_SCALE_BY_DIFFICULTY = {"easy": 4.0, "normal": 5.0, "hard": 7.0}
 # Target plateau of simultaneously-alive raiders (all lairs); mustering never
 # exceeds it. NOTE: every lair spawn (raiders included) is admitted under the
-# SimEngine-wide MAX_ALIVE_ENEMIES (80, all difficulties), so the realised
-# plateau is <= 80 minus trickle/ambient/wave occupancy. HARD's 90 only becomes
-# reachable if that global ceiling is lifted (perf-gated; not done here).
+# SimEngine-wide MAX_ALIVE_ENEMIES (120 since wk173, all difficulties), so the
+# realised plateau is <= 120 minus trickle/ambient/wave occupancy. At 80 that
+# ceiling bound first and HARD's 90 was unreachable; at 120 it sits above every
+# tier's cap here, so HARD's 90 is reachable (these caps are unchanged).
 LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY = {"easy": 38, "normal": 70, "hard": 90}
 # Wave legibility at the plateau: a due party only departs if at least this
 # fraction of it fits under the cap; otherwise that pulse is held (no debt), so
@@ -452,6 +512,20 @@ LAIR_RAID_LEASH_TILES = 6.0  # a struck raider fights back, but resumes the marc
 LAIR_RAID_REENGAGE_COOLDOWN_SEC = 1.5  # after a leash snap-back, ignore hits this long
 LAIR_RAID_RELEASE_TILES = 12.0  # objective fell with the raider this close -> free-roam in town
 LAIR_RAID_TRACK_MAX_SEC = 300.0  # raiders older than this revert to ordinary monsters
+# --- WK174 L3 (owner directive 2026-12-16: "constant struggle to keep enough
+# heroes alive"; leveled heroes shrug off every monster but goblins): war-party
+# raiders hit HEROES harder as the session goes on. A raider released at
+# session-second t carries hero_hit_mult = min(MAX, 1 + rate * max(0, t - START)
+# / 60) and multiplies its raw hit on a HERO by it (before the hero's defense,
+# which is untouched; buildings, the castle and every other target take the
+# unchanged hit; NOT a damage floor). Deterministic, no RNG. ONE-LINE REVERT:
+# set every rate to 0.0 (mult stays exactly 1.0 -> zero effect).
+# NORMAL: x1.0 until 4:00, x1.6 at 9:00, x2.0 (cap) from 12:20. EASY and HARD
+# 0.0 (EASY stays forgiving; HARD already loses by ~8-13 min and must not get
+# harder from this lever).
+LAIR_RAID_HERO_HIT_RAMP_PER_MIN_BY_DIFFICULTY = {"easy": 0.0, "normal": 0.12, "hard": 0.0}
+LAIR_RAID_HERO_HIT_RAMP_START_SECONDS = 240.0
+LAIR_RAID_HERO_HIT_RAMP_MAX_MULT = 2.0
 
 # --- WK22 Ursina 3D viewer (directional shadows; lower = faster GPU) ---
 # Shadow maps + lit_with_shadows_shader are expensive; default off for playable FPS (WK31).
@@ -569,7 +643,12 @@ QUEST_SLAY_DEFAULT_COUNT = 5          # default N for slay_enemy_type
 QUEST_EXPLORE_REVEAL_RADIUS_TILES = 3  # explore_far completion radius
 
 # Economy settings
-STARTING_GOLD = 2100   # wk15: +40% from 1500 for pacing
+# wk15: +40% from 1500 for pacing (2100 = 21 hires at 100). WK174 L2: kept at
+# 21 hires at the new 300 hire cost: 16 fill both starting guilds for the 0:30
+# warband and 5 replace its casualties, exactly as 2100 did at 100. (16 hires =
+# 4800 left no reserve: HARD's warband kills 3-9 heroes in minute one and the
+# keeper lost the castle before 6:00 on 3/4 HARD seeds.) ONE-LINE REVERT: 2100.
+STARTING_GOLD = 6300
 TAX_RATE = 0.25      # 25% (hero/lair gold uses this; monster gold increased separately for pacing)
 TAX_COLLECTION_INTERVAL_SEC = 45.0  # wk15: collector runs more often (was 60s hardcoded)
 # WK61-R6: building types with ``stored_tax_gold`` / ``has_tax_stash_data`` for hold-G overlay.

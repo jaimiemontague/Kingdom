@@ -372,6 +372,29 @@ class WaveEventSystem(GameSystem):
                 self._active_wave_reward = 0
 
     # ------------------------------------------------------------------
+    # Read-only queries (presentation seams: no state writes, no RNG)
+    # ------------------------------------------------------------------
+
+    def initial_wave_cleared(self) -> bool:
+        """WK173: True once the WK137 scripted opener (the Goblin Warband) has
+        spawned and none of its enemies or queued births remain.
+
+        Covers both places the opener can live: the active-wave slot, and the
+        WK160 straggler list (a table wave that comes due while warband
+        survivors are still alive retires the warband there).
+        """
+        if not self._initial_wave_done:
+            return False
+        name = _initial_cfg.name
+        active = self._active_wave_def
+        if active is not None and active.name == name:
+            return False
+        return not any(
+            getattr(record.get("event_def"), "name", None) == name
+            for record in self._straggler_waves
+        )
+
+    # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
 

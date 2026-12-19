@@ -61,7 +61,11 @@ def maybe_apply_early_pacing_nudge(sim: "SimEngine", dt: float, castle) -> None:
 
     bx = float(getattr(lair, "center_x", getattr(lair, "x", 0.0)))
     by = float(getattr(lair, "center_y", getattr(lair, "y", 0.0)))
-    sim.bounty_system.place_bounty(bx, by, reward, BountyType.ATTACK_LAIR.value, target=lair)
+    starter = sim.bounty_system.place_bounty(bx, by, reward, BountyType.ATTACK_LAIR.value, target=lair)
+    # WK173 U1c: provenance tag read only by the UI (the "Post a bounty on a
+    # lair" Royal Objective must not credit the player for a bounty the game
+    # posted). No sim system reads it; no RNG, no timing change.
+    starter.auto_placed = True
     sim._early_nudge_starter_bounty_done = True
     sim._emit_hud_message(f"Starter bounty placed: Clear the lair (+${reward})", (255, 215, 0))
 

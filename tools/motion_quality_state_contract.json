@@ -47,6 +47,7 @@
       "enemies",
       "event_bus",
       "guards",
+      "hero_names_used",
       "heroes",
       "lair_system",
       "layer_pathfinder",

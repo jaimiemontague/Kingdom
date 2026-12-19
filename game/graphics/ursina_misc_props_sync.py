@@ -58,6 +58,21 @@ _BOUNTY_GOLD_COLOR = color.rgb(1.0, 0.84, 0.0)
 _GOTO_BOUNTY_FLAG_COLOR = color.rgb(0.08, 0.92, 0.78)
 _GOTO_BOUNTY_TEXT_COLOR = color.rgb(0.72, 1.0, 0.86)
 
+# wk173 G2: reward-label Text scale (Ursina ``Text.scale``, local to the marker root).
+# The pre-wk173 label used ``world_scale = 0.15`` — ~1/60 of a hero name label
+# (Text scale ~9.3), i.e. a glyph ~0.004 world units tall: the "$60" never rendered
+# visibly at any zoom (pilot p1 frame_0019).
+_BOUNTY_TEXT_SCALE = 20.0
+_GOTO_TEXT_SCALE = 22.0
+# Ground disc that seats the marker on its exact spot (gold / goto cyan, translucent).
+_BOUNTY_RING_ALPHA = 0.55
+# Render-on-top bins (fixed bin draws after opaque + transparent world geometry;
+# overlay labels use fixed,110). The marker is a UI-grade affordance: a bounty set
+# on/behind a building must not be hidden by its walls.
+_BOUNTY_RING_BIN = 103
+_BOUNTY_POLE_BIN = 105
+_BOUNTY_FLAG_BIN = 106
+
 
 def _bounty_type_key(bounty: object) -> str:
     return str(getattr(bounty, "bounty_type", "explore") or "explore").lower()
@@ -68,6 +83,8 @@ def _bounty_marker_style(
     reward: int,
     base_flag_scale: tuple[float, float, float],
 ) -> tuple[tuple[object, ...], str, object, object, tuple[float, float, float], float, float]:
+    # Tuple: (style_key, label, flag_color, text_color, flag_scale,
+    #         flag_gap_x [head-local gap between pole and pennant], text_scale).
     if _bounty_type_key(bounty) == "goto":
         return (
             ("goto",),
@@ -75,8 +92,8 @@ def _bounty_marker_style(
             _GOTO_BOUNTY_FLAG_COLOR,
             _GOTO_BOUNTY_TEXT_COLOR,
             (base_flag_scale[0] * 0.82, base_flag_scale[1] * 1.42, base_flag_scale[2]),
-            0.08,
-            0.17,
+            0.0,
+            _GOTO_TEXT_SCALE,
         )
     return (
         ("normal", int(reward)),
@@ -84,8 +101,8 @@ def _bounty_marker_style(
         _BOUNTY_GOLD_COLOR,
         _BOUNTY_GOLD_COLOR,
         base_flag_scale,
-        0.08,
-        0.15,
+        0.0,
+        _BOUNTY_TEXT_SCALE,
     )
 
 
@@ -109,9 +126,19 @@ def _apply_bounty_marker_style(
     flag.scale = Vec3(*flag_scale)
     reward_text.text = label
     reward_text.color = text_color
-    reward_text.world_scale = Vec3(text_scale, text_scale, text_scale)
+    # wk173: local scale under the (screen-steady scaled) marker root — the old
+    # ``world_scale = 0.15`` made the label microscopic.
+    reward_text.scale = text_scale
+    _fit_reward_plate(reward_text)
     flag._ks_bounty_style_key = style_key
     reward_text._ks_bounty_style_key = style_key
+
+
+def _fit_reward_plate(reward_text) -> None:
+    """wk173: dark backing plate behind the reward label (refit on text change only)."""
+    from game.graphics.ursina_placement_ghost import fit_label_plate
+
+    fit_label_plate(reward_text)
 
 
 def sync_snapshot_projectiles(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", active_ids: set) -> None:
@@ -182,28 +209,49 @@ def sync_snapshot_projectiles(r: "UrsinaRenderer", snapshot: "SimStateSnapshot",
 
 
 def sync_snapshot_bounties(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", active_ids: set) -> None:
-    """Create/update/remove 3D bounty flag entities for each unclaimed bounty."""
+    """Create/update/remove the 3D bounty marker for each unclaimed bounty.
+
+    wk173 G2 (pilot p1 frame_0019 "no bounty flag visible"): the pre-wk173 marker
+    WAS synced, but it was a 0.6-unit pole + a 0.18x0.12 pennant (a ~2 px dot at
+    the default zoom), depth-tested so a bounty set at/behind a building vanished
+    inside its walls, and its ``$reward`` Text used ``world_scale = 0.15`` (~1/60 of
+    a hero name label) so the reward never rendered legibly at any zoom.
+
+    Now each bounty is ONE marker root seated on the terrain at the bounty point,
+    with children: a translucent ground disc (marks the exact spot), the pole, and
+    a camera-facing head at the pole top carrying the pennant + the reward label.
+    The marker draws on top of world geometry (fixed bins, depth test off) and the
+    root is scaled by :func:`placement_feedback_math.marker_screen_scale` so it stays
+    a steady, readable size from the default zoom out to fully zoomed out.
+
+    Per frame per bounty: attribute reads + tuple compares; the root position is
+    written only when the bounty point changes, its scale only when the quantized
+    zoom factor changes, the style only when reward/type change. Lifecycle is the
+    same as before: markers are created once per bounty id and destroyed when the
+    bounty is claimed/cancelled/expired (leaves the unclaimed set).
+    """
     import ursina
 
-    # WK66 Move 3: consume frozen BountyDTOs (bounty_id/claimed/x/y/reward) â€” the
-    # Ursina flag shows only $reward (not responders/tier), and none of those
-    # fields are mutated during the render pass, so this is behavior-identical.
-    # WK68 R3 (Agent 03): the live ``snapshot.bounties`` fallback was deleted with
-    # the live entity tuples (L1); ``bounty_dtos`` is always present now.
-    bounties = getattr(snapshot, "bounty_dtos", ()) or ()
+    from game.graphics import placement_feedback_math as _pfm
 
-    # Build set of currently active bounty IDs
-    active_bounty_ids: set[int] = set()
+    # WK66 Move 3 / WK68 R3: consume frozen BountyDTOs (``bounty_dtos`` is always present).
+    bounties = _pfm.active_bounties(getattr(snapshot, "bounty_dtos", ()) or ())
+    active_bounty_ids: set = set()
+    if bounties:
+        try:
+            from ursina import camera as _camera
+
+            k = _pfm.marker_screen_scale(float(_camera.fov))
+        except Exception:
+            k = 1.0
+    else:
+        k = 1.0
+
+    pole_h = float(r._BOUNTY_POLE_HEIGHT)
+    pole_r = float(r._BOUNTY_POLE_RADIUS)
     for b in bounties:
-        bid = getattr(b, "bounty_id", None)
-        if bid is None:
-            continue
-        if getattr(b, "claimed", False):
-            continue
+        bid = b.bounty_id
         active_bounty_ids.add(bid)
-
-        bx = float(getattr(b, "x", 0))
-        by = float(getattr(b, "y", 0))
         reward = int(getattr(b, "reward", 0))
         (
             style_key,
@@ -211,75 +259,123 @@ def sync_snapshot_bounties(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", ac
             flag_color,
             text_color,
             flag_scale,
-            flag_offset_x,
+            flag_gap_x,
             text_scale,
         ) = _bounty_marker_style(b, reward, r._BOUNTY_FLAG_SCALE)
 
-        wx, wz = sim_px_to_world_xz(bx, by)
-        terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
-
-        if bid in r._bounty_entities:
-            # Update existing entities positions (in case bounty moved, unlikely but safe)
-            parts = r._bounty_entities[bid]
-            pole_y = terrain_y + r._BOUNTY_POLE_HEIGHT * 0.5
-            parts[0].position = Vec3(wx, pole_y, wz)  # pole
-            parts[1].position = Vec3(wx + flag_offset_x, terrain_y + r._BOUNTY_POLE_HEIGHT - r._BOUNTY_FLAG_OFFSET_Y, wz)  # flag
-            parts[2].position = Vec3(wx, terrain_y + r._BOUNTY_POLE_HEIGHT + r._BOUNTY_TEXT_OFFSET_Y, wz)  # text
-            _apply_bounty_marker_style(
-                parts[1],
-                parts[2],
-                style_key=style_key,
-                label=label,
-                flag_color=flag_color,
-                text_color=text_color,
-                flag_scale=flag_scale,
-                text_scale=text_scale,
+        parts = r._bounty_entities.get(bid)
+        if parts is None:
+            # root (positioned/scaled) -> ring, pole, head(billboard) -> flag, text
+            root = Entity(model=None)
+            ring = Entity(
+                parent=root,
+                model="circle",
+                color=color.rgba(flag_color[0], flag_color[1], flag_color[2], _BOUNTY_RING_ALPHA),
+                rotation_x=90,
+                y=0.04,
+                scale=float(r._BOUNTY_RING_DIAMETER),
+                shader=unlit_shader,
+                double_sided=True,
             )
-        else:
-            # Create new flag assembly: pole + pennant + reward text
             pole = Entity(
+                parent=root,
                 model="cube",
-                color=color.rgb(0.4, 0.25, 0.1),  # brown
-                scale=Vec3(r._BOUNTY_POLE_RADIUS * 2, r._BOUNTY_POLE_HEIGHT, r._BOUNTY_POLE_RADIUS * 2),
-                position=Vec3(wx, terrain_y + r._BOUNTY_POLE_HEIGHT * 0.5, wz),
+                color=color.rgb(0.42, 0.26, 0.10),  # brown
+                scale=Vec3(pole_r * 2, pole_h, pole_r * 2),
+                y=pole_h * 0.5,
                 shader=unlit_shader,
             )
-            # Bounty pennant flag - gold for normal, cyan/green for goto.
+            head = Entity(parent=root, y=pole_h, billboard=True)
             flag = Entity(
+                parent=head,
                 model="quad",
                 color=flag_color,
                 scale=Vec3(*flag_scale),
-                position=Vec3(wx + flag_offset_x, terrain_y + r._BOUNTY_POLE_HEIGHT - r._BOUNTY_FLAG_OFFSET_Y, wz),
-                billboard=True,
                 shader=unlit_shader,
+                double_sided=True,
             )
-            # Marker label above the flag.
             reward_text = Text(
                 text=label,
-                position=(0, 0),
-                scale=1.0,
+                parent=head,
+                origin=(0, 0),
+                scale=text_scale,
                 color=text_color,
                 billboard=True,
-                parent=scene,
             )
-            reward_text.world_position = Vec3(wx, terrain_y + r._BOUNTY_POLE_HEIGHT + r._BOUNTY_TEXT_OFFSET_Y, wz)
-            reward_text.world_scale = Vec3(text_scale, text_scale, text_scale)
+            reward_text.y = float(r._BOUNTY_TEXT_OFFSET_Y)
+            from panda3d.core import TransparencyAttrib
+
+            for ent, sort in ((ring, _BOUNTY_RING_BIN), (pole, _BOUNTY_POLE_BIN), (flag, _BOUNTY_FLAG_BIN)):
+                ent.set_depth_test(False)
+                ent.set_depth_write(False)
+                ent.set_bin("fixed", sort)
+                ent.setLightOff(1)
+                ent.hide(0b0001)  # no shadow-map cast
+            ring.setTransparency(TransparencyAttrib.M_alpha)
+            # Overlay contract (WK124): always_on_top + depth off + fixed,110 + scene-ignore.
+            from game.graphics.ursina_unit_overlays import configure_ks_overlay
+
+            configure_ks_overlay(reward_text)
+            _fit_reward_plate(reward_text)
             flag._ks_bounty_style_key = style_key
             reward_text._ks_bounty_style_key = style_key
 
-            # Mythos S1 (`scene-entities-ignore`): renderer-managed props â€” no update/input.
-            mark_scene_ignore(pole)
-            mark_scene_ignore(flag)
-            mark_scene_ignore(reward_text)
+            # Mythos S1 (`scene-entities-ignore`): renderer-managed props, no update/input.
+            for ent in (root, ring, pole, head, flag):
+                mark_scene_ignore(ent)
 
-            r._bounty_entities[bid] = [pole, flag, reward_text]
+            parts = [root, ring, pole, head, flag, reward_text]
+            r._bounty_entities[bid] = parts
+        root, ring, pole, head, flag, reward_text = parts
 
-    # Remove entities for claimed/expired bounties
-    removed_ids = set(r._bounty_entities.keys()) - active_bounty_ids
-    for bid in removed_ids:
+        # Seat the root on the terrain at the bounty point (only when it moves).
+        bxy = (float(getattr(b, "x", 0)), float(getattr(b, "y", 0)))
+        if getattr(root, "_ks_bxy", None) != bxy:
+            wx, wz = sim_px_to_world_xz(bxy[0], bxy[1])
+            terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
+            root.position = Vec3(wx, terrain_y, wz)
+            root._ks_bxy = bxy
+        if getattr(root, "_ks_marker_k", None) != k:
+            root.scale = k
+            root._ks_marker_k = k
+
+        if getattr(flag, "_ks_bounty_style_key", None) != style_key or getattr(flag, "_ks_flag_pos_key", None) != style_key:
+            # Pennant hangs off the pole top, to the right in screen space.
+            flag.position = Vec3(
+                pole_r + flag_gap_x + flag_scale[0] * 0.5,
+                -(flag_scale[1] * 0.5 + float(r._BOUNTY_FLAG_OFFSET_Y)),
+                0,
+            )
+            flag._ks_flag_pos_key = style_key
+            ring.color = color.rgba(flag_color[0], flag_color[1], flag_color[2], _BOUNTY_RING_ALPHA)
+        _apply_bounty_marker_style(
+            flag,
+            reward_text,
+            style_key=style_key,
+            label=label,
+            flag_color=flag_color,
+            text_color=text_color,
+            flag_scale=flag_scale,
+            text_scale=text_scale,
+        )
+
+    # Remove markers for claimed / cancelled / expired bounties.
+    for bid in _pfm.stale_bounty_ids(r._bounty_entities.keys(), active_bounty_ids):
         parts = r._bounty_entities.pop(bid)
-        for part in parts:
-            ursina.destroy(part)
+        # ursina.destroy does not cascade to children: free leaves first
+        # (incl. the reward label's backing plate) so nothing orphans (WK123 C1).
+        for part in reversed(parts):
+            plate = getattr(part, "_ks_label_plate", None)
+            if plate is not None:
+                try:
+                    ursina.destroy(plate)
+                except Exception:
+                    pass
+                part._ks_label_plate = None
+            try:
+                ursina.destroy(part)
+            except Exception:
+                pass
 
 
 def _rubble_model(r: "UrsinaRenderer", model_path: str):

@@ -181,10 +181,14 @@ def try_hire_hero(engine: "GameEngine"):
         "temple": HeroClass.CLERIC.value,
     }
     hero_class = class_by_guild.get(guild.building_type, HeroClass.WARRIOR.value)
+    # WK173 S3: no duplicate names in a session (same single seeded draw).
+    sim = getattr(engine, "sim", None)
+    taken_fn = getattr(sim, "taken_hero_names", None)
     hero = Hero(
         guild.center_x + TILE_SIZE,
         guild.center_y,
-        hero_class=hero_class
+        hero_class=hero_class,
+        taken_names=taken_fn() if callable(taken_fn) else None,
     )
     hero.bind_navigation_context(engine.world, engine.buildings)
     if not repair_spawn_position(hero, engine.world, engine.buildings, guild):
@@ -196,6 +200,9 @@ def try_hire_hero(engine: "GameEngine"):
     hero.home_building = guild
 
     engine.heroes.append(hero)
+    register_name = getattr(sim, "register_hero_name", None)
+    if callable(register_name):
+        register_name(hero.name)
     if hasattr(hero, "set_event_bus"):
         hero.set_event_bus(engine.event_bus)
     engine.hud.add_message(f"{hero.name} the {hero_class.title()} joins your kingdom!", (100, 255, 100))

@@ -64,6 +64,30 @@ def select_building_for_placement(ih: "InputHandler", building_type: str) -> boo
     return True
 
 
+def report_blocked_placement(ih: "InputHandler") -> str:
+    """wk173 U2b: a map click on an invalid spot while a building is armed.
+
+    Same channel + sound as the no-funds failure ("Not enough gold!":
+    ``hud.add_message`` in red + the ``ui_error`` sfx). Placement stays armed
+    so the player can try another spot. Returns the message shown.
+    """
+    c = ih.commands
+    menu = c.building_menu
+    reason = ""
+    fn = getattr(menu, "placement_block_reason", None)
+    if callable(fn):
+        try:
+            reason = str(fn(c.world, c.buildings) or "")
+        except Exception:
+            reason = ""
+    text = f"Can't build there: {reason}" if reason else "Can't build there"
+    c.hud.add_message(text, (255, 100, 100))
+    audio = getattr(c, "audio_system", None)
+    if audio is not None:
+        audio.play_sfx("ui_error")
+    return text
+
+
 def arm_bounty_placement(ih: "InputHandler", reward: int | None = None) -> None:
     """Choose the reward now; the next world click alone may spend gold."""
     c = ih.commands

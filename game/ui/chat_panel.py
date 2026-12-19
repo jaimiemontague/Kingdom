@@ -180,14 +180,26 @@ class ChatPanel:
         self._input_text = ""
         self._pending_message = None
 
+    def _trim_history(self) -> None:
+        """Cap history at CONVERSATION_HISTORY_LIMIT, trimming IN PLACE.
+
+        WK174: the panel list IS ``hero.conversation_history`` (bound in
+        ``start_conversation``). Rebinding to a sliced copy detached it, so every
+        later message reached only the panel and the hero's own list froze — the
+        read-only watch-band view (and any restarted conversation) then showed a
+        stale history missing the latest messages.
+        """
+        excess = len(self.conversation_history) - CONVERSATION_HISTORY_LIMIT
+        if excess > 0:
+            del self.conversation_history[:excess]
+
     def send_message(self, text: str) -> None:
         if not text.strip():
             return
         self.conversation_history.append({"role": "player", "text": text.strip()})
         self._pending_message = text.strip()
         self._auto_scroll = True
-        if len(self.conversation_history) > CONVERSATION_HISTORY_LIMIT:
-            self.conversation_history = self.conversation_history[-CONVERSATION_HISTORY_LIMIT:]
+        self._trim_history()
 
     def get_pending_message(self) -> str | None:
         msg, self._pending_message = self._pending_message, None
@@ -201,8 +213,7 @@ class ChatPanel:
         self.conversation_history.append(entry)
         self.waiting_for_response = False
         self._auto_scroll = True
-        if len(self.conversation_history) > CONVERSATION_HISTORY_LIMIT:
-            self.conversation_history = self.conversation_history[-CONVERSATION_HISTORY_LIMIT:]
+        self._trim_history()
 
     def is_active(self) -> bool:
         return self.hero_target is not None
@@ -282,6 +293,18 @@ class ChatPanel:
         convo_here = bool(
             pinned is not None and self.is_active() and self.hero_target is pinned
         )
+        # WK174: the band always shows the PINNED hero's own history. With a live
+        # conversation that is the bound list; otherwise a read-only view of
+        # ``hero.conversation_history`` (pinning / opening the band must not start
+        # a conversation — that would capture the keyboard — but the box must not
+        # claim "No messages yet" while the hero has a transcript).
+        if convo_here:
+            history = self.conversation_history
+        elif pinned is not None:
+            history = getattr(pinned, "conversation_history", None) or []
+        else:
+            history = []
+        waiting = convo_here and self.waiting_for_response
 
         pygame.draw.rect(surface, _COLOR_MSG_BG, msg_rect)
         pygame.draw.rect(surface, self._frame_inner, msg_rect, 1)
@@ -300,7 +323,7 @@ class ChatPanel:
             for yy in range(msg_rect.top + step, msg_rect.bottom - 2, step):
                 pygame.draw.line(surface, stripe, (msg_rect.left + 4, yy), (msg_rect.right - 5, yy), 1)
 
-        if not convo_here:
+        if not convo_here and not history:
             _stripe_empty_history()
             hint = font.render("No messages yet", True, _COLOR_MUTED)
             surface.blit(
@@ -311,28 +334,34 @@ class ChatPanel:
                 ),
             )
 
-        if convo_here:
+        if convo_here or history:
             total_lines = 0
-            for entry in self.conversation_history:
+            for entry in history:
                 wrapped = _wrap_text(font, entry.get("text", ""), max_text_w)
                 block_lines = max(1, len(wrapped))
                 dh = entry.get("direct_hint")
                 if dh:
                     block_lines += len(_wrap_text(font, dh, max_text_w))
                 total_lines += block_lines
-            if self.waiting_for_response:
+            if waiting:
                 total_lines += 1
             total_content_h = total_lines * line_h
             max_scroll = max(0, total_content_h - msg_rect.height + 2 * pad_lr)
-            if self._auto_scroll:
-                self._scroll_offset = max_scroll
-                self._auto_scroll = False
-            self._scroll_offset = max(0, min(self._scroll_offset, max_scroll))
+            if convo_here:
+                if self._auto_scroll:
+                    self._scroll_offset = max_scroll
+                    self._auto_scroll = False
+                self._scroll_offset = max(0, min(self._scroll_offset, max_scroll))
+                scroll = self._scroll_offset
+            else:
+                # Read-only view: pinned to the latest message; never touches the
+                # live conversation's scroll state (it may belong to another hero).
+                scroll = max_scroll
 
             clip_prev = surface.get_clip()
             surface.set_clip(msg_rect)
-            content_y = msg_rect.y + pad_lr - self._scroll_offset
-            for entry in self.conversation_history:
+            content_y = msg_rect.y + pad_lr - scroll
+            for entry in history:
                 role = entry.get("role", "hero")
                 text = entry.get("text", "")
                 color = self._accent if role == "player" else _COLOR_TEXT
@@ -366,7 +395,7 @@ class ChatPanel:
                                 hs = font.render(hint_line, True, hint_color)
                                 surface.blit(hs, (msg_rect.x + pad_lr, content_y))
                             content_y += line_h
-            if self.waiting_for_response:
+            if waiting:
                 dots = "." * ((pygame.time.get_ticks() // 400) % 4)
                 thinking = font.render(self._thinking_text(dots), True, _COLOR_THINKING)
                 if content_y + line_h > msg_rect.y and content_y < msg_rect.bottom:

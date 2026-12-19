@@ -102,6 +102,39 @@ class BuildingMenu:
         
         return True
     
+    def placement_block_reason(self, world, buildings: list) -> str:
+        """wk173 U2b: short player-facing reason the CURRENT preview spot is
+        invalid (mirrors ``can_place`` order; read-only). Empty string when no
+        cheap reason applies (or the spot is valid)."""
+        building_type = self.selected_building
+        if not building_type or world is None:
+            return ""
+        gx, gy = self.preview_grid_pos
+        w, h = BUILDING_SIZES.get(building_type, (1, 1))
+        try:
+            from game.world import TileType
+
+            ww = int(getattr(world, "width", 0) or 0)
+            wh = int(getattr(world, "height", 0) or 0)
+            if ww > 0 and wh > 0 and (gx < 0 or gy < 0 or gx + w > ww or gy + h > wh):
+                return "off the map"
+            tiles = [(gx + dx, gy + dy) for dy in range(h) for dx in range(w)]
+            if any(world.get_tile(x, y) == TileType.WATER for x, y in tiles):
+                return "water"
+            if not world.is_buildable(gx, gy, w, h):
+                return "trees in the way"
+        except Exception:
+            return ""
+        for building in buildings or ():
+            occupies = getattr(building, "occupies_tile", None)
+            if callable(occupies) and any(occupies(x, y) for x, y in tiles):
+                raw = getattr(building, "building_type", "") or ""
+                name = str(getattr(raw, "value", raw)).replace("_", " ").strip().title()
+                return f"{name} is in the way" if name else "space occupied"
+        if not self.can_place(gx, gy, (w, h), world, buildings or [], building_type):
+            return "requirements not met"
+        return ""
+
     def get_placement(self) -> tuple:
         """Get the current preview position for placement."""
         if self.selected_building and self.preview_valid:

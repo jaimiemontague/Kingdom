@@ -167,7 +167,7 @@ def test_first_meaningful_choice_available_at_sim_time_zero():
     # Guidance is the 3-line contract: hire-before-goblins, B/N, Space/F3.
     assert len(WELCOME_GUIDANCE_LINES) == 3
     joined = " ".join(WELCOME_GUIDANCE_LINES)
-    for token in ("H (", "B ", "N ", "Space", "F3"):
+    for token in ("press H", "B ", "N ", "Space", "F3"):
         assert token in joined, f"guidance lost its {token!r} affordance"
     # The pick + Begin are interactive NOW, the sim has not advanced, and the
     # world is paused: first meaningful choice at 0 s < 30 s by construction.

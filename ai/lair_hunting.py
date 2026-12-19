@@ -17,10 +17,14 @@ never poached. Defense outranks it. It is driven from ONE router hook
 
 Design (all sim-time, no wall clock, no global ``random``):
 
-* Timing — desire is ZERO before ``HUNT_RAMP_START_MS`` (8:00 sim) and ramps
-  linearly to full at ``HUNT_RAMP_FULL_MS`` (18:00). The very first statement of
-  every entry point is the sim-clock gate, so the WK67 300-tick digest (5 s) is
-  byte-identical: no read beyond the clock, no mutation, no RNG.
+* Timing — desire is ZERO before ``HUNT_RAMP_START_MS`` (2:00 sim) and ramps
+  linearly to full at ``HUNT_RAMP_FULL_MS`` (8:00). WK174 owner directive ("heroes
+  can have a lair hunting drive after 2:00"; was 8:00 -> 18:00). The very first
+  statement of every entry point is the sim-clock gate, so the WK67 300-tick digest
+  (5 s) is byte-identical: no read beyond the clock, no mutation, no RNG. Early
+  hunts stay defense-first by construction: a threatened base blocks enlisting and
+  pauses musters, and before 2:30 (the wk169 150 s opening grace in
+  ``task_router``) a committed member answers every castle/home recall (no resist).
 * Class affinity — warrior/ranger 1.0, rogue 0.45, wizard 0.35, cleric 0.0
   (clerics follow fights through their own support behavior).
 * Readiness — :func:`assess` predicts the damage a party takes while razing a lair:
@@ -90,8 +94,9 @@ TRACKER_CLASSES = frozenset({"ranger"})
 TRACK_SCOUT_TILES = 5.0  # scout point this far outside the footprint (hero vision = 7 tiles)
 
 # --- timing (sim-ms on the session clock) -----------------------------------------
-HUNT_RAMP_START_MS = 8 * 60_000
-HUNT_RAMP_FULL_MS = 18 * 60_000
+# WK174 (owner directive 2026-12-16): drive from 2:00, full at 8:00 (was 8:00 -> 18:00).
+HUNT_RAMP_START_MS = 2 * 60_000
+HUNT_RAMP_FULL_MS = 8 * 60_000
 EVAL_INTERVAL_MS = 5_000
 INITIATIVE_P_PER_EVAL = 0.12  # x affinity x ramp; wk170b soak: 0.05 left one seed with zero calls in 25 min
 NOT_FREE_RECHECK_MS = 1_000  # an ineligible hero is re-checked at most once per sim-second
@@ -195,7 +200,7 @@ def class_affinity(hero: Any) -> float:
 
 
 def hunt_ramp(now_ms: int) -> float:
-    """0 before 8:00, linear to 1 at 18:00 (the owner's "eventually")."""
+    """0 before 2:00, linear to 1 at 8:00 (WK174 owner directive; was 8:00 -> 18:00)."""
     if now_ms < HUNT_RAMP_START_MS:
         return 0.0
     span = max(1, HUNT_RAMP_FULL_MS - HUNT_RAMP_START_MS)
@@ -464,7 +469,7 @@ def describe_hunt(hero: Any) -> dict | None:
 def tick(ai: Any, hero: Any, view: Any, now_ms: int) -> bool:
     """Drive the natural lair hunt for ``hero``. True iff it handled the hero this tick.
 
-    DIGEST RAIL: the sim-clock gate is the first statement — before 8:00 sim nothing
+    DIGEST RAIL: the sim-clock gate is the first statement — before 2:00 sim nothing
     else is read, nothing is written, no roll is taken.
     """
     if int(now_ms) < HUNT_RAMP_START_MS:

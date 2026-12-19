@@ -70,7 +70,10 @@ def test_ursina_goto_bounty_style_is_distinct_from_normal() -> None:
     assert normal[0] == ("normal", 75)
     assert normal[1] == "$75"
     assert normal[4] == base_scale
-    assert normal[6] == 0.15
+    # wk173 G2: text scale is now a local Ursina Text.scale (was world_scale 0.15,
+    # which rendered the "$reward" label ~1/60 the size of a hero name - invisible).
+    assert normal[6] == ursina_misc_props_sync._BOUNTY_TEXT_SCALE
+    assert normal[6] >= 10.0
     assert goto[0] == ("goto",)
     assert goto[1] == "GO"
     assert goto[4] != base_scale

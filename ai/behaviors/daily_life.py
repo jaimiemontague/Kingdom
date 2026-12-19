@@ -2671,6 +2671,13 @@ def describe_hero_motive(hero: Any, *, now_ms: int | None = None) -> dict[str, A
         return _out(f"Fighting {_the(name)}" if name else "Fighting", "Engaging enemy", "combat", "state")
     if state == HeroState.RETREATING:
         return _out("Retreating to safety", "Returning to safety", "retreat", "state")
+    if ttype == "regroup":
+        # WK174 regroup reflex: "Falling back to Brina's group (8 goblins)".
+        from ai.behaviors.tactics import describe as _describe_regroup
+
+        phrase = _describe_regroup(hero)
+        if phrase:
+            return _out(phrase, "Regrouping", "regroup", "task")
     if ttype == "defend_castle":
         return _out("Defending the Castle", "Defending building", "defense", "task")
     if ttype == "defend_neutral":

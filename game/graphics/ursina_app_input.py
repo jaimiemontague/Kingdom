@@ -274,6 +274,15 @@ def _handle_ursina_input(owner: "UrsinaApp", key: str) -> None:
         return
     _ks = str(key).strip().lower()
     if not _is_chat_active(owner):
+        # wk173 U2d: these camera hotkeys bypass the InputHandler, so they
+        # need their own modal gate (pause menu / defeat modal / welcome card /
+        # confirm overlays own the keyboard; typing in the Esc menu used to
+        # toggle Camera Lock).
+        if _ks in ('home', 'l', 'u'):
+            from game.input.modal_state import blocking_modal_open
+
+            if blocking_modal_open(owner.engine):
+                return
         if _ks == 'home':
             owner._reset_camera_to_default()
             return

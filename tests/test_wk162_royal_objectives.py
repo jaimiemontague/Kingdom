@@ -17,9 +17,13 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame
 import pytest
 
-from config import INITIAL_WAVE
 from game.sim.timebase import set_sim_now_ms
-from game.ui.royal_objectives import OBJECTIVE_STEPS, PANEL_W, RoyalObjectivesPanel
+from game.ui.royal_objectives import (
+    HIRE_TARGET,
+    OBJECTIVE_STEPS,
+    PANEL_W,
+    RoyalObjectivesPanel,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +45,10 @@ def _castle(hp=500):
 
 
 def _sim(**overrides):
-    ws = SimpleNamespace(_initial_wave_done=False, _active_wave_def=None)
+    # The warband step is covered against the REAL WaveEventSystem lifecycle
+    # in tests/test_wk173_objectives_onboarding.py (a hand-built wave stub
+    # here is how the wk162 version shipped broken). This stub never clears.
+    ws = SimpleNamespace(initial_wave_cleared=lambda: False)
     sim = SimpleNamespace(
         wave_event_system=ws,
         bounty_system=SimpleNamespace(bounties=[]),
@@ -65,32 +72,20 @@ def _hud_stub():
     return SimpleNamespace(_lifecycle_queue=[], _lifecycle_current=None)
 
 
-def test_hire3_counts_distinct_heroes_and_latches_through_deaths():
+def _heroes(*ids):
+    return [_hero(hid) for hid in ids]
+
+
+def test_hire_step_counts_distinct_heroes_and_latches_through_deaths():
     panel = RoyalObjectivesPanel()
-    panel.update(_state(heroes=[_hero("a"), _hero("b")]))
-    assert panel.done["hire3"] is False
-    # Hero 'a' died, 'c' hired: 3 DISTINCT hires ever -> complete.
-    panel.update(_state(heroes=[_hero("b"), _hero("c")]))
-    assert panel.done["hire3"] is True
+    first = [f"h{i}" for i in range(HIRE_TARGET - 1)]
+    panel.update(_state(heroes=_heroes(*first)))
+    assert panel.done["hire_heroes"] is False
+    # Half the roster died, one more hired: HIRE_TARGET DISTINCT hires ever -> complete.
+    panel.update(_state(heroes=_heroes(*first[len(first) // 2:], "late")))
+    assert panel.done["hire_heroes"] is True
     panel.update(_state(heroes=[]))  # everyone dead: stays latched
-    assert panel.done["hire3"] is True
-
-
-def test_warband_completes_only_after_clear_with_castle_standing():
-    panel = RoyalObjectivesPanel()
-    sim = _sim()
-    ws = sim.wave_event_system
-    panel.update(_state(sim=sim))
-    assert panel.done["warband"] is False          # not fired yet
-    ws._initial_wave_done = True
-    ws._active_wave_def = SimpleNamespace(name=str(INITIAL_WAVE.name))
-    panel.update(_state(sim=sim))
-    assert panel.done["warband"] is False          # still on the field
-    ws._active_wave_def = None                     # cleared
-    panel.update(_state(sim=sim, buildings=[_castle(hp=0)]))
-    assert panel.done["warband"] is False          # castle fell: not "survived"
-    panel.update(_state(sim=sim))                  # fresh state, castle standing
-    assert panel.done["warband"] is True
+    assert panel.done["hire_heroes"] is True
 
 
 def test_bounty_step_needs_a_lair_bounty():
@@ -135,14 +130,14 @@ def test_herald_step_needs_post_plus_first_quest_or_chain():
 def test_completion_pings_quiet_lane_exactly_once_no_rewards():
     panel = RoyalObjectivesPanel()
     hud = _hud_stub()
-    state = _state(heroes=[_hero("a"), _hero("b"), _hero("c")])
+    state = _state(heroes=_heroes(*(f"h{i}" for i in range(HIRE_TARGET))))
     panel.update(state, hud=hud)
     panel.update(state, hud=hud)
     panel.update(state, hud=hud)
     pings = [e for e in hud._lifecycle_queue if "Royal objective" in e["text"]]
     assert len(pings) == 1                          # once, ever
     assert pings[0]["priority"] == 0                # quiet lane, lowest priority
-    assert "Hire 3 heroes" in pings[0]["text"]
+    assert f"Hire {HIRE_TARGET} heroes" in pings[0]["text"]
     assert "$" not in pings[0]["text"]              # guidance, not a reward
 
 

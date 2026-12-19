@@ -136,6 +136,11 @@ class SimEngine:
         self.buildings = []
         self.pois = []  # WK54: quick-access list (POIs also live in self.buildings)
         self.heroes = []
+        # WK173 S3: every hero name used this session (alive, dead or culled).
+        # Hire sites pass taken_hero_names() as Hero(taken_names=...) so a drawn
+        # name already in use resolves with NO extra RNG draw. Restart builds a
+        # fresh SimEngine, so this is per-session by construction. RNG-free.
+        self.hero_names_used: set[str] = set()
         self.enemies = []
         self._reset_poi_combat_spawns()
         self.bounties = []
@@ -1060,6 +1065,30 @@ class SimEngine:
             if hero_id:
                 assigned.add(hero_id)
         return assigned
+
+    def taken_hero_names(self) -> set[str]:
+        """WK173 S3: names a new unnamed hire must not reuse this session.
+
+        The session registry (names of every hero hired so far, including dead
+        heroes already TTL-culled from ``self.heroes``) plus whatever is on the
+        roster now (covers heroes added by non-hire paths). A fresh set, used
+        for membership only — never iterated into sim state.
+        """
+        taken = set(getattr(self, "hero_names_used", ()) or ())
+        for hero in self.heroes:
+            name = getattr(hero, "name", None)
+            if name:
+                taken.add(str(name))
+        return taken
+
+    def register_hero_name(self, name) -> None:
+        """WK173 S3: record a hired hero's name for the rest of the session."""
+        if not name:
+            return
+        used = getattr(self, "hero_names_used", None)
+        if used is None:
+            used = self.hero_names_used = set()
+        used.add(str(name))
 
     def _nearest_healthy_chain_hero(self, giver):
         # WK165 P1-6: exclude heroes already assigned to another live chain —

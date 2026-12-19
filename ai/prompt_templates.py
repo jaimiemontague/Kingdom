@@ -62,6 +62,15 @@ FALLBACK_DECISIONS = {
         "target": "",
         "reasoning": "Fallback: Enemies nearby, engaging"
     },
+    # WK174: hopeless odds (situation.odds.verdict, ai/behaviors/tactics.py) —
+    # fall back toward allies instead of a solo charge. "retreat" is a valid
+    # tool action; llm_bridge runs a retreat toward "allies" as the tactical
+    # regroup (nearest allied group / defended building), not a health retreat.
+    "outmatched_regroup": {
+        "action": "retreat",
+        "target": "allies",
+        "reasoning": "Fallback: Hopelessly outmatched, falling back to regroup with allies",
+    },
     "hunger_seek_meal": {
         "action": "seek_meal",
         "target": "food_stand",
@@ -223,6 +232,12 @@ def get_fallback_decision(context: dict) -> dict:
     
     # Enemies nearby and healthy
     if sit["enemies_nearby"] and not sit["low_health"]:
+        # WK174: never answer "fight" when the odds model says the hero is
+        # hopelessly outmatched (the key is only present with the regroup
+        # reflex enabled — KINGDOM_HERO_REGROUP=0 keeps the legacy answer).
+        odds = sit.get("odds")
+        if isinstance(odds, dict) and odds.get("verdict") == "hopeless":
+            return FALLBACK_DECISIONS["outmatched_regroup"]
         return FALLBACK_DECISIONS["enemies_nearby"]
     
     # Default: explore

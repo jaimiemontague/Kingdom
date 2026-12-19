@@ -4,15 +4,25 @@ Guidance only — NOT a reward system. The five steps track ACTUAL completion
 facts derived from existing sim state (defensive reads; no event
 subscriptions, no sim writes, no RNG):
 
-    1. Hire 3 heroes            — 3 distinct hero ids ever observed in state.
-    2. Survive the Goblin Warband — the WK137 scripted initial wave has fired
-       (``wave_event_system._initial_wave_done``) AND is no longer the active
-       wave (cleared) AND the castle still stands.
-    3. Post a bounty on a lair  — any bounty whose ``bounty_type`` is
-       ``attack_lair`` (or whose target is a lair), claimed or not.
+    1. Hire 12 heroes           — HIRE_TARGET distinct hero ids ever observed
+       in state (the row shows "n/12" progress until done).
+    2. Survive the Goblin Warband — the WK137 scripted opener has spawned and
+       none of its enemies remain (``WaveEventSystem.initial_wave_cleared()``,
+       which also covers a warband retired to the WK160 straggler list) AND
+       the castle still stands.
+    3. Post a bounty on a lair  — any PLAYER bounty whose ``bounty_type`` is
+       ``attack_lair`` (or whose target is a lair), claimed or not. The sim's
+       early-pacing starter bounty (``auto_placed``) never counts.
     4. Build an Inn or Temple   — a CONSTRUCTED inn/temple exists.
     5. Herald's Post + first quest — a constructed herald_post exists AND at
        least one quest or story chain has ever been created.
+
+WK173 (pilot findings, owner ruling 2026-12-15): step 1 asks for 12, not 3 —
+the 0:30 warband kills a 3-hero kingdom every time. Building types are read
+through ``_building_type_key`` because ``BuildingType`` is a ``(str, Enum)``
+whose ``str()`` is ``"BuildingType.CASTLE"`` (never ``"castle"``), which is
+why "Survive the Goblin Warband" (and "Build an Inn or Temple") never ticked
+against real buildings.
 
 Every step LATCHES: once observed complete it stays ticked even if the
 underlying list is pruned (dead heroes, claimed bounties, destroyed
@@ -38,9 +48,14 @@ import pygame
 from game.sim.timebase import now_ms as sim_now_ms
 from game.ui.theme import UITheme
 
+# WK173 U1a (owner ruling: "tutorial should say 12"): the 0:30 Goblin Warband
+# beats a 3-hero kingdom every time, so the opening objective asks for a dozen
+# hires. Shared with the welcome card copy (game/ui/welcome_card.py).
+HIRE_TARGET = 12
+
 # (step_id, checklist label, quiet-toast label)
 OBJECTIVE_STEPS: tuple[tuple[str, str, str], ...] = (
-    ("hire3", "Hire 3 heroes (H)", "Hire 3 heroes"),
+    ("hire_heroes", f"Hire {HIRE_TARGET} heroes (H)", f"Hire {HIRE_TARGET} heroes"),
     ("warband", "Survive the Goblin Warband", "Survive the Goblin Warband"),
     ("bounty_lair", "Post a bounty on a lair (B)", "Bounty a lair"),
     ("inn_temple", "Build an Inn or Temple", "Build an Inn or Temple"),
@@ -64,6 +79,17 @@ def _sim_of(game_state: dict):
     return sim
 
 
+def _building_type_key(building) -> str:
+    """Lower-case type id for enum OR plain-string ``building_type`` values.
+
+    ``BuildingType`` is a ``(str, Enum)``: ``BuildingType.CASTLE == "castle"``
+    holds, but ``str(BuildingType.CASTLE)`` is ``"BuildingType.CASTLE"`` on
+    Python 3.11+, so string-compare the ``.value`` instead.
+    """
+    bt = getattr(building, "building_type", "")
+    return str(getattr(bt, "value", bt) or "").lower()
+
+
 class RoyalObjectivesPanel:
     """Compact, read-only starter checklist with latched completion facts."""
 
@@ -74,49 +100,43 @@ class RoyalObjectivesPanel:
         self._announced: set[str] = set()
         self._seen_hero_ids: set[str] = set()
         self._all_complete_ms: int | None = None
-        self._initial_wave_name: str = self._read_initial_wave_name()
 
     # ------------------------------------------------------------------
     # Fact derivation (read-only, defensive)
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _read_initial_wave_name() -> str:
-        try:
-            from config import INITIAL_WAVE
+    @property
+    def heroes_hired(self) -> int:
+        """Distinct hero ids observed so far (the hire step's progress)."""
+        return len(self._seen_hero_ids)
 
-            return str(getattr(INITIAL_WAVE, "name", "Goblin Warband"))
-        except Exception:
-            return "Goblin Warband"
-
-    def _fact_hire3(self, game_state: dict) -> bool:
+    def _fact_hire_heroes(self, game_state: dict) -> bool:
         for hero in list(game_state.get("heroes") or []):
             hid = str(getattr(hero, "hero_id", "") or "")
             if hid:
                 self._seen_hero_ids.add(hid)
-        return len(self._seen_hero_ids) >= 3
+        return len(self._seen_hero_ids) >= HIRE_TARGET
 
     def _fact_warband(self, game_state: dict) -> bool:
-        sim = _sim_of(game_state)
-        ws = getattr(sim, "wave_event_system", None)
-        if ws is None:
+        ws = getattr(_sim_of(game_state), "wave_event_system", None)
+        cleared = getattr(ws, "initial_wave_cleared", None)
+        if not callable(cleared) or not cleared():
             return False
-        if not bool(getattr(ws, "_initial_wave_done", False)):
-            return False
-        active = getattr(ws, "_active_wave_def", None)
-        if active is not None and str(getattr(active, "name", "")) == self._initial_wave_name:
-            return False  # the warband is still on the field
-        # Survived means the castle still stands when the warband is gone.
-        for b in _buildings_of(game_state):
-            if str(getattr(b, "building_type", "")) == "castle":
-                return int(getattr(b, "hp", 0)) > 0
-        return False
+        # Survived means the castle still stands once the warband is gone.
+        castle = next(
+            (b for b in _buildings_of(game_state) if _building_type_key(b) == "castle"), None)
+        return castle is not None and int(getattr(castle, "hp", 0) or 0) > 0
 
     def _fact_bounty_lair(self, game_state: dict) -> bool:
-        sim = _sim_of(game_state)
-        system = getattr(sim, "bounty_system", None)
+        system = getattr(_sim_of(game_state), "bounty_system", None)
         for bounty in list(getattr(system, "bounties", []) or []):
-            if str(getattr(bounty, "bounty_type", "")) == "attack_lair":
+            # The early-pacing starter bounty (game/sim/early_pacing.py) is the
+            # GAME posting on a lair after the player's own bounties were all
+            # claimed — never credit the player for it (WK173 U1c).
+            if bool(getattr(bounty, "auto_placed", False)):
+                continue
+            btype = getattr(bounty, "bounty_type", "")
+            if str(getattr(btype, "value", btype)) == "attack_lair":
                 return True
             target = getattr(bounty, "target", None)
             if target is not None and bool(getattr(target, "is_lair", False)):
@@ -125,14 +145,15 @@ class RoyalObjectivesPanel:
 
     def _fact_inn_temple(self, game_state: dict) -> bool:
         for b in _buildings_of(game_state):
-            if str(getattr(b, "building_type", "")) in ("inn", "temple"):
+            key = _building_type_key(b)
+            if key == "inn" or key == "temple" or key.startswith("temple_"):
                 if bool(getattr(b, "is_constructed", True)) and int(getattr(b, "hp", 1)) > 0:
                     return True
         return False
 
     def _fact_herald_quest(self, game_state: dict) -> bool:
         has_post = any(
-            str(getattr(b, "building_type", "")) == "herald_post"
+            _building_type_key(b) == "herald_post"
             and bool(getattr(b, "is_constructed", True))
             for b in _buildings_of(game_state)
         )
@@ -155,7 +176,7 @@ class RoyalObjectivesPanel:
 
     def update(self, game_state: dict, hud=None) -> None:
         facts = {
-            "hire3": self._fact_hire3,
+            "hire_heroes": self._fact_hire_heroes,
             "warband": self._fact_warband,
             "bounty_lair": self._fact_bounty_lair,
             "inn_temple": self._fact_inn_temple,
@@ -197,6 +218,12 @@ class RoyalObjectivesPanel:
         for key, _label, _toast in OBJECTIVE_STEPS:
             if not self.done[key]:
                 return key
+        return None
+
+    def row_progress(self, key: str) -> str | None:
+        """Right-aligned progress tally for an unfinished counted step."""
+        if key == "hire_heroes" and not self.done[key]:
+            return f"{min(self.heroes_hired, HIRE_TARGET)}/{HIRE_TARGET}"
         return None
 
     # ------------------------------------------------------------------
@@ -246,6 +273,10 @@ class RoyalObjectivesPanel:
                 color = (150, 150, 165)
             row = self.theme.font_small.render(f"{mark} {label}", True, color)
             panel.blit(row, (10, y))
+            progress = self.row_progress(key)
+            if progress:
+                tally = self.theme.font_small.render(progress, True, (200, 190, 140))
+                panel.blit(tally, (rect.width - tally.get_width() - 8, y))
             if is_next:
                 pygame.draw.rect(panel, (90, 82, 50), pygame.Rect(4, y - 1, 3, ROW_H - 3))
             y += ROW_H

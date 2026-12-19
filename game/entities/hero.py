@@ -13,6 +13,7 @@ from game.sim.contracts import HeroDecisionRecord  # type hint for Hero.last_dec
 from game.sim.hero_profile import HeroMemoryEntry, KnownPlaceSnapshot  # type hints in __init__
 from config import (
     TILE_SIZE, HERO_BASE_HP, HERO_BASE_ATTACK, HERO_BASE_DEFENSE,
+    HERO_LEVEL_UP_FULL_HEAL,
     HERO_SPEED, COLOR_BLUE, HUNGER_INTERVAL_MS,
     WIZARD_ATTACK_RANGE_TILES, WIZARD_SPELL_COLOR, WIZARD_SPELL_SIZE_PX,
 )
@@ -39,6 +40,44 @@ HERO_NAMES = [
     "Brock", "Aria", "Theron", "Lyra", "Gareth", "Mira", "Roland", "Elara",
     "Cedric", "Kira", "Magnus", "Freya", "Aldric", "Seraphina", "Dante", "Nova"
 ]
+
+_ROMAN_NUMERALS = (
+    (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+    (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+)
+
+
+def _roman(value: int) -> str:
+    out = []
+    n = int(value)
+    for amount, glyph in _ROMAN_NUMERALS:
+        while n >= amount:
+            out.append(glyph)
+            n -= amount
+    return "".join(out)
+
+
+def unique_hero_name(drawn: str, taken) -> str:
+    """WK173 S3: resolve a drawn name against the names already used this session.
+
+    Pure and draw-free, so the seeded RNG stream is untouched: returns ``drawn`` if
+    it is free; otherwise linear-probes HERO_NAMES from the drawn index to the next
+    unused name; once every base name is used, the same probe over "<name> II",
+    then "<name> III", ... (``taken`` is only ever membership-tested).
+    """
+    if drawn not in taken:
+        return drawn
+    n = len(HERO_NAMES)
+    start = HERO_NAMES.index(drawn) if drawn in HERO_NAMES else 0
+    rank = 1
+    while True:  # terminates: ``taken`` is finite, every rank adds n new candidates
+        suffix = "" if rank == 1 else " " + _roman(rank)
+        for k in range(n):
+            candidate = HERO_NAMES[(start + k) % n] + suffix
+            if candidate not in taken:
+                return candidate
+        rank += 1
+
 
 _fallback_hero_seq = 0
 
@@ -69,6 +108,7 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         *,
         hero_id: str | None = None,
         name: str | None = None,
+        taken_names=None,
     ):
         self.x = x
         self.y = y
@@ -78,9 +118,15 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         self.hero_id = hid if hid else _allocate_fallback_hero_id()
         # Deterministic (seeded) identity when determinism is enabled.
         if name is not None:
+            # An explicit name always wins (taken_names is ignored).
             self.name = str(name)
         else:
-            self.name = get_rng().choice(HERO_NAMES)
+            # WK173 S3: exactly ONE seeded draw per unnamed hero, here, as before
+            # (RNG stream unchanged); a collision with ``taken_names`` (the
+            # session's used names, threaded by the hire sites) resolves with
+            # no further draws.
+            drawn = get_rng().choice(HERO_NAMES)
+            self.name = unique_hero_name(drawn, taken_names) if taken_names else drawn
 
         self._event_bus: object | None = None  # WK52: set by engine after spawn
 
@@ -622,7 +668,11 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         """Level up the hero."""
         self.level += 1
         self.max_hp += 20
-        self.hp = self.max_hp  # Full heal on level up
+        if HERO_LEVEL_UP_FULL_HEAL:
+            self.hp = self.max_hp  # pre-WK174: full heal on level up
+        else:
+            # WK174 L1: heal only the HP the level adds (config knob above).
+            self.hp = min(self.max_hp, self.hp + 20)
         self.xp_to_level = int(self.xp_to_level * 1.5)
         if self._event_bus is not None:
             try:

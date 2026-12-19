@@ -28,7 +28,7 @@ from config import (
     COLOR_RED
 )
 from game.sim.timebase import now_ms
-from game.entities.combat_feedback import combat_id, combat_position, landed_payload
+from game.entities.combat_feedback import combat_id, combat_position, landed_payload, target_kind
 
 
 # WK172 building reach (Sovereign, live playtest 2026-12-10: "enemies damage
@@ -848,6 +848,14 @@ class Enemy:
             # Scale only at the final hostile hit boundary.  Ranged attacks use
             # this same instant-hit path; their projectile event is visual only.
             damage = self.outgoing_attack_damage
+            # WK174 L3: a war-party raider's hit on a HERO grows with session
+            # time (config LAIR_RAID_HERO_HIT_RAMP_*; stamped at release by
+            # LairSystem). Applied before the hero's own defense; buildings and
+            # every non-hero target take the unchanged hit. Exactly 1.0 (no
+            # effect) for non-raiders and whenever the knob is off.
+            hit_mult = float(getattr(self, "raid_hero_hit_mult", 1.0) or 1.0)
+            if hit_mult != 1.0 and target_kind(target) == "hero":
+                damage = max(1, int(math.floor(damage * hit_mult + 0.5)))
             hp_before = int(getattr(target, "hp", 0))
             target.take_damage(damage)
             attack_now_ms = int(now_ms())

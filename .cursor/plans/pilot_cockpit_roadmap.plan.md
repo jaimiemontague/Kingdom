@@ -60,6 +60,37 @@ Session `docs/screenshots/human_playtest/20261210_200520_step_p3_doctrine/` (33 
 5. Hire pool diversifies via auto-grown guilds (late hires were L6–8 RANGERS — also explains Jaimie's session-2 "few rangers"); verify hire-level scaling is intended (L8 at minute 11 reads hot).
 6. wk172b visually confirmed in play: goblins stand AT walls to swing; wolves/skeletons march in packs to named objectives.
 
+## Sovereign rulings 2026-12-15 (Jaimie)
+1. **Tutorial objective says 12** — "Hire 3 heroes" → "Hire 12 heroes". The 0:30 warband itself stays frozen.
+2. **Music is OK for now** — no music work; closed until he reopens it.
+3. **Enemy limit → 120** — `MAX_ALIVE_ENEMIES` 80 → 120 (global). Wave-overflow peak moves 120 → 180; perf-gated by the orchestrator at real conditions before it ships.
+4. **Herald's Post is not an enemy objective** — war parties must not pick it.
+5. **Older items parked, undecided** ("not sure"): warband toll band (ledger #7), H6 lever, camera feel-pass, audio audibility pass, LLM provider choice. Do not act on these; do not re-ask every session.
+6. **Mandate:** work autonomously for hours; spare compute may be spent. Campaign below.
+
+## The Pilot Campaign (2026-12-15 →) — play → fix → re-play until it converges
+
+**Objective:** every difficulty is played start-to-finish by a pilot, every bug the pilots find is fixed and confirmed by re-play, and the perceptual smoke stands as a per-wave gate. Done = two consecutive pilot rounds across Easy/Normal/Hard that surface no new HIGH finding.
+
+**Loop (one round ≈ 1–2 h, repeats without check-ins):**
+1. *Fleet plays* — parallel pilot agents (one per difficulty; later × seeds × doctrines) on a clean checkout of the last pushed commit (`%LOCALAPPDATA%\Kingdom\play_checkout`, outside OneDrive), offscreen, step pace, eyes only. Each writes a report with frame paths.
+2. *Orchestrator triages* — opens the cited frames, dedupes against the ticket list, ranks, splits into file-disjoint lanes.
+3. *Fix lanes* — parallel Opus agents in the main tree, DO NOT COMMIT, focused tests + cockpit before/after frames.
+4. *Gate* — orchestrator alone: diff review, `qa_smoke --quick`, digest exact, perceptual smoke, FPS stress when perf-relevant (GPU idle), own look at the screenshots.
+5. *Commit WK-named, push, fast-forward the play checkout,* next round re-plays the fixed flows first.
+
+**Order of work:** wk173 fix wave (in flight) → P3 perceptual smoke gate → fleet round 1 (Easy/Normal/Hard full sessions = P2) → fix wave → fleet round 2 … → P4 scored multi-seed probes once rounds go quiet.
+
+**Runs without Jaimie:** anything inside the rulings above and the hard rules below. **Parks for Jaimie (work continues around it):** any change to frozen tuning, a digest re-baseline, the parked older items, new content/art direction. Parked questions accumulate in "Decisions waiting" at the bottom of this file, not in chat.
+
+### wk173 fix wave (dispatched 2026-12-15)
+| Lane | Tickets |
+|---|---|
+| Sim | Herald's Post not a raid objective; enemy cap 120; unique hero names (RNG stream unchanged); hire-level scaling investigation (report only) |
+| Objectives & onboarding | Hire 12; "Survive the Warband" never ticks; bounty-on-a-lair ticks for any bounty; welcome card copy; boss bar locator |
+| Input & modals | Create Quest target row not selected; blocked placement silent; Esc-while-placing opens pause menu; hotkeys leak through modals |
+| 3D placement feedback | placement ghost in 3D; bounty flag visible; construction site visible at second 0 |
+
 ## Known gaps / tickets feeding this roadmap
 - Hard difficulty raider pressure is capped by global `MAX_ALIVE_ENEMIES = 80`; raising it needs a per-difficulty ceiling in SimEngine (Agent 03 lane) + a perf pass (Agent 10 lane) before hard can exceed ~80 live enemies. (From wk170 lair crank report.)
 - Pilot coverage gaps to audit in P1: edge scrolling, drag-select (if any), any input a human has that the bridge can't send.
@@ -78,9 +109,16 @@ it feels into prioritized fixes, implemented by delegated agents and
 shipped behind the standard gates.
 
 Roadmap & live status: .cursor/plans/pilot_cockpit_roadmap.plan.md
-(phases P0–P5). Operating manual: tools/human_playtest/PILOT.md.
-Work the lowest unfinished phase. Keep the status table honest — update it
-only with outcomes that have actually happened, with evidence paths.
+(phases P0–P5 + "The Pilot Campaign" loop and the 2026-12-15 rulings).
+Operating manual: tools/human_playtest/PILOT.md.
+Run the campaign loop round after round without checking in: fleet plays
+on the clean checkout -> triage -> parallel fix lanes -> gate -> commit,
+push -> re-play. Stop only when two consecutive fleet rounds across
+Easy/Normal/Hard surface no new HIGH finding, or a hard rule blocks every
+remaining item. Park Sovereign-only questions in the roadmap's "Decisions
+waiting" list and keep working around them. Keep the status table honest —
+update it only with outcomes that have actually happened, with evidence
+paths.
 
 The loop (every session):
 1. Launch the cockpit (step mode until competent, then realtime).
@@ -111,3 +149,6 @@ has produced a full-session felt-difficulty report for every difficulty
 (P2/P4); Jaimie gets a trusted felt-play verdict alongside every tuning
 change.
 ```
+
+## Decisions waiting (Sovereign-only; work continues around these)
+- Parked 2026-12-15, undecided: warband toll band (ledger #7), H6 lever, camera feel-pass, audio audibility pass, LLM provider choice.

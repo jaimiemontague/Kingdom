@@ -313,6 +313,10 @@ def _provider_with_fake_client(model: str, fake: _FakeCompletions, monkeypatch):
         openai_provider.OpenAIProvider, "_init_client",
         lambda provider: setattr(provider, "client", client),
     )
+    # WK174: these assert the default (unset) request shape; the provider now
+    # also reads OPENAI_REASONING_EFFORT / OPENAI_SERVICE_TIER (a local .env may set them).
+    monkeypatch.delenv("OPENAI_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("OPENAI_SERVICE_TIER", raising=False)
     return openai_provider.OpenAIProvider(model=model)
 
 

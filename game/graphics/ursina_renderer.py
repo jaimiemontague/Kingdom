@@ -679,6 +679,7 @@ class UrsinaRenderer:
                 self._instanced_unit_renderer = InstancedUnitRenderer()
             active_ids: set[int] = set()
             self._sync_snapshot_buildings(snapshot, world, active_ids)
+            self._sync_construction_site_outlines(snapshot)
             self._sync_inside_building_presentation(snapshot, frame)
             # WK67 Wave 5: forward the sim tick so the instanced anim FSM uses the
             # SAME tick basis as the legacy path (deterministic captures under
@@ -725,6 +726,7 @@ class UrsinaRenderer:
 
         active_ids = set()
         self._sync_snapshot_buildings(snapshot, world, active_ids)
+        self._sync_construction_site_outlines(snapshot)
         self._sync_inside_building_presentation(snapshot, frame)
         if _stage_profile: _rec("10_sync_snapshot_buildings", _t0); _t0 = time.perf_counter()
         self._sync_snapshot_heroes(snapshot, active_ids, HeroClass)
@@ -881,6 +883,13 @@ class UrsinaRenderer:
         from game.graphics import ursina_building_sync
         return ursina_building_sync.sync_snapshot_buildings(self, snapshot, world, active_ids)
 
+    def _sync_construction_site_outlines(self, snapshot: "SimStateSnapshot") -> None:
+        # wk173 G3: rope-coloured footprint under placed-but-unbuilt buildings so a
+        # fresh site is visible from the frame it is placed (plot stakes alone read
+        # as nothing at default zoom). Render-only; see ursina_site_outline.py.
+        from game.graphics import ursina_site_outline
+        return ursina_site_outline.sync_construction_site_outlines(self, snapshot)
+
     def _sync_snapshot_heroes(self, snapshot: "SimStateSnapshot", active_ids: set, HeroClass) -> None:
         # WK92 (Agent 09): pure-moved to ursina_unit_sync.sync_snapshot_heroes.
         from game.graphics import ursina_unit_sync
@@ -923,11 +932,16 @@ class UrsinaRenderer:
     # ------------------------------------------------------------------
     # Constants for bounty flag visual elements (read by
     # ursina_misc_props_sync.sync_snapshot_bounties via ``r._BOUNTY_*``).
-    _BOUNTY_POLE_HEIGHT = 0.6
-    _BOUNTY_POLE_RADIUS = 0.02
-    _BOUNTY_FLAG_SCALE = (0.18, 0.12, 0.01)
-    _BOUNTY_FLAG_OFFSET_Y = 0.05  # flag sits slightly below pole top
-    _BOUNTY_TEXT_OFFSET_Y = 0.12  # text sits above pole top
+    # wk173 G2: sized for the DEFAULT zoom (world units at marker scale 1.0; the
+    # marker root is screen-steady scaled by placement_feedback_math.marker_screen_scale).
+    # Pre-wk173 values (0.6 pole / 0.18x0.12 pennant / 0.15 world-scale text) drew a
+    # ~2 px dot with an invisible "$reward" at the default zoom.
+    _BOUNTY_POLE_HEIGHT = 1.5
+    _BOUNTY_POLE_RADIUS = 0.05
+    _BOUNTY_FLAG_SCALE = (0.75, 0.48, 0.01)
+    _BOUNTY_FLAG_OFFSET_Y = 0.02  # pennant top sits just below the pole top
+    _BOUNTY_TEXT_OFFSET_Y = 0.42  # reward label centre above the pole top (head-local)
+    _BOUNTY_RING_DIAMETER = 0.9   # ground disc marking the exact bounty spot
 
     def _sync_snapshot_bounties(self, snapshot: "SimStateSnapshot", active_ids: set) -> None:
         # WK90 (Agent 09): pure-moved to ursina_misc_props_sync.sync_snapshot_bounties.

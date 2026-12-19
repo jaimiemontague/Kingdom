@@ -154,7 +154,10 @@ def _run_deterministic_digest() -> dict:
 # Captured on the current, unmodified code (DETERMINISTIC_SIM forced on, seed 3,
 # 600 ticks). These are the values later refactors must preserve.
 _EXPECTED_DIGEST = {
-    "gold": 2101,
+    # WK174 L2 re-pin: was the literal 2101 = STARTING_GOLD 2100 + the 1 gold
+    # collected in these 600 ticks. STARTING_GOLD is now 6300 (21 hires at the
+    # 300 hire cost); the +1 income is unchanged, so the pin follows the knob.
+    "gold": __import__("config").STARTING_GOLD + 1,
     "n_heroes": 0,
     # WK152 W0-B-OPENING: approved 75s lair dormancy leaves only the ambient
     # spawner's skeleton archer in this 10.2s default-behavior snapshot. QA's

@@ -134,6 +134,11 @@ class InputHandler:
                 # Do not zoom while paused without menu.
                 if c.paused:
                     continue
+                # wk173 U2d: no world zoom behind a blocking modal (e.g. the
+                # demolish confirm, which does not pause the game).
+                from game.input.modal_state import blocking_modal_open
+                if blocking_modal_open(c):
+                    continue
                 # event.wheel_y: +1 scroll up, -1 scroll down
                 if event.wheel_y > 0:
                     c.zoom_by(ZOOM_STEP)

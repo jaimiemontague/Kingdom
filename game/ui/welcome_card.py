@@ -3,7 +3,8 @@
 A fresh play session starts PAUSED on this 3-line modal so a brand-new player
 gets the survival loop before the 30 s Goblin Warband:
 
-    1. hire heroes before the goblins arrive (H — $HERO_HIRE_COST),
+    1. press H now to hire at least HIRE_TARGET (12) heroes before the 0:30
+       warband (the starting guilds already hire — no building needed),
     2. steer them with B (bounty) / N (Go-To flag),
     3. Space recenters on the castle; F3 / the '?' chip lists every control.
 
@@ -49,7 +50,8 @@ import os
 
 import pygame
 
-from config import BOUNTY_REWARD_LOW, HERO_HIRE_COST
+from config import BOUNTY_REWARD_LOW, HERO_HIRE_COST, INITIAL_WAVE
+from game.ui.royal_objectives import HIRE_TARGET
 from game.ui.theme import UITheme
 from game.ui.widgets import ModalPanel, NineSlice
 
@@ -59,8 +61,19 @@ from game.ui.widgets import ModalPanel, NineSlice
 
 WELCOME_TITLE = "Welcome, Sovereign"
 
+
+def _clock(seconds: float) -> str:
+    """Sim-seconds as the m:ss a player reads off the wave countdown."""
+    total = max(0, int(round(float(seconds))))
+    return f"{total // 60}:{total % 60:02d}"
+
+
+# WK173 U1d: the old "press H ($100 at a guild)" read as "build a guild
+# first" — the starting guilds already hire, so the line says press H NOW and
+# names the real need (the 0:30 warband beats a small army; see HIRE_TARGET).
 WELCOME_GUIDANCE_LINES: tuple[str, ...] = (
-    f"Hire heroes before the goblins arrive — press H (${HERO_HIRE_COST} at a guild).",
+    f"Goblins attack at {_clock(INITIAL_WAVE.trigger_sec)} — press H now to hire "
+    f"at least {HIRE_TARGET} heroes (${HERO_HIRE_COST} each).",
     f"Guide them: B places a bounty (${BOUNTY_REWARD_LOW}+), N plants a Go-To flag.",
     "Space recenters on your castle. F3 (or the ? chip) lists every control.",
 )

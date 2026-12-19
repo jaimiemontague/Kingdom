@@ -55,8 +55,28 @@ def handle_keydown(ih: "InputHandler", event):
         _wc.handle_key(event.key)
         return
 
-    if event.key in ("esc", "escape") and ih.cancel_bounty_placement():
-        return
+    # wk173 U2c: Esc precedence, topmost first — a confirm overlay's Cancel,
+    # then the open pause menu (its own key: resume), then an ARMED placement
+    # (bounty or building: Esc cancels it, free, and does NOT open the menu).
+    # Only when nothing is armed does Esc fall through to the panel chain and
+    # finally open the pause menu.
+    if event.key in ("esc", "escape"):
+        _dco = getattr(getattr(_eng, "hud", None), "demolish_confirm_overlay", None)
+        if _dco is not None and getattr(_dco, "visible", False) is True:
+            _dco.hide()
+            return
+        _pm = getattr(c, "pause_menu", None)
+        if _pm is not None and getattr(_pm, "visible", False) is True:
+            _pm.close()
+            c.paused = False
+            return
+        if ih.cancel_bounty_placement():
+            return
+        _bm = getattr(c, "building_menu", None)
+        _armed = getattr(_bm, "selected_building", None)
+        if isinstance(_armed, str) and _armed:
+            _bm.cancel_selection()
+            return
 
     # --- Universal command mode input (Enter to open, typed text captured) ---
     if getattr(c, '_command_mode', False):
@@ -195,6 +215,15 @@ def handle_keydown(ih: "InputHandler", event):
 
     # Block world input when menu is open
     if c.pause_menu.visible:
+        return
+
+    # wk173 U2d: any other blocking modal (demolish confirm, memorial card,
+    # building interior, ...) owns the keyboard too — gameplay and camera
+    # hotkeys are inert; only screenshots stay available.
+    from game.input.modal_state import blocking_modal_open
+    if blocking_modal_open(_eng):
+        if event.key == 'f12':
+            c.capture_screenshot()
         return
 
     # Block world camera/zoom input while paused (even if menu not visible).

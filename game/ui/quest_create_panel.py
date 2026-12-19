@@ -120,6 +120,9 @@ class QuestCreatePanel:
         # Selection state.
         self.selected_type: str | None = None
         self.target_index: int | None = None
+        # wk173 U2a: the chosen target VALUE (lair / POI / enemy type / tile),
+        # so the selection follows its row when the candidate list changes.
+        self._target_value: object | None = None
         self.slay_count: int = int(QUEST_SLAY_DEFAULT_COUNT)
         self.reward_key: str = "low"
         self.feedback: str = ""
@@ -155,6 +158,7 @@ class QuestCreatePanel:
         self._engine = game_state.get("engine")
         self.selected_type = None
         self.target_index = None
+        self._target_value = None
         self.slay_count = int(QUEST_SLAY_DEFAULT_COUNT)
         self.reward_key = "low"
         self.feedback = ""
@@ -288,6 +292,34 @@ class QuestCreatePanel:
             "find_poi": "No discovered points of interest yet.",
         }.get(self.selected_type or "", "Nothing to target.")
 
+    def _sync_target_selection(self, candidates: list | None = None) -> list:
+        """wk173 U2a: what is displayed as the target IS the selection.
+
+        Whenever the list has rows exactly one is selected: the previously
+        chosen value when it is still listed (it follows its row if the list
+        reorders or shrinks), else the first row. An empty list selects
+        nothing. Returns the candidate list it synced against.
+        """
+        if candidates is None:
+            candidates = self._target_candidates() if self.selected_type is not None else []
+        if not candidates:
+            self.target_index = None
+            self._target_value = None
+            return candidates
+        idx = None
+        if self._target_value is not None:
+            for i, (value, _label) in enumerate(candidates):
+                if value is self._target_value or value == self._target_value:
+                    idx = i
+                    break
+        elif self.target_index is not None and 0 <= int(self.target_index) < len(candidates):
+            idx = int(self.target_index)  # index set without a value (legacy callers)
+        if idx is None:
+            idx = 0
+        self.target_index = idx
+        self._target_value = candidates[idx][0]
+        return candidates
+
     def _reward_amount(self) -> int:
         for key, _label, gold in REWARD_TIER_CHOICES:
             if key == self.reward_key:
@@ -295,9 +327,10 @@ class QuestCreatePanel:
         return int(QUEST_REWARD_LOW)
 
     def _can_confirm(self, economy) -> bool:
-        if self.selected_type is None or self.target_index is None:
+        if self.selected_type is None:
             return False
-        if self.target_index >= len(self._target_candidates()):
+        candidates = self._sync_target_selection()
+        if self.target_index is None or self.target_index >= len(candidates):
             return False
         gold = int(getattr(economy, "player_gold", 0)) if economy is not None else 0
         return gold >= self._reward_amount()
@@ -337,7 +370,9 @@ class QuestCreatePanel:
                 if key != self.selected_type:
                     self.selected_type = key
                     self.target_index = None
+                    self._target_value = None
                     self.feedback = ""
+                    self._sync_target_selection()  # wk173 U2a: default first row
                 return True
 
         for key, rect in self.story_chain_rects.items():
@@ -347,7 +382,10 @@ class QuestCreatePanel:
 
         for i, rect in enumerate(self.target_rects):
             if rect.collidepoint(pos):
-                self.target_index = i
+                candidates = self._target_candidates()
+                if i < len(candidates):
+                    self.target_index = i
+                    self._target_value = candidates[i][0]
                 self.feedback = ""
                 return True
 
@@ -398,7 +436,11 @@ class QuestCreatePanel:
         if self.selected_type is None:
             self.feedback = "Pick a quest type."
             return
-        candidates = self._target_candidates()
+        candidates = self._sync_target_selection()
+        if not candidates:
+            # wk173 U2a: say WHY there is nothing to pick (was "Pick a target.").
+            self.feedback = self._no_target_message()
+            return
         if self.target_index is None or self.target_index >= len(candidates):
             self.feedback = "Pick a target."
             return
@@ -684,7 +726,8 @@ class QuestCreatePanel:
         self.count_plus_rect = None
         # Reserve actual target rows; an unselected quest should not create a
         # large empty block while the active adventure is squeezed below it.
-        candidates = self._target_candidates() if self.selected_type is not None else []
+        # wk173 U2a: sync before drawing so the highlighted row IS the selection.
+        candidates = self._sync_target_selection()
         target_area_h = max(1, len(candidates)) * 28
         if self.selected_type is None:
             hint = self.theme.font_small.render("Choose a quest type above.", True, (150, 150, 160))

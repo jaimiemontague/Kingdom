@@ -58,13 +58,26 @@ def apply_playtest_quick_start(engine) -> None:
 
     now_ms = int(sim_now_ms())
     heroes: list = []
+    sim = getattr(engine, "sim", None)
+
+    def _new_hero(x: float, y: float, hero_class: str):
+        # WK173 S3: unique names within the session (same single seeded draw).
+        taken_fn = getattr(sim, "taken_hero_names", None)
+        taken = taken_fn() if callable(taken_fn) else set()
+        taken.update(str(other.name) for other in heroes)  # this batch is not on the roster yet
+        hero = Hero(x, y, hero_class=hero_class, taken_names=taken)
+        register_name = getattr(sim, "register_hero_name", None)
+        if callable(register_name):
+            register_name(hero.name)
+        return hero
+
     for _ in range(5):
-        h = Hero(warrior_guild.center_x + TILE_SIZE, warrior_guild.center_y, hero_class="warrior")
+        h = _new_hero(warrior_guild.center_x + TILE_SIZE, warrior_guild.center_y, "warrior")
         h.home_building = warrior_guild
         h.gold = max(int(getattr(h, "gold", 0)), 200)
         heroes.append(h)
     for _ in range(5):
-        h = Hero(ranger_guild.center_x + TILE_SIZE, ranger_guild.center_y, hero_class="ranger")
+        h = _new_hero(ranger_guild.center_x + TILE_SIZE, ranger_guild.center_y, "ranger")
         h.home_building = ranger_guild
         h.gold = max(int(getattr(h, "gold", 0)), 200)
         heroes.append(h)

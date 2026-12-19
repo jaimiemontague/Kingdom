@@ -378,6 +378,15 @@ def apply_llm_decision(
     if not isinstance(reason, str):
         reason = ""
 
+    # WK174 regroup reflex: while a hero is falling back from hopeless odds,
+    # only survival answers (retreat / retreat_to_heal / use_potion) and the
+    # gated "fight" below apply; other strategic answers wait (recorded).
+    # Inert unless a regroup episode is active (never in the WK67 digest).
+    from ai.behaviors import tactics as _tactics
+
+    if _tactics.defer_decision_while_regrouping(ai, hero, action, reason=reason, source=source):
+        return
+
     if hunger.maybe_apply_meal_before_llm_action(ai, hero, view, action):
         return
 
@@ -518,6 +527,19 @@ def apply_llm_decision(
                 )
             return
 
+    # WK174: the hopeless-odds fallback answers retreat toward "allies" — run it
+    # as a tactical regroup (nearest allied group / defended building) when the
+    # odds really are hopeless. When the reflex refuses (a last stand at the
+    # Castle, nowhere better to go, cornered, odds recovered) a healthy hero
+    # holds the line: it gets exactly the legacy "fight" answer, never a health
+    # retreat out of the fight. Real health retreats are untouched below.
+    if action == "retreat" and str(target or "").strip().lower() in ("allies", "regroup"):
+        if _tactics.start_regroup_from_decision(ai, hero, view, reason=reason, source=source):
+            return
+        if float(getattr(hero, "health_percent", 1.0) or 1.0) >= 0.5:
+            action = "fight"
+            reason = "Holding the line: no better ground (" + (reason or "fall back") + ")"
+
     if action == "retreat":
         ai.set_intent(hero, "returning_to_safety")
         ai.record_decision(
@@ -530,6 +552,10 @@ def apply_llm_decision(
         )
         ai.defense_behavior.start_retreat(ai, hero, view)
     elif action == "fight":
+        # WK174: a "fight" answer never forces a hopeless solo charge — the
+        # regroup reflex keeps / starts the fall-back instead (recorded).
+        if _tactics.redirect_fight(ai, hero, view, reason=reason, source=source):
+            return
         ai.set_intent(hero, "engaging_enemy")
         ai.record_decision(
             hero,

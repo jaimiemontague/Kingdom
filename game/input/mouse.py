@@ -386,10 +386,23 @@ def handle_mousedown(ih: "InputHandler", event):
                     ih.cancel_bounty_placement()
             return
         if c.building_menu.selected_building:
+            # wk173 U2b: in the 3D viewer only a click whose ray hit the MAP is a
+            # placement attempt. A click on non-button HUD chrome (speed widget,
+            # a toast, a panel background) used to fall through here and place
+            # at a tile derived from the 2D camera math — an unrelated spot.
+            if getattr(c, "_ursina_viewer", False) is True and getattr(
+                c, "_ursina_pointer_world_sim", None
+            ) is None:
+                return
             # Try to place building
             pos = c.building_menu.get_placement()
             if pos:
                 c.place_building(pos[0], pos[1])
+            else:
+                # wk173 U2b: an invalid spot used to fail silently with the
+                # placement still armed — say why; stay armed for another try.
+                from game.input import placement
+                placement.report_blocked_placement(ih)
         elif getattr(c.hud, "_left_split_drag_kind", None) is not None:
             # WK61-R11 BUG-005: block world pick/placement while sidebar split drag is active.
             return

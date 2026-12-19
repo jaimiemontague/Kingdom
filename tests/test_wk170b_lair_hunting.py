@@ -22,7 +22,7 @@ from config import TILE_SIZE
 from game.entities.hero import HeroState
 
 _REPO = Path(__file__).resolve().parents[1]
-T0 = 20 * 60_000  # past the ramp start (8:00), inside the ramp
+T0 = 20 * 60_000  # well past the ramp (WK174: starts 2:00, full at 8:00)
 
 
 # ---------------------------------------------------------------------------
@@ -193,11 +193,19 @@ def test_class_affinity_matches_roster_and_ramp_is_eventual():
     assert 0.0 < aff["wizard"] < aff["rogue"] < 1.0
     assert aff["cleric"] == 0.0
     assert lh.class_affinity(SimpleNamespace(hero_class="peasant")) == 0.0
+    # WK174 owner directive: zero before 2:00, linear to full at 8:00.
+    assert lh.HUNT_RAMP_START_MS == 120_000
+    assert lh.HUNT_RAMP_FULL_MS == 480_000
     assert lh.hunt_ramp(0) == 0.0
+    assert lh.hunt_ramp(119_999) == 0.0
     assert lh.hunt_ramp(lh.HUNT_RAMP_START_MS - 1) == 0.0
+    assert lh.hunt_ramp(120_000) == 0.0  # the drive opens at 2:00 with zero desire
+    assert lh.hunt_ramp(300_000) == pytest.approx(0.5, abs=1e-9)  # 5:00
     mid = (lh.HUNT_RAMP_START_MS + lh.HUNT_RAMP_FULL_MS) // 2
-    assert lh.hunt_ramp(mid) == pytest.approx(0.5, abs=1e-6)
+    assert mid == 300_000
+    assert lh.hunt_ramp(480_000) == 1.0  # 8:00
     assert lh.hunt_ramp(lh.HUNT_RAMP_FULL_MS) == 1.0
+    assert lh.hunt_ramp(18 * 60_000) == 1.0
     assert lh.hunt_ramp(10 * lh.HUNT_RAMP_FULL_MS) == 1.0
 
 
@@ -285,7 +293,8 @@ def test_tick_is_inert_before_the_ramp(always_roll):
     view = _view(heroes, [lair], castle, bus=_Bus())
     ai = _ai()
     snapshots = [copy.deepcopy(h.__dict__) for h in heroes]
-    for now in (0, 5_000, 150_000, lh.HUNT_RAMP_START_MS - 1):
+    # WK174: the gate is 2:00 (120_000 ms); 150_000 is now past it.
+    for now in (0, 5_000, 60_000, 119_999, lh.HUNT_RAMP_START_MS - 1):
         for hero in heroes:
             assert lh.tick(ai, hero, view, now) is False
     assert not hasattr(ai, "_lair_hunt_registry")
@@ -301,8 +310,12 @@ def test_digest_rail_gate_is_the_first_statement_and_outlives_the_digest_window(
     first = body[0]
     assert isinstance(first, ast.If) and "HUNT_RAMP_START_MS" in ast.unparse(first.test)
     assert isinstance(first.body[0], ast.Return)
-    # The WK67 digest runs 300 ticks at 1/60 s = 5 sim-s; the gate is minutes later.
-    assert lh.HUNT_RAMP_START_MS > 300 * 1000 // 60 * 10
+    # The WK67 digest runs 300 ticks at 1/60 s = 5 sim-s; the gate (WK174: 2:00) is
+    # 24x later, so the digest window never reaches past the first statement.
+    digest_window_ms = 300 * 1000 // 60
+    assert digest_window_ms == 5_000
+    assert lh.HUNT_RAMP_START_MS == 120_000
+    assert lh.HUNT_RAMP_START_MS >= 20 * digest_window_ms
     router_src = (_REPO / "ai" / "task_router.py").read_text(encoding="utf-8-sig")
     assert "lair_hunting.tick(ai, hero, view, int(sim_now_ms()))" in router_src
 

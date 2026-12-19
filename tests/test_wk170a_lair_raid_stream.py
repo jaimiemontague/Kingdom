@@ -1,10 +1,12 @@
 """WK170a — Lair War Parties: living lairs stream raiders at the player's base.
 
 Contract under test (game/systems/lairs.py WK170a block; knobs config.LAIR_RAID_*):
-  * Inert before the tier's raid start (early storm: NORMAL 3:00 / HARD 2:30 /
-    EASY 15:00 — all far past the WK67 300-tick digest window); the sacred
-    opening constants are untouched and a lair never raids before its own
-    wk167 staggered wake-up.
+  * Inert before the tier's raid start (early storm: NORMAL 1:30 / HARD 1:15 /
+    EASY 15:00 since WK174 — wk172a: 3:00 / 2:30 — all far past the WK67
+    300-tick digest window); the sacred opening constants are untouched and a
+    lair never raids before its own war front opens (WK174: raid start + slot *
+    front stagger, decoupled from the wk167 ambient wake-up; see also
+    tests/test_wk174_earlier_war_parties.py).
   * Cadence: each awake live lair musters one party per tier interval,
     phase-offset by its placement slot; same seed/setup -> byte-identical
     schedule (no RNG).
@@ -62,6 +64,7 @@ from game.systems.lairs import (
     raid_alive_cap,
     raid_full_storm_sec,
     raid_interval_sec,
+    raid_front_open_sec,
     raid_party_size,
     raid_start_sec,
     raid_storm_progress,
@@ -209,11 +212,12 @@ def test_knobs_declared_and_difficulty_ordered():
     assert iv["easy"] > iv["normal"] > iv["hard"] > 0
     assert sc["easy"] < sc["normal"] < sc["hard"]
     assert cap["easy"] < cap["normal"] < cap["hard"]
-    # The global ceiling is never raised (FPS envelope = the 80-monster swarm) and
-    # NORMAL's raider plateau sits at/below it. HARD's cap may exceed it on paper:
-    # SimEngine admits every lair spawn under MAX_ALIVE_ENEMIES, which binds first.
-    assert config.MAX_ALIVE_ENEMIES == 80
-    assert cap["normal"] <= config.MAX_ALIVE_ENEMIES
+    # WK173 (owner ruling 2026-12-15): the global ceiling is 120 (was 80, where
+    # HARD's 90 was unreachable). Every tier's raider plateau now sits at/below
+    # it; SimEngine still admits every lair spawn under MAX_ALIVE_ENEMIES.
+    assert config.MAX_ALIVE_ENEMIES == 120
+    for tier in ("easy", "normal", "hard"):
+        assert cap[tier] <= config.MAX_ALIVE_ENEMIES, tier
     for lair_type in ("goblin_camp", "wolf_den", "skeleton_crypt", "spider_nest", "bandit_camp"):
         assert LAIR_RAID_ROSTERS[lair_type], lair_type
 
@@ -228,8 +232,17 @@ def test_early_storm_knobs_declared_and_difficulty_ordered():
         assert full[tier] >= start[tier]
         assert 0.0 < party[tier] <= 1.0 and 0.0 < capf[tier] <= 1.0
     # HARD marches first and starts its slope meaner; EASY keeps the late storm.
+    # WK174: "meaner" is compared in absolute monsters, not fractions — the tiers
+    # have different caps (70 / 90) and party scales (5 / 7), and the WK174 NORMAL
+    # refit (earlier start, busier opening) put NORMAL's start fractions above
+    # HARD's while HARD's first-muster budget and parties stay >= NORMAL's (and
+    # HARD's budget stays strictly above NORMAL's at every second:
+    # test_difficulty_ordering_holds_at_every_minute_mark / the WK174 module).
     assert start["hard"] <= start["normal"] < start["easy"]
-    assert party["hard"] >= party["normal"] and capf["hard"] >= capf["normal"]
+    normal, hard = DifficultyLevel.NORMAL, DifficultyLevel.HARD
+    assert raid_alive_cap(hard, raid_start_sec(hard)) > raid_alive_cap(normal, raid_start_sec(normal))
+    for n in (2, 3, 4):
+        assert raid_party_size(n, hard, raid_start_sec(hard)) >= raid_party_size(n, normal, raid_start_sec(normal)), n
     # EASY is exactly the wk170g late shape (900 s, 50% -> 100% over 60 s, flat cap).
     assert start["easy"] == LAIR_RAID_START_SECONDS == LAIR_OPENING_RAMP_END_SECONDS
     assert full["easy"] == LAIR_RAID_START_SECONDS + LAIR_RAID_RAMP_SECONDS
@@ -245,11 +258,12 @@ def test_sacred_opening_constants_untouched():
     assert LAIR_OPENING_INITIAL_RATE == 0.35
     assert LAIR_OPENING_STAGGER_SECONDS == 35.0
     assert LAIR_OPENING_ALIVE_CAP == 20
-    assert config.MAX_ALIVE_ENEMIES == 80
-    # Early storm: raids may start inside the opening window, but never before a
-    # lair can wake (and every lair still waits for its own staggered wake-up).
-    for tier in _TIERS:
-        assert raid_start_sec(tier) >= LAIR_OPENING_DORMANT_SECONDS
+    assert config.MAX_ALIVE_ENEMIES == 120  # wk173 owner ruling (was 80)
+    # WK174: war fronts open on their OWN schedule (raid_front_open_sec), so the
+    # NORMAL/HARD stream now starts BEFORE any lair's ambient wake-up (it used
+    # to wait for it); the ambient envelope constants above stay sacred.
+    assert raid_start_sec(DifficultyLevel.NORMAL) < LAIR_OPENING_DORMANT_SECONDS
+    assert raid_start_sec(DifficultyLevel.HARD) < LAIR_OPENING_DORMANT_SECONDS
     # The wk170g late shape (revert switch / EASY) still starts at the window end.
     assert LAIR_RAID_START_SECONDS == LAIR_OPENING_RAMP_END_SECONDS
 
@@ -289,12 +303,11 @@ def test_lair_typed_rosters_and_tier_sizes():
 
 def test_stream_inert_before_start_and_far_past_digest_window():
     # The WK67 digest scenario is 300 ticks (~5 s); the earliest tier start
-    # (HARD 2:30) is ~30x past it, and no lair wakes before 120 s anyway.
+    # (WK174: HARD 1:15) is ~15x past it.
     for tier in _TIERS:
         assert raid_start_sec(tier) * SIM_TICK_HZ > 10 * WK67_DIGEST_TICKS
     system, buildings, bus, _castle, _farm = _setup()
-    for sec in (0.0, WK67_DIGEST_TICKS / SIM_TICK_HZ, LAIR_OPENING_DORMANT_SECONDS,
-                RAID_START - 0.25):
+    for sec in (0.0, WK67_DIGEST_TICKS / SIM_TICK_HZ, RAID_START - 0.25):
         _clock(sec)
         got = system.spawn_enemies(1.0 / SIM_TICK_HZ, buildings)
         assert not any(getattr(e, "lair_raider", False) for e in got)
@@ -324,14 +337,11 @@ def test_same_seed_same_raid_schedule():
     assert len(a[0]) > 0 and len(a[1]) > 0
 
 
-def _wake_sec(slot: int) -> float:
-    return LAIR_OPENING_DORMANT_SECONDS + slot * LAIR_OPENING_STAGGER_SECONDS
-
-
 def test_cadence_is_phase_offset_per_lair_and_one_interval_apart():
     interval = LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY["normal"]
     system, buildings, bus, _c, _f = _setup()
-    all_awake = _wake_sec(4)
+    # WK174: the last war front to open (slot 4), on its own schedule.
+    all_awake = raid_front_open_sec(4, DifficultyLevel.NORMAL)
     end = all_awake + 3 * interval + 1.0
     _drive(system, buildings, 0.0, end)
     by_lair: dict[str, list[float]] = {}
@@ -342,14 +352,15 @@ def test_cadence_is_phase_offset_per_lair_and_one_interval_apart():
     for lair_type, times in by_lair.items():
         slot = slots[lair_type]
         # A lair's war front opens on its phase grid at the first due pulse once
-        # BOTH the tier start and its own wk167 staggered wake-up have passed
-        # (pulses due while it slept were skipped, not banked: no debt burst).
+        # its own front-open time has passed (WK174: raid start + slot * front
+        # stagger, decoupled from the wk167 ambient wake-up; pulses due before
+        # it were skipped, not banked: no debt burst).
         phase = RAID_START + slot * interval / 5.0
         t0 = times[0]
         k = math.floor((t0 - phase) / interval + 1e-9)
         assert k >= 0 and 0.0 <= t0 - (phase + k * interval) <= 0.3, (lair_type, times)
-        opens = max(RAID_START, _wake_sec(slot))
-        assert opens <= t0 < opens + interval + 0.3, (lair_type, times)
+        opens = raid_front_open_sec(slot, DifficultyLevel.NORMAL)
+        assert opens - 1e-6 <= t0 < opens + interval + 0.3, (lair_type, times)
         for a, b in zip(times, times[1:]):
             assert b - a == pytest.approx(interval, abs=0.3)
     # Once every lair is awake the town sees one party every interval/5 from
@@ -542,18 +553,21 @@ def test_raiders_inside_opening_window_never_consume_the_opening_ambient_cap():
     assert len(raiders) + system.pending_raiders() <= raid_alive_cap(system.difficulty, RAID_START + 250.0)
 
 
-def test_a_lair_never_raids_before_its_own_wk167_wake_up():
+def test_a_lair_never_raids_before_its_own_war_front_opens():
+    # WK174: was "before its own wk167 wake-up"; the war front now opens on its
+    # own schedule (raid start + slot * front stagger), one lair at a time.
     interval = LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY["normal"]
+    normal = DifficultyLevel.NORMAL
     system, buildings, bus, _c, _f = _setup()
-    _drive(system, buildings, 0.0, _wake_sec(4) + interval + 1.0)
+    _drive(system, buildings, 0.0, raid_front_open_sec(4, normal) + interval + 1.0)
     slots = {system._raid_key(l).split(":")[0]: int(l.opening_stagger_index) for l in system.lairs}
     seen = set()
     for dep in _departures(bus):
         t = dep["time_ms"] / 1000.0
         assert t >= RAID_START
-        assert t >= _wake_sec(slots[dep["lair_type"]]), dep
+        assert t >= raid_front_open_sec(slots[dep["lair_type"]], normal) - 1e-6, dep
         seen.add(dep["lair_type"])
-    assert len(seen) == 5  # every front opens once its lair wakes
+    assert len(seen) == 5  # every front opens once its own time comes
 
 
 def test_stream_disabled_flag(monkeypatch):
@@ -578,7 +592,10 @@ def test_ambient_defender_share_identical_with_and_without_stream(monkeypatch):
     without = ambient(False)
     assert with_stream == without
     assert len(with_stream) > 0
-    assert min(sec for sec, *_rest in with_stream) < RAID_START  # covers the opening
+    # Covers the opening: WK174 war fronts open (1:30) before the first ambient
+    # wake-up (2:00), and the comparison runs from t=0 through the window end.
+    assert RAID_START < LAIR_OPENING_DORMANT_SECONDS <= min(sec for sec, *_rest in with_stream)
+    assert min(sec for sec, *_rest in with_stream) < LAIR_OPENING_RAMP_END_SECONDS
 
 
 def test_lair_risen_after_stream_start_gets_one_interval_of_grace():
@@ -727,7 +744,7 @@ def test_sustained_raider_plateau_and_pulse_cadence_to_1800s(level):
     plateau = [r for sec, r, _t in samples if sec >= full_at + 150.0]
     assert statistics.median(plateau) >= 0.8 * effective, (level, statistics.median(plateau), effective)
     assert max(plateau) <= cap
-    assert all(t <= config.MAX_ALIVE_ENEMIES for _s, _r, t in samples)  # ceiling never raised
+    assert all(t <= config.MAX_ALIVE_ENEMIES for _s, _r, t in samples)  # shared ceiling always binds
 
     # Cadence: each lair pulses on its own phase grid (start + slot*interval/5 +
     # k*interval) across the WHOLE slope. A party never leaves early, and never
@@ -784,7 +801,7 @@ def _budget(level, sec: float) -> int:
     return raid_alive_cap(level, sec) if sec >= raid_start_sec(level) else 0
 
 
-@pytest.mark.parametrize("sec", [180.0, 300.0, 600.0, 900.0])
+@pytest.mark.parametrize("sec", [90.0, 180.0, 300.0, 600.0, 900.0])
 def test_raider_pressure_matches_the_configured_ramp(sec):
     normal = DifficultyLevel.NORMAL
     # The budget function is the configured linear ramp ...
@@ -799,8 +816,10 @@ def test_raider_pressure_matches_the_configured_ramp(sec):
     assert max(live) <= budget_hi
     if sec >= RAID_START + 120.0:
         assert _window_mean(samples, sec) >= 0.5 * _budget(normal, sec), (sec, _window_mean(samples, sec))
-    # Shipped NORMAL slope (pinned): 13 @ 3:00 -> 16 @ 5:00 -> 37 @ 10:00 -> 70 @ 15:00.
-    assert {180.0: 13, 300.0: 16, 600.0: 37, 900.0: 70}[sec] == _budget(normal, sec)
+    # Shipped NORMAL slope (pinned). WK174 (start 1:30): 17 @ 1:30 -> 17 @ 3:00 ->
+    # 19 @ 5:00 -> 34 @ 10:00 -> 70 @ 15:00 (wk172a: 0 until 13 @ 3:00 -> 16 @ 5:00
+    # -> 37 @ 10:00 -> 70 @ 15:00).
+    assert {90.0: 17, 180.0: 17, 300.0: 19, 600.0: 34, 900.0: 70}[sec] == _budget(normal, sec)
 
 
 def test_ramp_is_monotonic_and_reaches_the_full_storm():
@@ -831,10 +850,19 @@ def test_difficulty_ordering_holds_at_every_minute_mark():
             assert sizes[0] <= sizes[1] <= sizes[2], (minute, n, sizes)
     # And the soaked fields keep the order at every minute mark (30-s means).
     # (Half-a-monster tolerance: pulse phase noise between two 30-s windows.)
+    # WK173 (ceiling 80 -> 120): in this attrition-only stub NORMAL and HARD both
+    # fill the SHARED MAX_ALIVE_ENEMIES ceiling with ambient + raiders, so their
+    # all-monster totals (col 2) tie at the ceiling to within ~1 monster of
+    # pulse/hold noise (at 80 both sat pinned at ~79-80). A col-2 mean at/above
+    # 95% of the ceiling therefore counts as saturated (clamped); below it the
+    # order must hold. Live raiders (col 1) are never clamped.
+    saturated = 0.95 * config.MAX_ALIVE_ENEMIES
     soaks = [_soak(level)[2] for level in _TIERS]
     for minute in range(1, 30):
         for col in (1, 2):   # live raiders, all live lair-sourced monsters
             m = [_window_mean(s, minute * 60.0, col=col) for s in soaks]
+            if col == 2:
+                m = [min(v, saturated) for v in m]
             assert m[0] <= m[1] + 0.5 and m[1] <= m[2] + 0.5, (minute, col, m)
 
 

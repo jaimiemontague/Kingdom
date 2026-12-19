@@ -236,6 +236,21 @@ class ContextBuilder:
             "hunger_urgent": bool(getattr(hero, "hunger_urgent", False)),
             "can_afford_meal": int(getattr(hero, "gold", 0) or 0) >= int(FOOD_MEAL_COST_GOLD),
         }
+        # WK174: truthful odds instead of a raw head-count (12-tile enemies vs
+        # 10-tile allies, any layer). ``odds`` comes from the regroup reflex's
+        # model (ai/behaviors/tactics.py: the monsters this hero actually faces,
+        # weighted by what they do to it, vs the allies in that fight + towers);
+        # ``outnumbered`` then means "this fight is not winnable as it stands".
+        # ``odds`` is only attached when a monster is close enough to fight
+        # (verdict != "clear"), so calm contexts keep their exact key set.
+        # KINGDOM_HERO_REGROUP=0 keeps the legacy head-count and omits ``odds``.
+        from ai.behaviors import tactics as _tactics
+
+        if _tactics.REGROUP_ENABLED:
+            odds = _tactics.context_odds(hero, game_state)
+            if odds.get("verdict") != "clear":
+                context["situation"]["odds"] = odds
+            context["situation"]["outnumbered"] = odds.get("verdict") in ("outmatched", "hopeless")
 
         # 3A: Location context (wk14 Persona and Presence)
         building_context_map = {

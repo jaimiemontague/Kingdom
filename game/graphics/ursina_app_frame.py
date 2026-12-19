@@ -297,6 +297,11 @@ def run_frame(owner: "UrsinaApp", dt) -> None:
     # the sim snapshot — build the per-frame presentation state and pass both.
     frame = owner.engine.build_presentation_frame()
     owner.renderer.update(snapshot, frame)
+    # wk173 G1: 3D placement ghost (armed building footprint, validity-tinted from
+    # the SAME BuildingMenu.preview_valid the click uses) + bounty cursor disc.
+    # Read-only UI state; one persistent entity set; never raises.
+    from game.graphics.ursina_placement_ghost import sync_placement_ghost
+    sync_placement_ghost(owner)
     owner._record_fps_probe_stage_ms("ursina_renderer", _stage_t0)
     if _slowlog:
         _d_renderer = (pytime.perf_counter() - _stage_t0) * 1000.0

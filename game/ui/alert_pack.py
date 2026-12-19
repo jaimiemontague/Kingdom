@@ -15,7 +15,9 @@ nothing here preempts a quest-critical banner: equal priority never evicts).
    ``is_under_attack`` window is live; clicking a ping centers the camera.
 4. Boss HP bar — top-center bar with phase pips and a telegraph ("tell") flash,
    reading the committed boss snapshot read-model (same defensive getters the
-   top bar uses). Click centers on the boss.
+   top bar uses). Click centers on the boss. WK173 U1e: a second line says
+   WHERE the boss is — distance + compass bearing from the castle ("14 tiles
+   NORTH-EAST of the castle - click to look").
 
 Owned by the engine (``engine.alert_pack``); rendered from the render
 coordinator right after ``hud.render``; radar overlays are composed through the
@@ -43,6 +45,12 @@ _BOSS_BAR_BG = (26, 22, 32)
 _BOSS_HP_FILL = (200, 50, 50)
 _BOSS_HP_BACK = (60, 30, 34)
 _TELL_FLASH = (255, 230, 120)
+_LOCATOR_COLOR = (240, 205, 140)
+_BOSS_BAR_H = 40
+_BOSS_BAR_H_WITH_LOCATOR = 56
+# Castle footprint is 3x3 tiles: within this many tiles of its center the
+# boss is fighting at the walls, and a bearing would be noise.
+_AT_CASTLE_TILES = 3
 
 
 def compass_name(dx: float, dy: float) -> str:
@@ -53,6 +61,19 @@ def compass_name(dx: float, dy: float) -> str:
     names = ("EAST", "NORTH-EAST", "NORTH", "NORTH-WEST",
              "WEST", "SOUTH-WEST", "SOUTH", "SOUTH-EAST")
     return names[int(((angle + 22.5) % 360.0) // 45.0)]
+
+
+def boss_locator_text(boss_pos: tuple[float, float],
+                      castle_center: tuple[float, float]) -> str:
+    """WK173 U1e: where the boss is, relative to the castle, in tiles."""
+    from config import TILE_SIZE
+
+    dx = float(boss_pos[0]) - float(castle_center[0])
+    dy = float(boss_pos[1]) - float(castle_center[1])
+    tiles = int(round(math.hypot(dx, dy) / float(TILE_SIZE)))
+    if tiles <= _AT_CASTLE_TILES:
+        return "At the castle walls"
+    return f"{tiles} tiles {compass_name(dx, dy)} of the castle"
 
 
 def _payload_direction(event: dict) -> str:
@@ -365,15 +386,55 @@ class AlertPack:
             pass
         return 0, 1
 
+    @staticmethod
+    def _snapshot_position(boss: Any) -> tuple[float, float] | None:
+        pos = getattr(boss, "position", None)
+        if pos is None:
+            return None
+        try:
+            return (float(pos[0]), float(pos[1]))
+        except Exception:
+            return None
+
+    @staticmethod
+    def locator_line(font: Any, locator: str, max_width: int) -> str:
+        """The locator plus the click hint, or the bare locator on narrow bars."""
+        hinted = f"{locator} - click to look"
+        return hinted if font.size(hinted)[0] <= max_width else locator
+
+    @classmethod
+    def _locator_castle_center(cls, game_state: dict) -> tuple[float, float] | None:
+        """The standing castle's center for the boss locator.
+
+        Prefers the sim's own resolved ``game_state["castle"]``; the building
+        scan is the fallback for bare states that carry only ``buildings``.
+        """
+        castle = game_state.get("castle")
+        if castle is None:
+            castle = cls._find_castle(game_state)
+        if castle is None:
+            return None
+        try:
+            if float(getattr(castle, "hp", 1) or 0) <= 0:
+                return None
+        except Exception:
+            return None
+        return cls._building_center(castle)
+
     def _render_boss_bar(self, surface: pygame.Surface, game_state: dict, hud: Any) -> None:
         self.boss_bar_rect = None
         self._boss_position = None
         boss = self._primary_boss(self._boss_snapshots(game_state))
         if boss is None:
             return
+        boss_pos = self._snapshot_position(boss)
+        castle_center = self._locator_castle_center(game_state)
+        locator = ""
+        if boss_pos is not None and castle_center is not None:
+            locator = boss_locator_text(boss_pos, castle_center)
         sw = surface.get_width()
         bar_w = max(280, min(430, int(sw * 0.36)))
-        bar_h = 40
+        bar_h = _BOSS_BAR_H_WITH_LOCATOR if locator else _BOSS_BAR_H
         top = int(getattr(hud, "top_bar_height", 48)) + 6
         # Share the lane politely: drop below any live banner stack this frame.
         banner_h = int(getattr(hud, "_toast_banner_height", 0) or 0)
@@ -413,6 +474,9 @@ class AlertPack:
         title_text = name if not phase_title else f"{name} - {phase_title}"
         label = font.render(title_text, True, (255, 225, 210))
         surface.blit(label, (rect.x + 8, rect.y + 4))
+        if locator:
+            where = font.render(self.locator_line(font, locator, bar_w - 16), True, _LOCATOR_COLOR)
+            surface.blit(where, (rect.x + 8, rect.y + 6 + label.get_height()))
 
         # HP bar
         hp_rect = pygame.Rect(rect.x + 8, rect.y + bar_h - 16, bar_w - 16, 9)
@@ -441,12 +505,7 @@ class AlertPack:
                                 rect.y + 4))
 
         self.boss_bar_rect = rect
-        pos = getattr(boss, "position", None)
-        if pos is not None:
-            try:
-                self._boss_position = (float(pos[0]), float(pos[1]))
-            except Exception:
-                self._boss_position = None
+        self._boss_position = boss_pos
 
     # ---------------- radar overlays ----------------
 

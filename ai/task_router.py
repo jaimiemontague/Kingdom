@@ -9,7 +9,7 @@ done here — see the WK120 plan §0."""
 from __future__ import annotations
 
 from ai import lair_hunting
-from ai.behaviors import bounty_pursuit, movement, quest_offer
+from ai.behaviors import bounty_pursuit, movement, quest_offer, tactics
 from ai.behaviors.targeting import release_cross_layer_target
 from ai.behaviors.view_compat import as_ai_view, view_to_legacy_context
 from ai.context_builder import ContextBuilder
@@ -398,6 +398,36 @@ def _maybe_resume_after_recall(ai, hero, view, now_ms: int) -> bool:
     return False
 
 
+def _deliver_pending_llm_reply(ai, hero, view) -> None:
+    """Apply an arrived async LLM reply (or run the WK134 stale-request watchdog).
+
+    Shared by the normal consult path and the WK174 regroup-reflex early return,
+    so a strategic reply (e.g. a health ``retreat``) still lands while the reflex
+    owns the hero; llm_bridge defers non-survival replies during a regroup.
+    """
+    if not (hero.pending_llm_decision and ai.llm_brain):
+        return
+    decision = ai.llm_brain.get_decision(hero.name)
+    if decision:
+        context = ContextBuilder.build_hero_context(hero, view_to_legacy_context(view))
+        src = "mock" if getattr(ai.llm_brain, "provider_name", None) == "mock" else "llm"
+        ai.llm_bridge_behavior.apply_llm_decision(
+            ai, hero, decision, view, source=src, context=context
+        )
+        hero.pending_llm_decision = False
+    else:
+        # WK134 watchdog: never let a hung provider wedge this hero —
+        # pending_llm_decision must ALWAYS clear (see constant above).
+        last = int(getattr(hero, "last_llm_decision_time", 0) or 0)
+        if sim_now_ms() - last > PENDING_LLM_DECISION_TIMEOUT_MS:
+            hero.pending_llm_decision = False
+            ai._debug_log(
+                f"{hero.name} -> abandoned stale LLM request (> "
+                f"{PENDING_LLM_DECISION_TIMEOUT_MS}ms, provider slow/hung)",
+                throttle_key=f"{hero.name}_llm_pending_timeout",
+            )
+
+
 def update_hero(ai, hero, dt: float, view) -> None:
     """Update AI for a single hero."""
     # WK67 Move 5: the sim drives this with an AiGameView. A few callers/tests
@@ -418,6 +448,17 @@ def update_hero(ai, hero, dt: float, view) -> None:
 
     # WK2 Build A: stuck detection + deterministic recovery.
     ai.stuck_recovery_behavior._update_stuck_and_recover(ai, hero, view)
+
+    # WK174: regroup reflex (ai/behaviors/tactics.py). Runs BEFORE every engage
+    # tier: a hero whose fight is hopeless alone falls back to allies / a defended
+    # building instead of charging, and re-engages once the odds turn. Last stands
+    # (threatened Castle nearby, nowhere better, cornered) fall through so the
+    # castle tier below still defends. Lair-hunt members are left to their hunt.
+    # DIGEST RAIL: tactics.tick's first statement is a sim-clock gate (10 s), so
+    # the WK67 300-tick scenario is byte-identical (no read, write, or roll).
+    if tactics.tick(ai, hero, view, int(sim_now_ms())):
+        _deliver_pending_llm_reply(ai, hero, view)
+        return
 
     # WK15: Castle under attack — urgent priority: drop everything (including popping out) and defend.
     # WK161: committed heroes far from a non-critical castle resist (see _recall_gate).
@@ -526,7 +567,7 @@ def update_hero(ai, hero, dt: float, view) -> None:
     # WK170b: natural lair-hunting drive (background layer — every defense /
     # survival / meal / bounty tier above has already claimed the hero if it
     # wanted to; quests/bounties/chains are never poached). DIGEST RAIL: the
-    # first statement of lair_hunting.tick is a sim-clock gate (8:00), so the
+    # first statement of lair_hunting.tick is a sim-clock gate (2:00), so the
     # WK67 300-tick scenario is byte-identical (no read, write, or roll).
     if lair_hunting.tick(ai, hero, view, int(sim_now_ms())):
         return
@@ -586,26 +627,7 @@ def update_hero(ai, hero, dt: float, view) -> None:
                     )
 
         # Handle LLM decision response.
-        if hero.pending_llm_decision and ai.llm_brain:
-            decision = ai.llm_brain.get_decision(hero.name)
-            if decision:
-                context = ContextBuilder.build_hero_context(hero, view_to_legacy_context(view))
-                src = "mock" if getattr(ai.llm_brain, "provider_name", None) == "mock" else "llm"
-                ai.llm_bridge_behavior.apply_llm_decision(
-                    ai, hero, decision, view, source=src, context=context
-                )
-                hero.pending_llm_decision = False
-            else:
-                # WK134 watchdog: never let a hung provider wedge this hero —
-                # pending_llm_decision must ALWAYS clear (see constant above).
-                last = int(getattr(hero, "last_llm_decision_time", 0) or 0)
-                if sim_now_ms() - last > PENDING_LLM_DECISION_TIMEOUT_MS:
-                    hero.pending_llm_decision = False
-                    ai._debug_log(
-                        f"{hero.name} -> abandoned stale LLM request (> "
-                        f"{PENDING_LLM_DECISION_TIMEOUT_MS}ms, provider slow/hung)",
-                        throttle_key=f"{hero.name}_llm_pending_timeout",
-                    )
+        _deliver_pending_llm_reply(ai, hero, view)
     else:
         # Committed to destination: do not apply a stale pending decision when we later become IDLE.
         if hero.pending_llm_decision:
