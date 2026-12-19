@@ -208,7 +208,13 @@ def _setup_ursina_camera_for_castle(owner: "UrsinaApp") -> None:
         camera.rotation = Vec3(0.0, 0.0, 0.0)
         if rig_rotation is not None:
             ec.rotation = rig_rotation
-        camera.world_position = rig_world_position
+        # Exactly on the orbit axis. Keep even the shallowest surface orbit
+        # clear of the highest ridge so the terrain guard never lifts the eye
+        # off that axis. Prefab shots have their own deliberate local offsets.
+        camera.position = Vec3(0, 0, -math.hypot(elev, back))
+        owner._cam_min_pitch = math.degrees(
+            math.asin(min(1.0, (config.TERRAIN_HEIGHT_SCALE + 1.01) / -camera.z))
+        )
     # EditorCamera.__init__ snapshots camera.editor_position before parenting; on_enable can
     # leave stale state. Sync so orbit/pivot matches castle framing.
     try:
@@ -514,6 +520,65 @@ def _resolve_follow_target(owner, eng, follow) -> tuple[float, float] | None:
     return sim_px_to_world_xz(float(getattr(hero, "x", 0.0)), float(getattr(hero, "y", 0.0)))
 
 
+def _project_surface_drag(ec, start_y: float) -> None:
+    """Convert EditorCamera's screen-plane drag to the same shift on level ground."""
+    # The editor translates along camera.up. Keeping that vertical displacement
+    # accumulates a pivot high above (or below) the area the player can see.
+    # Project it along the view ray, limiting the gain at grazing angles.
+    dy = ec.y - start_y
+    if dy:
+        forward = ec.forward
+        shift = dy / max(0.25, -forward.y)
+        ec.x += forward.x * shift
+        ec.z += forward.z * shift
+        ec.y = start_y
+
+
+def _terrain_on_line(origin, direction):
+    """Intersect a line with the bounded height field, only during active zoom."""
+    from game.graphics.terrain_height import get_terrain_height
+
+    # A fixed number of samples regardless of map size or view distance.
+    low, high = 0.0, float(config.TERRAIN_HEIGHT_SCALE)
+    for _ in range(16):
+        y = (low + high) * 0.5
+        t = (y - origin.y) / direction.y
+        x = origin.x + direction.x * t
+        z = origin.z + direction.z * t
+        h = get_terrain_height(x, z)
+        if abs(y - h) < 1e-5:
+            break
+        if y < h:
+            low = y
+        else:
+            high = y
+    return Vec3(x, y, z)
+
+
+def _surface_zoom_shift(pivot, new_fov: float) -> tuple[float, float]:
+    """Keep the point under the cursor fixed even as the pivot climbs a hill."""
+    from panda3d.core import CollisionRay
+    from ursina import window
+
+    ray = CollisionRay()
+    mat = camera.get_net_transform().get_mat()
+    u, v = mouse.x * 2 / window.aspect_ratio, mouse.y * 2
+    ray.set_from_lens(camera.lens_node, u, v)
+    before = mat.xform_vec(ray.get_direction()).normalized()
+    camera.fov = new_fov
+    ray.set_from_lens(camera.lens_node, u, v)
+    after = mat.xform_vec(ray.get_direction()).normalized()
+    if before.y >= -0.1 or after.y >= -0.1:
+        return 0.0, 0.0  # No reliable ground anchor at the horizon.
+
+    eye = camera.world_position
+    anchor = _terrain_on_line(eye, before)
+    # The eye must be on the new cursor ray through the old anchor. The
+    # pivot lies on that same line translated by the fixed eye-to-pivot arm.
+    target = _terrain_on_line(anchor + (pivot.position - eye), after)
+    return target.x - pivot.x, target.z - pivot.z
+
+
 def update_camera_rig(owner: "UrsinaApp", dt) -> None:
     """WK156: the ONE camera update per render frame, before renderer culling/LOD.
 
@@ -540,6 +605,13 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
 
     blocking = blocking_modal_open(eng)
     im = owner.input_manager
+    mmb = bool(getattr(mouse, "middle", False))
+    orbiting = bool(getattr(mouse, "right", False)) and not getattr(owner, "_camera_orbit_locked", False)
+    min_pitch = getattr(owner, "_cam_min_pitch", None)
+    surface = (
+        ec is not None and min_pitch is not None
+        and owner._camera_active_layer == 0 and not owner._camera_transitioning
+    )
 
     # (a) Managed EditorCamera update: pre-render RMB orbit / MMB drag-pan /
     # z-lerp. Its autonomous post-frame update is disabled (ignore=True) so
@@ -548,10 +620,26 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
         if not getattr(ec, "ignore", False):
             ec.ignore = True  # survive on_enable re-runs — never two owners
         if not (pause_menu_visible or modal):
+            # Disable the editor's RMB+WASD/QE flight and dolly. The game
+            # already owns these keys, including while rotating or locked.
+            if surface:
+                move_speed = ec.move_speed
+                ec.move_speed = 0.0
+                if mmb:
+                    start_y = ec.y
             try:
                 ec.update()
             except Exception:
                 pass
+            finally:
+                if surface:
+                    ec.move_speed = move_speed
+            if surface:
+                pitch = ec.rotation_x
+                if pitch < min_pitch or pitch > 90.0:
+                    ec.rotation_x = max(min_pitch, min(90.0, pitch))
+                if mmb:
+                    _project_surface_drag(ec, start_y)
 
     # (b) Double-click follow recognition — drain this tick's hero screen-pick
     # events (paired with their REAL input-callback timestamps + pointer).
@@ -594,16 +682,9 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
         eng.zoom = requested  # engine.zoom stays the requested zoom (clamped)
 
     # (d) Shared pan input: keyboard + edge scrolling, one yaw-relative path.
-    orbiting = False
-    try:
-        orbiting = bool(getattr(mouse, "right", False)) and not getattr(
-            owner, "_camera_orbit_locked", False
-        )
-    except Exception:
-        orbiting = False
     keys_blocked = chat or pause_menu_visible or modal or blocking
     kx = kz = 0.0
-    if not keys_blocked and not orbiting:
+    if not keys_blocked and (surface or not orbiting):
         kx = (1.0 if hk["d"] else 0.0) - (1.0 if hk["a"] else 0.0)
         kz = (1.0 if hk["w"] else 0.0) - (1.0 if hk["s"] else 0.0)
     ex = ez = 0.0
@@ -621,7 +702,7 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
         )
     except Exception:
         edge_allowed = False
-    if edge_allowed:
+    if edge_allowed and not (surface and (mmb or orbiting)):
         px, py = im.get_mouse_pos()
         vw, vh = im.virtual_screen_size()
         ex, ez = cam_math.edge_scroll_vector(px, py, vw, vh)
@@ -630,12 +711,7 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
     # Any intentional manual pan — keys, edge, MMB drag, or RMB+WASD/QE flight —
     # cancels follow and an in-flight focus glide immediately (even held
     # against a map bound: the INPUT is the intent, not the movement).
-    mmb = False
-    try:
-        mmb = bool(getattr(mouse, "middle", False))
-    except Exception:
-        mmb = False
-    rmb_flight = orbiting and bool(
+    rmb_flight = not surface and orbiting and bool(
         hk["w"] or hk["a"] or hk["s"] or hk["d"] or hk.get("q", 0) or hk.get("e", 0)
     )
     if ix != 0.0 or iz != 0.0 or mmb or rmb_flight:
@@ -718,19 +794,19 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
             try:
                 from game.graphics.ursina_pick import pick_world_xz_on_floor_y0
 
-                pre = pick_world_xz_on_floor_y0()
-                camera.fov = new_fov
-                post = pick_world_xz_on_floor_y0()
-                if pre is not None and post is not None:
-                    ddx = pre[0] - post[0]
-                    ddz = pre[1] - post[1]
-                    if (
-                        math.isfinite(ddx)
-                        and math.isfinite(ddz)
-                        and math.hypot(ddx, ddz) <= ZOOM_ANCHOR_MAX_SHIFT_WU
-                    ):
-                        pivot.x += ddx
-                        pivot.z += ddz
+                if surface:
+                    ddx, ddz = _surface_zoom_shift(pivot, new_fov)
+                else:
+                    pre = pick_world_xz_on_floor_y0()
+                    camera.fov = new_fov
+                    post = pick_world_xz_on_floor_y0()
+                    ddx = ddz = 0.0
+                    if pre is not None and post is not None:
+                        ddx = pre[0] - post[0]
+                        ddz = pre[1] - post[1]
+                if math.hypot(ddx, ddz) <= ZOOM_ANCHOR_MAX_SHIFT_WU:
+                    pivot.x += ddx
+                    pivot.z += ddz
             except Exception:
                 camera.fov = new_fov
         else:
@@ -747,6 +823,14 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
     if cz != float(pivot.z):
         pivot.z = cz
     owner._cam_pan_vel = (cvx, cvz)
+    if surface:
+        # Orbit around the actual terrain at the clamped focus, including
+        # hills outside the castle plateau. Flat/no-heightmap maps return 0.
+        from game.graphics.terrain_height import get_terrain_height
+
+        height = get_terrain_height(cx, cz)
+        if abs(pivot.y - height) > 1e-6:
+            pivot.y = height
 
     # (j) WK57 Wave 3: camera layer transition lerp — smooth descent/ascent
     # between surface and underground. Runs before terrain clamp so we can
