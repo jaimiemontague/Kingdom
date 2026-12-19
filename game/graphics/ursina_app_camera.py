@@ -534,6 +534,11 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
     pause_menu_visible = bool(getattr(getattr(eng, "pause_menu", None), "visible", False))
     modal = _modal_overlay_visible(eng)
     chat = _chat_active(eng)
+    # wk173 U2d: welcome card / defeat modal / confirm overlays own the
+    # keyboard too — held camera keys (WASD pan, Q/E zoom) are inert.
+    from game.input.modal_state import blocking_modal_open
+
+    blocking = blocking_modal_open(eng)
     im = owner.input_manager
 
     # (a) Managed EditorCamera update: pre-render RMB orbit / MMB drag-pan /
@@ -574,6 +579,7 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
         not getattr(eng, "paused", False)
         and not pause_menu_visible
         and not chat
+        and not blocking
     )
     if allow_zoom:
         zstep = float(config.ZOOM_STEP)
@@ -595,7 +601,7 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
         )
     except Exception:
         orbiting = False
-    keys_blocked = chat or pause_menu_visible or modal
+    keys_blocked = chat or pause_menu_visible or modal or blocking
     kx = kz = 0.0
     if not keys_blocked and not orbiting:
         kx = (1.0 if hk["d"] else 0.0) - (1.0 if hk["a"] else 0.0)
