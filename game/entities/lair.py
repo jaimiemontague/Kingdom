@@ -12,7 +12,7 @@ from config import (
     LAIR_RAID_ROSTERS,
 )
 from game.entities.building import Building
-from game.entities.enemy import Goblin, Wolf, Skeleton, SkeletonArcher, Spider, Bandit
+from game.entities.enemy import Goblin, Wolf, Skeleton, SkeletonArcher, Spider, Bandit, Zombie
 from game.sim.determinism import get_rng
 
 
@@ -337,3 +337,43 @@ class BanditCamp(MonsterLair):
         return [Bandit(world_x, world_y) for _ in range(n)]
 
 
+class Graveyard(MonsterLair):
+    """wk178: risen near the town every GRAVEYARD_DEATHS_PER_GRAVEYARD hero deaths.
+
+    A lair in every other respect (heroes raze it, bounties target it, it keeps
+    a stash), but it never sends war parties (no raid roster) and raises ONE
+    skeleton or zombie per GRAVEYARD_SPAWN_INTERVAL_SEC, holding while
+    GRAVEYARD_MAX_ALIVE of its own undead still walk.
+    """
+
+    def __init__(self, grid_x: int, grid_y: int):
+        from config import GRAVEYARD_SPAWN_INTERVAL_SEC, GRAVEYARD_STASH_GOLD
+
+        super().__init__(
+            grid_x,
+            grid_y,
+            "graveyard",
+            spawn_interval_sec=float(GRAVEYARD_SPAWN_INTERVAL_SEC),
+            stash_gold=int(GRAVEYARD_STASH_GOLD),
+            threat_level=2,
+        )
+        self.size = (3, 3)
+        self.color = (80, 85, 95)
+        self._risen: list = []
+
+    def raid_roster(self) -> tuple[type, ...]:
+        return ()  # graveyards never muster war parties
+
+    def update(self, dt: float, world, buildings: list) -> list:
+        from config import GRAVEYARD_MAX_ALIVE
+
+        self._risen = [e for e in self._risen if getattr(e, "is_alive", False)]
+        if len(self._risen) >= int(GRAVEYARD_MAX_ALIVE):
+            return []  # hold: no timer debt while its undead still walk
+        spawned = super().update(dt, world, buildings)
+        self._risen.extend(spawned)
+        return spawned
+
+    def spawn_enemies(self, world_x: float, world_y: float) -> list:
+        cls = Zombie if self.rng.random() < 0.5 else Skeleton
+        return [cls(world_x, world_y)]

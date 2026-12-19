@@ -43,6 +43,11 @@ ENEMY_SOUND_MAP: Dict[str, Dict[str, str]] = {
         "death": "skeleton_death",     # shares skeleton death sound
         "ambient": "skeleton_ambient", # shares skeleton ambient sound
     },
+    "zombie": {  # wk178: graveyard undead share the skeleton's undead cues
+        "attack": "skeleton_attack",
+        "death": "skeleton_death",
+        "ambient": "skeleton_ambient",
+    },
     "spider": {
         "attack": "spider_attack",
         "death": "spider_death",

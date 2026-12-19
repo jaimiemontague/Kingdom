@@ -114,6 +114,7 @@ EXPECTED_SIZES = {
     'skeleton_crypt': (3, 3),
     'spider_nest': (2, 2),
     'bandit_camp': (3, 3),
+    'graveyard': (3, 3),  # wk178
     'poi_shrine': (1, 1),
     'poi_treasure_cache': (1, 1),
     'poi_hermit_hut': (1, 1),
@@ -164,6 +165,7 @@ EXPECTED_COLORS = {
     'skeleton_crypt': (70, 60, 90),
     'spider_nest': (20, 20, 20),
     'bandit_camp': (110, 70, 40),
+    'graveyard': (80, 85, 95),  # wk178
     'poi_shrine': (100, 180, 255),
     'poi_treasure_cache': (255, 215, 0),
     'poi_hermit_hut': (139, 90, 43),
@@ -290,7 +292,7 @@ EXPECTED_PLACEABLE = [
 
 # The 5 monster lairs and the 17 POIs (plan §2 membership invariants; 12 Phase 1 +
 # 5 WK132 round-out).
-LAIRS = {'goblin_camp', 'wolf_den', 'skeleton_crypt', 'spider_nest', 'bandit_camp'}
+LAIRS = {'goblin_camp', 'wolf_den', 'skeleton_crypt', 'spider_nest', 'bandit_camp', 'graveyard'}
 POIS = {
     'poi_shrine', 'poi_treasure_cache', 'poi_hermit_hut', 'poi_gravestone',
     'poi_abandoned_camp', 'poi_druid_grove', 'poi_wizard_tower', 'poi_graveyard',
@@ -307,8 +309,8 @@ POIS = {
 def test_snapshot_self_consistency():
     """The embedded literals match the documented pre-WK70 counts and shape."""
     assert len(EXPECTED_COSTS) == 40  # 34 pre-WK132 + 5 WK132 POIs + WK133 herald_post
-    assert len(EXPECTED_SIZES) == 45  # 39 pre-WK132 + 5 WK132 POIs + WK133 herald_post
-    assert len(EXPECTED_COLORS) == 45
+    assert len(EXPECTED_SIZES) == 46  # 39 pre-WK132 + 5 WK132 POIs + WK133 herald_post + wk178 graveyard
+    assert len(EXPECTED_COLORS) == 46
     assert len(EXPECTED_MAX_OCCUPANTS) == 40
     assert len(EXPECTED_REGISTRY_CLASSNAMES) == 20  # 19 pre-WK133 + herald_post
     assert len(EXPECTED_HOTKEYS) == 11  # 10 pre-WK133 + herald_post '9'

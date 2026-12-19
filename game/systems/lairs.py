@@ -651,7 +651,7 @@ class LairSystem(GameSystem):
         for lair in list(self.lairs):
             if getattr(lair, "hp", 0) <= 0:
                 continue
-            if not callable(getattr(lair, "raid_roster", None)):
+            if not callable(getattr(lair, "raid_roster", None)) or not lair.raid_roster():
                 # WK174: not a war-party lair (every MonsterLair has a roster;
                 # legacy/stub harness lairs do not). Now that fronts can open
                 # before 2:00 such stubs meet the stream earlier: never muster.

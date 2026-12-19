@@ -92,7 +92,7 @@ class UnitAtlasBuilder:
         # sprite. goblin_warchief reuses goblin PNG art via the enemy_sprites
         # alias; the three legacy bosses pack their colored procedural frames.
         for et in (
-            "goblin", "wolf", "skeleton", "skeleton_archer", "spider", "bandit",
+            "goblin", "wolf", "skeleton", "skeleton_archer", "spider", "bandit", "zombie",
             "goblin_warchief", "bandit_lord", "demon_overlord", "dragon",
         ):
             clips = EnemySpriteLibrary.clips_for(et, size=FRAME_SIZE)

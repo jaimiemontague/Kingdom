@@ -50,6 +50,7 @@ from game.entities.enemy import (
     BanditLord,
     DemonOverlord,
     Dragon,
+    Zombie,
     SkeletonArcher,
 )
 
@@ -74,6 +75,7 @@ SHIMS = [
     (BanditLord, "bandit_lord"),
     (DemonOverlord, "demon_overlord"),
     (Dragon, "dragon"),
+    (Zombie, "zombie"),  # wk178 graveyard undead
 ]
 
 # All enemy types: shims + the behavioral SkeletonArcher.
@@ -90,6 +92,7 @@ CLASS_NAMES = {
     "demon_overlord": "DemonOverlord",
     "dragon": "Dragon",
     "skeleton_archer": "SkeletonArcher",
+    "zombie": "Zombie",  # wk178
 }
 
 
@@ -129,6 +132,12 @@ EXPECTED_STATS = {
     "bandit": dict(
         hp=105, max_hp=105, attack_power=9, speed=102.0,
         xp_reward=32, gold_reward=18, color=(120, 80, 50), size=18,
+        has_attackers=True, is_boss=False,
+    ),
+    # wk178: graveyard undead.
+    "zombie": dict(
+        hp=150, max_hp=150, attack_power=10, speed=60.0,
+        xp_reward=30, gold_reward=12, color=(110, 140, 100), size=18,
         has_attackers=True, is_boss=False,
     ),
     # WK137: Goblin Warchief — initial-wave boss; 2x goblin HP / 1.5x goblin attack.

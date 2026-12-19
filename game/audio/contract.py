@@ -24,7 +24,10 @@ AUDIO_EVENT_MAP = {
     "enemy_attack_landed": "hero_hit",  # Dispatcher restricts to damaged heroes.
     "hero_heal": "hero_heal",
     "lair_cleared": "lair_cleared",
-    "hero_died": "ui_error",
+    # wk178 (Jaimie: "a unique sound that only means the hero died"): a deep
+    # two-strike church-bell knell (kingdom_wk178 original CC0), used for
+    # nothing else. Was the generic ui_error beep.
+    "hero_died": "hero_death",
     "hero_level_up": "ui_confirm",
 
     "wave_incoming": "wave_horn",
@@ -84,6 +87,7 @@ STINGER_PRIORITIES = {
     "dragon_roar": 60, "dragon_phase": 65,
     "dragon_fire_telegraph": 70, "dragon_fire_impact": 60,
     "boss_defeated": 80, "castle_destroyed": 100,
+    "hero_death": 75,  # wk178: rides a stinger channel (ducks ambient, never drowned)
 }
 
 # Applied by play_sfx as well as EventBus playback, so UI call sites share the mix.
@@ -98,6 +102,7 @@ SOUND_VOLUMES = {
     "castle_destroyed": 0.8, "hero_heal": 0.55, "hero_hit": 0.75,
     "critical_hit": 0.8, "boss_intro": 0.7, "boss_phase": 0.75,
     "boss_telegraph": 0.7, "boss_impact": 0.7,
+    "hero_death": 0.95,
 }
 
 # Sound cooldowns (milliseconds) to prevent spam
@@ -126,6 +131,7 @@ SOUND_COOLDOWNS_MS = {
     "castle_destroyed": 2000, "hero_heal": 350, "hero_hit": 150,
     "critical_hit": 150, "boss_intro": 2000, "boss_phase": 1200,
     "boss_telegraph": 500, "boss_impact": 500,
+    "hero_death": 1500,  # several deaths in one beat toll once, not a jangle
 }
 
 # WK166 (Agent 14): Quest-saga routing. Quest events reuse generic UI/outcome
@@ -175,6 +181,7 @@ EVENT_REASON_STINGERS = {
 # WK166: Kingdom-level quest feedback is UI-tier — never fog-gated, even if a
 # producer later attaches world coordinates to quest payloads.
 ALWAYS_AUDIBLE_EVENTS = frozenset({
+    "hero_died",  # wk178: a hero dying anywhere is always heard
     "quest_completed",
     "quest_chain_completed",
     "quest_failed",

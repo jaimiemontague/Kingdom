@@ -34,6 +34,7 @@ from game.entities.enemy import (
     SkeletonArcher,
     Spider,
     Wolf,
+    Zombie,
     scale_monster_damage,
 )
 from game.entities.guard import Guard
@@ -78,6 +79,8 @@ _DAMAGE_MATRIX = {
     ),
     "spider": (Spider, {"easy": (3, 4, 4), "normal": (4, 5, 6), "hard": (5, 6, 7)}),
     "bandit": (Bandit, {"easy": (6, 7, 8), "normal": (9, 11, 13), "hard": (12, 14, 17)}),
+    # wk178 graveyard undead (attack 10).
+    "zombie": (Zombie, {"easy": (7, 8, 10), "normal": (10, 12, 14), "hard": (13, 16, 18)}),
     "goblin_warchief": (
         GoblinWarchief,
         {"easy": (15, 18, 21), "normal": (21, 25, 29), "hard": (27, 32, 38)},
@@ -160,7 +163,7 @@ def test_canonical_damage_inventory_is_exhaustive() -> None:
     matrix_types = set(_DAMAGE_MATRIX)
 
     assert registry_types == matrix_types - {"skeleton_archer"}
-    assert len(matrix_types) == 10
+    assert len(matrix_types) == 11  # wk178: + zombie
     assert {factory(0.0, 0.0).enemy_type for factory, _ in _DAMAGE_MATRIX.values()} == matrix_types
 
 

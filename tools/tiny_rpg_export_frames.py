@@ -233,6 +233,36 @@ def _apply_rogue_recolor(source: pygame.Surface) -> pygame.Surface:
     return surf
 
 
+def _apply_zombie_recolor(source: pygame.Surface) -> pygame.Surface:
+    """wk178: turn the Swordsman into a zombie - sickly grey-green skin, dark
+    matted hair, muddy rags, a rusted blade. Outlines and blood-dark reds stay."""
+    surf = source.copy().convert_alpha()
+    w, h = surf.get_size()
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = surf.get_at((x, y))
+            if a <= 0 or max(r, g, b) < 60:
+                continue
+            lum = (r + g + b) / 3.0
+            if lum > 225:  # slash arcs and specular glints stay as drawn
+                continue
+            if r >= 190 and g >= 160 and b >= 150 and r > g:          # skin
+                new = (lum * 0.70, lum * 0.82, lum * 0.62)
+            elif r > 140 and g < 160 and r - g > 40:                   # pink hair
+                new = (lum * 0.42, lum * 0.45, lum * 0.38)
+            elif r > 190 and b < 110:                                  # gold trim
+                new = (lum * 0.75, lum * 0.70, lum * 0.55)
+            elif b >= r and b >= g - 10:                               # steel / blue cloth
+                new = ((lum * 0.80, lum * 0.70, lum * 0.60) if lum > 200     # blade -> rust
+                       else (lum * 0.72, lum * 0.64, lum * 0.52))           # rags
+            elif g > r and lum < 80:                                   # dark green cloth
+                new = (lum * 0.95, lum * 0.85, lum * 0.70)
+            else:
+                continue
+            surf.set_at((x, y), tuple(max(0, min(255, int(v))) for v in new) + (a,))
+    return surf
+
+
 def _scale_full_frame_nearest(f: pygame.Surface, out_w: int, out_h: int) -> pygame.Surface:
     if f.get_size() == (out_w, out_h):
         return f
@@ -471,6 +501,8 @@ def export_all(
                 out = _scale_full_frame_nearest(f, out_w, out_h)
             if kc == "heroes" and ku == "rogue":
                 out = _apply_rogue_recolor(out)
+            elif kc == "enemies" and ku == "zombie":
+                out = _apply_zombie_recolor(out)
             scaled.append(out)
 
         if not dry_run:

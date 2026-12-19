@@ -177,6 +177,7 @@ def test_dead_hero_event_and_guild_release_happen_once():
         # W1 additive actual-death sprite metadata; original payload is retained.
         "time_ms": 50, "hero_class": "warrior", "facing": 1, "layer": 0,
         "size": hero.size, "is_inside_building": False,
+        "level": 1,  # wk178: the death notice names the hero's level
     }]
 
 

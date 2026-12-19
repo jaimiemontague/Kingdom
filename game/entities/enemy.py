@@ -19,6 +19,7 @@ def _allocate_enemy_id() -> str:
 from config import (
     TILE_SIZE, GOBLIN_HP, GOBLIN_ATTACK, GOBLIN_SPEED,
     WOLF_HP, WOLF_ATTACK, WOLF_SPEED, SPIDER_HP,
+    ZOMBIE_HP, ZOMBIE_ATTACK, ZOMBIE_SPEED,
     BANDIT_HP, BANDIT_LORD_HP, DEMON_OVERLORD_HP, DRAGON_HP,
     SKELETON_HP, SKELETON_ATTACK, SKELETON_SPEED,
     SKELETON_ARCHER_HP, SKELETON_ARCHER_ATTACK, SKELETON_ARCHER_SPEED,
@@ -164,6 +165,17 @@ ENEMY_STATS: dict[str, "EnemyStats"] = {
         xp_reward=32,
         gold_reward=18,  # wk15: +50% for pacing (was 12)
         color=(120, 80, 50),
+        size=18,
+        has_attackers=True,
+    ),
+    "zombie": EnemyStats(
+        # wk178: graveyard undead (Jaimie: graveyards "pump out a skeleton or a zombie").
+        hp=ZOMBIE_HP,
+        attack_power=ZOMBIE_ATTACK,
+        speed=ZOMBIE_SPEED,
+        xp_reward=30,
+        gold_reward=12,
+        color=(110, 140, 100),
         size=18,
         has_attackers=True,
     ),
@@ -925,6 +937,13 @@ class Goblin(Enemy):
 
     def __init__(self, x: float, y: float):
         super().__init__(x, y, "goblin")
+
+
+class Zombie(Enemy):
+    """wk178: slow, tough undead risen from a graveyard. Stats: ENEMY_STATS["zombie"]."""
+
+    def __init__(self, x: float, y: float):
+        super().__init__(x, y, "zombie")
 
 
 class GoblinWarchief(Enemy):

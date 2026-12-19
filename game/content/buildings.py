@@ -189,6 +189,8 @@ BUILDING_DEFS: dict[str, BuildingDef] = {
     "skeleton_crypt": _b("skeleton_crypt", (3, 3), (70, 60, 90), 100, 8, is_lair=True),
     "spider_nest": _b("spider_nest", (2, 2), (20, 20, 20), 100, 8, is_lair=True),
     "bandit_camp": _b("bandit_camp", (3, 3), (110, 70, 40), 100, 8, is_lair=True),
+    # wk178: risen every 20 hero deaths near the town (game/systems/graveyards.py).
+    "graveyard": _b("graveyard", (3, 3), (80, 85, 95), 100, 8, is_lair=True),
     # ── Points of interest (is_poi, cls=None) ───────────────────────────────
     "poi_shrine": _b("poi_shrine", (1, 1), (100, 180, 255), 0, 0, is_poi=True),
     "poi_treasure_cache": _b("poi_treasure_cache", (1, 1), (255, 215, 0), 0, 0, is_poi=True),

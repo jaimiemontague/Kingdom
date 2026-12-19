@@ -19,6 +19,7 @@ class EnemyType(str, Enum):
     SKELETON_ARCHER = "skeleton_archer"
     SPIDER = "spider"
     BANDIT = "bandit"
+    ZOMBIE = "zombie"  # wk178 graveyard undead
 
 
 class BountyType(str, Enum):

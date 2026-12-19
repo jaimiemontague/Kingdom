@@ -46,6 +46,7 @@
       "economy",
       "enemies",
       "event_bus",
+      "graveyard_system",
       "guards",
       "hero_names_used",
       "heroes",
@@ -1295,6 +1296,14 @@
       "total_height",
       "total_width",
       "walkability"
+    ],
+    "game.systems.graveyards.GraveyardSystem": [
+      "graveyards_raised",
+      "hero_deaths",
+      "placements_failed"
+    ],
+    "game.entities.lair.Graveyard": [
+      "_risen"
     ]
   },
   "actor_external_fields": [

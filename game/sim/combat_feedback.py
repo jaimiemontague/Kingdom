@@ -41,11 +41,16 @@ def emit_new_deaths(sim):
                 "size": int(getattr(unit, "size", 20)),
             }
             if kind == "hero":
+                graveyards = getattr(sim, "graveyard_system", None)
+                if graveyards is not None:
+                    graveyards.note_hero_death()  # wk178: every 20 raise a graveyard
                 event.update({
                     "type": GameEventType.HERO_DIED.value,
                     "hero_id": str(getattr(unit, "hero_id", "")),
                     "name": str(getattr(unit, "name", "Hero")),
                     "hero_class": str(getattr(unit, "hero_class", "warrior")),
+                    # wk178: the death notice reads "Aldric, Level 3 Ranger, has died".
+                    "level": int(getattr(unit, "level", 1) or 1),
                     "is_inside_building": bool(getattr(unit, "is_inside_building", False)),
                     "killer_type": str(getattr(unit, "_last_killer_type", "") or ""),
                 })

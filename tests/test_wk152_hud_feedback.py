@@ -67,7 +67,7 @@ def test_events_notify_unpinned_heroes_and_binding_is_idempotent():
     assert hud._pin_slot.hero_id is None
     assert len(hud.messages) == 2
     assert hud.messages[0]["text"] == "Cora reached Level 3!"
-    assert "Aldous has fallen" in hud.messages[1]["text"]
+    assert hud.messages[1]["text"] == "Aldous has died - slain by a goblin warchief."
     assert hud.messages[1]["priority"] > hud.messages[0]["priority"]
 
 
@@ -258,7 +258,7 @@ def test_engine_binds_global_events_before_first_flush():
     assert engine.hud._lifecycle_event_bus is engine.event_bus
     engine.event_bus.emit({"type": "hero_died", "name": "Aldous", "hero_id": "h1"})
     engine._flush_event_bus()
-    assert any("Aldous has fallen" in message["text"] for message in engine.hud.messages)
+    assert any("Aldous has died" in message["text"] for message in engine.hud.messages)
 
 
 def test_banner_avoids_live_quest_and_boss_panels():

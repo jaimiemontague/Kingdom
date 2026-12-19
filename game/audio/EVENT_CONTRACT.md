@@ -266,7 +266,7 @@ Ensure all sound-worthy events include position fields:
 
 | Event | Current sound key | Purpose |
 |---|---|---|
-| `hero_died` | `ui_error` | Global loss feedback |
+| `hero_died` | `hero_death` | wk178 death knell (two-strike bell); always audible, stinger channel |
 | `hero_level_up` | `ui_confirm` | Level feedback |
 | `quest_completed` | `bounty_claimed` | Quest reward |
 | `quest_chain_completed` | `lair_cleared` | Chain celebration |

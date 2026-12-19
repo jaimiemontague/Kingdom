@@ -334,6 +334,11 @@ BANDIT_LORD_HP = 750
 DEMON_OVERLORD_HP = 1250
 DRAGON_HP = 1625
 WOLF_HP = 90
+# wk178 graveyard undead: a slow, tough shambler (spider-referenced like the
+# rest: ~15 hits from a fresh ranger, hits like a bandit, walks at 60% of one).
+ZOMBIE_HP = 150
+ZOMBIE_ATTACK = 10
+ZOMBIE_SPEED = 60.0  # px/sec
 WOLF_ATTACK = 6
 WOLF_SPEED = 138.0  # px/sec (baked: old 2.3 * 60)
 
@@ -380,6 +385,22 @@ LAIR_OPENING_STAGGER_SECONDS = 35.0
 # standing lair swarm is uncleared, and release without burst debt.
 LAIR_OPENING_ALIVE_CAP = 20
 LAIR_MIN_DISTANCE_FROM_CASTLE_TILES = 15  # WK60: reduced from 18 (lairs feel closer, more threatening)
+
+# --- wk178 graveyards (Jaimie 2026-12-19: Majesty-style "every 15 heroes that
+# died or so, it'd make a graveyard that would be around town and occasionally
+# pump out a skeleton or a zombie ... do it for every 20 heroes").
+# Every GRAVEYARD_DEATHS_PER_GRAVEYARD hero deaths raise one graveyard on open
+# ground GRAVEYARD_MIN..MAX_DIST_TILES from the castle. It is a lair (heroes can
+# raze it, bounties can target it) that never sends war parties: every
+# GRAVEYARD_SPAWN_INTERVAL_SEC it raises one skeleton or zombie, holding while
+# GRAVEYARD_MAX_ALIVE of its undead still walk.
+GRAVEYARD_DEATHS_PER_GRAVEYARD = 20
+GRAVEYARD_MAX = 6
+GRAVEYARD_SPAWN_INTERVAL_SEC = 40.0
+GRAVEYARD_MAX_ALIVE = 4
+GRAVEYARD_MIN_DIST_TILES = 7
+GRAVEYARD_MAX_DIST_TILES = 16
+GRAVEYARD_STASH_GOLD = 60
 LAIR_STASH_GROWTH_PER_SPAWN = 8
 ROGUE_LAIR_GOLD_THRESHOLD = 100
 

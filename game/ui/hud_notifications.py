@@ -104,10 +104,7 @@ def on_event(hud, event: dict) -> None:
         if len(hud._quest_notice_context) > 64:
             hud._quest_notice_context.pop(next(iter(hud._quest_notice_context)))
     if kind == "hero_died":
-        name = str(event.get("name") or event.get("hero_name") or hero)
-        killer = str(event.get("killer_type") or "").replace("_", " ")
-        suffix = f" - slain by {killer}" if killer and killer != "unknown" else ""
-        hud_messages.add_priority_message(hud, f"{name} has fallen{suffix}.", (255, 110, 110), 3, 6000)
+        hud_messages.add_priority_message(hud, hero_death_text(event, hero), (255, 110, 110), 3, 6000)
         return
     if kind == "hero_level_up":
         hud_messages.add_priority_message(hud, f"{hero} reached Level {event.get('new_level', '?')}!",
@@ -150,6 +147,24 @@ def on_event(hud, event: dict) -> None:
         queue_banner(hud, f"{hero} declined the quest offer", (190, 210, 255), 0)
     elif kind == "quest_hero_returned":
         queue_banner(hud, f"{hero} returned from a quest", (190, 220, 190), 1)
+
+
+def hero_death_text(event: dict, fallback_name: str = "A hero") -> str:
+    """wk178 (Jaimie: "say the hero's name, their level and class, so like
+    'Level 3 ranger, has died'"): "Aldric, Level 3 Ranger, has died - slain by a
+    goblin." Level/class are omitted when a payload lacks them."""
+    name = str(event.get("name") or event.get("hero_name") or fallback_name)
+    level = int(event.get("level", 0) or 0)
+    hero_class = str(event.get("hero_class") or "").replace("_", " ").strip().title()
+    who = f"Level {level} {hero_class}".strip() if level > 0 else hero_class
+    killer = str(event.get("killer_type") or "").replace("_", " ").strip()
+    suffix = ""
+    if killer and killer != "unknown":
+        article = "an" if killer[0].lower() in "aeiou" else "a"
+        suffix = f" - slain by {article} {killer}"
+    if who:
+        return f"{name}, {who}, has died{suffix}."
+    return f"{name} has died{suffix}."
 
 
 def _offered_text(event: dict, title: str) -> str:

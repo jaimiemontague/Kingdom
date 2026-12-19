@@ -144,6 +144,7 @@ _LAIR_PACKS: dict[str, tuple[tuple[str, float], ...]] = {
     "skeleton_crypt": (("skeleton", 1.4), ("skeleton_archer", 0.6)),
     "spider_nest": (("spider", 3.1),),
     "bandit_camp": (("bandit", 1.8),),
+    "graveyard": (("skeleton", 0.5), ("zombie", 0.5)),  # wk178: one undead per rise
 }
 _ENEMY_COOLDOWN_S_DEFAULT = 1.5
 # (hp, attack_power, attack cooldown seconds) per enemy type at NORMAL.

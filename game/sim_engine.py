@@ -176,6 +176,9 @@ class SimEngine:
         # bus so late-game lair regrowth can announce itself (lairs.py).
         self.lair_system = LairSystem(self.world, difficulty=self.difficulty_system, opening_start_ms=self._sim_now_ms, event_bus=self.event_bus)
         self.wave_event_system = WaveEventSystem(difficulty=self.difficulty_system)
+        # wk178: every 20 hero deaths a graveyard rises near the town.
+        from game.systems.graveyards import GraveyardSystem
+        self.graveyard_system = GraveyardSystem()
         self.neutral_building_system = NeutralBuildingSystem(self.world)
         self.buff_system = BuffSystem()
         # WK124-T4a: clerics heal wounded allied heroes (deterministic, no RNG).
@@ -2173,6 +2176,9 @@ class SimEngine:
         #      in emission order.
         from game.sim.combat_feedback import emit_new_deaths
         emit_new_deaths(self)
+        # wk178: hero deaths counted above may raise a graveyard (inert until
+        # the 20th death, so never inside the WK67 digest window).
+        self.graveyard_system.update(self)
 
         # R2-F: Dead-entity cleanup Ã¢â‚¬â€ only rebuild lists when something died
         # or every 60 ticks as a fallback safety net.

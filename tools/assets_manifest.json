@@ -196,6 +196,7 @@
       "wave_cleared",
       "boss_defeated",
       "castle_destroyed",
+      "hero_death",
       "hero_heal",
       "hero_hit",
       "critical_hit",

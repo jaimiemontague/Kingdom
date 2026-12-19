@@ -60,3 +60,10 @@ workers,guard,Soldier,attack,Soldier-Attack02.png,1
 workers,guard,Soldier,attack,Soldier-Attack03.png,2
 workers,guard,Soldier,hurt,Soldier-Hurt.png,0
 workers,guard,Soldier,dead,Soldier-Death.png,0
+enemies,zombie,Swordsman,idle,Swordsman-Idle.png,0
+enemies,zombie,Swordsman,walk,Swordsman-Walk.png,0
+enemies,zombie,Swordsman,attack,Swordsman-Attack01.png,0
+enemies,zombie,Swordsman,attack,Swordsman-Attack02.png,1
+enemies,zombie,Swordsman,attack,Swordsman-Attack3.png,2
+enemies,zombie,Swordsman,hurt,Swordsman-Hurt.png,0
+enemies,zombie,Swordsman,dead,Swordsman-Death.png,0

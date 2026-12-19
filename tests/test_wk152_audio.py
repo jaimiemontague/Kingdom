@@ -146,7 +146,7 @@ def test_device_shutdown_during_interior_is_nonfatal(audio_fixture, monkeypatch)
 
 
 @pytest.mark.parametrize("event,key", [
-    ("hero_died", "ui_error"), ("hero_level_up", "ui_confirm"),
+    ("hero_died", "hero_death"), ("hero_level_up", "ui_confirm"),
     ("wave_incoming", "wave_horn"), ("wave_cleared", "wave_cleared"),
     ("boss_defeated", "boss_defeated"), ("quest_completed", "bounty_claimed"),
     ("quest_chain_completed", "lair_cleared"), ("quest_failed", "ui_error"),

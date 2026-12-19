@@ -274,6 +274,13 @@ Use this exact bullet structure (one bullet per pack):
 - **Modifications**: Original harmonic horns, bell envelopes and deterministic local-noise transients, normalized to 0.65 PCM peak, encoded from signed 16-bit 44.1kHz stereo PCM as Vorbis quality 4. The game ships only the OGG playback path; ffmpeg is an authoring tool, not a new runtime dependency.
 - **Used for / file locations**: `assets/audio/sfx/wave_horn.ogg`, `wave_cleared.ogg`, `boss_defeated.ogg`, `castle_destroyed.ogg`, `hero_heal.ogg`, `hero_hit.ogg`, `critical_hit.ogg`, `boss_intro.ogg`, `boss_phase.ogg`, `boss_telegraph.ogg`, `boss_impact.ogg` (all in the same SFX directory).
 
+### Pack: Kingdom Sim WK178 hero death knell
+- **Author / publisher**: Original procedural audio authored for Kingdom Sim by a Claude Code session, 2026-12-19.
+- **License**: CC0 1.0 Universal (see `assets/audio/third_party/kingdom_wk178/LICENSE_CC0-1.0.txt`).
+- **Source**: Complete retained synthesis recipe `assets/audio/third_party/kingdom_wk178/generate.py`; no third-party samples, recordings, melodies or soundfonts.
+- **Modifications**: Additive inharmonic church-bell partials (hum, prime, minor-third tierce, quint, nominal, superquint, octave nominal) struck twice, normalized to 0.8 PCM peak, encoded from signed 16-bit 44.1kHz stereo PCM as Vorbis quality 4.
+- **Used for / file locations**: `assets/audio/sfx/hero_death.ogg` (the `hero_died` event).
+
 ### Pack: Freesound.org CC0 Ambient Loops
 - **Author / publisher**: neartheatmoshphere (Freesound.org user)
 - **License**: CC0 1.0 Universal
