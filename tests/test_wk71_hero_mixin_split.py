@@ -81,7 +81,7 @@ REST_LIFECYCLE_METHODS = [
 ]
 ALL_METHODS_BY_MIXIN = {
     HeroRestMixin: REST_METHODS + REST_LIFECYCLE_METHODS,
-    HeroEconomyMixin: ECONOMY_METHODS,
+    HeroEconomyMixin: ECONOMY_METHODS + ["transfer_taxes_to"],
     HeroMemoryMixin: MEMORY_METHODS,
 }
 

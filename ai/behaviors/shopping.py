@@ -28,10 +28,10 @@ def shop_cooldown_active(hero: Any) -> bool:
     return int(sim_now_ms()) < until
 
 
-def blacksmith_has_affordable_upgrade(hero: Any, building: Any) -> bool:
+def has_affordable_upgrade(hero: Any, building: Any) -> bool:
     """True iff ``building`` sells a strict weapon/armor upgrade ``hero`` can
     afford right now — mirrors do_shopping's priority-3/4 buy rules so idle
-    heroes only walk to the blacksmith when a purchase can actually happen."""
+    heroes only walk to a shop when a purchase can actually happen."""
     if not hasattr(building, "get_available_items"):
         return False
     current_attack = hero.weapon.get("attack", 0) if hero.weapon else 0
@@ -49,7 +49,8 @@ def blacksmith_has_affordable_upgrade(hero: Any, building: Any) -> bool:
 def find_marketplace_with_potions(buildings: list[Any]) -> Any | None:
     """Find a marketplace that can sell potions."""
     for building in buildings:
-        if building.building_type == "marketplace":
+        if (building.building_type == "marketplace" and getattr(building, "hp", 1) > 0
+                and getattr(building, "is_constructed", True)):
             if hasattr(building, "potions_researched") and building.potions_researched:
                 return building
     return None
@@ -58,7 +59,7 @@ def find_marketplace_with_potions(buildings: list[Any]) -> Any | None:
 def find_blacksmith(buildings: list[Any], hero: Any = None) -> object | None:
     """Find a blacksmith for weapon/armor purchases."""
     for building in buildings:
-        if building.building_type == "blacksmith":
+        if building.building_type == "blacksmith" and getattr(building, "hp", 1) > 0:
             if hasattr(building, "is_constructed") and not building.is_constructed:
                 continue
             return building

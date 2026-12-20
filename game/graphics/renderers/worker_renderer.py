@@ -211,18 +211,22 @@ class WorkerRenderer:
             symbol_rect = symbol.get_rect(center=(int(screen_x), int(screen_y)))
             surface.blit(symbol, symbol_rect)
 
+        # Keep both labels clear of the head, purse and feet at sprite scale.
+        label_offset = max(size, self.size_px // 2) + 6
         carried_gold = int(_state_get(entity_state, "carried_gold", 0))
         if carried_gold > 0:
             font = get_font(14)
             gold_text = font.render(f"${carried_gold}", True, (255, 215, 0))
-            gold_rect = gold_text.get_rect(center=(screen_x, screen_y - size))
+            gold_rect = gold_text.get_rect(center=(screen_x, screen_y - label_offset))
             surface.blit(gold_text, gold_rect)
 
         state = _state_get(entity_state, "state", None)
         state_name = str(getattr(state, "name", state))
         if state_name == "COLLECTING":
             state_text = render_text_cached(12, "Collecting...", COLOR_WHITE)
-            text_rect = state_text.get_rect(center=(screen_x, screen_y + size + 5))
+            text_rect = state_text.get_rect(center=(screen_x, screen_y + label_offset))
+            shadow = render_text_cached(12, "Collecting...", (35, 24, 22))
+            surface.blit(shadow, text_rect.move(1, 1))
             surface.blit(state_text, text_rect)
 
     def _render_guard(

@@ -51,9 +51,15 @@ class HeroEconomyMixin:
 
     def transfer_taxes_to_home(self):
         """Transfer taxed gold to home building."""
-        if self.home_building and self.taxed_gold > 0:
-            self.home_building.add_tax_gold(self.taxed_gold)
-            self.taxed_gold = 0
+        self.transfer_taxes_to(self.home_building)
+
+    def transfer_taxes_to(self, building):
+        """Hand over the amount already withheld. Only the collector credits the crown."""
+        if (self.taxed_gold <= 0 or not hasattr(building, "add_tax_gold")
+                or getattr(building, "hp", 1) <= 0 or not getattr(building, "is_constructed", True)):
+            return
+        building.add_tax_gold(self.taxed_gold)
+        self.taxed_gold = 0
 
     def use_potion(self) -> bool:
         """Use a healing potion at most once per three simulation seconds."""

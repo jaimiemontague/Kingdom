@@ -51,12 +51,10 @@ class WorkerSpriteLibrary:
 
         # Define actions per worker type
         if wt == "tax_collector":
-            # Frame counts match `tools/legacy_vania_export_worker_frames.py` (npc-cape2 only).
+            # Collection and the laden return are built once from the walking art.
             actions = {
                 "idle": dict(frame_time=0.14, loop=True),  # 4
                 "walk": dict(frame_time=0.09, loop=True),  # 10 (stance + walk)
-                "collect": dict(frame_time=0.12, loop=True),  # 3 (jab only, no knife strip)
-                "return": dict(frame_time=0.09, loop=True),  # 10 (same as walk)
                 "rest": dict(frame_time=0.22, loop=True),  # 3 waiting crouch variants
                 "hurt": dict(frame_time=0.075, loop=False),  # 5 (stronghurt + hurt + recover)
                 "dead": dict(frame_time=0.11, loop=False),  # 10 fall
@@ -122,8 +120,58 @@ class WorkerSpriteLibrary:
                         loop=meta["loop"],
                     )
 
+        if wt == "tax_collector":
+            cls._collector_clips(clips, int(size))
         cls._cache[key] = clips
         return clips
+
+    @staticmethod
+    def _collector_clips(clips: Dict[str, AnimationClip], size: int) -> None:
+        """Bake a catch and a swinging purse for both the sprite and 3D atlas."""
+        walk = clips["walk"].frames
+        if len(walk) == 10:
+            # The original strip starts with four fists-up combat poses.
+            walk = walk[4:]
+            clips["walk"] = AnimationClip(walk, clips["walk"].frame_time_sec)
+            clips["idle"] = AnimationClip([walk[0]])
+        standing = clips["idle"].frames[0]
+
+        # Coordinates on the worker's native 48px canvas. Scale the props
+        # once at clip construction so the hand stays aligned at every zoom.
+        ink, leather, shade = "#28151a", "#ae5826", "#653324"
+        gold, light = "#ffc33c", "#fff7a0"
+
+        def laden(pose, x, y, coin=None, glint=False):
+            props = pygame.Surface((48, 48), pygame.SRCALPHA)
+            pygame.draw.ellipse(props, ink, (x-6, y+2, 13, 11))
+            pygame.draw.ellipse(props, shade, (x-5, y+3, 11, 9))
+            pygame.draw.ellipse(props, leather, (x-5, y+3, 9, 7))
+            pygame.draw.rect(props, ink, (x-4, y-1, 9, 5))
+            pygame.draw.rect(props, leather, (x-3, y, 7, 2))
+            pygame.draw.line(props, gold, (x-3, y+3), (x+3, y+3))
+            pygame.draw.circle(props, gold, (x, y+7), 2)
+            pygame.draw.line(props, light, (x-1, y+6), (x-1, y+7))
+            if coin:
+                cx, cy = coin
+                pygame.draw.circle(props, ink, coin, 5)
+                pygame.draw.circle(props, "#d57c18", coin, 4)
+                pygame.draw.circle(props, gold, (cx-1, cy-1), 3)
+                pygame.draw.line(props, light, (cx-2, cy-2), (cx-2, cy))
+            if glint:
+                pygame.draw.line(props, light, (x+3, y-4), (x+9, y-4))
+                pygame.draw.line(props, light, (x+6, y-8), (x+6, y))
+            frame = pose.copy()
+            frame.blit(pygame.transform.scale(props, (size, size)), (0, 0))
+            return frame
+
+        arc = [(42, 16), (41, 12), (39, 10), (37, 11), (36, 14), (35, 19), (35, 25)]
+        frames = [laden(standing, 35, 29, coin) for coin in arc]
+        frames.extend([laden(standing, 35, 31, glint=True),
+                       laden(standing, 35, 30, glint=True), laden(standing, 35, 29)])
+        clips["collect"] = AnimationClip(frames, 0.1, loop=False)
+        hands = [(35, 29), (33, 29), (32, 31), (33, 31), (34, 30), (35, 30)]
+        carrying = [laden(pose, *hands[i % len(hands)]) for i, pose in enumerate(walk)]
+        clips["return"] = AnimationClip(carrying, clips["walk"].frame_time_sec)
 
     @classmethod
     def create_player(cls, worker_type: str, size: int = 32) -> AnimationPlayer:

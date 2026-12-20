@@ -11,6 +11,7 @@ from config import (
     RANGER_FRONTIER_SCAN_RADIUS_TILES,
     RANGER_GLOBAL_FRONTIER_STRIDE_TILES,
     RANGER_REROAM_COMMIT_MS,
+    SHOP_MIN_HEALTH_FRACTION,
     TILE_SIZE,
 )
 from game.entities.buildings.types import BuildingType
@@ -20,7 +21,7 @@ from game.sim.timebase import now_ms as sim_now_ms
 from game.world import Visibility
 
 from ai.behaviors.movement import route_to_building
-from ai.behaviors.shopping import blacksmith_has_affordable_upgrade, shop_cooldown_active
+from ai.behaviors.shopping import has_affordable_upgrade, shop_cooldown_active
 from ai.behaviors.view_compat import as_ai_view
 from ai.behaviors.targeting import same_layer
 
@@ -391,13 +392,13 @@ def _idle_seek_meal(ai: Any, hero: Any, view: Any) -> bool:
 
 
 def _idle_shopping(ai: Any, hero: Any, view: Any) -> bool:
-    """Check if hero wants to go shopping (full health, has gold, needs potions)."""
+    """Shop for supplies or an affordable upgrade when healthy enough."""
     buildings = view.buildings
     # WK127-T2: the last completed trip bought nothing — don't re-orbit the
     # shops until the zero-purchase cooldown (sim-time) expires.
     if shop_cooldown_active(hero):
         return False
-    if hero.hp >= hero.max_hp:
+    if hero.hp >= hero.max_hp * SHOP_MIN_HEALTH_FRACTION:
         # V1.3 extension: check marketplace first, then blacksmith.
         marketplace = ai.shopping_behavior.find_marketplace_with_potions(buildings)
         if marketplace and hero.wants_to_shop(marketplace.can_sell_potions()):
@@ -410,20 +411,16 @@ def _idle_shopping(ai: Any, hero: Any, view: Any) -> bool:
         if isinstance(hero, dict) or not hasattr(hero, "gold"):
             return True
 
-        # WK15: Base shopping on available items
-        # WK127-T2: require a buyable upgrade — the naked `gold >= 50` check
-        # sent maxed-out heroes on endless zero-purchase blacksmith trips.
+        # Prefer the smith's discounted gear. A stocked hero can still
+        # upgrade at the market even when they don't need more potions.
         blacksmith = ai.shopping_behavior.find_blacksmith(buildings, hero)
-        if (
-            blacksmith
-            and hero.gold >= 50
-            and blacksmith_has_affordable_upgrade(hero, blacksmith)
-        ):
-            ai._debug_log(f"{hero.name} -> going to Blacksmith for upgrades")
-            route_to_building(hero, view.world, buildings, blacksmith)
-            hero.state = HeroState.MOVING
-            hero.target = {"type": "shopping", "blacksmith": blacksmith}
-            return True
+        for key, shop in (("blacksmith", blacksmith), ("marketplace", marketplace)):
+            if shop and has_affordable_upgrade(hero, shop):
+                ai._debug_log(f"{hero.name} -> going to {key} for upgrades")
+                route_to_building(hero, view.world, buildings, shop)
+                hero.state = HeroState.MOVING
+                hero.target = {"type": "shopping", key: shop}
+                return True
     return False
 
 

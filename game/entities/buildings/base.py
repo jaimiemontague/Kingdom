@@ -363,6 +363,10 @@ class Building:
         if len(self.occupants) >= self.max_occupants:
             return
         self.occupants.append(hero)
+        # Both brief visits and rest come through here. A prior home deposit
+        # leaves no reserved gold to transfer a second time.
+        if hasattr(hero, "transfer_taxes_to"):
+            hero.transfer_taxes_to(self)
         if self._event_bus is not None:
             self._event_bus.emit({
                 "type": GameEventType.HERO_ENTERED_BUILDING.value,

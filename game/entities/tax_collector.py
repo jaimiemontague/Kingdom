@@ -1,5 +1,5 @@
 """
-Tax Collector NPC that collects gold from warrior guilds.
+Carry tax payments from town buildings to the castle.
 """
 import math
 from enum import Enum, auto
@@ -7,6 +7,7 @@ from config import (
     TILE_SIZE,
     TAX_COLLECTION_INTERVAL_SEC,
     TAX_COLLECTOR_REST_AFTER_RETURN_SEC,
+    TAX_COLLECTOR_RETRY_SEC,
     TAX_COLLECTOR_NICE_HAUL_GOLD,
 )
 
@@ -16,11 +17,11 @@ class CollectorState(Enum):
     MOVING_TO_GUILD = auto()
     COLLECTING = auto()
     RETURNING = auto()
-    RESTING_AT_CASTLE = auto()  # Short rest (e.g. 10s) after returning a nice haul
+    RESTING_AT_CASTLE = auto()
 
 
 class TaxCollector:
-    """Tax collector NPC that goes to warrior guilds and collects taxes."""
+    """Visit funded buildings and return the proceeds to the treasury."""
     
     def __init__(self, castle):
         self.castle = castle
@@ -31,6 +32,10 @@ class TaxCollector:
         
         self.state = CollectorState.WAITING
         self._needs_departure_repair = True
+        self.path = []
+        self._path_goal = None
+        self._next_replan_ms = 0
+        self._retry_stops = {}
         self.target_guild = None
         self.guilds_to_visit = []
         
@@ -84,12 +89,18 @@ class TaxCollector:
         Return (rich_targets, all_tax_targets) sorted by distance from collector.
         rich_targets have stored_tax_gold > 0.
         """
+        if self._retry_stops:
+            from game.sim.timebase import now_ms
+            now = now_ms()
+            self._retry_stops = {tile: until for tile, until in self._retry_stops.items() if until > now}
         rich_targets = []
         all_targets = []
         for b in buildings:
             if not hasattr(b, "collect_taxes"):
                 continue
             if getattr(b, "hp", 1) <= 0:
+                continue
+            if self._retry_stops and (b.grid_x, b.grid_y) in self._retry_stops:
                 continue
             all_targets.append(b)
             if getattr(b, "stored_tax_gold", 0) > 0:
@@ -123,6 +134,12 @@ class TaxCollector:
         deposits) for the rest of the session. Now: skip dead queued stops,
         then go home if carrying gold, else back to WAITING (which re-plans).
         """
+        self.path = []
+        self._path_goal = None
+        self._next_replan_ms = 0
+        # Reorder from this stop instead of zigzagging across the castle
+        # between buildings that happen to be the same distance from home.
+        self.guilds_to_visit.sort(key=lambda b: self.distance_to(b.center_x, b.center_y))
         while self.guilds_to_visit:
             nxt = self.guilds_to_visit.pop(0)
             if self._is_live_tax_target(nxt, buildings):
@@ -132,9 +149,70 @@ class TaxCollector:
         self.target_guild = None
         self.state = CollectorState.RETURNING if self.carried_gold > 0 else CollectorState.WAITING
 
-    def update(self, dt: float, buildings: list, economy, world=None):
-        """Update tax collector behavior. Nearly always out collecting; only at castle to deposit and rest 10s after a nice haul."""
+    def _approach(self, site, dt, world, buildings) -> bool:
+        """Stay on the solved route, even when a different side becomes closer."""
+        if world is None:
+            return self.move_towards(site.center_x, site.center_y, dt)
 
+        from game.sim.timebase import now_ms
+        from game.systems.navigation import (
+            best_adjacent_tile, compute_path_worldpoints, compute_perimeter_grid_path,
+            follow_path, grid_to_world_path,
+        )
+
+        if not self.path:
+            now = now_ms()
+            if now < self._next_replan_ms:
+                return False
+            # Try the common short route first. A walkable tile can be
+            # isolated. Keep a failed goal across a deferred recovery query.
+            if self._path_goal is None:
+                tile = best_adjacent_tile(world, buildings, site, self.x, self.y)
+                if tile is not None:
+                    tx, ty = ((v + 0.5) * TILE_SIZE for v in tile)
+                    path = compute_path_worldpoints(
+                        world, buildings, self.x, self.y, tx, ty,
+                        strict_building_corners=True, nonhero_profile=True,
+                    )
+                    if path is None:
+                        return False
+                    self.path, self._path_goal = path, tile
+
+            if not self.path and self._path_goal is not None:
+                route = compute_perimeter_grid_path(world, buildings, site, self.x, self.y)
+                if route is None:
+                    return False
+                # Only switch for a different entrance. If both solvers
+                # picked the failed tile, respect the normal retry delay.
+                if route and route[-1] != self._path_goal:
+                    self.path = grid_to_world_path(route)
+                    self._path_goal = route[-1]
+
+            if not self.path:
+                self._path_goal = None
+                if self.state == CollectorState.RETURNING:
+                    # Never discard the cargo or deposit from across the map.
+                    self._next_replan_ms = now + 800
+                else:
+                    self._retry_stops[site.grid_x, site.grid_y] = now + TAX_COLLECTOR_RETRY_SEC * 1000
+                    self._advance_round(buildings)
+                return False
+            self._next_replan_ms = now + 150
+
+        goal = self.path[-1]
+        # Keep normal corner smoothing, but walk the final few pixels to
+        # the stop rather than popping the last waypoint outside pickup range.
+        follow_path(self, dt, arrive_radius=0 if len(self.path) == 1 else 10,
+                    world=world, buildings=buildings, validate_step=True)
+        if self._path_goal is not None and self.distance_to(*goal) < 5:
+            self.path = []
+            self._path_goal = None
+            self._next_replan_ms = 0
+            return True
+        return False
+
+    def update(self, dt: float, buildings: list, economy, world=None):
+        """Run one collection step, crediting the treasury only at the castle."""
         if self.state == CollectorState.RESTING_AT_CASTLE:
             self.rest_timer += dt
             if self.rest_timer >= self.rest_after_return_sec:
@@ -168,53 +246,15 @@ class TaxCollector:
                 # WK170c: destroyed (or cleared) stop — never idle in a walk state.
                 self._advance_round(buildings)
                 return
-            if self.target_guild:
-                if world is not None and self._needs_departure_repair:
-                    from game.systems.navigation import repair_spawn_position
-                    if not repair_spawn_position(self, world, buildings, self.castle):
-                        return
-                    self._needs_departure_repair = False
-                tx, ty = self.target_guild.center_x, self.target_guild.center_y
-                reached = False
-                if world is not None:
-                    from game.systems.navigation import best_adjacent_tile, compute_path_worldpoints, follow_path
-                    adj = best_adjacent_tile(world, buildings, self.target_guild, self.x, self.y)
-                    if adj:
-                        tx = adj[0] * TILE_SIZE + TILE_SIZE / 2
-                        ty = adj[1] * TILE_SIZE + TILE_SIZE / 2
-                    if not hasattr(self, "path"):
-                        self.path = []
-                        self._path_goal = None
-                    # WK155 R3: tile-keyed stable goal + explicit nonhero opt-in +
-                    # measured replan throttle (150 ms usable / 800 ms failed),
-                    # mirroring the existing shared-helper cadence. Deferred (None)
-                    # still keeps the old path; [] stays an attempted failure.
-                    from game.sim.timebase import now_ms
-                    now_ms_val = int(now_ms())
-                    goal_key = world.world_to_grid(tx, ty)
-                    if ((not self.path) or (getattr(self, "_path_goal", None) != goal_key)) \
-                            and now_ms_val >= int(getattr(self, "_next_replan_ms", 0) or 0):
-                        _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty,
-                                                             strict_building_corners=True, nonhero_profile=True)
-                        if _new_path is not None:
-                            self.path = _new_path
-                            self._path_goal = goal_key
-                            self._next_replan_ms = now_ms_val + (800 if not _new_path else 150)
-                        # else: deferred -- keep existing path, retry next frame
-                    if self.path:
-                        follow_path(self, dt, world=world, buildings=buildings, validate_step=True)
-                        reached = self.distance_to(tx, ty) < 5
-                    else:
-                        # If pathfinder can't solve from current tile (e.g. starting inside castle footprint),
-                        # still move directly toward the target to break out of deadlock.
-                        from game.systems.navigation import safe_exterior_step
-                        reached = safe_exterior_step(self, world, buildings, (tx, ty), dt)
-                else:
-                    reached = self.move_towards(tx, ty, dt)
-                if reached:
-                    self.state = CollectorState.COLLECTING
-                    self.collection_timer = 0
-        
+            if world is not None and self._needs_departure_repair:
+                from game.systems.navigation import repair_spawn_position
+                if not repair_spawn_position(self, world, buildings, self.castle):
+                    return
+                self._needs_departure_repair = False
+            if self._approach(self.target_guild, dt, world, buildings):
+                self.state = CollectorState.COLLECTING
+                self.collection_timer = 0
+
         elif self.state == CollectorState.COLLECTING:
             self.collection_timer += dt
             
@@ -231,47 +271,14 @@ class TaxCollector:
                 self._advance_round(buildings)
         
         elif self.state == CollectorState.RETURNING:
-            tx, ty = self.home_x, self.home_y
-            reached = False
-            if world is not None:
-                from game.systems.navigation import best_adjacent_tile, compute_path_worldpoints, follow_path
-                adj = best_adjacent_tile(world, buildings, self.castle, self.x, self.y)
-                if adj:
-                    tx = adj[0] * TILE_SIZE + TILE_SIZE / 2
-                    ty = adj[1] * TILE_SIZE + TILE_SIZE / 2
-                if not hasattr(self, "path"):
-                    self.path = []
-                    self._path_goal = None
-                # WK155 R3: tile-keyed stable goal + explicit nonhero opt-in +
-                # measured replan throttle (see MOVING_TO_GUILD note above).
-                from game.sim.timebase import now_ms
-                now_ms_val = int(now_ms())
-                goal_key = world.world_to_grid(tx, ty)
-                if ((not self.path) or (getattr(self, "_path_goal", None) != goal_key)) \
-                        and now_ms_val >= int(getattr(self, "_next_replan_ms", 0) or 0):
-                    _new_path = compute_path_worldpoints(world, buildings, self.x, self.y, tx, ty,
-                                                         strict_building_corners=True, nonhero_profile=True)
-                    if _new_path is not None:
-                        self.path = _new_path
-                        self._path_goal = goal_key
-                        self._next_replan_ms = now_ms_val + (800 if not _new_path else 150)
-                    # else: deferred -- keep existing path, retry next frame
-                if self.path:
-                    follow_path(self, dt, world=world, buildings=buildings, validate_step=True)
-                    reached = self.distance_to(tx, ty) < 5
-                else:
-                    from game.systems.navigation import safe_exterior_step
-                    reached = safe_exterior_step(self, world, buildings, (tx, ty), dt)
-            else:
-                reached = self.move_towards(tx, ty, dt)
-            if reached:
+            if self._approach(self.castle, dt, world, buildings):
                 # Deposit gold to player
                 deposited = self.carried_gold
                 if deposited > 0:
                     economy.player_gold += deposited
                     economy.total_tax_collected += deposited
                     self.carried_gold = 0
-                # Rest 10s at castle only after returning a nice haul; otherwise go straight back out
+                # Rest at castle only after returning a nice haul; otherwise go straight back out
                 if deposited >= self.nice_haul_gold:
                     self.state = CollectorState.RESTING_AT_CASTLE
                     self.rest_timer = 0.0

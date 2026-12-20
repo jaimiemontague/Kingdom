@@ -135,16 +135,12 @@ HUNGER_INTERVAL_MS = 60_000  # WK61-R12: 1 min for faster playtest feedback
 FOOD_MEAL_COST_GOLD = 5
 FOOD_MEAL_HUNGER_RESET = True
 
-# WK61-R11: marketplace passive taxable income (hold-G stash, not player treasury)
-# wk181 (Jaimie 2026-12-19: "the market needs to generate more taxable gold"):
-# the trickle draws every minute (was every 2) at 75-175, so a standing market
-# banks ~125/min (was ~62) and the collector always finds something there; and
-# the market keeps MARKETPLACE_SALE_TAX_MULT x the usual tax cut of what heroes
-# spend in it (heroes pay the same price; capped at the whole price).
-# REVERT to wk174: interval 120_000, MIN 50 / MAX 200, MULT 1.0.
-MARKETPLACE_PASSIVE_TAX_INTERVAL_MS = 60_000
-MARKETPLACE_PASSIVE_TAX_MIN = 75
-MARKETPLACE_PASSIVE_TAX_MAX = 175
+# Smaller, more frequent payments keep the market's expected passive
+# income at 125 gold/minute. This goes into the shop until collected.
+MARKETPLACE_PASSIVE_TAX_INTERVAL_MS = 30_000
+MARKETPLACE_PASSIVE_TAX_MIN = 38
+MARKETPLACE_PASSIVE_TAX_MAX = 87
+# Market sales use a multiple of the normal tax cut, capped at the price.
 MARKETPLACE_SALE_TAX_MULT = 2.0
 
 
@@ -767,7 +763,8 @@ NON_TAX_STASH_BUILDING_TYPES = frozenset({
     "trading_post",
     "guardhouse",
 })
-TAX_COLLECTOR_REST_AFTER_RETURN_SEC = 10.0  # Rest at castle 10s after returning a nice haul
+TAX_COLLECTOR_REST_AFTER_RETURN_SEC = 5.0  # Brief break after returning a nice haul
+TAX_COLLECTOR_RETRY_SEC = 8.0  # Revisit an inaccessible stop after other collections
 TAX_COLLECTOR_NICE_HAUL_GOLD = 20  # Gold deposited >= this triggers the short rest
 
 # LLM settings (env-driven; read at import time)

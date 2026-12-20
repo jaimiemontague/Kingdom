@@ -589,15 +589,25 @@ def repair_exterior_destination(world, buildings, building, legacy_point, from_x
     Existing legal points cost no search. A replacement needs a bounded reachable
     route; queries do not consume spawn/exit slots or mutate any actor.
     """
-    from game.sim.placement import is_legal_point, footprint_perimeter
+    from game.sim.placement import is_legal_point
     if world is None:
         return legacy_point
     blocked = blocked_tiles_for(buildings)
     if is_legal_point(world, blocked, legacy_point):
         return legacy_point
+    path = compute_perimeter_grid_path(world, buildings, building, from_x, from_y)
+    if not path:
+        return None
+    gx, gy = path[-1]
+    return gx * TILE_SIZE + TILE_SIZE / 2, gy * TILE_SIZE + TILE_SIZE / 2
+
+
+def compute_perimeter_grid_path(world, buildings, building, from_x, from_y):
+    """Bounded recovery to any reachable side. None defers, [] means no route."""
+    from game.sim.placement import footprint_perimeter
     footprint = _footprint(building)
     if footprint is None or not all(math.isfinite(value) for value in (from_x, from_y)):
-        return None
+        return []
     budget = get_pathfinding_budget()
     if not budget.budget_available():
         return None
@@ -610,10 +620,7 @@ def repair_exterior_destination(world, buildings, building, legacy_point, from_x
         buildings, max_expansions=remaining,
     )
     budget.record_plan(used)
-    if not path:
-        return None
-    gx, gy = path[-1]
-    return gx * TILE_SIZE + TILE_SIZE / 2, gy * TILE_SIZE + TILE_SIZE / 2
+    return path
 
 
 def move_exterior_towards(entity, world, buildings, point, dt, *, validate_step: bool = False) -> bool:

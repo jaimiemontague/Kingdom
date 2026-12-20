@@ -429,8 +429,10 @@
     "game.entities.tax_collector.TaxCollector": [
       "_anim_trigger_seq",
       "_needs_departure_repair",
+      "_next_replan_ms",
       "_path_goal",
       "_render_anim_trigger",
+      "_retry_stops",
       "carried_gold",
       "castle",
       "collection_delay",
