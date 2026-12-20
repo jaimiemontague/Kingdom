@@ -846,8 +846,10 @@ class UrsinaRenderer:
 
         Feeds the bounded Text pool from ``InstancedUnitRenderer.label_sources``
         (built from the SAME blended positions packed into the instance buffer)
-        with the per-frame zoom ratio and the selected hero's stable id (its
-        labels bypass the zoom LOD).
+        with the per-frame zoom ratio, the selected unit's stable id and the
+        hovered unit's stable id (published by the camera phase's hover pass,
+        which runs before ``update``). With ``UNIT_LABELS_ON_FOCUS_ONLY`` those
+        two are the only units labelled.
         """
         iur = getattr(self, "_instanced_unit_renderer", None)
         sources = getattr(iur, "label_sources", ()) if iur is not None else ()
@@ -871,6 +873,7 @@ class UrsinaRenderer:
             sources,
             zoom_ratio=zoom / default_zoom,
             selected_id=selected_id,
+            hovered_id=getattr(self, "_hovered_unit_id", None),
             presentation_events=getattr(frame, "presentation_events", ()),
             render_time_ms=float(getattr(frame, "render_time_ms", 0.0) or 0.0),
             presentation_session_id=getattr(frame, "presentation_session_id", None),

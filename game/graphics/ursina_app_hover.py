@@ -42,6 +42,13 @@ def _ensure_state(owner) -> dict:
     return state
 
 
+def hovered_unit_id(owner) -> str | None:
+    """Stable render id of the unit under the pointer, or None."""
+    state = getattr(owner, "_hover_state", None)
+    target = state.get("target") if state else None
+    return str(target[1]) if target else None
+
+
 def clear_hover(owner) -> None:
     state = getattr(owner, "_hover_state", None)
     if state is None:

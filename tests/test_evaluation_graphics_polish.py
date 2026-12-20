@@ -72,7 +72,8 @@ def test_selected_name_wins_cluster_and_pool_reuses_nodes(monkeypatch):
         def set_depth_test(self, enabled):
             self.depth_test = enabled
 
-    pool = labels.InstancedUnitLabelPool(max_labels=8)
+    # Always-on mode: the crowded-cluster layout only matters there.
+    pool = labels.InstancedUnitLabelPool(max_labels=8, focus_only=False)
 
     def create_label():
         pool._created_total += 1

@@ -611,6 +611,13 @@ LAIR_RAID_HERO_HIT_RAMP_MAX_MULT = 2.0
 LAIR_RAID_INTENSITY_BY_DIFFICULTY = {"easy": 1.0, "normal": 1.0, "hard": 1.0}
 LAIR_RAID_INTENSITY_STEPS = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0)
 
+# --- unit labels on demand (Jaimie 2026-12-19: "the names of all the units is
+# showing at all times as is their gold amount and those are getting in the way,
+# so lets make that info only show on mouse over or when selected").
+# True: name/gold labels draw only over the hovered unit and the selected unit.
+# False: the old always-on labels over the nearest units (hidden when zoomed out).
+UNIT_LABELS_ON_FOCUS_ONLY = True
+
 # --- WK22 Ursina 3D viewer (directional shadows; lower = faster GPU) ---
 # Shadow maps + lit_with_shadows_shader are expensive; default off for playable FPS (WK31).
 # Enable for screenshots: KINGDOM_URSINA_DIRECTIONAL_SHADOWS=1 (or set True here for local dev).

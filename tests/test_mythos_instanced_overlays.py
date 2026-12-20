@@ -345,7 +345,7 @@ def test_label_pool_lod_and_stability(ursina_app):
 
     from game.graphics.instanced_unit_labels import InstancedUnitLabelPool
 
-    pool = InstancedUnitLabelPool(max_labels=16)
+    pool = InstancedUnitLabelPool(max_labels=16, focus_only=False)
     sources = _hero_sources(5)
 
     baseline = len(scene.entities)
@@ -389,7 +389,7 @@ def test_label_pool_lod_and_stability(ursina_app):
 def test_label_pool_hysteresis(ursina_app):
     from game.graphics.instanced_unit_labels import InstancedUnitLabelPool
 
-    pool = InstancedUnitLabelPool(max_labels=8)
+    pool = InstancedUnitLabelPool(max_labels=8, focus_only=False)
     sources = _hero_sources(2)
 
     # Starts culled; 0.75 sits between OFF(0.7) and ON(0.8) -> stays off.
@@ -411,7 +411,7 @@ def test_label_pool_hysteresis(ursina_app):
 def test_label_pool_bounded_at_cap(ursina_app):
     from game.graphics.instanced_unit_labels import InstancedUnitLabelPool
 
-    pool = InstancedUnitLabelPool(max_labels=4)
+    pool = InstancedUnitLabelPool(max_labels=4, focus_only=False)
     sources = _hero_sources(5)  # wants 10 labels; cap is 4
     pool.sync(sources, zoom_ratio=1.0)
     assert pool.pool_entity_count == 4

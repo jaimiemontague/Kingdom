@@ -24,6 +24,14 @@ parent_scale_y and the local +y offset rides the camera-up axis — both are
 reproduced here. The dead rest-"Zzz" label is NOT reproduced (it never showed
 in legacy either — see the WK68 note in ursina_unit_sync.py).
 
+Focus mode (Jaimie 2026-12-19: "the names of all the units is showing at
+all times as is their gold amount and those are getting in the way, so lets
+make that info only show on mouse over or when selected"): with
+``config.UNIT_LABELS_ON_FOCUS_ONLY`` (default True) name/gold labels draw ONLY
+over the hovered unit and the selected unit, at every zoom, always on top.
+False restores the always-on nearest-units labels with the zoom LOD below.
+Motive barks keep their own nearest-heroes rules either way.
+
 Env knobs:
 
 * ``KINGDOM_LABEL_ZOOM_CULL``     — "0" disables the LOD cull (labels at every
@@ -94,13 +102,18 @@ def _new_overlay_text():
 class InstancedUnitLabelPool:
     """Bounded, reusable pool of world-space ``Text`` labels for instanced units."""
 
-    def __init__(self, max_labels: int | None = None) -> None:
+    def __init__(self, max_labels: int | None = None, *, focus_only: bool | None = None) -> None:
         if max_labels is None:
             try:
                 max_labels = int(os.environ.get("KINGDOM_INSTANCED_LABEL_POOL", "64"))
             except Exception:
                 max_labels = 64
         self._max = max(1, int(max_labels))
+        if focus_only is None:
+            import config
+
+            focus_only = bool(getattr(config, "UNIT_LABELS_ON_FOCUS_ONLY", True))
+        self._focus_only = bool(focus_only)
         raw_cull = os.environ.get("KINGDOM_LABEL_ZOOM_CULL", "1")
         self._cull_enabled = str(raw_cull).strip().lower() not in ("0", "false", "no", "off")
         self._lod_on = _env_float("KINGDOM_LABEL_ZOOM_LOD_ON", 0.8)
@@ -235,6 +248,7 @@ class InstancedUnitLabelPool:
         *,
         zoom_ratio: float = 1.0,
         selected_id: str | None = None,
+        hovered_id: str | None = None,
         presentation_events: Sequence = (),
         render_time_ms: float | None = None,
         presentation_session_id=None,
@@ -244,7 +258,9 @@ class InstancedUnitLabelPool:
         ``sources``: ``InstancedUnitRenderer.label_sources`` — (kind, dto,
         blended world pos) tuples, already frustum-filtered. ``zoom_ratio``:
         ``frame.zoom / frame.default_zoom``. ``selected_id``: stable id of the
-        selected hero — its labels bypass the zoom LOD.
+        selected hero — its labels bypass the zoom LOD. ``hovered_id``: stable
+        id of the unit under the pointer (``ursina_app_hover``) — likewise.
+        In focus mode only those two units get name/gold labels.
 
         WK161: ``presentation_events`` / ``render_time_ms`` /
         ``presentation_session_id`` (from the frame) feed the bounded
@@ -287,10 +303,28 @@ class InstancedUnitLabelPool:
         else:
             ordered = []
 
-        tax_ids = {dto.entity_id for kind, dto, _ in ordered if kind == "tax_collector"}
-        self._begin_layout(bool(ordered))
+        # Focus units (selected first, then hovered) are labelled at any zoom,
+        # never dropped for space, and drawn on top.
+        focus_ids = tuple(
+            i for i in dict.fromkeys((selected_id, hovered_id)) if i is not None
+        )
+        if self._focus_only:
+            label_sources = [s for s in sources if s[1].entity_id in focus_ids]
+            label_sources.sort(key=lambda s: focus_ids.index(s[1].entity_id))
+        else:
+            label_sources = list(ordered)
+            if hovered_id is not None:
+                if all(s[1].entity_id != hovered_id for s in label_sources):
+                    label_sources += [s for s in sources if s[1].entity_id == hovered_id]
+                # Stable: selected, then hovered, then the nearest-first rest.
+                label_sources.sort(
+                    key=lambda s: (s[1].entity_id != selected_id, s[1].entity_id != hovered_id)
+                )
+
+        tax_ids = {dto.entity_id for kind, dto, _ in label_sources if kind == "tax_collector"}
+        self._begin_layout(bool(ordered) or bool(label_sources))
         up = (0.0, 1.0, 0.0)
-        if ordered:
+        if ordered or label_sources:
             try:
                 from ursina import camera
 
@@ -307,7 +341,7 @@ class InstancedUnitLabelPool:
         # Bound projection/collision work even if a future scene adds thousands
         # of units. Selection is first; the nearest higher-priority sources win.
         candidate_limit = min(256, max(16, budget * 4))
-        for kind, dto, pos in islice(ordered, candidate_limit):
+        for kind, dto, pos in islice(label_sources, candidate_limit):
             if len(desired) >= budget:
                 break
             spec = _SPEC_BY_KIND.get(kind)
@@ -315,14 +349,22 @@ class InstancedUnitLabelPool:
                 continue
             eid = dto.entity_id
             selected = eid == selected_id
-            emphasis = min(2.5, max(1.15, 1.0 / max(0.3, zoom_ratio))) if selected else 1.0
+            focused = eid in focus_ids
+            # Zoomed out, a focused unit's name grows so it stays readable.
+            if selected:
+                emphasis = min(2.5, max(1.15, 1.0 / max(0.3, zoom_ratio)))
+            elif focused:
+                emphasis = min(2.5, max(1.0, 1.0 / max(0.3, zoom_ratio)))
+            else:
+                emphasis = 1.0
             name_text = self._name_text(kind, dto)
             if name_text:
                 if selected:
                     name_text = f"[ {name_text} ]"
                 name_scale = float(spec.label_scale) * spec.scale_y * emphasis
                 name_y = float(spec.label_y) * spec.scale_y + (0.12 if selected else 0.0)
-                if not self._reserve_label(name_text, name_scale, pos, name_y, up):
+                reserved = self._reserve_label(name_text, name_scale, pos, name_y, up)
+                if not reserved and not (self._focus_only and focused):
                     continue
                 desired[(eid, "name")] = (
                     name_text,
@@ -361,7 +403,8 @@ class InstancedUnitLabelPool:
             if len(desired) >= budget:
                 break
             txt, _, scl, pos, y_off = data
-            if self._reserve_label(txt, scl, pos, y_off, up):
+            reserved = self._reserve_label(txt, scl, pos, y_off, up)
+            if reserved or (self._focus_only and key[0] in focus_ids):
                 desired[key] = data
 
         # WK161: overhead motive barks last — names and gold keep their space;
@@ -395,7 +438,7 @@ class InstancedUnitLabelPool:
                 if lbl is None:
                     continue  # pool exhausted — farthest labels skipped
                 self._assigned[key] = lbl
-            depth_test = not (key[0] == selected_id or (key[0] in tax_ids and key[1] == "gold"))
+            depth_test = not (key[0] in focus_ids or (key[0] in tax_ids and key[1] == "gold"))
             if getattr(lbl, "_ks_depth_test", None) != depth_test:
                 lbl.set_depth_test(depth_test)
                 lbl._ks_depth_test = depth_test

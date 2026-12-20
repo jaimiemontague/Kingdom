@@ -910,8 +910,12 @@ def update_camera_rig(owner: "UrsinaApp", dt) -> None:
         pass
 
     # (o) Pointer-change-gated hover (shares the pick geometry/eligibility).
+    # The hovered unit's id is published to the renderer, whose label pool
+    # shows names/gold only over the hovered and selected units.
     try:
         from game.graphics import ursina_app_hover
         ursina_app_hover.update_hover(owner)
+        if _renderer is not None:
+            _renderer._hovered_unit_id = ursina_app_hover.hovered_unit_id(owner)
     except Exception:
         pass
