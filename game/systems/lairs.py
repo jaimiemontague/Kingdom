@@ -315,11 +315,17 @@ def _env_raid_dial() -> float:
 
 
 class LairSystem(GameSystem):
+    rebuild_types = {
+        "goblin_camp": GoblinCamp, "wolf_den": WolfDen, "skeleton_crypt": SkeletonCrypt,
+        "spider_nest": SpiderNest, "bandit_camp": BanditCamp,
+    }
+
     def __init__(self, world, difficulty: "DifficultySystem | None" = None,
                  *, opening_start_ms: int | None = None, event_bus=None):
         self.world = world
         self.difficulty = difficulty
         self.lairs: list[MonsterLair] = []
+        self.commander = None
         # Deterministic stream for lair placement / type selection.
         self.rng = get_rng("lair_system")
         # Engines pass their session origin explicitly because their public clock
@@ -558,15 +564,15 @@ class LairSystem(GameSystem):
             if cap_window and len(self._opening_spawned_alive) + len(spawned) >= cap:
                 break
             new_enemies = lair.update(dt * rate / interval_div, self.world, buildings)
+            for enemy in new_enemies:
+                if self.difficulty is not None:
+                    self.difficulty.apply_to_enemy(enemy)
+                if self.commander:
+                    # Take the starting HP snapshot after difficulty scaling.
+                    self.commander.dispatch(enemy, self._raid_key(lair))
             spawned.extend(new_enemies)
         if cap_window and spawned:
             self._opening_spawned_alive.extend(spawned)
-
-        # WK60: apply difficulty HP/damage multipliers to newly spawned lair enemies
-        # WK72: scaling consolidated into DifficultySystem.apply_to_enemy
-        if spawned and self.difficulty is not None:
-            for enemy in spawned:
-                self.difficulty.apply_to_enemy(enemy)
 
         # WK170a: raiders FIRST — SimEngine keeps result[:free_slots] (>= 1).
         if raiders_out:
@@ -761,6 +767,8 @@ class LairSystem(GameSystem):
             raider._raid_reengage_ms = 0
             raider._raid_born_sec = float(elapsed_sec)
             raider.target = objective
+            if self.commander:
+                self.commander.dispatch(raider, self._raid_key(lair))
             lair.add_stash(LAIR_STASH_GROWTH_PER_SPAWN)
             self._raiders.append(raider)
             self._raiders_released_total += 1
@@ -845,6 +853,34 @@ class LairSystem(GameSystem):
                     int(getattr(castle, "grid_y", MAP_HEIGHT // 2)))
         return (MAP_WIDTH // 2, MAP_HEIGHT // 2)
 
+    def regrowth_upcoming(self, until_sec: float) -> bool:
+        return self._regrown_total < LAIR_REGROWTH_SESSION_CAP and self._regrowth_next_check_sec <= until_sec
+
+    @staticmethod
+    def rebuild_radii():
+        return range(LAIR_REGROWTH_MIN_DIST_TILES + 1, min(MAP_WIDTH, MAP_HEIGHT) // 2, 8)
+
+    def valid_rebuild_site(self, gx, gy, size, buildings):
+        w, h = size
+        return (1 <= gx <= MAP_WIDTH - w - 2 and 1 <= gy <= MAP_HEIGHT - h - 2
+                and self._distance_tiles(gx, gy, *self._castle_tile(buildings)) >= LAIR_REGROWTH_MIN_DIST_TILES
+                and self.world.is_buildable(gx, gy, w, h)
+                and not self._overlaps_existing(gx, gy, size, buildings))
+
+    def _regrowth_candidates(self):
+        if self.commander and self.commander.rebuild:
+            kind, gx, gy = self.commander.rebuild
+            self.commander.rebuild = None
+            yield self.rebuild_types[kind], gx, gy, (3, 3)
+        # Preserve the original random fallback and draw order.
+        rng = getattr(self, "rng", get_rng("lair_system"))
+        for _ in range(_REGROWTH_PLACEMENT_TRIES):
+            lair_cls = self._pick_lair_type()
+            w, h = lair_cls(0, 0).size
+            gx = rng.randint(1, max(1, MAP_WIDTH - w - 2))
+            gy = rng.randint(1, max(1, MAP_HEIGHT - h - 2))
+            yield lair_cls, gx, gy, (w, h)
+
     def _maybe_regrow_lair(self, elapsed_sec: float, buildings: list) -> "MonsterLair | None":
         """Regrow at most ONE lair per LAIR_REGROWTH_INTERVAL_SEC check.
 
@@ -870,19 +906,8 @@ class LairSystem(GameSystem):
         if len(live) >= LAIR_REGROWTH_MIN_LIVE:
             return None
 
-        castle_gx, castle_gy = self._castle_tile(buildings)
-        rng = getattr(self, "rng", get_rng("lair_system"))
-        for _ in range(_REGROWTH_PLACEMENT_TRIES):
-            lair_cls = self._pick_lair_type()
-            tmp = lair_cls(0, 0)
-            w, h = tmp.size
-            gx = rng.randint(1, max(1, MAP_WIDTH - w - 2))
-            gy = rng.randint(1, max(1, MAP_HEIGHT - h - 2))
-            if self._distance_tiles(gx, gy, castle_gx, castle_gy) < LAIR_REGROWTH_MIN_DIST_TILES:
-                continue
-            if not self.world.is_buildable(gx, gy, w, h):
-                continue
-            if self._overlaps_existing(gx, gy, (w, h), buildings):
+        for lair_cls, gx, gy, size in self._regrowth_candidates():
+            if not self.valid_rebuild_site(gx, gy, size, buildings):
                 continue
 
             lair = lair_cls(gx, gy)

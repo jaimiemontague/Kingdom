@@ -112,9 +112,31 @@ def process_command(engine: "GameEngine", text: str) -> None:
         if hud:
             hud.add_message("Paused" if engine.paused else "Unpaused", (200, 200, 255))
 
+    elif cmd == '/commander':
+        brain = getattr(engine.ai_controller, "llm_brain", None)
+        arg = arg.lower()
+        if arg not in ("", "on", "off"):
+            msg = "Use /commander on or /commander off"
+        elif brain is None:
+            msg = "Commander off. Start with an LLM provider to enable it."
+        else:
+            if arg:
+                brain.set_enemy_commander(arg == "on")
+            if brain.enemy_commander_enabled:
+                commander = engine.sim.lair_system.commander
+                status = commander.status if commander else "Waiting for first orders"
+                msg = f"Commander on. {status}."
+            elif arg == "on":
+                msg = "Commander off. No live LLM provider."
+            else:
+                msg = "Commander off. Normal monster AI."
+        if hud:
+            hud.add_message(msg, (180, 220, 255))
+
     elif cmd == '/help':
         if hud:
             hud.add_message("/gold [n] /speed [x] /heal /kill /spawn /reveal /pause", (180, 220, 255))
+            hud.add_message("/commander [on|off]", (180, 220, 255))
 
     elif cmd.startswith('/'):
         if hud:

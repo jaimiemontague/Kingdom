@@ -369,6 +369,14 @@ GOTO_FLAG_HOTKEY = "n"
 # Lair settings (release tuning)
 # (~2/3 reduction from 6 -> 2)
 LAIR_INITIAL_COUNT = 5   # WK60: raised from 4 for more early pressure
+
+# Optional enemy commander. Only the approach to town and eligible regrowth
+# sites are discretionary. Time is simulation time, including at Fast speed.
+COMMANDER_INTERVAL_MS = 60_000
+COMMANDER_REPLY_WINDOW_MS = 15_000
+COMMANDER_RALLY_RADIUS_TILES = 12
+COMMANDER_ARRIVAL_TILES = 2
+COMMANDER_STUCK_MS = 6_000
 # WK167 NORMAL opening-curve retune (evidence: wk164 Playtest Lab +
 # .cursor/plans/evidence/wk167_opening/). The W0-B envelope (75/360/0.5, no
 # stagger, no cap) synchronized all five lairs at t=75 s and dumped 36-42

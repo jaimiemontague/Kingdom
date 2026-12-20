@@ -47,6 +47,29 @@ package, init error), the game **falls back to the mock provider loudly**:
 
 If you expected real-LLM behavior and see that toast, check your `.env` key.
 
+### Optional enemy commander
+
+The commander starts off by default. To enable it with your configured provider,
+run this from the repository root in PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe main.py --enemy-commander
+```
+
+In a game with a live provider, press Enter, type `/commander on`,
+`/commander off`, or `/commander` for status, then press Enter again.
+Switching it off releases monsters from their current rally orders.
+
+Once per game minute, the commander requests an initial approach for new
+monsters and a preferred lair type and site when a rebuild check is coming up.
+Orders take effect 15 game seconds after the request. Late or invalid answers
+leave new spawns and rebuilds to the usual AI. Mock providers and `--no-llm`
+keep the commander off.
+
+Monsters resume normal AI upon arrival, taking damage, or getting stuck.
+The game still controls combat targets, spawn rates, wave sizes and when
+replacement lairs can appear.
+
 ## 2. What heroes WILL obey in chat
 
 Select a hero, open the chat panel, and type plain English. The hero's LLM

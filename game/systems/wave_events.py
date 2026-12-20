@@ -291,6 +291,7 @@ class WaveEventSystem(GameSystem):
         self._prepared_geometry: dict | None = None
         # WK137: scripted initial assault (fires once, before the scheduled table).
         self._initial_wave_done: bool = False
+        self.commander = None
         self._initial_warning_emitted: bool = False
 
     # ------------------------------------------------------------------
@@ -665,6 +666,8 @@ class WaveEventSystem(GameSystem):
             # WK160 item 3: late-game HP ramp (no-op before minute 10).
             # WK169: tier cap from this system's DifficultySystem.
             apply_late_game_hp_ramp(enemy, self.elapsed_sec, self.difficulty)
+            if self.commander:
+                self.commander.dispatch(enemy, "wave")
             ctx.enemies.append(enemy)
             enemies_out.append(enemy)
             pending.pop(0)

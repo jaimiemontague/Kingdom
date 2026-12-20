@@ -1943,6 +1943,25 @@ class SimEngine:
         from game.sim import lumber
         return lumber.harvest_log_at(self, tx, ty)
 
+    def _update_enemy_commander(self, ctx):
+        brain = getattr(self.ai_controller, "llm_brain", None)
+        commander = getattr(self.lair_system, "commander", None)
+        if getattr(brain, "enemy_commander_enabled", False) and brain.running:
+            if commander is None:
+                from game.systems.enemy_commander import EnemyCommander
+                commander = EnemyCommander()
+                self.lair_system.commander = self.wave_event_system.commander = commander
+            commander.update(brain, self.lair_system, ctx)
+            return commander
+        if commander is not None:
+            if commander.pending is not None:
+                commander.pending.cancel()
+            for enemy in self.enemies:
+                if getattr(enemy, "_rally", None) is not None:
+                    commander.release(enemy)
+            self.lair_system.commander = self.wave_event_system.commander = None
+        return None
+
     def update(self, dt: float, game_state: dict) -> None:
         """Core sim update loop (no UI/render/vfx)."""
         self._motion_presentation.begin(self)
@@ -2096,8 +2115,11 @@ class SimEngine:
             peasant.update(dt, peasant_ctx)
 
         # Enemies + ranged events
+        commander = self._update_enemy_commander(system_ctx)
         enemy_ranged_events: list[dict] = []
         for enemy in self.enemies:
+            if commander and commander.march(enemy, self.lair_system, self.buildings, dt, self._sim_now_ms):
+                continue
             enemy.update(dt, self.heroes, self.peasants, self.buildings, guards=self.guards, world=self.world)
             drain_combat_events = getattr(enemy, "drain_combat_events", None)
             if callable(drain_combat_events):
@@ -2123,6 +2145,9 @@ class SimEngine:
             # (0.5x timers at 60 alive -> 0x at 80; see spawner.py).
             new_enemies = self.spawner.spawn(dt, buildings=self.buildings, alive_enemies=alive_enemy_count)
             if new_enemies:
+                if commander:
+                    for enemy in new_enemies[:remaining_slots]:
+                        commander.dispatch(enemy, "wild")
                 self.enemies.extend(new_enemies[:remaining_slots])
             alive_enemy_count = len([e for e in self.enemies if getattr(e, "is_alive", False)])
             remaining_slots = max(0, max_alive - alive_enemy_count)

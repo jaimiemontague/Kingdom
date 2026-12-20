@@ -17,6 +17,7 @@ import json
 import os
 import threading
 from collections import deque
+from concurrent.futures import Future
 from typing import Optional
 from ai.decision_moments import decision_moment_from_prompt_dict
 from ai.decision_output_validator import validate_autonomous_decision
@@ -74,6 +75,7 @@ class LLMBrain:
         self.provider_fallback_reason = ""
         self._fallback_notice_sent = False
         self.provider = self._create_provider()
+        self.enemy_commander_enabled = False
 
         # Response storage: hero_key -> decision
         self.responses = {}
@@ -253,6 +255,19 @@ class LLMBrain:
         out["workers"] = self.max_workers
         return out
 
+    def set_enemy_commander(self, enabled: bool) -> None:
+        self.enemy_commander_enabled = bool(enabled and self.running and not self._uses_serial_worker())
+        if enabled and not self.enemy_commander_enabled:
+            print("[Commander] No live provider. Using normal monster AI.")
+
+    def request_enemy_orders(self, system_prompt: str, briefing: str) -> Future:
+        """Use the bounded worker pool. A reply belongs only to the requesting session."""
+        reply = Future()
+        with self._work_available:
+            self._queue.append(("commander", reply, (system_prompt, briefing)))
+            self._work_available.notify()
+        return reply
+
     def _next_request(self, generation: int):
         """Take the next request for a worker, or None (timeout / shutdown)."""
         with self._work_available:
@@ -269,9 +284,9 @@ class LLMBrain:
                         break
             entry = self._queue[index]
             del self._queue[index]
-            if entry[0] == "conversation":
+            if entry[0] in ("conversation", "commander"):
                 self._in_flight += 1
-                return "conversation", entry[1], entry[2], 0
+                return entry[0], entry[1], entry[2], 0
             hero_key = entry[1]
             queued = self._queued_decisions.pop(hero_key, None)
             if queued is None:  # defensive: bookkeeping out of sync — skip the token
@@ -297,7 +312,15 @@ class LLMBrain:
                 continue
             mode, hero_key, context, seq = item
             try:
-                if mode == "conversation":
+                if mode == "commander":
+                    reply = hero_key
+                    if self.enemy_commander_enabled and reply.set_running_or_notify_cancel():
+                        try:
+                            reply.set_result(self.provider.complete(
+                                system_prompt=context[0], user_prompt=context[1], timeout=LLM_TIMEOUT))
+                        except Exception:
+                            reply.set_result(None)
+                elif mode == "conversation":
                     text = self._process_conversation(hero_key, context)
                     with self.response_lock:
                         self.conversation_responses[hero_key] = text

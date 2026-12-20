@@ -37,6 +37,11 @@ def parse_args():
         help="Disable LLM integration, use only basic AI"
     )
     parser.add_argument(
+        "--enemy-commander",
+        action="store_true",
+        help="Let the configured LLM choose monster rally points and eligible lair replacements",
+    )
+    parser.add_argument(
         "--early-nudge",
         type=str,
         default=None,
@@ -69,6 +74,8 @@ def main():
         else:
             try:
                 llm_brain = LLMBrain(provider_name=args.provider)
+                if args.enemy_commander:
+                    llm_brain.set_enemy_commander(True)
                 return BasicAI(llm_brain=llm_brain)
             except Exception as e:
                 return BasicAI(llm_brain=None)

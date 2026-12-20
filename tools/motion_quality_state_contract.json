@@ -276,6 +276,7 @@
       "_path_goal",
       "_path_partial",
       "_presentation_death_notified",
+      "_rally",
       "_render_anim_trigger",
       "_resolving_attack_windup",
       "_target_rosters",
@@ -957,6 +958,7 @@
       "_straggler_waves",
       "_warning_emitted",
       "_wave_clear_checked",
+      "commander",
       "difficulty",
       "elapsed_sec",
       "rng",
@@ -1215,6 +1217,7 @@
       "_raiders_released_total",
       "_regrown_total",
       "_regrowth_next_check_sec",
+      "commander",
       "difficulty",
       "event_bus",
       "lairs",
@@ -1222,6 +1225,25 @@
       "rng",
       "spawn_enemies",
       "world"
+    ],
+    "game.systems.enemy_commander._March": [
+      "best_distance",
+      "hp",
+      "progress_ms",
+      "x",
+      "y"
+    ],
+    "game.systems.enemy_commander.EnemyCommander": [
+      "apply_ms",
+      "next_request_ms",
+      "pending",
+      "points",
+      "rebuild",
+      "routes",
+      "sites",
+      "sources",
+      "status",
+      "types"
     ],
     "ai.behaviors.movement._ExteriorRoute": [
       "blocked",
