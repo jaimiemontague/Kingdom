@@ -19,13 +19,14 @@ from config import (
 )
 from game.sim.timebase import get_time_multiplier, set_time_multiplier
 from game.ui.theme import UITheme
+from game.ui import kingdom_chrome as chrome
 
 
 # Ordered list for [ / ] hotkey stepping (slower / faster)
 SPEED_TIERS = [SPEED_PAUSE, SPEED_SUPER_SLOW, SPEED_SLOW, SPEED_NORMAL, SPEED_FAST]
 
 # Button symbols (5 buttons)
-SPEED_SYMBOLS = ("||", ">", ">>", ">>>", ">>>>")
+SPEED_SYMBOLS = tuple("II" if tier == 0 else f"{tier/SPEED_NORMAL:g}x" for tier in SPEED_TIERS)
 
 
 class SpeedControlBar:
@@ -93,6 +94,7 @@ class SpeedControlBar:
         n = len(SPEED_TIERS)
         btn_w = max(1, (w - (n - 1) * 2) // n)  # 2px gap between
         current = get_time_multiplier()
+        pygame.draw.rect(surface, chrome.INK, rect.inflate(8, 5), border_radius=6)
 
         # Find which tier is active (tolerance for float)
         active_idx = 0
@@ -111,28 +113,23 @@ class SpeedControlBar:
                 and btn_rect.collidepoint(mouse_pos[0], mouse_pos[1])
             )
 
-            # Background: inverted — active = dark, inactive = light (so edge-scroll zone is obvious)
+            bg = chrome.BRASS if is_active else (54,77,97) if hovered else chrome.PANEL
+            pygame.draw.rect(surface, bg, btn_rect, border_radius=4)
             if is_active:
-                bg = (50, 50, 60)
+                # The bright top edge identifies the current speed even on hover.
+                pygame.draw.rect(surface, self._accent, (x, rect.y, btn_w, min(btn_h, 2)))
             elif hovered:
-                bg = (160, 160, 170)
-            else:
-                bg = (200, 200, 210)
-            pygame.draw.rect(surface, bg, btn_rect)
-            pygame.draw.rect(surface, self._frame_outer, btn_rect, 1)
-            inner = btn_rect.inflate(-2, -2)
-            if inner.width > 0 and inner.height > 0:
-                pygame.draw.rect(surface, self._frame_inner, inner, 1)
-            if is_active:
-                pygame.draw.rect(surface, self._accent, btn_rect, 2)
-
-            # Symbol (cached by symbol + color) — light text on active (dark), dark text on inactive (light)
+                pygame.draw.rect(surface, chrome.BRASS, btn_rect, 1, border_radius=4)
             sym = SPEED_SYMBOLS[i]
-            text_color = (240, 240, 240) if is_active else (50, 50, 60)
+            text_color = chrome.INK if is_active else chrome.CREAM
             sym_surf = self._get_symbol_surface(sym, text_color)
             sx = btn_rect.centerx - sym_surf.get_width() // 2
             sy = btn_rect.y + (btn_rect.height - sym_surf.get_height()) // 2
-            surface.blit(sym_surf, (sx, sy))
+            if i == 0:
+                for offset in (-5,2):
+                    pygame.draw.rect(surface, text_color, (btn_rect.centerx+offset,btn_rect.centery-6,3,12))
+            else:
+                surface.blit(sym_surf, (sx, sy))
 
             x += btn_w + 2
 
@@ -158,6 +155,7 @@ class SpeedControlBar:
         btn_w = max(1, (w - (n - 1) * 2) // n)
         local_x = x - self._rect.x
         idx = local_x // (btn_w + 2)
-        idx = max(0, min(idx, n - 1))
+        if idx >= n or local_x % (btn_w+2) >= btn_w:
+            return False
         set_time_multiplier(SPEED_TIERS[idx])
         return True

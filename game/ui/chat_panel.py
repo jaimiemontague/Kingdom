@@ -159,6 +159,8 @@ class ChatPanel:
             enabled=True,
         )
         self._dim_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self.next_send_ms = 0
+        self._in_flight: dict[str, str] = {}
         self._auto_scroll = True
 
     def start_conversation(self, hero: Any) -> None:
@@ -166,11 +168,25 @@ class ChatPanel:
         if not hasattr(hero, "conversation_history"):
             hero.conversation_history = []
         self.conversation_history = hero.conversation_history
-        self.waiting_for_response = False
+        self.waiting_for_response = self.request_key in self._in_flight
         self._scroll_offset = 0
         self._input_text = ""
         self._pending_message = None
         self._auto_scroll = True
+
+    @property
+    def request_key(self) -> str:
+        return str(getattr(self.hero_target, "hero_id", "") or getattr(self.hero_target, "name", ""))
+
+    def request_sent(self, text: str, next_send_ms: int) -> None:
+        # A player can change speakers while the previous hero is thinking.
+        self._in_flight[self.request_key] = text
+        self.next_send_ms = next_send_ms
+        self.waiting_for_response = True
+
+    @property
+    def last_question(self) -> str:
+        return self._in_flight.get(self.request_key, "")
 
     def end_conversation(self) -> None:
         self.hero_target = None
@@ -211,6 +227,7 @@ class ChatPanel:
         if hint:
             entry["direct_hint"] = hint
         self.conversation_history.append(entry)
+        self._in_flight.pop(self.request_key, None)
         self.waiting_for_response = False
         self._auto_scroll = True
         self._trim_history()
@@ -593,18 +610,20 @@ class ChatPanel:
         # blank panel click fall through selects the world behind the chat.
         return "chat_panel_click"
 
+    def submit_draft(self) -> str | None:
+        if not self.is_active() or not self._input_text.strip():
+            return None
+        self.send_message(self._input_text)
+        self._input_text = ""
+        return "send_message"
+
     def handle_keydown(self, event: pygame.event.Event) -> str | None:
         if not self.is_active():
             return None
         if event.key == pygame.K_ESCAPE:
             return "end_conversation"
         if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            if self._input_text.strip():
-                text = self._input_text.strip()
-                self._input_text = ""
-                self.send_message(text)
-                return "send_message"
-            return None
+            return self.submit_draft()
         if event.key == pygame.K_BACKSPACE:
             self._input_text = self._input_text[:-1]
             return None
@@ -624,12 +643,7 @@ class ChatPanel:
         if k in ("esc", "escape"):
             return "end_conversation"
         if k in ("enter", "return"):
-            if self._input_text.strip():
-                text = self._input_text.strip()
-                self._input_text = ""
-                self.send_message(text)
-                return "send_message"
-            return None
+            return self.submit_draft()
         if k == "backspace":
             self._input_text = self._input_text[:-1]
             return None

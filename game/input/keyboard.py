@@ -14,6 +14,8 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+import pygame
+
 from config import DEFAULT_SPEED_TIER, GOTO_FLAG_HOTKEY, ZOOM_STEP
 from game.sim.timebase import get_time_multiplier, set_time_multiplier
 from game.ui.micro_view_manager import ViewMode
@@ -60,6 +62,7 @@ def handle_keydown(ih: "InputHandler", event):
     # (bounty or building: Esc cancels it, free, and does NOT open the menu).
     # Only when nothing is armed does Esc fall through to the panel chain and
     # finally open the pause menu.
+    interior = getattr(getattr(_eng, "hud", None), "building_interior_overlay", None)
     if event.key in ("esc", "escape"):
         _dco = getattr(getattr(_eng, "hud", None), "demolish_confirm_overlay", None)
         if _dco is not None and getattr(_dco, "visible", False) is True:
@@ -70,12 +73,30 @@ def handle_keydown(ih: "InputHandler", event):
             _pm.close()
             c.paused = False
             return
+        if getattr(interior, "visible", False) is True:
+            if getattr(interior, "chat", None) is not None:
+                interior.close_chat()
+            else:
+                c.apply_hud_pin_action("close_building_interior_unpause")
+            return
         if ih.cancel_bounty_placement():
             return
         _bm = getattr(c, "building_menu", None)
         _armed = getattr(_bm, "selected_building", None)
         if isinstance(_armed, str) and _armed:
             _bm.cancel_selection()
+            return
+
+    if getattr(interior, "visible", False) is True and getattr(interior, "chat", None) is not None:
+        if event.key in ("enter", "return", "keypad enter") or getattr(
+            getattr(event, "raw_event", None), "key", None
+        ) in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            interior.chat.submit(c)
+            return
+        if event.key == "f12":
+            c.capture_screenshot()
+            return
+        if not interior.chat.available:
             return
 
     # --- Universal command mode input (Enter to open, typed text captured) ---

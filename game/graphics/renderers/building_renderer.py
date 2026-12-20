@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import COLOR_BLACK, COLOR_WHITE
+from config import COLOR_BLACK, COLOR_GREEN, COLOR_RED, COLOR_WHITE
 from game.graphics.building_sprites import BuildingSpriteLibrary
 from game.graphics.font_cache import render_text_shadowed_cached
 from game.graphics.render_context import get_render_zoom
@@ -81,7 +81,7 @@ class BuildingRenderer:
             pygame.draw.rect(surface, (60, 60, 60), (screen_x + 2, screen_y - 8, bar_width, bar_height))
             pygame.draw.rect(
                 surface,
-                (50, 205, 50) if health_pct > 0.5 else (220, 20, 60),
+                COLOR_RED if getattr(building, "is_lair", False) else COLOR_GREEN,
                 (screen_x + 2, screen_y - 8, bar_width * health_pct, bar_height),
             )
         return screen_x, screen_y

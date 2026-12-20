@@ -1,8 +1,12 @@
-"""Shared render-only health-bar visibility for the two Ursina unit paths."""
+"""Shared health-bar colors and visibility for both Ursina unit paths."""
 from __future__ import annotations
 
 import os
 
+
+# Linear RGB for Ursina and the instanced shader. Only the width tracks HP.
+FRIENDLY_HP = (0.32, 0.88, 0.66)
+ENEMY_HP = (0.98, 0.20, 0.21)
 
 _BOSS_TYPES = frozenset(("goblin_warchief", "bandit_lord", "demon_overlord", "dragon"))
 _RECENT_HIT_SECONDS = 1.5

@@ -7,6 +7,7 @@ from typing import Dict, Tuple
 import pygame
 
 from game.graphics.animation import AnimationClip, AnimationPlayer, load_png_frames
+from game.graphics.character_models import model_clips
 from game.paths import PROJECT_ROOT
 
 
@@ -22,14 +23,7 @@ class HeroSpriteSpec:
 
 
 class HeroSpriteLibrary:
-    """
-    Provides animated frames for heroes.
-
-    If PNG frames exist under:
-      assets/sprites/heroes/<hero_class>/<action>/*.png
-    they'll be used. Otherwise, we generate simple procedural frames so the game
-    still has visible "animations" even without art assets.
-    """
+    """Project animated character models once. Fall back to PNGs or procedural art."""
 
     _cache: Dict[tuple[str, int], Dict[str, AnimationClip]] = {}
 
@@ -47,6 +41,11 @@ class HeroSpriteLibrary:
         cache_key = (str(hero_class or "warrior"), int(size), hash(spec))
         if cache_key in cls._cache:
             return cls._cache[cache_key]
+
+        models = model_clips("heroes", str(hero_class or "warrior").lower(), int(size))
+        if models:
+            cls._cache[cache_key] = models
+            return models
 
         base_color = cls._class_color(spec, hero_class)
 

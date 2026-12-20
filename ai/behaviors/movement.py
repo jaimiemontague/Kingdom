@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from config import TILE_SIZE
+from game.entities.enemy import footprint_edge_distance
 from game.entities.hero import HeroState
 from game.sim.timebase import now_ms as sim_now_ms
 from game.sim.placement import is_legal_point
@@ -352,6 +353,26 @@ def _resume_exterior_route(hero: Any, view: Any) -> bool:
     return point is None
 
 
+def building_open_for_visit(hero: Any, building: Any, *, shelter: bool = False) -> bool:
+    """Check again at the door. Only an actual rest can use a site without visitor slots."""
+    return (
+        building is not None and same_layer(hero, building)
+        and (shelter or getattr(building, "max_occupants", 1) > 0)
+        and getattr(building, "is_constructed", True)
+        and getattr(building, "hp", 1) > 0
+        and not getattr(building, "is_under_attack", False)
+        and not (hasattr(building, "is_full") and building.is_full())
+    )
+
+
+def at_building(hero: Any, building: Any) -> bool:
+    """An adjacent tile, including the corner of a wide building, is close enough."""
+    distance = footprint_edge_distance(hero.x, hero.y, building)
+    if distance is None:
+        return hero.distance_to(building.center_x, building.center_y) <= 2 * TILE_SIZE
+    return distance <= TILE_SIZE
+
+
 def route_to_building(hero: Any, world: Any, buildings: Any, building: Any) -> None:
     """Point ``hero.target_position`` at the best reachable tile beside ``building``.
 
@@ -546,6 +567,11 @@ def handle_moving(ai: Any, hero: Any, view: Any) -> None:
 
             if dispatch_arrival(ai, hero, view):
                 return
+            if isinstance(hero.target, dict) and hero.target.get("type") == "patrol":
+                from ai.behaviors.daily_life import arrive_for_visit
+
+                if arrive_for_visit(ai, hero, view):
+                    return
             # Default: arrived with no special handler -> go idle.
             hero.target_position = None
             hero.state = HeroState.IDLE

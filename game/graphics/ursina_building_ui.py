@@ -21,6 +21,7 @@ import os
 
 from ursina import Entity, Vec3, color, Text, scene
 
+from game.graphics.unit_health_bar_policy import FRIENDLY_HP
 from game.graphics.ursina_unit_overlays import configure_ks_overlay as _configure_ks_overlay_impl
 
 
@@ -169,7 +170,7 @@ def _sync_building_worldspace_ui(
         ratio = b_hp / b_max_hp
         if hp_bar_ent is None:
             hp_bar_ent = Entity(parent=ent, model='quad',
-                color=color.green if ratio > 0.5 else color.red,
+                color=color.rgb(*FRIENDLY_HP),
                 scale=(1.0 * ratio, 0.05, 1), y=1.5, billboard=True, unlit=True)
             hp_bar_ent.set_depth_test(False)
             # Mythos S1 (`scene-entities-ignore`): renderer-managed — no update/input.
@@ -178,7 +179,6 @@ def _sync_building_worldspace_ui(
             ent._ks_hp_bar = hp_bar_ent
         else:
             hp_bar_ent.scale_x = ratio
-            hp_bar_ent.color = color.green if ratio > 0.5 else color.red
             hp_bar_ent.enabled = True
     elif hp_bar_ent is not None:
         hp_bar_ent.enabled = False

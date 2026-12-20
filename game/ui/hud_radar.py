@@ -29,6 +29,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pygame
 
 from game.sim.timebase import now_ms as sim_now_ms
@@ -37,8 +38,8 @@ if TYPE_CHECKING:
     from game.ui.hud import HUD
 
 
-# Max dot/ring overdraw past the inner rect edge (boss ring + pinned ring r=4).
-_RADAR_OVERLAY_PAD = 5
+# Allow quest markers and selection rings at the map edge.
+_RADAR_OVERLAY_PAD = 7
 
 _RADAR_HZ_CACHE: list[float] = []
 
@@ -71,58 +72,30 @@ def world_to_radar(
 
 
 def ensure_radar_terrain_surface(hud: "HUD", inner: pygame.Rect, world) -> pygame.Surface | None:
-    """Sampled terrain under radar dots; cached by inner size + world dimensions (WK52 R4)."""
+    """Refresh the terrain independently of dots as the player explores.
+
+    Sample tile colours in bulk. Never re-run world_to_grid for every screen
+    pixel or draw hidden land. Pausing also freezes the terrain refresh.
+    """
     if world is None:
         return None
-    from config import MAP_HEIGHT, MAP_WIDTH, TILE_SIZE
     from game.world import TileType, Visibility
 
-    key = (inner.width, inner.height, int(world.width), int(world.height))
+    key = (id(world), inner.size, int(sim_now_ms())//500, bool(getattr(world,"fog_disabled",False)))
     if hud._radar_terrain_cache_key == key and hud._radar_terrain_surface is not None:
         return hud._radar_terrain_surface
 
-    surf = pygame.Surface((inner.width, inner.height))
-    grass = (25, 50, 25)
-    water = (25, 50, 100)
-    unseen = (12, 14, 22)
-    mountain_rgb = (80, 80, 90)
-    ww = float(MAP_WIDTH * TILE_SIZE)
-    wh = float(MAP_HEIGHT * TILE_SIZE)
-    tree_dot = (40, 75, 40)
-    mountain_type = getattr(TileType, "MOUNTAIN", None)
-    for my in range(inner.height):
-        for mx in range(inner.width):
-            wx = (mx + 0.5) / inner.width * ww
-            wy = (my + 0.5) / inner.height * wh
-            gx, gy = world.world_to_grid(wx, wy)
-            if not (0 <= gx < world.width and 0 <= gy < world.height):
-                surf.set_at((mx, my), unseen)
-                continue
-            vis = world.visibility[gy][gx]
-            if vis == Visibility.UNSEEN:
-                surf.set_at((mx, my), unseen)
-                continue
-            tt = world.tiles[gy][gx]
-            if tt == TileType.WATER:
-                surf.set_at((mx, my), water)
-            elif mountain_type is not None and tt == mountain_type:
-                surf.set_at((mx, my), mountain_rgb)
-            else:
-                # PATH / GRASS share macro fill; TREE second pass draws lighter dot.
-                # TODO: render mountain tiles when world.TileType.MOUNTAIN exists
-                surf.set_at((mx, my), grass)
-    for my in range(inner.height):
-        for mx in range(inner.width):
-            wx = (mx + 0.5) / inner.width * ww
-            wy = (my + 0.5) / inner.height * wh
-            gx, gy = world.world_to_grid(wx, wy)
-            if not (0 <= gx < world.width and 0 <= gy < world.height):
-                continue
-            if world.visibility[gy][gx] == Visibility.UNSEEN:
-                continue
-            if world.tiles[gy][gx] == TileType.TREE:
-                surf.set_at((mx, my), tree_dot)
+    palette = np.full((3, 256, 3), (12,14,22), dtype=np.uint8)
+    for tile, rgb in ((TileType.GRASS, (46,82,68)), (TileType.WATER, (41,94,143)),
+                      (TileType.TREE, (26,57,53)), (TileType.PATH, (177,132,78))):
+        palette[Visibility.VISIBLE,tile] = rgb
+        palette[Visibility.SEEN,tile] = tuple((c+20)//2 for c in rgb)
 
+    tiles = np.frombuffer(b"".join(map(bytes, world.tiles)), dtype=np.uint8)
+    fog = np.frombuffer(b"".join(map(bytes, world.visibility)), dtype=np.uint8)
+    rgb = palette[fog,tiles]
+    terrain = pygame.image.frombuffer(rgb,(world.width,world.height),"RGB")
+    surf = pygame.transform.scale(terrain,inner.size)
     hud._radar_terrain_surface = surf
     hud._radar_terrain_cache_key = key
     return surf
@@ -178,7 +151,7 @@ def render_radar_minimap(
     except Exception:
         alert_sig = ()
     force_key = (inner.width, inner.height, pin.hero_id, discovered, id(world), quest_markers,
-                 alert_sig)
+                 alert_sig, id(game_state.get("selected_hero")), getattr(world,"fog_disabled",False))
 
     hz = _radar_refresh_hz()
     now = int(sim_now_ms())
@@ -206,12 +179,7 @@ def _compose_radar_overlay(
     inner: pygame.Rect,
     game_state: dict,
 ) -> None:
-    """Compose terrain underlay + entity/POI dots into ``target`` (a padded
-    SRCALPHA surface; the radar's inner rect maps to a local rect offset by
-    ``_RADAR_OVERLAY_PAD``). Draw calls are VERBATIM from the WK93 body — only
-    the destination surface/rect changed, so the blitted pixels are identical
-    to the previous direct-to-HUD draws (including edge-dot overhang, which
-    lands in the transparent pad ring)."""
+    """Compose current terrain, known landmarks and visible units into the padded overlay."""
     from config import MAP_HEIGHT, MAP_WIDTH, TILE_SIZE
     from game.world import Visibility  # hoisted out of the per-dot loop (hud-compose-trims)
 
@@ -248,8 +216,11 @@ def _compose_radar_overlay(
             pass
         return True
 
+    castle_pos = None
     for b in buildings:
-        bx, by = getattr(b, "x", None), getattr(b, "y", None)
+        bx, by = getattr(b, "center_x", None), getattr(b, "center_y", None)
+        if bx is None or by is None:
+            bx, by = getattr(b, "x", None), getattr(b, "y", None)
         if bx is None:
             sz = getattr(b, "size", (1, 1))
             bx = (getattr(b, "grid_x", 0) + sz[0] / 2) * TILE_SIZE
@@ -258,13 +229,15 @@ def _compose_radar_overlay(
             by = (getattr(b, "grid_y", 0) + sz[1] / 2) * TILE_SIZE
         if not is_revealed(float(bx), float(by)):
             continue
-        btype = str(getattr(b, "building_type", "") or "").lower()
+        kind = getattr(b, "building_type", "")
+        btype = str(getattr(kind,"value",kind)).lower()
         is_lair = bool(getattr(b, "is_lair", False)) or "lair" in btype or "crypt" in btype
         rx, ry = to_radar(float(bx), float(by))
         if btype == "castle":
-            pygame.draw.rect(target, (220, 220, 220), pygame.Rect(rx - 3, ry - 3, 6, 6), 1)
-        elif is_lair:
-            pygame.draw.circle(target, (140, 30, 30), (rx, ry), 2)
+            castle_pos = (rx,ry)
+        elif is_lair or btype in ("goblin_camp", "bandit_camp", "wolf_den", "spider_nest"):
+            pygame.draw.circle(target, (34,18,28), (rx,ry), 5)
+            pygame.draw.polygon(target, (255,118,87), ((rx,ry-4),(rx+4,ry),(rx,ry+4),(rx-4,ry)), 2)
         elif "guild" in btype or btype in (
             "warrior_guild",
             "ranger_guild",
@@ -335,12 +308,20 @@ def _compose_radar_overlay(
         ex, ey = float(getattr(en, "x", 0.0)), float(getattr(en, "y", 0.0))
         if int(getattr(en, "hp", 1)) <= 0:
             continue
-        if not is_revealed(ex, ey):
-            continue
+        # Remember terrain and buildings, never track enemies through explored fog.
+        if world is not None and hasattr(world,"world_to_grid"):
+            gx, gy = world.world_to_grid(ex,ey)
+            if not (0 <= gx < world.width and 0 <= gy < world.height and world.visibility[gy][gx] == Visibility.VISIBLE):
+                continue
         rx, ry = to_radar(ex, ey)
-        pygame.draw.circle(target, (200, 50, 50), (rx, ry), 2)
+        if getattr(en,"enemy_type","") in ("goblin_warchief","bandit_lord","dragon","demon_overlord"):
+            pygame.draw.circle(target, (255,215,118), (rx,ry), 5, 1)
+        pygame.draw.circle(target, (62,21,33), (rx,ry), 3)
+        pygame.draw.circle(target, (255,98,82), (rx, ry), 2)
 
     pinned_pos = None
+    selected_pos = None
+    selected = game_state.get("selected_hero")
     for h in heroes:
         hx, hy = float(getattr(h, "x", 0.0)), float(getattr(h, "y", 0.0))
         if int(getattr(h, "hp", 1)) <= 0:
@@ -349,11 +330,20 @@ def _compose_radar_overlay(
             continue
         rx, ry = to_radar(hx, hy)
         hid = str(getattr(h, "hero_id", "") or "")
+        if h is selected:
+            selected_pos = (rx,ry)
         if pin.hero_id and hid == pin.hero_id:
             pinned_pos = (rx, ry)
         else:
             pygame.draw.circle(target, (220, 180, 50), (rx, ry), 2)
 
+    if castle_pos:
+        x,y = castle_pos
+        pygame.draw.rect(target,(16,27,46),(x-4,y-4,9,9))
+        pygame.draw.rect(target,(244,231,192),(x-3,y-3,7,7),1)
+        pygame.draw.line(target,(244,231,192),(x,y-5),(x,y-2),2)
+    if selected_pos:
+        pygame.draw.circle(target,(102,245,244),selected_pos,6,1)
     if pinned_pos is not None:
         px, py = pinned_pos
         pygame.draw.circle(target, (255, 255, 255), (px, py), 4, 1)

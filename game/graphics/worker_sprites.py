@@ -7,6 +7,7 @@ from typing import Dict, Tuple
 import pygame
 
 from game.graphics.animation import AnimationClip, AnimationPlayer, load_png_frames
+from game.graphics.character_models import model_clips
 from game.paths import PROJECT_ROOT
 
 
@@ -20,14 +21,7 @@ class WorkerSpriteSpec:
 
 
 class WorkerSpriteLibrary:
-    """
-    Animated worker sprites (pixel-art-first).
-
-    If PNG frames exist under:
-      assets/sprites/workers/<worker_type>/<action>/*.png
-    they will be used. Otherwise we generate simple procedural frames so the game
-    still has visible "animations" even without art assets.
-    """
+    """Project animated character models once. Fall back to PNGs or procedural art."""
 
     _cache: Dict[tuple[str, int], Dict[str, AnimationClip]] = {}
 
@@ -45,6 +39,11 @@ class WorkerSpriteLibrary:
         key = (wt, int(size))
         if key in cls._cache:
             return cls._cache[key]
+
+        models = model_clips("workers", wt, int(size))
+        if models:
+            cls._cache[key] = models
+            return models
 
         spec = WorkerSpriteSpec(size=int(size))
         base_color = cls._type_color(wt)

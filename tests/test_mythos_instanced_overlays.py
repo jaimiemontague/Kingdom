@@ -269,6 +269,14 @@ def test_instanced_update_packs_hp_bars_and_parity(ursina_app, monkeypatch):
         assert b1[1] == pytest.approx(HERO_SPEC.hp_bar_h * HERO_SPEC.scale_y, rel=1e-4)
         assert b1[2] == pytest.approx(HERO_SPEC.hp_bar_y * HERO_SPEC.scale_y, rel=1e-4)
 
+        # The bar has to use its own actor's foot depth in front of roofs.
+        # Only enemies have a negative (red) width, at any health fraction.
+        for i in range(5):
+            (actor,) = _read_texels(r._instance_buffer, i * TEXELS_PER_INSTANCE + 2)
+            (bar,) = _read_texels(r._hp_bar_buffer, i * 2 + 1)
+            assert bar[3] == pytest.approx(actor[3])
+            assert (bar[0] < 0) == (i == 2)
+
         # --- WK124 projectile kinds: instance 6/7/8 = arrow/magic/heal with
         # three DISTINCT atlas frames (magic/heal no longer render as arrows).
         uvs = []

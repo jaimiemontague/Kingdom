@@ -173,7 +173,7 @@ def handle_mousedown(ih: "InputHandler", event):
                 if action in ("chat_band_close", "chat_band_open", "chat_panel_click", "placement_hint_click"):
                     return
                 # WK135: inventory window — modal click consumed / open request.
-                if action == "inventory_click":
+                if action in ("inventory_click", "interior_click"):
                     return
                 if action == "quest_tracker_click":
                     return
@@ -199,9 +199,17 @@ def handle_mousedown(ih: "InputHandler", event):
                     if getattr(c, "micro_view", None) is not None:
                         c.micro_view.exit_quest()
                     return
+                if isinstance(action, dict) and action.get("type") == "send_guild_chat":
+                    c.hud.building_interior_overlay.chat.submit(c)
+                    return
                 if isinstance(action, dict) and action.get("type") == "start_conversation":
                     hero = action.get("hero")
                     if hero is not None:
+                        interior = getattr(c.hud, "building_interior_overlay", None)
+                        if getattr(interior, "visible", False) is True:
+                            if interior.talk_to(hero, c.hud._chat_panel, gs.get("llm_available", True)):
+                                return
+                            c.apply_hud_pin_action("close_building_interior_unpause")
                         c.selected_hero = hero
                         c.building_panel.deselect()
                         c.selected_building = None
@@ -351,7 +359,7 @@ def handle_mousedown(ih: "InputHandler", event):
                 building = result.get("building")
                 bio = getattr(c.hud, "building_interior_overlay", None)
                 if bio is not None and building is not None:
-                    bio.show(building)
+                    bio.show(building, engine=_eng)
                     if hasattr(c, "apply_hud_pin_action"):
                         c.apply_hud_pin_action("open_building_interior")
                 return

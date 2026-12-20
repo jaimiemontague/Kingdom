@@ -100,7 +100,7 @@ class TextLabel:
 
 
 class HPBar:
-    """Reusable health bar widget."""
+    """Fixed-color HP bar. Only non-health progress meters opt into thresholds."""
 
     @staticmethod
     def render(
@@ -109,17 +109,13 @@ class HPBar:
         current_hp: int | float,
         max_hp: int | float,
         color_scheme: dict[str, tuple[int, int, int]] | None = None,
+        *,
+        progress: bool = False,
     ) -> float:
         if rect.width <= 0 or rect.height <= 0:
             return 0.0
 
-        colors = color_scheme or {
-            "bg": (60, 60, 60),
-            "good": (80, 200, 100),
-            "warn": (220, 180, 90),
-            "bad": (220, 80, 80),
-            "border": (20, 20, 25),
-        }
+        colors = color_scheme or {}
         bg_color = colors.get("bg", (60, 60, 60))
         border_color = colors.get("border", (20, 20, 25))
 
@@ -127,12 +123,9 @@ class HPBar:
         maximum = max(1.0, float(max_hp or 1.0))
         ratio = max(0.0, min(1.0, current / maximum))
 
-        if ratio > 0.5:
-            fill_color = colors.get("good", (80, 200, 100))
-        elif ratio > 0.25:
-            fill_color = colors.get("warn", (220, 180, 90))
-        else:
-            fill_color = colors.get("bad", (220, 80, 80))
+        fill_color = colors.get("good", (80, 200, 100))
+        if progress and ratio <= 0.5:
+            fill_color = colors.get("warn" if ratio > 0.25 else "bad", fill_color)
 
         pygame.draw.rect(surface, bg_color, rect)
         fill_w = int(rect.width * ratio)

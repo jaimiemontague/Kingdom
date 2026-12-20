@@ -14,6 +14,7 @@ from game.entities.builder_peasant import BuilderPeasant
 from game.sim.determinism import get_rng
 from game.systems.protocol import GameSystem, SystemContext
 from game.systems.pathfinding import invalidate_blocked_cache
+from game.world import TileType
 
 
 def _building_type_str(building_type: object) -> str:
@@ -185,6 +186,71 @@ class NeutralBuildingSystem(GameSystem):
             if getattr(b, "is_constructed", False):
                 return b
         return None
+
+    def _fortified_spot(self, town, kind, castle, buildings, *, near_market=False):
+        """Use all land within the newest ordered ring before moving beyond it.
+
+        An edited perimeter can put the nearest exterior plot closer than a
+        vacant interior plot. Keep that exterior choice in reserve while we
+        check the rest of the interior, including land between nested walls.
+        """
+        w, h = BUILDING_SIZES[kind]
+        outer = town.rings[-1]
+        cx, cy = self._castle_center_tile(castle)
+        occupied = set()
+        for ring in town.rings:
+            occupied.update(ring.boundary)
+        for b in buildings:
+            if getattr(b, "hp", 1) <= 0 or not hasattr(b, "grid_x"):
+                continue
+            bw, bh = getattr(b, "size", (1, 1))
+            occupied.update((x, y) for x in range(b.grid_x, b.grid_x + bw)
+                            for y in range(b.grid_y, b.grid_y + bh))
+
+        def fits(x, y):
+            if (x, y) in occupied or not self.world.is_buildable(x, y, w, h):
+                return False
+            if any(self.world.get_tile(tx, ty) == TileType.PATH
+                   for tx in range(x, x + w) for ty in range(y, y + h)):
+                return False
+            # Keep the normal walking gap. An indoor farm instead needs one
+            # whole farm's width on either side and its depth above and below.
+            pasture = kind == "farm" and (x, y) in outer.interior
+            dx, dy = (w, h) if pasture else (1, 1)
+            if any((tx, ty) in occupied for tx in range(x - dx, x + w + dx)
+                   for ty in range(y - dy, y + h + dy)):
+                return False
+            return not pasture or self.world.is_buildable(x - w, y - h, 3 * w, 3 * h)
+
+        exterior = None
+        if self._pending_plot is not None:
+            _, x, y = self._pending_plot
+            if fits(x, y):
+                if (x, y) in outer.interior:
+                    return x, y
+                exterior = (x, y)
+            self._pending_plot = None
+        if near_market and (market := self._find_marketplace(buildings)) is not None:
+            for radius in (2, 3):
+                for tile in _ring_positions(*self._castle_center_tile(market), radius):
+                    if tile in outer.interior and fits(*tile):
+                        return tile
+
+        inner_limit = max(max(abs(x - cx), abs(y - cy)) for x, y in outer.boundary)
+        map_limit = max(cx, cy, self.world.width - 1 - cx, self.world.height - 1 - cy)
+        for radius in range(1, map_limit + 1):
+            candidates = _ring_positions(cx, cy, radius)
+            if kind != "house" and exterior is None:
+                self.rng.shuffle(candidates)
+            for tile in candidates:
+                if tile in outer.interior:
+                    if fits(*tile):
+                        return tile
+                elif exterior is None and fits(*tile):
+                    exterior = tile
+            if exterior is not None and radius >= inner_limit:
+                return exterior
+        return exterior
 
     def _spawn_builder(self, castle, plot, buildings, peasants):
         """Create an exterior worker only after a legal spawn can commit."""
@@ -369,6 +435,14 @@ class NeutralBuildingSystem(GameSystem):
             self._pending_plot = None
         bt = self._pending_plot[0] if self._pending_plot is not None else _pick_next_type()
         if bt is None:
+            return
+
+        town = getattr(self.world, "fortifications", None)
+        if len(getattr(town, "rings", ())):
+            spot = self._fortified_spot(town, bt, castle, buildings,
+                                        near_market=bt == "food_stand" and cur_food < 2)
+            if spot:
+                self._publish_plot(bt, spot, buildings, heroes, peasants, castle, placement_context, MAX_CONCURRENT_BUILDERS)
             return
 
         if bt == "house":

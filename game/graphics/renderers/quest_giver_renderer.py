@@ -10,8 +10,7 @@ registry's ``render_state`` indirection) carrying ``x``, ``y``, ``giver_id``,
 The "!" marker is modeled on the hero "Zzz" block (``hero_renderer.py:197-200``):
 ``render_text_cached`` returns a cached Surface keyed on (size, text, color), so
 the marker costs one dict lookup + one blit per frame — no per-frame font
-re-raster (FPS guardrails). The body shape is the same cheap ``pygame.draw``
-procedural fallback the tax collector uses (no PNG asset for the herald yet).
+re-raster (FPS guardrails). The blue herald shares the world atlas model.
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ from typing import Any, Mapping
 
 import pygame
 
-from config import COLOR_WHITE
+from game.graphics.worker_sprites import WorkerSpriteLibrary
 from game.graphics.font_cache import render_text_cached
 
 # Herald gold — matches QuestGiver.color on the sim entity.
@@ -60,20 +59,9 @@ class QuestGiverRenderer:
         screen_y = y - cam_y
         size = int(_state_get(entity_state, "size", 14))
 
-        # Body: herald-gold diamond + white outline + "H" glyph (procedural
-        # fallback, exactly the tax-collector "$"-diamond pattern).
-        points = [
-            (screen_x, screen_y - size // 2),
-            (screen_x + size // 2, screen_y),
-            (screen_x, screen_y + size // 2),
-            (screen_x - size // 2, screen_y),
-        ]
-        body_color = tuple(_state_get(entity_state, "color", QUEST_GIVER_COLOR))
-        pygame.draw.polygon(surface, body_color, points)
-        pygame.draw.polygon(surface, COLOR_WHITE, points, 1)
-        symbol = render_text_cached(14, "H", COLOR_WHITE)
-        symbol_rect = symbol.get_rect(center=(int(screen_x), int(screen_y)))
-        surface.blit(symbol, symbol_rect)
+        size = max(24, size*2)
+        pose = WorkerSpriteLibrary.clips_for("herald", size)["idle"].frames[0]
+        surface.blit(pose, pose.get_rect(center=(int(screen_x), int(screen_y))))
 
         # Yellow "!" above the sprite while the giver has an open offer — cached
         # Surface via render_text_cached (the hero "Zzz" precedent; no per-frame

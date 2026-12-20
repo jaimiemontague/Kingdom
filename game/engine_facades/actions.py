@@ -582,8 +582,8 @@ def apply_hud_pin_action(engine: "GameEngine", action: str) -> None:
         setattr(engine, "_ursina_hud_force_upload", True)
         return
     if action == "close_building_interior_unpause":
-        engine.paused = False
         bio = getattr(hud, "building_interior_overlay", None)
+        engine.paused = bool(getattr(bio, "was_paused", False))
         if bio is not None:
             bio.hide()
         setattr(engine, "_ursina_hud_force_upload", True)

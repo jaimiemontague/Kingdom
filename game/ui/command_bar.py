@@ -5,7 +5,8 @@ from __future__ import annotations
 import pygame
 
 from config import GOTO_FLAG_COST, GOTO_FLAG_HOTKEY, HERO_HIRE_COST, BOUNTY_REWARD_LOW, COLOR_WHITE, COLOR_GOLD
-from game.ui.widgets import Button, Tooltip, load_image_cached
+from game.ui.widgets import Button, Tooltip
+from game.ui import kingdom_chrome as chrome
 
 
 class CommandBar:
@@ -35,9 +36,6 @@ class CommandBar:
         self._buttons: list[Button] = []
         self._button_actions: list[str] = []
         self._buttons_last_size: tuple[int, int, int, int] | None = None
-        self._icon_build = load_image_cached("assets/ui/kingdomsim_ui_cc0/icons/icon_build.png", (16, 16))
-        self._icon_hire = load_image_cached("assets/ui/kingdomsim_ui_cc0/icons/icon_hire.png", (16, 16))
-        self._icon_bounty = load_image_cached("assets/ui/kingdomsim_ui_cc0/icons/icon_bounty.png", (16, 16))
 
     def _ensure_buttons(self, cmd_rect: pygame.Rect) -> None:
         size_key = tuple(cmd_rect)
@@ -54,21 +52,21 @@ class CommandBar:
                 "hotkey_chip": "1-9",
                 "tooltip": "Build\nHotkeys: 1-9, T (Temple), U (Guardhouse)\n9: Herald's Post\nChoose a building, then click map.",
                 "action": "build_menu_toggle",
-                "icon": self._icon_build,
+                "icon": "build",
             },
             {
                 "title": "Hire",
                 "hotkey_chip": "H",
                 "tooltip": f"Hire Hero\nHotkey: H\nCost: ${int(HERO_HIRE_COST)}\nUses a constructed guild with room.",
                 "action": "hire_hero",
-                "icon": self._icon_hire,
+                "icon": "hire",
             },
             {
                 "title": "Bounty",
                 "hotkey_chip": "B",
                 "tooltip": self._bounty_tooltip(BOUNTY_REWARD_LOW),
                 "action": "place_bounty",
-                "icon": self._icon_bounty,
+                "icon": "bounty",
             },
             {
                 "title": "Go-To",
@@ -80,7 +78,7 @@ class CommandBar:
                     "Place near visible player buildings."
                 ),
                 "action": "place_goto_flag",
-                "icon": self._icon_bounty,
+                "icon": "rally",
             },
         ]
 
@@ -98,7 +96,7 @@ class CommandBar:
                 font=self.theme.font_body,
                 tooltip=str(spec["tooltip"]),
                 hotkey=str(spec["hotkey_chip"]),
-                icon=spec["icon"],
+                icon=chrome.emblem(spec["icon"]),
             )
             self._buttons.append(button)
             self._button_actions.append(str(spec["action"]))
@@ -112,6 +110,8 @@ class CommandBar:
         mouse_pos: tuple[int, int] | None = None,
         placing_bounty: bool = False,
         pending_bounty_reward: int | None = None,
+        gold: int | None = None,
+        building: bool = False,
     ) -> None:
         if cmd_rect.width <= 0 or cmd_rect.height <= 0:
             return
@@ -121,36 +121,13 @@ class CommandBar:
 
         for index, button in enumerate(self._buttons):
             bounty_button = self._button_actions[index] == "place_bounty"
-            active = placing_bounty and bounty_button
+            active = (placing_bounty and bounty_button) or (building and index == 0)
+            cost = (None, HERO_HIRE_COST, BOUNTY_REWARD_LOW, GOTO_FLAG_COST)[index]
             if bounty_button:
                 cost = pending_bounty_reward if active and pending_bounty_reward is not None else BOUNTY_REWARD_LOW
                 button.tooltip = self._bounty_tooltip(int(cost), active=active)
             is_hover = button.hit_test(mouse)
-            button.render(
-                surface,
-                mouse_pos=mouse,
-                texture_normal=self._button_tex_pressed if active else self._button_tex_normal,
-                texture_hover=self._button_tex_pressed if active else self._button_tex_hover,
-                texture_pressed=self._button_tex_pressed,
-                slice_border=self._button_slice_border,
-                bg_normal=(45, 45, 60),
-                bg_hover=(70, 80, 100),
-                bg_pressed=(75, 90, 110),
-                border_outer=self._frame_outer,
-                border_inner=self._frame_inner,
-                border_highlight=self._frame_highlight,
-                text_color=COLOR_GOLD if active else (COLOR_WHITE if not is_hover else (240, 240, 255)),
-                text_shadow_color=(20, 20, 30),
-                text_align="left",
-                content_left_pad=12,
-                icon_slot=16,
-                icon_gap=6,
-                show_hotkey_chip=True,
-                hotkey_font=self.theme.font_small,
-                hotkey_text_color=(200, 200, 200) if is_hover else (180, 180, 180),
-                hotkey_bg=(60, 60, 75) if is_hover else (45, 45, 60),
-                hotkey_border=self._frame_inner,
-            )
+            chrome.command(surface, self.theme, button, cost, active, is_hover, gold)
             if active:
                 pygame.draw.rect(surface, COLOR_GOLD, button.rect, 2)
             if is_hover:

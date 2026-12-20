@@ -61,6 +61,8 @@ def _save(surface: pygame.Surface, name: str) -> Path:
 def test_ashwing_procedural_dragon_sprite_clips_build_without_name_error(monkeypatch):
     from game.graphics import enemy_sprites as enemy_sprites_module
 
+    monkeypatch.setattr(enemy_sprites_module.EnemySpriteLibrary, "_cache", {})
+    monkeypatch.setattr(enemy_sprites_module, "model_clips", lambda *args: None)
     monkeypatch.setattr(enemy_sprites_module, "load_png_frames", lambda *args, **kwargs: [])
 
     clips = enemy_sprites_module.EnemySpriteLibrary.clips_for("dragon", size=36)

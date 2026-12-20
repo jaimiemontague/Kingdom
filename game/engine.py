@@ -1152,9 +1152,8 @@ class GameEngine:
         context = ContextBuilder.build_hero_context(
             hero, view_to_legacy_context(self.sim.build_ai_view())
         )
-        llm.request_conversation(hero.name, context, history, text)
-        chat_panel.waiting_for_response = True
-        self._last_chat_player_message = text
+        llm.request_conversation(chat_panel.request_key, context, history, text)
+        chat_panel.request_sent(text, now_ms + CONVERSATION_COOLDOWN_MS)
 
     def _poll_conversation_response(self):
         """When chat is active, poll LLM for conversation response and push to chat panel (wk14)."""
@@ -1167,7 +1166,7 @@ class GameEngine:
         hero_target = getattr(chat_panel, "hero_target", None)
         if not hero_target:
             return
-        response_dict = llm.get_conversation_response(hero_target.name)
+        response_dict = llm.get_conversation_response(chat_panel.request_key)
         if response_dict is not None:
             spoken = response_dict.get("spoken_response", response_dict.get("text", "I'm thinking..."))
             tool_action = response_dict.get("tool_action")
@@ -1187,7 +1186,7 @@ class GameEngine:
                         hero_target,
                         response_dict,
                         ai_view,
-                        player_message=getattr(self, "_last_chat_player_message", "") or "",
+                        player_message=chat_panel.last_question,
                         source="chat",
                     )
                 )

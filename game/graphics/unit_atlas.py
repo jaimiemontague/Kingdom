@@ -21,8 +21,8 @@ UVRegion = Tuple[float, float, float, float]
 # Examples: ("hero", "warrior", "idle", 0), ("enemy", "goblin", "walk", 3)
 AtlasKey = Tuple[str, str, str, int]
 
-ATLAS_SIZE = 2048
-FRAME_SIZE = int(getattr(config, "UNIT_SPRITE_PIXELS", 32))
+FRAME_SIZE = config.UNIT_ATLAS_CELL_PX
+ATLAS_SIZE = max(2048, 28 * FRAME_SIZE)
 
 
 class UnitAtlasBuilder:
@@ -64,6 +64,11 @@ class UnitAtlasBuilder:
         if cx + FRAME_SIZE > ATLAS_SIZE:
             cx = 0
             cy += FRAME_SIZE
+        if cy + FRAME_SIZE > ATLAS_SIZE:
+            raise ValueError("Unit atlas capacity exceeded")
+        # Spells use the entire cell, centered on their physical trajectory.
+        if key[0] == "vfx":
+            surf = pygame.transform.smoothscale(surf, (FRAME_SIZE, FRAME_SIZE))
         self._atlas_surface.blit(surf, (cx, cy))
         self._uv_map[key] = (
             cx / ATLAS_SIZE,
@@ -86,11 +91,7 @@ class UnitAtlasBuilder:
                 for fi, surf in enumerate(clip.frames):
                     self._pack_frame(surf, ("hero", hc, action, fi), cursor)
 
-        # Enemies
-        # WK137: pack boss types too — previously unpacked, so lookup_uv returned
-        # the fallback UV (warrior idle frame 0) and bosses rendered the wrong
-        # sprite. goblin_warchief reuses goblin PNG art via the enemy_sprites
-        # alias; the three legacy bosses pack their colored procedural frames.
+        # Pack a distinct model for every enemy, including the four bosses.
         for et in (
             "goblin", "wolf", "skeleton", "skeleton_archer", "spider", "bandit", "zombie",
             "goblin_warchief", "bandit_lord", "demon_overlord", "dragon",
@@ -101,7 +102,7 @@ class UnitAtlasBuilder:
                     self._pack_frame(surf, ("enemy", et, action, fi), cursor)
 
         # Workers
-        for wt in ("peasant", "peasant_builder", "guard", "tax_collector"):
+        for wt in ("peasant", "peasant_builder", "guard", "tax_collector", "herald"):
             clips = WorkerSpriteLibrary.clips_for(wt, size=FRAME_SIZE)
             for action, clip in clips.items():
                 for fi, surf in enumerate(clip.frames):
@@ -124,6 +125,8 @@ class UnitAtlasBuilder:
         self._ursina_tex = TerrainTextureBridge.surface_to_texture(
             self._atlas_surface, cache_key="__unit_atlas_master__"
         )
+        if self._ursina_tex is not None:
+            self._ursina_tex.filtering = "bilinear"
         return self._ursina_tex
 
     def get_texture_offset_scale(self, unit_type: str, class_key: str, action: str, frame_idx: int):

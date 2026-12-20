@@ -30,9 +30,7 @@ def render_hp_block(panel, surface: pygame.Surface, building, y: int) -> int:
         max(1, max_hp),
         color_scheme={
             "bg": (60, 60, 60),
-            "good": COLOR_GREEN,
-            "warn": (220, 180, 90),
-            "bad": COLOR_RED,
+            "good": COLOR_RED if getattr(building, "is_lair", False) else COLOR_GREEN,
             "border": COLOR_WHITE,
         },
     )

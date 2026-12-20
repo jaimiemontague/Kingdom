@@ -8,7 +8,6 @@ import pygame
 
 from config import (
     COLOR_GREEN,
-    COLOR_RED,
     COLOR_UI_BG,
     COLOR_UI_BORDER,
     COLOR_WHITE,
@@ -24,6 +23,10 @@ from game.ui.widgets import Button, NineSlice
 _HIRABLE_TYPES = frozenset(
     {"warrior_guild", "ranger_guild", "rogue_guild", "wizard_guild", "temple"}
 )
+# These buildings have a room to inspect but do not accept visiting heroes.
+_VIEW_ONLY = frozenset({
+    "castle", "palace", "guardhouse", "trading_post", "herald_post", "house", "farm", "food_stand",
+})
 
 
 class BuildingPanel:
@@ -70,6 +73,7 @@ class BuildingPanel:
         self.demolish_button_rect: pygame.Rect | None = None
         self.demolish_button_hovered = False
         self.enter_building_button_rect: pygame.Rect | None = None
+        self.view_interior_button_rect: pygame.Rect | None = None
         self.enter_building_button_hovered = False
         self.hire_hero_button_rect: pygame.Rect | None = None
         self.hire_hero_button_hovered = False
@@ -116,6 +120,7 @@ class BuildingPanel:
         if new_id != self._scroll_anchor_id:
             self.menu_scroll_px = 0
             self._scroll_anchor_id = new_id
+            self.upgrade_button_rect = None
         self.selected_building = building
         self.visible = True
 
@@ -204,9 +209,10 @@ class BuildingPanel:
             self.deselect()
             return True
 
-        if self._rect_in_viewport(self.enter_building_button_rect) and self.enter_building_button_rect.collidepoint(mouse_pos):
+        interior = self.enter_building_button_rect or self.view_interior_button_rect
+        if self._rect_in_viewport(interior) and interior.collidepoint(mouse_pos):
             building = self.selected_building
-            if building and getattr(building, "max_occupants", 0) > 0 and getattr(building, "is_constructed", True):
+            if self._can_view_interior(building):
                 return {"type": "enter_building", "building": building}
 
         if self.hire_hero_button_rect and self._rect_in_viewport(self.hire_hero_button_rect) and self.hire_hero_button_rect.collidepoint(mouse_pos):
@@ -293,10 +299,14 @@ class BuildingPanel:
                             pass
                     return True
 
-        if self._rect_in_viewport(self.upgrade_button_rect) and building_type == "palace":
+        if self._rect_in_viewport(self.upgrade_button_rect) and building_type in ("palace", "marketplace"):
             if self.upgrade_button_rect.collidepoint(mouse_pos):
-                if self.selected_building.can_upgrade() and self.selected_building.upgrade(economy):
+                buildings = (game_state or {}).get("buildings")
+                if buildings is not None and self.selected_building not in buildings:
                     return True
+                if self.selected_building.upgrade(economy):
+                    self.upgrade_button_rect = None
+                return True
 
         if building_type == "blacksmith" and self.blacksmith_research_rects:
             for research_key, rect in self.blacksmith_research_rects.items():
@@ -326,10 +336,8 @@ class BuildingPanel:
             self.demolish_button_hovered = self._rect_in_viewport(self.demolish_button_rect) and self.demolish_button_rect.collidepoint(mouse_pos)
         else:
             self.demolish_button_hovered = False
-        if self.enter_building_button_rect:
-            self.enter_building_button_hovered = self._rect_in_viewport(self.enter_building_button_rect) and self.enter_building_button_rect.collidepoint(mouse_pos)
-        else:
-            self.enter_building_button_hovered = False
+        interior = self.enter_building_button_rect or self.view_interior_button_rect
+        self.enter_building_button_hovered = self._rect_in_viewport(interior) and interior.collidepoint(mouse_pos)
         if self.hire_hero_button_rect:
             self.hire_hero_button_hovered = self._rect_in_viewport(self.hire_hero_button_rect) and self.hire_hero_button_rect.collidepoint(mouse_pos)
         else:
@@ -394,6 +402,7 @@ class BuildingPanel:
         self.build_catalog_button_rect = None
         self.demolish_button_rect = None
         self.enter_building_button_rect = None
+        self.view_interior_button_rect = None
         self.hire_hero_button_rect = None
         self.create_quest_button_rect = None
         self.castle_upgrade_button_rect = None
@@ -505,8 +514,7 @@ class BuildingPanel:
         hp_bar_height = 6
         pygame.draw.rect(surface, (60, 60, 60), (hp_bar_x, hp_bar_y, hp_bar_width, hp_bar_height))
         hp_pct = hero.hp / max(1, hero.max_hp)
-        hp_color = COLOR_GREEN if hp_pct > 0.5 else COLOR_RED
-        pygame.draw.rect(surface, hp_color, (hp_bar_x, hp_bar_y, hp_bar_width * hp_pct, hp_bar_height))
+        pygame.draw.rect(surface, COLOR_GREEN, (hp_bar_x, hp_bar_y, hp_bar_width * hp_pct, hp_bar_height))
 
         hp_text = self.font_small.render(f"{hero.hp}/{hero.max_hp}", True, (150, 150, 150))
         surface.blit(hp_text, (hp_bar_x + hp_bar_width + 4, hp_bar_y - 2))
@@ -606,14 +614,15 @@ class BuildingPanel:
         y += local_rect.height + 10
         return y
 
+    def _can_view_interior(self, building) -> bool:
+        return getattr(building, "is_constructed", True) and (
+            getattr(building, "max_occupants", 0) > 0 or self._building_type_key(building) in _VIEW_ONLY
+        )
+
     def _render_enter_building_button(self, surface: pygame.Surface, building, y: int) -> int:
-        """Render 'Enter Building' button for enterable, fully constructed buildings (wk13 Living Interiors)."""
-        max_occ = int(getattr(building, "max_occupants", 0))
-        is_constructed = getattr(building, "is_constructed", True)
-        building_type_key = self._building_type_key(building)
-        if max_occ <= 0 or not is_constructed or building_type_key == "castle":
-            self.enter_building_button_rect = None
+        if not self._can_view_interior(building):
             return y
+        view_only = self._building_type_key(building) in _VIEW_ONLY
 
         pygame.draw.line(surface, COLOR_UI_BORDER, (10, y), (self.panel_width - 10, y))
         y += 10
@@ -622,7 +631,7 @@ class BuildingPanel:
         local_rect = pygame.Rect(10, y, bw, 30)
         button = Button(
             rect=local_rect,
-            text="Enter Building",
+            text="View Interior" if view_only else "Enter Building",
             font=self.font_small,
             enabled=True,
         )
@@ -638,12 +647,11 @@ class BuildingPanel:
             border_highlight=(107, 107, 132),
             text_color=COLOR_WHITE,
         )
-        self.enter_building_button_rect = pygame.Rect(
-            self.panel_x + local_rect.x,
-            self.panel_y + local_rect.y - self.menu_scroll_px,
-            local_rect.width,
-            local_rect.height,
-        )
+        hit = local_rect.move(self.panel_x, self.panel_y - self.menu_scroll_px)
+        if view_only:
+            self.view_interior_button_rect = hit
+        else:
+            self.enter_building_button_rect = hit
         y += local_rect.height + 10
         return y
 

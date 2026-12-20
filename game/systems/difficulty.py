@@ -10,7 +10,7 @@ Usage:
     difficulty = DifficultySystem()
     mult = difficulty.get_multiplier("enemy_hp")       # 1.0 on Normal
     difficulty.set_difficulty(DifficultyLevel.HARD)
-    mult = difficulty.get_multiplier("enemy_hp")       # 1.3 on Hard
+    mult = difficulty.get_multiplier("enemy_hp")       # Hard enemy HP setting
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ _MULTIPLIERS: dict[DifficultyLevel, dict[str, float]] = {
     DifficultyLevel.HARD: {
         "spawn_interval": _cfg.hard_spawn_interval_mult,      # 0.7 — 30% faster spawns
         "enemies_per_wave": _cfg.hard_enemy_count_mult,        # 1.5 — 50% more enemies
-        "enemy_hp": _cfg.hard_enemy_hp_mult,                   # 1.3 — 30% more HP
+        "enemy_hp": _cfg.hard_enemy_hp_mult,
         "enemy_damage": _cfg.hard_enemy_damage_mult,           # 1.3 — 30% more damage
         "wave_event_count": _cfg.hard_enemy_count_mult,        # 1.5 — 50% more enemies in wave events
     },

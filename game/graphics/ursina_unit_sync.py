@@ -100,7 +100,7 @@ _WYM = float(getattr(config, "URSINA_WORKER_BILLBOARD_Y_SCALE_MUL", 0.55))
 PEASANT_SCALE_XZ = _WB * _US
 PEASANT_SCALE_Y = PEASANT_SCALE_XZ * _WYM
 GUARD_SCALE_XZ = 0.5 * _US
-GUARD_SCALE_Y = 0.7 * _US
+GUARD_SCALE_Y = GUARD_SPEC.scale_y
 
 
 def _configure_ks_overlay(ent) -> None:
@@ -602,8 +602,7 @@ def sync_snapshot_quest_givers(r: "UrsinaRenderer", snapshot: "SimStateSnapshot"
     # Entity billboard per the WK133 PM decision of record, exactly like bounty
     # flags: called from BOTH renderer branches (instanced + legacy). Stationary
     # NPC beside its Herald's Post, rendered via the SAME atlas-UV path as the
-    # tax collector (the PM-designated humanoid stand-in sprite — no herald
-    # atlas entry yet) + "Herald" name label + the yellow "!" overhead marker
+    # tax collector, with a distinct blue herald model and an offer marker
     # that shows only while the giver has an open offer (giver.is_open). Keyed
     # on the stable giver_id (the owning post's entity_id) — never id() of a
     # per-frame state object.
@@ -643,7 +642,7 @@ def sync_snapshot_quest_givers(r: "UrsinaRenderer", snapshot: "SimStateSnapshot"
         # stationary, so after the first frame this is dirty-gated
         # attribute-compare-only work (FPS guardrails).
         r._sync_unit_atlas_billboard(
-            ent, obj_id, qg, "worker", "tax_collector", None,
+            ent, obj_id, qg, "worker", "herald", None,
             color.white, (sx, sy, 1), (wx, terrain_y + sy * 0.5, wz), sprite_unlit_shader,
         )
 

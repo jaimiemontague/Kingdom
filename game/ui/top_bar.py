@@ -8,7 +8,7 @@ import pygame
 
 from config import COLOR_GOLD, COLOR_RED, COLOR_WHITE
 from game.content.elite_affixes import get_elite_affix_def
-from game.ui import sovereign_seams
+from game.ui import sovereign_seams, kingdom_chrome as chrome
 from game.ui.widgets import Button, TextLabel, Tooltip
 
 
@@ -43,6 +43,7 @@ class TopBar:
         # banner lane and alert pack still read this attribute defensively).
         self.boss_panel_rect: pygame.Rect | None = None
         # WK159 item 6/4 — income legibility + Decrees chip (hit rects read by HUD).
+        self.alive_heroes = 0
         self.gold_text_rect: pygame.Rect | None = None   # coin-toast fallback anchor
         self.income_rect: pygame.Rect | None = None
         self.stash_rect: pygame.Rect | None = None
@@ -262,10 +263,6 @@ class TopBar:
         self._quit_button.render(
             surface,
             pygame.mouse.get_pos(),
-            texture_normal=self._button_tex_normal,
-            texture_hover=self._button_tex_hover,
-            texture_pressed=self._button_tex_pressed,
-            slice_border=self._button_slice_border,
             bg_normal=(55, 40, 40),
             bg_hover=(70, 45, 45),
             bg_pressed=(75, 55, 55),
@@ -277,46 +274,42 @@ class TopBar:
         return pygame.Rect(self._quit_button.rect)
 
     def render(self, surface: pygame.Surface, top_rect: pygame.Rect, game_state: dict) -> pygame.Rect:
-        # Header strip for subtle depth.
-        pygame.draw.rect(surface, (30, 30, 40), (top_rect.x, top_rect.y, top_rect.width, 6))
+        # HUD owns the shared background and edge treatment.
 
         gold = int(game_state.get("gold", 0) or 0)
         heroes = game_state.get("heroes", [])
         enemies = game_state.get("enemies", [])
-        alive_heroes = sum(1 for hero in heroes if getattr(hero, "is_alive", True))
+        self.alive_heroes = sum(1 for hero in heroes if getattr(hero, "is_alive", True))
         alive_enemies = sum(1 for enemy in enemies if getattr(enemy, "is_alive", True))
         wave = int(game_state.get("wave", 1) or 1)
 
-        items = [
-            (f"Gold: {gold}", COLOR_GOLD),
-            (f"Heroes: {alive_heroes}", (230, 230, 230)),
-            (f"Enemies: {alive_enemies}", COLOR_RED),
-            (f"Wave: {wave}", (230, 230, 230)),
-        ]
-        x = int(self.theme.margin)
-        icon_size = 6
-        icon_pad = 6
-        item_gap = int(self.theme.gutter) * 2
-        text_h = TextLabel.get_surface(self.theme.font_title, "Ag", COLOR_WHITE).get_height()
-        y = int((top_rect.height - text_h) // 2)
-
+        items = (
+            ("gold", f"Gold: {gold}", chrome.BRASS),
+            ("heroes", f"Heroes: {self.alive_heroes}", chrome.CREAM),
+            ("enemies", f"Enemies: {alive_enemies}", chrome.CORAL),
+            ("wave", f"Wave: {wave}", chrome.CREAM),
+        )
+        x = top_rect.left + int(self.theme.margin)
+        item_gap = 22 if top_rect.width >= 1100 else 12
+        y = top_rect.centery - 10
         self.gold_text_rect = None
-        for idx, (label, icon_color) in enumerate(items):
+        for idx, (key, label, color) in enumerate(items):
             text_font = self.theme.font_title if idx == 0 else self.theme.font_body
-            text_surf = TextLabel.get_surface(text_font, label, COLOR_GOLD if idx == 0 else COLOR_WHITE if idx != 2 else COLOR_RED)
-            icon_y = int(y + (text_surf.get_height() - icon_size) // 2)
-            pygame.draw.rect(surface, icon_color, (x, icon_y, icon_size, icon_size))
-            text_x = int(x + icon_size + icon_pad)
-            surface.blit(text_surf, (text_x, y + 1))
+            text_surf = TextLabel.get_surface(text_font, label, color)
+            if idx and x + text_surf.get_width() + 26 > top_rect.right - 160:
+                break
+            surface.blit(chrome.emblem(key), (x, y))
+            text_rect = text_surf.get_rect(midleft=(x+26,top_rect.centery))
+            surface.blit(text_surf, text_rect)
             if idx == 0:
-                # WK159 item 6: coin-toast anchor when no castle screen-pos is usable.
-                self.gold_text_rect = pygame.Rect(text_x, y + 1, text_surf.get_width(), text_surf.get_height())
-            x = int(text_x + text_surf.get_width() + item_gap)
-            if idx < len(items) - 1:
-                sep_x = int(x - (item_gap // 2))
-                pygame.draw.line(surface, self._sep_color, (sep_x, top_rect.y + 10), (sep_x, top_rect.bottom - 10), 1)
+                self.gold_text_rect = text_rect
+            x = text_rect.right + item_gap
+            if idx < len(items)-1:
+                sep_x = x - item_gap//2
+                pygame.draw.line(surface, chrome.EDGE, (sep_x, top_rect.y+14), (sep_x, top_rect.bottom-14))
 
         x = self._render_money_readouts(surface, top_rect, game_state, x, y, item_gap)
+        chrome.stronghold(surface,top_rect,x,game_state,self.theme)
 
         pygame.draw.line(surface, self._frame_outer, (top_rect.x, top_rect.bottom - 1), (top_rect.right, top_rect.bottom - 1), 1)
         self.quit_rect = self._render_quit_button(surface, top_rect)
@@ -374,18 +367,17 @@ class TopBar:
             ),
         ]
         _ = stash_source  # local fallback is faithful sim truth; no visual split
-        icon_size = 6
-        icon_pad = 6
+        icon_size = 20
+        icon_pad = 5
         for key, label, color, icon_color, tip in entries:
             text_surf = TextLabel.get_surface(self.theme.font_body, label, color)
             # Overflow guard: never run under the Decrees chip / Quit button.
             if x + icon_size + icon_pad + text_surf.get_width() > top_rect.right - 200:
                 break
-            icon_y = int(y + (text_surf.get_height() - icon_size) // 2)
-            pygame.draw.rect(surface, icon_color, (x, icon_y, icon_size, icon_size))
+            surface.blit(chrome.emblem(key), (x,y))
             text_x = int(x + icon_size + icon_pad)
-            surface.blit(text_surf, (text_x, y + 1))
-            rect = pygame.Rect(x, y, icon_size + icon_pad + text_surf.get_width(), text_surf.get_height() + 2)
+            surface.blit(text_surf, text_surf.get_rect(midleft=(text_x,top_rect.centery)))
+            rect = pygame.Rect(x, y, icon_size + icon_pad + text_surf.get_width(), icon_size)
             if key == "income":
                 self.income_rect = rect
             else:
@@ -430,10 +422,6 @@ class TopBar:
         self._decrees_button.render(
             surface,
             pygame.mouse.get_pos(),
-            texture_normal=self._button_tex_pressed if active else self._button_tex_normal,
-            texture_hover=self._button_tex_hover,
-            texture_pressed=self._button_tex_pressed,
-            slice_border=self._button_slice_border,
             bg_normal=(120, 62, 30) if active else (45, 48, 62),
             bg_hover=(150, 80, 40) if active else (62, 66, 84),
             bg_pressed=(140, 74, 36) if active else (70, 74, 92),

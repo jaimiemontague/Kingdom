@@ -6,11 +6,12 @@ from typing import Any
 
 import pygame
 
-from config import COLOR_GOLD, COLOR_GREEN, COLOR_RED, COLOR_WHITE
+from config import COLOR_GOLD, COLOR_GREEN, COLOR_WHITE
 from game.entities.guard import Guard
 from game.entities.tax_collector import TaxCollector
 from game.sim.hero_profile import compact_target_label
 from game.sim.timebase import now_ms as sim_now_ms
+from game.graphics.interior_art import headshot
 from game.ui.hud_layout import HERO_LEFT_MIN_H
 from game.ui.widgets import HPBar, TextLabel
 from game.ui.chat_panel import _wrap_text
@@ -556,8 +557,6 @@ class HeroPanel:
             color_scheme={
                 "bg": (60, 60, 60),
                 "good": COLOR_GREEN,
-                "warn": (220, 180, 90),
-                "bad": COLOR_RED,
                 "border": (20, 20, 25),
             },
         )
@@ -598,7 +597,8 @@ class HeroPanel:
 
         hid = ""
         pname = str(getattr(hero, "name", "Hero"))
-        class_line = f"{str(getattr(hero, 'hero_class', 'hero')).replace('_',' ').title()} Lv.{int(getattr(hero, 'level', 1) or 1)}"
+        hc = str(getattr(hero, "hero_class", "hero")).replace("_", " ")
+        class_line = f"{hc.title()} Lv.{int(getattr(hero, 'level', 1) or 1)}"
         personality = str(getattr(hero, "personality", "") or "").strip()
 
         xp_val = int(getattr(hero, "xp", 0) or 0)
@@ -659,7 +659,7 @@ class HeroPanel:
                 idn = getattr(prof, "identity", None)
                 pname = str(getattr(idn, "name", pname))
                 hid = str(getattr(idn, "hero_id", "") or "").strip()
-                hc = str(getattr(idn, "hero_class", "") or "hero").replace("_", " ")
+                hc = str(getattr(idn, "hero_class", "") or hc).replace("_", " ")
                 personality = str(getattr(idn, "personality", "") or "").strip()
                 class_line = f"{hc.title()} Lv.{int(getattr(idn, 'level', 1) or 1)}"
             except Exception:
@@ -749,25 +749,25 @@ class HeroPanel:
         line_skip_sm = self.theme.font_small.get_height()
         line_skip_tiny = self.font_tiny.get_height()
 
-        header_h = 28
-        header_rect = pygame.Rect(panel_x + 6, panel_y + pad - 4, panel_width - 12, header_h)
-        pygame.draw.rect(surface, (35, 35, 45), header_rect)
+        # Keep the portrait, name and class together above the scrollable sheet.
+        portrait = headshot(hc.lower()) if panel_width >= 180 else None
+        header_rect = pygame.Rect(panel_x + 6, panel_y + pad - 4, panel_width - 12, 58)
+        pygame.draw.rect(surface, (25, 35, 49), header_rect)
         pygame.draw.rect(surface, self._frame_inner, header_rect, 1)
-        pygame.draw.line(
-            surface,
-            self._frame_highlight,
-            (header_rect.left + 1, header_rect.top + 1),
-            (header_rect.right - 2, header_rect.top + 1),
-            1,
-        )
-        TextLabel.render(
-            surface,
-            self.theme.font_title,
-            fit_panel_line(self.theme.font_title, pname, max(1, bar_width - 48)),
-            (panel_x + pad, header_rect.y + (header_rect.height - self.theme.font_title.get_height()) // 2),
-            COLOR_WHITE,
-            shadow_color=(20, 20, 30),
-        )
+        tx = header_rect.left + 5
+        if portrait is not None:
+            surface.blit(portrait, (tx, header_rect.top + 5))
+            tx += portrait.get_width() + 8
+        # The pin and close buttons occupy the right end of the first line.
+        name_width = max(1, header_rect.right - tx - 52)
+        font = self.theme.font_title
+        if font.size(pname)[0] > name_width:
+            font = self.theme.font_body
+        TextLabel.render(surface, font, fit_panel_line(font, pname, name_width),
+                         (tx, header_rect.top + 17 - font.get_height() // 2), COLOR_WHITE)
+        TextLabel.render(surface, self.theme.font_small,
+                         fit_panel_line(self.theme.font_small, class_line, max(1, header_rect.right - tx - 4)),
+                         (tx, header_rect.top + 40 - line_skip_sm // 2), (238, 191, 103))
         y = header_rect.bottom + 4
 
         sk = str(getattr(hero, "hero_id", "") or "") or str(id(hero))
@@ -784,16 +784,6 @@ class HeroPanel:
         # prevents long text and newly expanded content escaping the rail.
         if viewport_h > 0 and viewport.width > 0:
             surface.set_clip(viewport)
-
-        TextLabel.render(
-            surface,
-            self.theme.font_small,
-            truncate_panel_line(class_line),
-            (panel_x + pad, y - scroll_off),
-            COLOR_WHITE,
-            shadow_color=(25, 25, 35),
-        )
-        y += line_skip_sm + 2
 
         if debug_ui and hid and hid not in {"", "?"}:
             TextLabel.render(
@@ -865,6 +855,7 @@ class HeroPanel:
             xp_bar,
             xp_val,
             xp_need,
+            progress=True,
             color_scheme={
                 "bg": (45, 50, 62),
                 "good": (120, 170, 230),
@@ -894,8 +885,6 @@ class HeroPanel:
             color_scheme={
                 "bg": (60, 60, 60),
                 "good": COLOR_GREEN,
-                "warn": (220, 180, 90),
-                "bad": COLOR_RED,
                 "border": (20, 20, 25),
             },
         )

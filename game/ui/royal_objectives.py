@@ -100,6 +100,7 @@ class RoyalObjectivesPanel:
         self._announced: set[str] = set()
         self._seen_hero_ids: set[str] = set()
         self._all_complete_ms: int | None = None
+        self._panel_key = self._panel_image = None
 
     # ------------------------------------------------------------------
     # Fact derivation (read-only, defensive)
@@ -248,9 +249,15 @@ class RoyalObjectivesPanel:
                 return
         rect = self.panel_rect(surface, top_bar_height)
 
-        panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-        panel.fill((20, 22, 34, 215))
-        pygame.draw.rect(panel, (120, 110, 70), panel.get_rect(), 1)
+        key = (tuple(self.done.values()),self.row_progress("hire_heroes"),rect.size)
+        if key == self._panel_key:
+            surface.blit(self._panel_image, rect.topleft)
+            return
+        self._panel_key = key
+        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+        self._panel_image = panel
+        pygame.draw.rect(panel,(16,27,41,237),panel.get_rect(),border_radius=7)
+        pygame.draw.rect(panel,(79,100,116),panel.get_rect(),1,border_radius=7)
 
         title = self.theme.font_small.render("Royal Objectives", True, (230, 210, 145))
         panel.blit(title, (8, 6))
@@ -259,26 +266,34 @@ class RoyalObjectivesPanel:
             f"{done_n}/{len(OBJECTIVE_STEPS)}", True, (180, 180, 195))
         panel.blit(counter, (rect.width - counter.get_width() - 8, 6))
 
-        y = 24
+        pygame.draw.line(panel,(61,76,95),(9,22),(rect.width-10,22),2)
+        if done_n:
+            pygame.draw.line(panel,(236,190,98),(9,22),(9+(rect.width-19)*done_n//len(OBJECTIVE_STEPS),22),2)
+        y = 28
         next_key = self.next_step_key()
         for key, label, _toast in OBJECTIVE_STEPS:
             is_done = self.done[key]
             is_next = key == next_key
-            mark = "[x]" if is_done else "[ ]"
+            if is_next:
+                pygame.draw.rect(panel,(61,58,52),(5,y-1,rect.width-10,ROW_H-1),border_radius=3)
             if is_done:
                 color = (150, 205, 150)
             elif is_next:
                 color = (235, 225, 180)
             else:
                 color = (150, 150, 165)
-            row = self.theme.font_small.render(f"{mark} {label}", True, color)
-            panel.blit(row, (10, y))
+            if is_done:
+                pygame.draw.lines(panel,(118,225,179),False,[(10,y+6),(13,y+9),(19,y+2)],2)
+            elif is_next:
+                pygame.draw.polygon(panel,(246,195,98),[(11,y+2),(19,y+6),(11,y+10)])
+            else:
+                pygame.draw.circle(panel,(113,132,151),(14,y+6),3,1)
+            row = self.theme.font_small.render(label, True, color)
+            panel.blit(row, (25, y))
             progress = self.row_progress(key)
             if progress:
                 tally = self.theme.font_small.render(progress, True, (200, 190, 140))
                 panel.blit(tally, (rect.width - tally.get_width() - 8, y))
-            if is_next:
-                pygame.draw.rect(panel, (90, 82, 50), pygame.Rect(4, y - 1, 3, ROW_H - 3))
             y += ROW_H
 
         surface.blit(panel, rect.topleft)

@@ -102,6 +102,10 @@ void main() {
     v_fog_uv = p3d_MultiTexCoord0 * fog_uv_scale + fog_uv_offset;
     vertex_color = p3d_Color;
 """)
+if _SPLAT:
+    # Only the grass sample uses vertex_color. Dirt and sand keep their own colors.
+    r, g, b = env_grade.GRASS_BASE_TINT
+    _vert_parts.append(f"    vertex_color.rgb *= vec3({r:.4f}, {g:.4f}, {b:.4f});\n")
 if _LAMBERT:
     _vert_parts.append(
         f"""

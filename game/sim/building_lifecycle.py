@@ -52,7 +52,8 @@ def cleanup_destroyed_buildings(sim: "SimEngine") -> None:
     for building in destroyed:
         bx = float(getattr(building, "center_x", getattr(building, "x", 0.0)))
         by = float(getattr(building, "center_y", getattr(building, "y", 0.0)))
-        btype = str(getattr(building, "building_type", "unknown"))
+        kind = getattr(building, "building_type", "unknown")
+        btype = str(kind)
 
         from game.sim.relocation import prepare_building_exits, retry_destroyed_exits
         pending_exits = prepare_building_exits(
@@ -121,7 +122,7 @@ def cleanup_destroyed_buildings(sim: "SimEngine") -> None:
         })
 
         # HUD message via event bus
-        building_name = btype.replace("_", " ").title()
+        building_name = str(getattr(kind, "value", kind)).replace("_", " ").title()
         sim._emit_hud_message(f"{building_name} destroyed", (220, 20, 60))
 
     if destruction_events:

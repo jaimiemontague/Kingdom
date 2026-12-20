@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import COLOR_RED, COLOR_WHITE
+from config import COLOR_WHITE
 from game.ui.widgets import HPBar, TextLabel
 
 
@@ -102,8 +102,6 @@ class EnemyPanel:
             color_scheme={
                 "bg": (60, 30, 30),
                 "good": (220, 50, 50),
-                "warn": (220, 50, 50),
-                "bad": (220, 50, 50),
                 "border": (20, 10, 10),
             },
         )

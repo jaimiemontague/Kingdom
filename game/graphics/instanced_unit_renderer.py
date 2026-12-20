@@ -119,7 +119,7 @@ _WYM = float(getattr(config, "URSINA_WORKER_BILLBOARD_Y_SCALE_MUL", 0.55))
 PEASANT_SCALE_X = _WB * _US
 PEASANT_SCALE_Y = PEASANT_SCALE_X * _WYM
 GUARD_SCALE_X = 0.5 * _US
-GUARD_SCALE_Y = 0.7 * _US
+GUARD_SCALE_Y = GUARD_SPEC.scale_y
 
 # Match ``ursina_renderer.PROJECTILE_*`` — instanced arrow billboards + shadow skip via negative scale.w.
 PROJECTILE_BILLBOARD_SCALE = 0.15
@@ -442,7 +442,7 @@ class InstancedUnitRenderer:
         # Render state mirrors the legacy overlay contract (configure_ks_overlay):
         # depth test/write OFF + bin "fixed",110 (WK124 — over buildings at
         # fixed,1 AND the inside-unit pass at fixed,100). No texture needed —
-        # the fragment derives the legacy green/red/gray palette from the fill.
+        # the fragment derives the fixed team color from the signed width.
         np_bars, _ = self._create_instanced_quad("instanced_units_hp_bars")
         self._hp_bar_geom_node = np_bars
         bsh = instanced_hp_bar_shader._shader
@@ -780,7 +780,7 @@ class InstancedUnitRenderer:
             )
             count_inside += 1
 
-        def pack_hp_bar(vx: float, vy: float, vz: float, dto, kind: str) -> None:
+        def pack_hp_bar(vx: float, vy: float, vz: float, dto, kind: str, lift: float, scale=1.0) -> None:
             """Pack only the bars selected by the shared render-only policy."""
             nonlocal count_bars
             dims = _HP_BAR_DIMS.get(kind)
@@ -798,8 +798,14 @@ class InstancedUnitRenderer:
             ratio = hp_i / max_i
             offset = count_bars * HP_BAR_TEXELS_PER_INSTANCE * BYTES_PER_TEXEL
             struct.pack_into("ffff", buf_bar, offset, vx, vy, vz, ratio)
+            # Signed width carries team. The fourth value is the same foot lift
+            # as the actor's, except the selected unit keeps its overlay override.
+            width = dims[0] * scale
+            if kind == "enemy":
+                width = -width
             struct.pack_into(
-                "ffff", buf_bar, offset + BYTES_PER_TEXEL, dims[0], dims[1], dims[2], float(dto.entity_id == selected_id)
+                "ffff", buf_bar, offset + BYTES_PER_TEXEL,
+                width, dims[1], dims[2] * scale, -1.0 if dto.entity_id == selected_id else lift,
             )
             count_bars += 1
 
@@ -859,10 +865,11 @@ class InstancedUnitRenderer:
             else:
                 vx, vy, vz = self._interp_visual_position(obj_id, wx, wy, wz, tick, blend, int(getattr(h, "relocation_seq", 0)))
             vx, vy, vz = anchored_center((vx, vy, vz), HERO_SCALE, "hero", hc_key)
-            pack_outside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE, feedback.flash(obj_id) if feedback else 0.0, max(0.0, HERO_SCALE * depth_foot_fraction("hero", hc_key)))
+            lift = max(0.0, HERO_SCALE * depth_foot_fraction("hero", hc_key))
+            pack_outside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE, feedback.flash(obj_id) if feedback else 0.0, lift)
             if obj_id == selected_id:
                 self.selected_visual = ((vx, vy, vz), HERO_SCALE, uv)
-            pack_hp_bar(vx, vy, vz, h, "hero")
+            pack_hp_bar(vx, vy, vz, h, "hero", lift)
             add_label_source("hero", h, (vx, vy, vz))
             active_ids.add(obj_id)
 
@@ -897,8 +904,9 @@ class InstancedUnitRenderer:
             wy = terrain_y + e_scale * 0.5
             vx, vy, vz = self._interp_visual_position(obj_id, wx, wy, wz, tick, blend, int(getattr(e, "relocation_seq", 0)))
             vx, vy, vz = anchored_center((vx, vy, vz), e_scale, "enemy", et_key)
-            pack_outside(vx, vy, vz, e_scale, uv, e_scale, feedback.flash(obj_id) if feedback else 0.0, max(0.0, e_scale * depth_foot_fraction("enemy", et_key)))
-            pack_hp_bar(vx, vy, vz, e, "enemy")
+            lift = max(0.0, e_scale * depth_foot_fraction("enemy", et_key))
+            pack_outside(vx, vy, vz, e_scale, uv, e_scale, feedback.flash(obj_id) if feedback else 0.0, lift)
+            pack_hp_bar(vx, vy, vz, e, "enemy", lift, e_scale/ENEMY_SCALE)
             add_label_source("enemy", e, (vx, vy, vz))
             active_ids.add(obj_id)
 
@@ -928,8 +936,9 @@ class InstancedUnitRenderer:
                 vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend, int(getattr(p, "relocation_seq", 0)))
                 # Legacy non-uniform peasant scale (0.42 x 0.231 pre-_US).
                 vx, vy, vz = anchored_center((vx, vy, vz), PEASANT_SCALE_Y, "worker", wk)
-                pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y, feedback.flash(oid) if feedback else 0.0, max(0.0, PEASANT_SCALE_Y * depth_foot_fraction("worker", wk)))
-                pack_hp_bar(vx, vy, vz, p, "peasant")
+                lift = max(0.0, PEASANT_SCALE_Y * depth_foot_fraction("worker", wk))
+                pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y, feedback.flash(oid) if feedback else 0.0, lift)
+                pack_hp_bar(vx, vy, vz, p, "peasant", lift)
                 add_label_source("peasant", p, (vx, vy, vz))
                 active_ids.add(oid)
 
@@ -953,8 +962,9 @@ class InstancedUnitRenderer:
                 # Legacy non-uniform guard scale (0.5 x 0.7 pre-_US) — the old
                 # uniform 0.5 squashed guards short.
                 vx, vy, vz = anchored_center((vx, vy, vz), GUARD_SCALE_Y, "worker", "guard")
-                pack_outside(vx, vy, vz, GUARD_SCALE_X, uv, GUARD_SCALE_Y, feedback.flash(oid) if feedback else 0.0, max(0.0, GUARD_SCALE_Y * depth_foot_fraction("worker", "guard")))
-                pack_hp_bar(vx, vy, vz, g, "guard")
+                lift = max(0.0, GUARD_SCALE_Y * depth_foot_fraction("worker", "guard"))
+                pack_outside(vx, vy, vz, GUARD_SCALE_X, uv, GUARD_SCALE_Y, feedback.flash(oid) if feedback else 0.0, lift)
+                pack_hp_bar(vx, vy, vz, g, "guard", lift)
                 add_label_source("guard", g, (vx, vy, vz))
                 active_ids.add(oid)
 

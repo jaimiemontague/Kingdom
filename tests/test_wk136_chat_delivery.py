@@ -199,6 +199,106 @@ def test_chat_response_delivered_while_engine_paused(engine):
     assert chat_panel.waiting_for_response is False
 
 
+@pytest.mark.parametrize("was_paused", [True, False])
+def test_guild_chat_stays_in_room_and_keeps_same_named_heroes_separate(engine, was_paused):
+    from game.entities.buildings import WarriorGuild
+    from game.input_manager import InputEvent
+    from game.ursina_input_manager import ursina_text_to_input_event
+
+    eng, brain, hero = engine
+    brain.provider = _ChatStubProvider()
+    other = Hero(500, 500, "wizard", hero_id="other", name=hero.name)
+    eng.heroes.append(other)
+    guild = WarriorGuild(10, 10)
+    eng.buildings.append(guild)
+    for visitor in (hero, other):
+        visitor.enter_building_briefly(guild)
+    eng.selected_building = guild
+    eng.building_panel.select_building(guild, eng.heroes)
+    eng.paused = was_paused
+    room = eng.hud.building_interior_overlay
+    room.show(guild, engine=eng)
+    eng.apply_hud_pin_action("open_building_interior")
+    surface = pygame.Surface((640, 480))
+    room.render(surface, (0, 0))
+    first, second = [rect.center for rect, _ in room._visitor_rects]
+
+    def click(pos):
+        eng.input_handler.handle_mousedown(InputEvent(type="MOUSEDOWN", button=1, pos=pos))
+        room.render(surface, (0, 0))
+
+    def key(name):
+        eng.input_handler.handle_keydown(InputEvent(type="KEYDOWN", key=name))
+
+    click(first)
+    panel = eng.hud._chat_panel
+    assert room.visible and eng.paused and room.chat.panel is panel
+    assert eng.selected_building is guild and panel.hero_target is hero
+    assert room.chat.bubble.bottom < room._visitor_rects[0][0].top
+    eng.input_handler.handle_keydown(ursina_text_to_input_event("H"))
+    key("i")
+    key("enter")
+    assert panel.waiting_for_response and panel.last_question == "Hi"
+    key("a")
+    key("enter")
+    assert panel._input_text == "a"
+    click(second)
+    assert panel.hero_target is other and not panel.waiting_for_response
+    assert not panel._input_text and not panel.conversation_history
+    key("b")
+    eng.tick_simulation(1 / 60)
+    click(first)
+    assert panel.waiting_for_response and panel._input_text == "a"
+    replies = _pump_frames_until_reply(eng, panel)
+    assert _ChatStubProvider.REPLY in replies[-1]["text"]
+    assert room.visible and eng.paused and eng.selected_building is guild
+    click(second)
+    assert panel._input_text == "b" and not panel.conversation_history
+    # Simulate expiry of the normal cooldown without a real-time sleep.
+    panel.next_send_ms = 0
+    eng._last_conversation_request_ms = -10_000
+    click(room.chat.send_rect.center)
+    assert panel.waiting_for_response and panel.last_question == "b"
+    assert _pump_frames_until_reply(eng, panel)
+    assert len(brain.provider.calls) == 2
+    panel.receive_response("Long message " * 40)
+    room.render(surface, (0, 0))
+    assert eng.hud.handle_menu_scroll(room.chat.bubble.center, 1, eng.get_game_state(), eng.building_panel)
+    assert room.chat._offset > 0
+    click(room.chat.close_rect.center)
+    assert room.visible and eng.paused and not panel.is_active()
+    click(first)
+    key("esc")
+    assert room.visible and room.chat is None and eng.paused
+    key("esc")
+    assert not room.visible and eng.paused is was_paused
+
+
+def test_guild_chat_offline_does_not_accept_or_lose_a_message(engine):
+    from game.entities.buildings import WizardGuild
+    from game.input_manager import InputEvent
+
+    eng, _, hero = engine
+    eng.ai_controller = BasicAI(llm_brain=None)
+    guild = WizardGuild(9, 10)
+    eng.buildings.append(guild)
+    hero.enter_building_briefly(guild)
+    room = eng.hud.building_interior_overlay
+    room.show(guild, engine=eng)
+    eng.apply_hud_pin_action("open_building_interior")
+    eng.render()
+    pos = room._visitor_rects[0][0].center
+    eng.input_handler.handle_mousedown(InputEvent(type="MOUSEDOWN", button=1, pos=pos))
+    eng.render()
+    assert room.chat and not room.chat.available
+    for key in ("x", "enter"):
+        eng.input_handler.handle_keydown(InputEvent(type="KEYDOWN", key=key))
+    assert not room.chat.panel._input_text and not room.chat.panel.conversation_history
+    assert room.visible and eng.paused
+    eng.input_handler.handle_mousedown(InputEvent(type="MOUSEDOWN", button=1, pos=room._close_rect.center))
+    assert not room.visible and not eng.hud._chat_panel.is_active()
+
+
 def test_chat_response_delivered_at_pause_speed_tier(engine):
     """THE WK136 BUG (variant): PAUSE speed tier (time multiplier 0.0) — the
     speed bar's leftmost tier — also drained zero ticks. Chat input is

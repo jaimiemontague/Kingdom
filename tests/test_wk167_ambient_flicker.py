@@ -65,6 +65,11 @@ class _Hero:
     def set_target_position(self, x: float, y: float) -> None:
         self.target_position = (float(x), float(y))
 
+    def enter_building_briefly(self, building, duration_sec):
+        self.is_inside_building = True
+        self.inside_building = building
+        self.inside_timer = duration_sec
+
     def record_decision(self, *, action: str, reason: str, now_ms: int, context: dict) -> None:
         self.last_decision = {"action": action, "reason": reason, "now_ms": int(now_ms),
                               "context": dict(context)}
@@ -187,6 +192,8 @@ def test_post_linger_selection_avoids_cooled_target(monkeypatch) -> None:
     linger_until = daily_life.get_ambient_snapshot(hero)["linger_until_ms"]
 
     clock["now"] = int(linger_until) + 100
+    # Simulate Hero.update's timed exit before the next idle decision.
+    hero.is_inside_building, hero.inside_building, hero.inside_timer = False, None, 0.0
     assert daily_life.try_daily_life(ai, hero, view) is True  # fresh selection
     snapshot = daily_life.get_ambient_snapshot(hero)
     assert snapshot["active_motive"] != ""

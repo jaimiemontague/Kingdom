@@ -6,7 +6,8 @@
       "warrior",
       "ranger",
       "rogue",
-      "wizard"
+      "wizard",
+      "cleric"
     ]
   },
   "enemies": {
@@ -16,7 +17,12 @@
       "skeleton",
       "skeleton_archer",
       "spider",
-      "bandit"
+      "bandit",
+      "zombie",
+      "goblin_warchief",
+      "bandit_lord",
+      "demon_overlord",
+      "dragon"
     ]
   },
   "buildings": {
@@ -60,7 +66,10 @@
   "workers": {
     "types": [
       "peasant",
-      "tax_collector"
+      "tax_collector",
+      "guard",
+      "peasant_builder",
+      "herald"
     ]
   },
   "environment": {

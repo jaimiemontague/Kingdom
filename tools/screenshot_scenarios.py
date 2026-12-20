@@ -4124,7 +4124,52 @@ def scenario_wk159_sovereign_ui(engine, *, seed: int) -> list[Shot]:
     ]
 
 
+def scenario_building_interiors(engine, *, seed: int) -> list[Shot]:
+    """Exercise real room hit targets, including a researched forge and a full inn."""
+    from game.entities.buildings import Blacksmith, Inn, Marketplace, WarriorGuild, RESEARCH_UNLOCKS
+
+    castle = next(b for b in engine.buildings if b.building_type == "castle")
+    initial = RESEARCH_UNLOCKS.copy()
+
+    def room(cls, count, select=None, *, potions_only=False):
+        def apply(eng):
+            eng.screenshot_hide_ui = False
+            eng.welcome_card.visible = False
+            eng.show_perf = False
+            eng.paused = True
+            RESEARCH_UNLOCKS.update(initial)
+            if cls is Blacksmith:
+                RESEARCH_UNLOCKS.update({"Weapon Upgrades": True, "Armor Upgrades": True})
+            building = cls(castle.grid_x + 4, castle.grid_y)
+            if potions_only:
+                building.items.clear()
+            for i, role in enumerate(("warrior", "ranger", "wizard", "rogue", "cleric", "warrior")[:count]):
+                hero = Hero(building.center_x, building.center_y, hero_class=role,
+                            hero_id=f"guest{i}", name=("Aldric", "Rowan", "Lys", "Galen", "Elise", "Bryn")[i])
+                hero.enter_building_briefly(building)
+            eng.selected_building = building
+            eng.building_panel.select_building(building, eng.heroes)
+            overlay = eng.hud.building_interior_overlay
+            overlay.show(building, engine=eng)
+            if select:
+                overlay.render(eng.screen, (0, 0))
+                hit = next(rect for rect, item in overlay._item_rects if item.icon == select)
+                overlay.handle_click(hit.center)
+        return apply
+
+    x, y = castle.center_x, castle.center_y
+    return [
+        Shot("blacksmith.png", "Weapon research", x, y, apply=room(Blacksmith, 2, "steel_sword")),
+        Shot("market.png", "Full stock", x, y, apply=room(Marketplace, 1, "healing_potion")),
+        Shot("inn.png", "Full inn", x, y, apply=room(Inn, 6, "bed")),
+        Shot("guild.png", "Recruitment", x, y, apply=room(WarriorGuild, 0, "warrior")),
+        Shot("potions.png", "Potion only", x, y, apply=room(Marketplace, 0, potions_only=True)),
+        Shot("compact.png", "Small HUD", x, y, width=640, height=480, apply=room(Marketplace, 3, "long_bow")),
+    ]
+
+
 SCENARIO_REGISTRY: dict[str, Callable[..., list[Shot]]] = {
+    'building_interiors': scenario_building_interiors,
     'building_catalog': scenario_building_catalog,
     'enemy_catalog': scenario_enemy_catalog,
     'base_overview': scenario_base_overview,

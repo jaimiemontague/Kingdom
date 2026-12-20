@@ -142,10 +142,12 @@ def _draw_banner(hud, surface, text, color, alpha, *,
         width = min(max_width, max(font.size(line)[0] for line in lines) + 32)
         height = len(lines) * font.get_linesize() + 16
         banner = pygame.Surface((width, height), pygame.SRCALPHA)
-        banner.fill((20, 20, 35, 235))
-        pygame.draw.rect(banner, (*color, 220), banner.get_rect(), 2)
+        pygame.draw.rect(banner, (14,25,38,245), banner.get_rect(), border_radius=7)
+        pygame.draw.rect(banner, (*color, 190), banner.get_rect(), 1, border_radius=7)
+        for x in (8,width-8):
+            pygame.draw.circle(banner, color, (x,height//2), 2)
         for i, line in enumerate(lines):
-            label = font.render(line, True, color)
+            label = font.render(line, True, (255,236,213))
             banner.blit(label, ((width - label.get_width()) // 2, 8 + i * font.get_linesize()))
         setattr(hud, key_attr, key)
         setattr(hud, cache_attr, banner)

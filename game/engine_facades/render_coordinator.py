@@ -142,7 +142,12 @@ class EngineRenderCoordinator:
             e.debug_panel.render(e.screen, game_state)
             e.dev_tools_panel.render(e.screen)
             lr_bp = getattr(e.hud, "_last_left_rect", None)
-            if lr_bp is not None:
+            # The room owns the entire HUD, including the watch map and the
+            # building panel, both of which normally draw after HUD.render.
+            interior = getattr(e.hud, "building_interior_overlay", None)
+            if interior is not None and interior.visible:
+                interior.render(e.screen, game_state.get("ui_cursor_pos"))
+            elif lr_bp is not None:
                 e.building_panel.render(e.screen, e.heroes, e.economy, left_rect=pygame.Rect(lr_bp))
             else:
                 e.building_panel.render(e.screen, e.heroes, e.economy)

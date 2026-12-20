@@ -1,25 +1,97 @@
-"""Retreat + deferred-task recovery behavior extracted from ``BasicAI`` (WK82 Round D-2).
-
-Pure move of ``BasicAI.handle_retreating`` and ``BasicAI._finalize_deferred_task``:
-each function takes the ``BasicAI`` coordinator as ``ai`` and behaves
-byte-identically.
-
-Leaf imports only (no ``ai.behaviors`` package facade) to avoid the import
-cycle the audit warns about (``ai.behaviors.__init__`` can pull ``llm_bridge``).
-"""
+"""Health emergencies, ordinary retreats and deferred building tasks."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import config
+from ai.decision_moments import _MOMENT_LOW_HP
 from config import TILE_SIZE
+from game.entities.buildings.base import is_temple_building_type
 from game.entities.hero import HeroState
 from game.sim.determinism import get_rng
+from game.systems.navigation import best_adjacent_tile, get_pathfinding_budget
 
-from ai.behaviors.movement import exterior_destination, repaired_destination_reached
+from ai.behaviors.movement import (
+    at_building, building_open_for_visit, exterior_destination, repaired_destination_reached,
+)
 
 if TYPE_CHECKING:
     from ai.basic_ai import BasicAI
+
+
+def _healing_shelters(hero, view):
+    """Keep a usable route, otherwise try the closest safe rest sites first."""
+    route = getattr(hero, "_ai_exterior_route", None)
+    current = route.building if route and route.mode == "emergency" and route.point else None
+    sites = []
+    for building in view.buildings:
+        kind = getattr(building, "building_type", None)
+        can_rest = (building is hero.home_building or kind == "castle"
+                    or (kind == "inn" and hero.gold > config.INN_ENTRY_FEE)
+                    or is_temple_building_type(kind))
+        if not can_rest or not building_open_for_visit(hero, building, shelter=True):
+            continue
+        if building is current:
+            yield building
+        else:
+            sites.append(building)
+    yield from sorted(sites, key=lambda b: hero.distance_to(b.center_x, b.center_y))
+
+
+def try_emergency_retreat(ai: "BasicAI", hero, dt: float, view) -> bool:
+    """Don't wait for a decision cooldown or let a defense order undo a lifesaving retreat."""
+    hp = getattr(hero, "health_percent", 1.0)
+    if hp > config.HERO_EMERGENCY_RETREAT_HP_FRACTION and not (
+        hero.state == HeroState.RESTING and hp < _MOMENT_LOW_HP
+    ):
+        return False
+    if getattr(hero, "layer", 0) != 0 or getattr(hero, "_pending_building_exit", None):
+        return False
+    if hero.state == HeroState.RESTING:
+        # Don't run back into a siege immediately after healing a single point.
+        # A direct hit on this shelter still forces an exit in handle_resting.
+        ai.handle_resting(hero, dt, view)
+        return True
+    if hero.is_inside_building or getattr(hero, "pending_task", None):
+        return False
+    if getattr(hero, "potions", 0) > 0 and hero.use_potion():
+        if hero.health_percent > config.HERO_EMERGENCY_RETREAT_HP_FRACTION:
+            return False
+
+    for shelter in _healing_shelters(hero, view):
+        arrived = at_building(hero, shelter)
+        point = None
+        if not arrived:
+            point = exterior_destination(
+                hero, view.world, view.buildings, shelter,
+                (shelter.center_x, shelter.center_y), mode="emergency",
+            )
+            if point is None and not get_pathfinding_budget().budget_available():
+                # A busy tick isn't proof there's no escape. Aim at a legal
+                # perimeter tile until a route can be planned next tick.
+                tile = best_adjacent_tile(view.world, view.buildings, shelter, hero.x, hero.y)
+                if tile:
+                    point = ((tile[0] + 0.5) * TILE_SIZE, (tile[1] + 0.5) * TILE_SIZE)
+            if point is None:
+                continue
+        if hero.state != HeroState.RETREATING:
+            ai.record_decision(
+                hero, action="retreat_to_heal", reason="Critically wounded, taking shelter",
+                intent="returning_to_safety", source="system",
+            )
+        hero.pending_llm_decision = False
+        hero.llm_move_request = None
+        hero.target = None
+        hero._target_commit_until_ms = 0
+        hero.target_position = point
+        hero.state = HeroState.RETREATING
+        if arrived:
+            if shelter is hero.home_building or shelter.building_type == "castle":
+                hero.transfer_taxes_to_home()
+            hero.start_resting_at_building(shelter)
+        return True
+    return False
 
 
 def handle_retreating(ai: "BasicAI", hero, view) -> None:

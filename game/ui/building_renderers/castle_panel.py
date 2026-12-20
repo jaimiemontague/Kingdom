@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import COLOR_GOLD, COLOR_RED, COLOR_GREEN, COLOR_WHITE
+from config import COLOR_GOLD, COLOR_GREEN, COLOR_WHITE
 from game.ui import sovereign_seams
 from game.ui.widgets import Button, HPBar
 
@@ -47,8 +47,6 @@ class CastlePanelRenderer:
             color_scheme={
                 "bg": (60, 60, 60),
                 "good": COLOR_GREEN,
-                "warn": (220, 180, 90),
-                "bad": COLOR_RED,
                 "border": COLOR_WHITE,
             },
         )

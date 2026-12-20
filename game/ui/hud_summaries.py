@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import pygame
 
-from config import COLOR_WHITE
+from config import COLOR_RED, COLOR_WHITE
 from game.ui.widgets import HPBar, TextLabel
 
 if TYPE_CHECKING:
@@ -106,13 +106,6 @@ def render_peasant_summary(hud: "HUD", surface: pygame.Surface, peasant, left_re
         pygame.Rect(x, y, max(0, left_rect.width - int(hud.theme.margin) * 2), 8),
         hp,
         max_hp,
-        color_scheme={
-            "bg": (60, 60, 60),
-            "good": (80, 200, 100),
-            "warn": (220, 180, 90),
-            "bad": (220, 80, 80),
-            "border": (20, 20, 25),
-        },
     )
 
     # WK46 Stage 3: BuilderPeasant wood inventory (per-peasant, not a player resource).
@@ -203,13 +196,7 @@ def render_building_summary(hud: "HUD", surface: pygame.Surface, building, rect:
         pygame.Rect(x, y, max(0, rect.width - int(hud.theme.margin) * 2), 8),
         hp,
         max(1, max_hp),
-        color_scheme={
-            "bg": (60, 60, 60),
-            "good": (80, 200, 100),
-            "warn": (220, 180, 90),
-            "bad": (220, 80, 80),
-            "border": (20, 20, 25),
-        },
+        color_scheme={"good": COLOR_RED} if getattr(building, "is_lair", False) else None,
     )
 
 

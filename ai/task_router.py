@@ -9,7 +9,7 @@ done here — see the WK120 plan §0."""
 from __future__ import annotations
 
 from ai import lair_hunting
-from ai.behaviors import bounty_pursuit, movement, quest_offer, tactics
+from ai.behaviors import bounty_pursuit, daily_life, movement, quest_offer, recovery, tactics
 from ai.behaviors.targeting import release_cross_layer_target
 from ai.behaviors.view_compat import as_ai_view, view_to_legacy_context
 from ai.context_builder import ContextBuilder
@@ -449,6 +449,12 @@ def update_hero(ai, hero, dt: float, view) -> None:
     # WK2 Build A: stuck detection + deterministic recovery.
     ai.stuck_recovery_behavior._update_stuck_and_recover(ai, hero, view)
 
+    # A local alarm used to re-engage a retreating hero on the very next tick.
+    if recovery.try_emergency_retreat(ai, hero, dt, view):
+        if tactics.is_regrouping(hero):
+            tactics.tick(ai, hero, view, int(sim_now_ms()))  # close the interrupted rally
+        return
+
     # WK174: regroup reflex (ai/behaviors/tactics.py). Runs BEFORE every engage
     # tier: a hero whose fight is hopeless alone falls back to allies / a defended
     # building instead of charging, and re-engages once the odds turn. Last stands
@@ -490,6 +496,9 @@ def update_hero(ai, hero, dt: float, view) -> None:
             if ai.bounty_behavior.resume_committed_bounty(ai, hero, view):
                 return
         ai.handle_resting(hero, dt, view)
+        return
+
+    if hero.is_inside_building and daily_life.hold_indoor_visit(ai, hero, view):
         return
 
     # Priority: defend castle when actually threatened (unless already fighting).

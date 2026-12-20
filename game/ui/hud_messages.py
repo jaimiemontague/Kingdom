@@ -77,6 +77,10 @@ def add_message(hud: "HUD", text: str, color: tuple[int, int, int] = COLOR_WHITE
     # banner supersedes its generic failure line only when that consumer is bound.
     if getattr(hud, "_lifecycle_event_bus", None) is not None and text == "A quest failed — the reward is forfeit.":
         return
+    if text.endswith(" destroyed"):
+        # Keep a building loss visible through a burst of ordinary kill notices.
+        add_priority_message(hud, text, (255, 130, 108), 2, 6000)
+        return
     crisis = text.startswith("GAME OVER") or "low health" in text.lower()
     add_priority_message(hud, text, color, 3 if crisis else 0,
                          6000 if crisis else hud.message_duration)
@@ -177,5 +181,9 @@ def render_messages(hud: "HUD", surface: pygame.Surface, left_rect: pygame.Rect 
         else:
             # Exotic color objects (alpha, pygame.Color) keep the direct render.
             text = hud.font_small.render(msg["text"], True, color)
-        surface.blit(text, (x_offset, y_offset))
-        y_offset += 18
+        # Keep the feed legible over snow, sky and bright spell effects.
+        rect = text.get_rect(topleft=(x_offset+7,y_offset))
+        pygame.draw.rect(surface, (16,27,41), rect.inflate(14,3), border_radius=3)
+        pygame.draw.line(surface, color, (x_offset+2,y_offset), (x_offset+2,rect.bottom-1), 2)
+        surface.blit(text, rect)
+        y_offset += max(18, rect.height+4)

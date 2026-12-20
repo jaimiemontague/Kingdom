@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import COLOR_GREEN, COLOR_RED, COLOR_UI_BORDER, COLOR_WHITE
+from config import COLOR_GREEN, COLOR_UI_BORDER, COLOR_WHITE
 from game.ui.widgets import Button, HPBar
 
 
@@ -37,8 +37,6 @@ class SpecialPanelRenderer:
             color_scheme={
                 "bg": (60, 60, 60),
                 "good": COLOR_GREEN,
-                "warn": (220, 180, 90),
-                "bad": COLOR_RED,
                 "border": COLOR_WHITE,
             },
         )

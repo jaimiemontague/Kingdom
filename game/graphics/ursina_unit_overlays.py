@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ursina import Entity, Text, color, scene, Vec3
 
+from game.graphics.unit_health_bar_policy import ENEMY_HP, FRIENDLY_HP
 from game.graphics.ursina_scene_ignore import mark_scene_ignore
 from game.graphics.visual_specs import UnitVisualSpec
 
@@ -211,7 +212,6 @@ def sync_hp_bar(ent, hp: int, max_hp: int, spec: UnitVisualSpec, *, visible: boo
 
     if visible and max_hp > 0 and hp > 0:
         ratio = hp / max_hp
-        bar_color = color.green if ratio > 0.5 else color.red
 
         if hp_bg is None:
             hp_bg = Entity(
@@ -223,8 +223,9 @@ def sync_hp_bar(ent, hp: int, max_hp: int, spec: UnitVisualSpec, *, visible: boo
             ent._ks_hp_bg = hp_bg
 
         if hp_fg is None:
+            fill = ENEMY_HP if spec.kind == "enemy" else FRIENDLY_HP
             hp_fg = Entity(
-                parent=ent, model="quad", color=bar_color,
+                parent=ent, model="quad", color=color.rgb(*fill),
                 scale=(bw * ratio, bh, 1),
                 position=(-(bw * (1 - ratio) / 2), by, -0.02),
                 billboard=True, unlit=True,
@@ -235,7 +236,6 @@ def sync_hp_bar(ent, hp: int, max_hp: int, spec: UnitVisualSpec, *, visible: boo
         elif getattr(ent, "_ks_last_hp_key", None) != hp_key:
             hp_fg.scale_x = bw * ratio
             hp_fg.x = -(bw * (1 - ratio) / 2)
-            hp_fg.color = bar_color
             ent._ks_last_hp_key = hp_key
 
         hp_bg.enabled = True

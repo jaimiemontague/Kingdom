@@ -130,7 +130,7 @@ def test_maybe_take_bounty_honors_active_commit_window(monkeypatch) -> None:
 
 
 def test_handle_moving_claims_explore_bounty_within_claim_radius(monkeypatch) -> None:
-    monkeypatch.setattr("ai.behaviors.bounty_pursuit.sim_now_ms", lambda: 10_000)
+    monkeypatch.setattr("ai.behaviors.movement.sim_now_ms", lambda: 10_000)
     ai = _AI()
     hero = _Hero(name="Claimer", x=64.0, y=64.0)
     bounty = Bounty(64.0, 64.0, reward=50, bounty_type="explore")

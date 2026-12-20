@@ -360,7 +360,9 @@ class Building:
         """Track hero as occupant; emit event. Call from hero when entering."""
         if hero in self.occupants:
             return
-        if len(self.occupants) >= self.max_occupants:
+        # Zero visitor slots excludes casual visits at selection time. A hero
+        # actually sheltering here still needs a roster entry and a safe exit.
+        if self.is_full():
             return
         self.occupants.append(hero)
         # Both brief visits and rest come through here. A prior home deposit

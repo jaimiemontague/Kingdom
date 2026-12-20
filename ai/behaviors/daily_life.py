@@ -18,7 +18,7 @@ from game.entities.hero import HeroState
 from game.sim.timebase import now_ms as sim_now_ms
 from game.systems.navigation import best_adjacent_tile
 
-from ai.behaviors.movement import route_to_building
+from ai.behaviors.movement import at_building, building_open_for_visit, route_to_building
 from ai.behaviors.poi_awareness import score_poi_for_personality
 from ai.behaviors.view_compat import as_ai_view
 from ai.behaviors.targeting import same_layer
@@ -86,6 +86,8 @@ _DWELL_RANGE_MS: dict[str, tuple[int, int]] = {
 # Primitives whose arrival handler performs the payoff INSIDE the building
 # (drink / inn rest / home rest): the visit itself is the dwell.
 _INSIDE_PAYOFF_PRIMITIVES = frozenset({"get_drink", "rest_inn", "going_home"})
+# These visits share the patrol movement task. Sightseeing and watch duty stay outside.
+_BUILDING_VISITS = frozenset({"opportunity_check", "social_linger", "home_or_guild_time", "safe_rest"})
 # Rest targets that used to "resolve home" (the generic going_home arrival
 # teleported the hero into its home guild). WK161: rest AT them instead.
 _REST_AT_TARGET_SLUGS = frozenset({
@@ -106,7 +108,6 @@ _SOCIAL_SLUGS = frozenset({
 })
 _CO_LINGER_BONUS = 1.5
 _CO_LINGER_BONUS_CAP = 3.0
-_SOCIAL_PARTNER_RADIUS_TILES = 4.0
 
 _CLASS_BIAS: dict[str, dict[str, float]] = {
     "warrior": {
@@ -803,18 +804,11 @@ def score_daily_life_candidate(
 def _social_company_state(other: Any, candidate: AmbientCandidate, *, now_ms: int) -> str:
     """WK161: '' | 'heading' | 'present' — is ``other`` company at this social spot?"""
     ref = candidate.target_ref
-    if ref is not None and getattr(other, "is_inside_building", False) and getattr(other, "inside_building", None) is ref:
+    if _inside(other, ref):
         return "present"
     omem = _AMBIENT_MEMORY.get(_hero_key(other))
     if omem is None:
         return ""
-    if (
-        not omem.get("active_motive")
-        and now_ms < int(omem.get("linger_until_ms", 0) or 0)
-        and str(omem.get("dwell_motive", "") or "") == "social_linger"
-        and str(omem.get("dwell_target_key", "") or "") == candidate.target_key
-    ):
-        return "present"
     if (
         str(omem.get("active_motive", "") or "") == "social_linger"
         and str(omem.get("active_target_key", "") or "") == candidate.target_key
@@ -1051,9 +1045,8 @@ def _dwell_ms(hero: Any, motive: str, target_key: str, visit_n: int) -> int:
 
 
 def _arrival_payoff(
-    ai: Any,
+    view: Any,
     hero: Any,
-    mem: dict[str, Any],
     *,
     motive: str,
     primitive: str,
@@ -1069,7 +1062,8 @@ def _arrival_payoff(
     * rest motives at a temple / castle / house that is not home: a wounded
       hero rests INSIDE that building (standard heal contract; the castle
       also takes the hero's taxes, as the direct-prompt castle rest does).
-    * everything else: a deterministic 6-12 s dwell standing at the target.
+    * browsing and company: an actual timed visit, without buying anything.
+    * outdoor activities: a deterministic 6-12 s dwell at the target.
     """
     inside = bool(getattr(hero, "is_inside_building", False))
     inside_ref = getattr(hero, "inside_building", None) if inside else None
@@ -1078,16 +1072,20 @@ def _arrival_payoff(
             remaining = int(max(0.0, float(getattr(hero, "inside_timer", 0.0) or 0.0)) * 1000.0)
             return ("drink" if primitive == "get_drink" else "inside_visit", remaining)
         return ("visit_done", 0)
+    dwell_ms = _dwell_ms(hero, motive, target_key, visit_n)
+    if motive not in _BUILDING_VISITS:
+        return ("linger", dwell_ms)
     slug = _building_slug(ref)
-    if (
-        motive in {"safe_rest", "home_or_guild_time"}
-        and ref is not None
-        and slug in _REST_AT_TARGET_SLUGS
-        and not inside
-        and int(getattr(hero, "hp", 0) or 0) < int(getattr(hero, "max_hp", 0) or 0)
-        and not getattr(ref, "is_under_attack", False)
-        and float(getattr(ref, "hp", 1) or 0) > 0
-    ):
+    rest_here = (motive in {"safe_rest", "home_or_guild_time"}
+                 and slug in _REST_AT_TARGET_SLUGS
+                 and getattr(hero, "hp", 0) < getattr(hero, "max_hp", 0))
+    # A stalled trip can be consumed far from the building. Never teleport the
+    # hero into it or advertise a visit after the door has closed.
+    if (inside or not building_open_for_visit(hero, ref, shelter=rest_here)
+            or not any(b is ref for b in getattr(view, "buildings", ()))
+            or not at_building(hero, ref)):
+        return ("unavailable", 0)
+    if rest_here:
         starter = getattr(hero, "start_resting_at_building", None)
         if callable(starter) and starter(ref):
             if slug == "castle":
@@ -1095,45 +1093,30 @@ def _arrival_payoff(
                 if callable(transfer):
                     transfer()
             return ("rest", 0)
-    return ("linger", _dwell_ms(hero, motive, target_key, visit_n))
+        return ("unavailable", 0)
+    hero.enter_building_briefly(ref, duration_sec=dwell_ms / 1000.0)
+    return ("inside_visit", dwell_ms)
 
 
-def _find_social_partner(hero: Any, ref: Any, target_key: str, view: Any, *, now_ms: int) -> Any | None:
-    """WK161: another hero genuinely sharing this social spot (deterministic)."""
-    if view is None:
-        return None
-    best: tuple[float, str, Any] | None = None
-    for other in list(getattr(view, "heroes", ()) or ()):
-        if other is hero or not getattr(other, "is_alive", True):
-            continue
-        together = False
-        if ref is not None and getattr(other, "is_inside_building", False) and getattr(other, "inside_building", None) is ref:
-            together = True
-        else:
-            omem = _AMBIENT_MEMORY.get(_hero_key(other))
-            if (
-                omem is not None
-                and not omem.get("active_motive")
-                and now_ms < int(omem.get("linger_until_ms", 0) or 0)
-                and str(omem.get("dwell_target_key", "") or "") == target_key
-            ):
-                together = True
-            elif (
-                getattr(other, "state", None) == HeroState.IDLE
-                and not getattr(other, "is_inside_building", False)
-                and not getattr(hero, "is_inside_building", False)
-                and _distance_tiles(hero, float(getattr(other, "x", 0.0)), float(getattr(other, "y", 0.0))) <= _SOCIAL_PARTNER_RADIUS_TILES
-                and omem is not None
-                and not omem.get("active_motive")
-                and now_ms < int(omem.get("linger_until_ms", 0) or 0)
-            ):
-                together = True
-        if not together:
-            continue
-        key = (_distance_tiles(hero, float(getattr(other, "x", 0.0)), float(getattr(other, "y", 0.0))), _hero_key(other), other)
-        if best is None or key[:2] < best[:2]:
-            best = key
-    return best[2] if best is not None else None
+def _inside(hero: Any, building: Any) -> bool:
+    return (building is not None and getattr(hero, "is_alive", True)
+            and getattr(hero, "is_inside_building", False)
+            and getattr(hero, "inside_building", None) is building)
+
+
+def arrive_for_visit(ai: Any, hero: Any, view: Any) -> bool:
+    """Finish an indoor patrol trip before the next idle decision can replace it."""
+    mem = _AMBIENT_MEMORY.get(_hero_key(hero))
+    if (not mem or mem.get("active_motive") not in _BUILDING_VISITS
+            or mem.get("issued_target_position") != hero.target_position
+            or mem.get("active_primitive") in _INSIDE_PAYOFF_PRIMITIVES):
+        return False
+    ref = mem.get("active_target_ref")
+    if ref is not None and not at_building(hero, ref) and hero.distance_to(*hero.target_position) > TILE_SIZE / 4:
+        return True  # Keep walking to the door, even within the normal patrol arrival radius.
+    hero.target_position = None
+    hero.state = HeroState.IDLE
+    return _consume_arrived_ambient_trip(ai, hero, mem, now_ms=int(sim_now_ms()), view=view)
 
 
 def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, now_ms: int, view: Any = None) -> bool:
@@ -1187,11 +1170,12 @@ def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, no
     if isinstance(tgt, dict) and str(tgt.get("type", "") or "") in {"patrol", "explore_frontier"}:
         hero.target = None
     payoff_kind, dwell_ms = _arrival_payoff(
-        ai, hero, mem, motive=motive, primitive=primitive, ref=ref, target_key=target_key, visit_n=visit_n,
+        view, hero, motive=motive, primitive=primitive, ref=ref, target_key=target_key, visit_n=visit_n,
     )
     partner = None
-    if motive == "social_linger":
-        partner = _find_social_partner(hero, ref, target_key, view, now_ms=now_ms)
+    if motive == "social_linger" and _inside(hero, ref):
+        partner = min((other for other in view.heroes if other is not hero and _inside(other, ref)),
+                      key=_hero_key, default=None)
     mem.update(
         {
             "active_motive": "",
@@ -1217,6 +1201,7 @@ def _consume_arrived_ambient_trip(ai: Any, hero: Any, mem: dict[str, Any], *, no
             "dwell_kind": payoff_kind,
             "dwell_started_ms": int(now_ms),
             "dwell_partner": str(getattr(partner, "name", "") or "") if partner is not None else "",
+            "dwell_partner_ref": partner,
         }
     )
     _append_behavior_trace(
@@ -1268,6 +1253,8 @@ def _ambient_linger_active(hero: Any, mem: dict[str, Any], *, now_ms: int) -> bo
         return False
     if now_ms >= int(mem.get("linger_until_ms", 0) or 0):
         return False
+    if mem.get("dwell_kind") in {"inside_visit", "drink"} and not _inside(hero, mem.get("dwell_target_ref")):
+        return False
     if getattr(hero, "state", None) != HeroState.IDLE:
         return False
     hp_pct = float(getattr(hero, "health_percent", 1.0) or 1.0)
@@ -1287,6 +1274,22 @@ def _inside_timed_visit(hero: Any) -> bool:
         return float(getattr(hero, "inside_timer", 0.0) or 0.0) > 0.0
     except (TypeError, ValueError):
         return False
+
+
+def hold_indoor_visit(ai: Any, hero: Any, view: Any) -> bool:
+    """Let the visit timer finish before assigning outdoor work or combat."""
+    if hero.state != HeroState.SHOPPING and not _inside_timed_visit(hero):
+        return False
+    building = hero.inside_building
+    if getattr(building, "is_under_attack", False):
+        hero.pop_out_of_building()
+        return True
+    # The Inn has a dedicated arrival handler. Consume its ambient trip once
+    # inside so the activity and companions match the room during the drink.
+    mem = _AMBIENT_MEMORY.get(_hero_key(hero))
+    if mem and mem.get("active_primitive") == "get_drink" and mem.get("active_target_ref") is building:
+        _consume_arrived_ambient_trip(ai, hero, mem, now_ms=int(sim_now_ms()), view=view)
+    return True
 
 
 def _active_target_still_valid(mem: dict[str, Any]) -> bool:
@@ -2049,6 +2052,7 @@ def _pick_monster_patrol_target(
 def _pick_safe_rest_target(hero: Any, castle: Any, home: Any, buildings: list[Any]) -> tuple[Any | None, str]:
     candidates = [b for b in (home, castle, *buildings) if b is not None]
     scored: list[tuple[float, str, Any]] = []
+    hp_pct = float(getattr(hero, "health_percent", 1.0) or 1.0)
     for building in candidates:
         slug = _building_slug(building)
         if slug not in {
@@ -2065,10 +2069,9 @@ def _pick_safe_rest_target(hero: Any, castle: Any, home: Any, buildings: list[An
             "temple_lunord",
         }:
             continue
-        if getattr(building, "is_under_attack", False):
+        if not building_open_for_visit(hero, building, shelter=hp_pct < 1.0):
             continue
         dist = _distance_tiles(hero, float(getattr(building, "center_x", 0.0)), float(getattr(building, "center_y", 0.0)))
-        hp_pct = float(getattr(hero, "health_percent", 1.0) or 1.0)
         score = 10.0 + max(0.0, 16.0 - dist)
         if hp_pct < 0.50:
             score += 12.0
@@ -2085,9 +2088,9 @@ def _pick_social_target(hero: Any, buildings: list[Any]) -> Any | None:
     candidates = []
     for building in buildings:
         slug = _building_slug(building)
-        if slug not in {"inn", "castle", "marketplace", "trading_post", "warrior_guild", "ranger_guild", "rogue_guild", "wizard_guild"}:
+        if slug not in _SOCIAL_SLUGS:
             continue
-        if getattr(building, "is_under_attack", False):
+        if not building_open_for_visit(hero, building):
             continue
         candidates.append(building)
     if not candidates:
@@ -2101,7 +2104,7 @@ def _pick_opportunity_target(hero: Any, buildings: list[Any], view: Any) -> Any 
         slug = _building_slug(building)
         if slug not in {"castle", "herald_post", "marketplace", "blacksmith", "trading_post"}:
             continue
-        if getattr(building, "is_under_attack", False):
+        if not building_open_for_visit(hero, building):
             continue
         candidates.append(building)
     if not candidates:
@@ -2692,6 +2695,7 @@ def describe_hero_motive(hero: Any, *, now_ms: int | None = None) -> dict[str, A
         b = getattr(hero, "inside_building", None)
         if b is None and isinstance(target, dict):
             b = target.get("marketplace") or target.get("blacksmith")
+            return _out(f"Heading to {_the(place_name(b))}" if b else "Going shopping", "Shopping", "shopping", "task")
         return _out(f"Shopping at {_the(place_name(b))}" if b is not None else "Shopping", "Shopping", "shopping", "task")
     if ttype == "buy_meal":
         return _out("Off to grab a meal", "Getting a meal", "meal", "task")
@@ -2716,11 +2720,13 @@ def describe_hero_motive(hero: Any, *, now_ms: int | None = None) -> dict[str, A
             return _out(phrase, MOTIVE_INTENT_LABELS.get(motive, "Daily life"), motive, "moving",
                         int(mem.get("last_switch_ms", 0) or 0))
         dwell_motive = str(mem.get("dwell_motive", "") or "")
-        if dwell_motive and now_ms < int(mem.get("linger_until_ms", 0) or 0) and state == HeroState.IDLE:
+        if dwell_motive and _ambient_linger_active(hero, mem, now_ms=now_ms):
+            partner = mem.get("dwell_partner_ref")
+            partner_name = partner.name if _inside(partner, mem.get("dwell_target_ref")) else ""
             phrase, _bark = _motive_phrases(
                 dwell_motive, str(mem.get("dwell_primitive", "") or ""), mem.get("dwell_target_ref"),
                 str(mem.get("dwell_detail", "") or ""), phase="dwell", hero=hero,
-                partner_name=str(mem.get("dwell_partner", "") or ""), payoff=str(mem.get("dwell_kind", "") or ""),
+                partner_name=partner_name, payoff=str(mem.get("dwell_kind", "") or ""),
             )
             return _out(phrase, MOTIVE_INTENT_LABELS.get(dwell_motive, "Daily life"), dwell_motive, "dwell",
                         int(mem.get("dwell_started_ms", 0) or 0))

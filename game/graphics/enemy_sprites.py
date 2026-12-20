@@ -7,6 +7,7 @@ from typing import Dict, Tuple
 import pygame
 
 from game.graphics.animation import AnimationClip, AnimationPlayer, load_png_frames
+from game.graphics.character_models import model_clips
 from game.paths import PROJECT_ROOT
 
 
@@ -33,13 +34,7 @@ def _tint_rgb_preserving_alpha(surface: pygame.Surface, rgba: tuple[int, int, in
 
 
 class EnemySpriteLibrary:
-    """
-    Animated enemy sprites (pixel-art-first).
-
-    If PNG frames exist under:
-      assets/sprites/enemies/<enemy_type>/<action>/*.png
-    they will be used. Otherwise we generate small procedural pixel sprites.
-    """
+    """Project animated character models once. Fall back to PNGs or procedural art."""
 
     _cache: Dict[tuple[str, int], Dict[str, AnimationClip]] = {}
 
@@ -57,6 +52,11 @@ class EnemySpriteLibrary:
         key = (et, int(size))
         if key in cls._cache:
             return cls._cache[key]
+
+        models = model_clips("enemies", et, int(size))
+        if models:
+            cls._cache[key] = models
+            return models
 
         spec = EnemySpriteSpec(size=int(size))
         base_color = cls._type_color(et)

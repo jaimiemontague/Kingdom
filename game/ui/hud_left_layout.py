@@ -207,6 +207,8 @@ def render_left_split_handles(hud, surface: pygame.Surface) -> None:
 
 def handle_sidebar_split_pointer_down(hud, pos: tuple[int, int], game_state: dict) -> bool:
     """Begin dragging a left-column split handle; returns True if consumed."""
+    if getattr(getattr(hud, "building_interior_overlay", None), "visible", False) is True:
+        return False
     if hud._left_split_drag_kind is not None:
         return True
     x, y = int(pos[0]), int(pos[1])

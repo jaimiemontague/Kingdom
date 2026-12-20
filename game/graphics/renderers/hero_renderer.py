@@ -4,7 +4,7 @@ from typing import Any, Mapping
 
 import pygame
 
-from config import COLOR_GREEN, COLOR_RED, COLOR_WHITE
+from config import COLOR_GREEN, COLOR_WHITE
 from game.graphics.font_cache import get_font, render_text_cached
 from game.graphics.hero_sprites import HeroSpriteLibrary
 
@@ -172,8 +172,7 @@ class HeroRenderer:
         bar_x = screen_x - bar_width // 2
         bar_y = screen_y - size // 2 - 8
         pygame.draw.rect(surface, (60, 60, 60), (bar_x, bar_y, bar_width, bar_height))
-        health_color = COLOR_GREEN if health_percent > 0.5 else COLOR_RED
-        pygame.draw.rect(surface, health_color, (bar_x, bar_y, bar_width * health_percent, bar_height))
+        pygame.draw.rect(surface, COLOR_GREEN, (bar_x, bar_y, bar_width * health_percent, bar_height))
 
         font = get_font(16)
         name = str(_state_get(entity_state, "name", "Hero"))

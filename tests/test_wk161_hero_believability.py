@@ -73,6 +73,11 @@ class _Hero:
     def transfer_taxes_to_home(self):
         self.taxes_moved += 1
 
+    def enter_building_briefly(self, building, duration_sec):
+        self.is_inside_building = True
+        self.inside_building = building
+        self.inside_timer = duration_sec
+
 
 class _Building:
     def __init__(self, building_type, x, y, **attrs):
@@ -376,7 +381,8 @@ def test_social_company_is_not_crowding_and_pairs_a_bark(clock):
     bus = _Bus()
     market = _Building("marketplace", 20 * TILE_SIZE, 10 * TILE_SIZE, entity_id="market")
     friend = _Hero("s0", "Aldric", x=20 * TILE_SIZE, y=12 * TILE_SIZE)
-    hero = _Hero("s1", "Brina", x=19 * TILE_SIZE, y=12 * TILE_SIZE)
+    friend.enter_building_briefly(market, 8)
+    hero = _Hero("s1", "Brina", x=19 * TILE_SIZE, y=11 * TILE_SIZE)
     view = _view([market], [friend, hero], bus=bus)
     fmem = daily_life.get_ambient_memory(friend)
     fmem.update({"dwell_motive": "social_linger", "dwell_target_key": "social:market",

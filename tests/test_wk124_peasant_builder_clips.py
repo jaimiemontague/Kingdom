@@ -29,12 +29,14 @@ from game.graphics.worker_sprites import WorkerSpriteLibrary
 
 
 @pytest.fixture(autouse=True)
-def _pygame_and_clean_cache():
+def _pygame_and_clean_cache(monkeypatch):
     """Init pygame (font/display needed by the procedural path) and clear the clip cache.
 
     The clip cache is keyed by (worker_type, size); clearing it before each test makes the
     assertions independent of import/load order elsewhere in the suite.
     """
+    # Exercise the legacy PNG fallback when the rig is unavailable.
+    monkeypatch.setattr("game.graphics.worker_sprites.model_clips", lambda *args: None)
     pygame.init()
     try:
         pygame.display.set_mode((1, 1))

@@ -53,7 +53,7 @@ class DifficultyConfig:
     easy_enemy_damage_mult: float = 0.7
     hard_spawn_interval_mult: float = 0.7
     hard_enemy_count_mult: float = 1.5
-    hard_enemy_hp_mult: float = 1.3
+    hard_enemy_hp_mult: float = 1.15
     hard_enemy_damage_mult: float = 1.3
 
 
@@ -113,15 +113,12 @@ WAVE_EVENT = WaveEventConfig()
 INITIAL_WAVE = InitialWaveConfig()
 
 # WK61-R10: economy pacing (playtest polish)
-# WK174 L2 (owner directive 2026-12-16: "never enough gold to afford heroes"):
-# house and farm income halved. Measured: passive town income (one house per
-# living hero, one farm per 2, one food stand per 3; they never despawn) + the
-# marketplace trickle was ~62% of the treasury's building income, so the purse
-# refilled no matter how many heroes died. The food stand stays at 10/min: it
-# sits beside the castle and halving it perturbed the 0:30 warband guardrail
-# (tests/test_wk137 H10 mean 4.2 -> 4.6 via the tax collector's route) for
-# ~15 gold/min. ONE-LINE REVERT: {"house": 9.0, "farm": 12.0, "food_stand": 10.0}.
-NEUTRAL_TAX_PER_MINUTE = {"house": 4.5, "farm": 6.0, "food_stand": 10.0}
+# Larger payments at the existing town cadence avoid extra collector trips.
+# In a 16-hero opening, town growth and the market each supply roughly half
+# the increase in treasury deliveries. Prices and hero taxes are unchanged.
+NEUTRAL_TAX_PER_MINUTE = {"house": 13.5, "farm": 18.0, "food_stand": 30.0}
+NEUTRAL_TAX_BATCH_GOLD = 3
+TRADING_POST_INCOME_INTERVAL_SEC = 5.0
 ECONOMY_TAX_RATE_MULT = 1.4  # optional shop-sale multiplier; not applied to global TAX_RATE
 
 # WK61-R10: spawner pacing
@@ -135,11 +132,13 @@ HUNGER_INTERVAL_MS = 60_000  # WK61-R12: 1 min for faster playtest feedback
 FOOD_MEAL_COST_GOLD = 5
 FOOD_MEAL_HUNGER_RESET = True
 
-# Smaller, more frequent payments keep the market's expected passive
-# income at 125 gold/minute. This goes into the shop until collected.
+# Passive market production goes into the shop until collected. Upgrading
+# one shop accelerates its payout clock without changing the per-sale tax.
 MARKETPLACE_PASSIVE_TAX_INTERVAL_MS = 30_000
-MARKETPLACE_PASSIVE_TAX_MIN = 38
-MARKETPLACE_PASSIVE_TAX_MAX = 87
+MARKETPLACE_PASSIVE_TAX_MIN = 76
+MARKETPLACE_PASSIVE_TAX_MAX = 174
+MARKETPLACE_UPGRADE_COST = 750
+MARKETPLACE_UPGRADE_RATE_MULT = 1.5
 # Market sales use a multiple of the normal tax cut, capped at the price.
 MARKETPLACE_SALE_TAX_MULT = 2.0
 
@@ -186,14 +185,16 @@ MAP_HEIGHT = 250
 
 # 2D unit sprite raster size (PNG scale for heroes/enemies/workers). Simulation grid stays TILE_SIZE px/tile.
 UNIT_SPRITE_PIXELS = int(os.getenv("KINGDOM_UNIT_SPRITE_PX", "48"))
+# World scale stays independent of texture resolution. The 48px option
+# keeps the old atlas memory budget for lower-end systems.
+UNIT_ATLAS_CELL_PX = 48 if os.getenv("KINGDOM_LOW_MEMORY_ATLAS") == "1" else 96
 
 # Ursina 3D: worker billboards (see ``ursina_renderer.PEASANT_SCALE_*``).
-# ``BASE`` scales X/Z; ``Y_SCALE_MUL`` squashes quad height so tall Legacy Vania sprites match
-# hero silhouette without blurring textures in the exporter. Env: KINGDOM_URSINA_WORKER_SCALE,
+# The miniatures share a square projection. Env: KINGDOM_URSINA_WORKER_SCALE,
 # KINGDOM_URSINA_WORKER_Y_MUL.
 # Default 0.42 Ã¢â€°Ë† 1.5Ãƒâ€” the prior 0.28 pass (readability vs heroes); tune with env / Y_MUL as needed.
 URSINA_WORKER_BILLBOARD_BASE = float(os.getenv("KINGDOM_URSINA_WORKER_SCALE", "0.42"))
-URSINA_WORKER_BILLBOARD_Y_SCALE_MUL = float(os.getenv("KINGDOM_URSINA_WORKER_Y_MUL", "0.55"))
+URSINA_WORKER_BILLBOARD_Y_SCALE_MUL = float(os.getenv("KINGDOM_URSINA_WORKER_Y_MUL", "1.0"))
 
 # WK46 Stage 3: Lumberjack builders (local wood, per BuilderPeasant).
 BUILDER_CHOP_DURATION_S = 5.0
@@ -279,6 +280,8 @@ HERO_HIRE_COST = 300
 HERO_BASE_HP = 60  # WK61-TUNE-004: reduced from 100 (heroes fragile early, tough with levels)
 HERO_BASE_ATTACK = 10
 HERO_BASE_DEFENSE = 5
+# Below this fraction (inclusive), a safe place to heal beats a call to arms.
+HERO_EMERGENCY_RETREAT_HP_FRACTION = 0.20
 # WK174 L1 (owner ruling 2026-12-16, "the no free full heal sounds like a good
 # idea"): a level-up heals only the max HP it adds (+20), no longer a full heal,
 # so a wounded hero who levels mid-fight stays wounded. ONE-LINE REVERT: True
@@ -497,8 +500,9 @@ LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY = {"easy": 960.0, "normal": 900.0, "h
 # 3:00 (big enough to read as a war party). WK174: NORMAL 0.5 -> 8 / 10 / 5 at
 # 1:30 (bigger opening pushes reach the town); HARD 0.4 (unchanged) -> 8 / 11 / 6
 # at 1:15, still >= NORMAL's. EASY 0.5 = its wk170g ramp.
-# wk175: NORMAL/HARD 0.8 -> NORMAL goblin/wolf/crypt 7, spider 10, bandit 5 at 1:00.
-LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.8, "hard": 0.8}
+# Smaller opening parties allow recovery after the warband. Hard has the larger
+# base party scale and still sends more attackers on its first pulse.
+LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.62, "hard": 0.46}
 # Alive-raider budget at the first muster as a fraction of the tier cap, sloping
 # to 1.0 at full storm. This is the pressure dial of the slope (production runs
 # well ahead of it, so the field rides the budget). wk172a (start 3:00 / 2:30):
@@ -514,7 +518,7 @@ LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.8, "har
 # 26 at 5:00 -> 30 at 6:00 -> 40 at 8:00 -> 52 at 10:00 -> 66 at 12:00 -> 90 at
 # 15:00 (strictly above NORMAL at every second). EASY 1.0 = flat (wk170g).
 # wk175: NORMAL 0.19 of 96 = 18 raiders at 1:00; HARD 0.2 of 143 = 29 at 0:52.
-LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.19, "hard": 0.2}
+LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.15, "hard": 0.12}
 # Slope shape: level = start + (1 - start) * progress ** exponent (1.0 = linear),
 # applied to both party size and budget. 1.6 = gently convex: the early fronts
 # bite (a few heroes die), the middle stays holdable by a recruiting player, the
@@ -527,7 +531,7 @@ LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.19, "hard
 # vs 19/27/37/49/70; HARD 30/40/52/66/90 vs 31/40/52/66/90).
 # wk175: NORMAL 1.4 -> budget 18 / 32 / 60 / 96 at 1:00 / 5:00 / 10:00 / 15:00;
 # HARD 1.3 -> 29 / 52 / 93 / 143.
-LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 1.4, "hard": 1.3}
+LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 1.4, "hard": 1.5}
 # --- wk170a crank (Jaimie live-playtest verdict 2026-12-10: "not nearly enough
 # monsters, needs like 10-100x more production from lairs"). Sized so the alive
 # plateau holds near the cap in REAL sessions: by 15:00 heroes have typically
@@ -709,7 +713,7 @@ DEFEND_BOUNTY_SETTLE_GRACE_MS = 5_000
 # construction order (entity_id order, deterministic). The FIRST instance is
 # exactly unchanged (no retune of the accepted single-building baseline).
 # Applied engine-side in SimEngine._update_buildings:
-#   trading_post : income_amount 10 / 8 / 5 / 2 g per 10 s (1.0/0.75/0.5/0.25)
+#   trading_post : income_amount 10 / 8 / 5 / 2 g per interval (1.0/0.75/0.5/0.25)
 #   marketplace  : passive stash accrual scaled 1.0/0.75/0.5/0.25 (floor int)
 # ---------------------------------------------------------------------------
 PASSIVE_INCOME_DIMINISHING_LADDER = (1.0, 0.75, 0.5, 0.25)  # 4th+ uses the last entry
@@ -740,6 +744,20 @@ QUEST_EXPLORE_REVEAL_RADIUS_TILES = 3  # explore_far completion radius
 # 4800 left no reserve: HARD's warband kills 3-9 heroes in minute one and the
 # keeper lost the castle before 6:00 on 3/4 HARD seeds.) ONE-LINE REVERT: 2100.
 STARTING_GOLD = 6300
+
+# Castle fortification orders. A 22 x 22 ring with four 2-tile gates costs 800g.
+WALL_GOLD_PER_TILE = 8
+WALL_GATE_GOLD = 48
+WALL_INITIAL_MARGIN = 4
+WALL_OUTER_MARGIN = 8
+WALL_HP = 220
+WALL_GATE_HP = 340
+WALL_GATE_TRAVEL_S = 0.55
+WALL_CREW_SIZE = 6
+WALL_STONE_PER_LOAD = 6
+WALL_MINE_S = 2.0
+WALL_BUILD_S = 1.55
+WALL_REPAIR_DELAY_S = 9.0
 TAX_RATE = 0.25      # 25% (hero/lair gold uses this; monster gold increased separately for pacing)
 TAX_COLLECTION_INTERVAL_SEC = 45.0  # wk15: collector runs more often (was 60s hardcoded)
 # WK61-R6: building types with ``stored_tax_gold`` / ``has_tax_stash_data`` for hold-G overlay.

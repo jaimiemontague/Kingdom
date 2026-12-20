@@ -78,6 +78,11 @@ def handle_menu_scroll(
 ) -> bool:
     if wheel_y == 0:
         return False
+    interior = getattr(hud, "building_interior_overlay", None)
+    if getattr(interior, "visible", False) is True:
+        if getattr(interior, "chat", None) is not None:
+            interior.chat.scroll(wheel_y)
+        return True
     if not hud.is_mouse_over_menu(pos, game_state, building_panel):
         return False
     x, y = int(pos[0]), int(pos[1])

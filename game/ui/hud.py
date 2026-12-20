@@ -15,7 +15,7 @@ from config import (
     BOUNTY_REWARD_HIGH,
 )
 from game.sim.timebase import now_ms as sim_now_ms
-from game.ui import sovereign_seams
+from game.ui import sovereign_seams, kingdom_chrome as chrome
 from game.ui.command_bar import CommandBar
 from game.ui.decree_panel import DecreePanel
 from game.ui.hero_panel import HeroPanel
@@ -46,6 +46,7 @@ from game.ui.micro_view_manager import MicroViewManager, ViewMode
 from game.ui.quest_journal_panel import QuestJournalPanel
 from game.ui.quest_tracker_overlay import QuestTrackerOverlay
 from game.ui.quest_view_panel import QuestViewPanel
+from game.ui.royal_objectives import HIRE_TARGET
 from game.ui.speed_control import SpeedControlBar
 from game.ui.theme import UITheme
 from game.ui.top_bar import TopBar
@@ -98,6 +99,21 @@ def building_display_name(building) -> str:
     return s.replace("_", " ").title()
 
 
+_HIRE_TIP = f"H  Hire another hero for ${HERO_HIRE_COST} to reinforce the town."
+_BOUNTY_TIP = f"B  Choose a bounty (${BOUNTY_REWARD_LOW}), then click the map. Esc cancels."
+
+
+def _opening_hint(game_state, defenders):
+    """Use the existing hint slot. The zero-hero nudge has its own banner."""
+    if 0 < defenders < HIRE_TARGET and (game_state.get("gold") or 0) >= HERO_HIRE_COST:
+        for building in game_state.get("buildings") or ():
+            can_hire = getattr(building, "can_hire", None)
+            if (callable(can_hire) and getattr(building, "is_constructed", True)
+                    and getattr(building, "hp", 1) > 0 and can_hire()):
+                return _HIRE_TIP
+    return None if game_state.get("bounties") else _BOUNTY_TIP
+
+
 class HUD:
     """Displays game information to the player."""
 
@@ -126,7 +142,6 @@ class HUD:
         self.right_panel_visible = False
 
         self._session_start_ms = int(sim_now_ms())
-        self._bounty_hint_cache: pygame.Surface | None = None
         self._last_placing = None
         self._placing_banner_cache: pygame.Surface | None = None
         self._placing_banner_rect: pygame.Rect | None = None
@@ -326,7 +341,7 @@ class HUD:
         self.watch_card_map_world_center: tuple[float, float] | None = None
         self.watch_card_map_world_wh: tuple[float, float] | None = None
         self._watch_card_chat_rect: pygame.Rect | None = None
-        self._radar_terrain_cache_key: tuple[int, int, int, int] | None = None
+        self._radar_terrain_cache_key: tuple | None = None
         self._radar_terrain_surface: pygame.Surface | None = None
         # Mythos S3 (hud-radar-throttle-10hz): cached dot-overlay surface + throttle
         # state (composed at ~KINGDOM_RADAR_HZ sim-time; see game/ui/hud_radar.py).
@@ -363,15 +378,7 @@ class HUD:
 
         from game.ui.building_interior_overlay import BuildingInteriorOverlay
 
-        self.building_interior_overlay = BuildingInteriorOverlay(
-            self.theme,
-            frame_outer=self._frame_outer,
-            frame_highlight=self._frame_highlight,
-            button_tex_normal=self._button_tex_normal,
-            button_tex_hover=self._button_tex_hover,
-            button_tex_pressed=self._button_tex_pressed,
-            slice_border=self._button_slice_border,
-        )
+        self.building_interior_overlay = BuildingInteriorOverlay(self.theme)
 
         from game.ui.demolish_confirm_overlay import DemolishConfirmOverlay
 
@@ -1051,8 +1058,8 @@ class HUD:
         self._panel_left.set_rect(main_col if main_col.height > 0 else left)
         self._panel_right.set_rect(right)
         self._panel_minimap.set_rect(minimap)
-        self._panel_top.render(surface)
-        self._panel_bottom.render(surface)
+        chrome.strip(surface, top, True)
+        chrome.strip(surface, bottom, False)
 
         selected_hero = game_state.get("selected_hero")
         selected_peasant = game_state.get("selected_peasant")
@@ -1113,6 +1120,18 @@ class HUD:
 
         self._render_recall_button(surface, recall, game_state)
         self._render_memorial_button(surface, memorial, game_state)
+        sim = game_state.get("sim")
+        if self.recall_rect is None:
+            tier = getattr(getattr(sim, "difficulty_system", None), "current", None)
+            seconds = max(0, int(sim_now_ms() - self._session_start_ms)//1000)
+            difficulty = str(getattr(tier, "value", "Kingdom")).title()
+            chrome.status(surface, recall, self.theme, difficulty, f"{seconds//60:02d}:{seconds%60:02d}")
+        if self.memorial_btn_rect is None:
+            collector = getattr(sim, "tax_collector", None)
+            if collector is not None:
+                carried = int(getattr(collector, "carried_gold", 0))
+                chrome.status(surface, memorial, self.theme, "In transit", f"${carried}", chrome.BRASS)
+
 
         self.quit_rect = self._top_bar.render(surface, top, game_state)
         game_state["hud_top_bar"] = self._top_bar
@@ -1158,24 +1177,17 @@ class HUD:
         if self.show_help:
             self._render_help(surface, origin=(self.screen_width - 310, 5))
 
-        try:
-            now_ms = int(sim_now_ms())
-            elapsed_ms = now_ms - int(self._session_start_ms)
-            has_any_bounty = bool(game_state.get("bounties", []))
-            if (not has_any_bounty) and elapsed_ms < 90000 and (not self.show_help):
-                if self._bounty_hint_cache is None:
-                    self._bounty_hint_cache = self.font_small.render(
-                        f"B: choose bounty (${BOUNTY_REWARD_LOW}), then click map. Esc cancels.",
-                        True,
-                        (220, 220, 255),
-                    )
-                # Leave the selected-hero header and quest tracker unobstructed.
-                hint_x = max(20, int(main_col.right) + 16)
-                hint_y = int(bottom.y - self._bounty_hint_cache.get_height() - 8)
-                if hint_x + self._bounty_hint_cache.get_width() <= surface.get_width() - 12 and self._placing_banner_cache is None:
-                    surface.blit(self._bounty_hint_cache, (hint_x, hint_y))
-        except Exception:
-            pass
+        elapsed_ms = int(sim_now_ms()) - self._session_start_ms
+        if elapsed_ms < 90000 and not self.show_help and self._placing_banner_cache is None:
+            tip = _opening_hint(game_state, self._top_bar.alive_heroes)
+            if tip:
+                color = chrome.MINT if tip == _HIRE_TIP else chrome.CREAM
+                label = TextLabel.get_surface(self.font_small, tip, color)
+                # Stay between the selected-unit panel and the speed controls.
+                hint_rect = label.get_rect(bottomleft=(max(20, main_col.right + 16), bottom.y - 8))
+                if hint_rect.right < speed_rect.left - 8:
+                    pygame.draw.rect(surface, chrome.INK, hint_rect.inflate(16, 10), border_radius=5)
+                    surface.blit(label, hint_rect)
 
         show_left = selected_hero is not None or selected_peasant is not None or selected_enemy is not None
         self._render_wave_toast(surface)
@@ -1204,7 +1216,8 @@ class HUD:
         else:
             cursor_pos = pygame.mouse.get_pos()
         self._command_bar.render(surface, cmd, mouse_pos=cursor_pos,
-                                 placing_bounty=placing_bounty, pending_bounty_reward=bounty_cost)
+                                 placing_bounty=placing_bounty, pending_bounty_reward=bounty_cost,
+                                 gold=game_state.get("gold"), building=bool(placing))
         self._speed_bar.render(surface, speed_rect, cursor_pos)
         self._speed_rect = speed_rect
 
@@ -1223,28 +1236,10 @@ class HUD:
         if self.decree_panel.visible:
             self.decree_panel.render(surface, game_state, getattr(self._top_bar, "decrees_rect", None))
 
-        selected_hero = game_state.get("selected_hero")
-        selected_building = game_state.get("selected_building")
         self._right_rect = None
 
         if self.memorial_card.visible:
             self.memorial_card.render(surface)
-        if getattr(self, "building_interior_overlay", None) is not None and self.building_interior_overlay.visible:
-            self.building_interior_overlay.render(surface)
-            left = self._last_left_rect
-            if left is not None and selected_hero is not None and selected_building is None:
-                hero_panel_rect = getattr(self, "_hero_menu_hero_rect", None) or left
-                self._panel_left.render(surface)
-                self._hero_panel.render(
-                    surface,
-                    selected_hero,
-                    hero_panel_rect,
-                    right_close_rect=None,
-                    debug_ui=bool(game_state.get("debug_ui", False)),
-                    hero_profile=game_state.get("selected_hero_profile"),
-                )
-                self._render_pin_button(surface, left, game_state)
-                self._render_left_close_button(surface, left)
         if getattr(self, "demolish_confirm_overlay", None) is not None and self.demolish_confirm_overlay.visible:
             self.demolish_confirm_overlay.render(surface)
 
@@ -1631,7 +1626,7 @@ class HUD:
         from game.ui import hud_menu_scroll
         return hud_menu_scroll.handle_menu_scroll(self, pos, wheel_y, game_state, building_panel)
 
-    def handle_click(self, mouse_pos: tuple[int, int], game_state: dict) -> str | None:
+    def handle_click(self, mouse_pos: tuple[int, int], game_state: dict) -> str | dict | None:
         from game.ui.ui_feedback import play_ui_sound, state_audio
         action = self._handle_click(mouse_pos, game_state)
         if action is not None and action not in (
@@ -1640,9 +1635,14 @@ class HUD:
             play_ui_sound(state_audio(game_state))
         return action
 
-    def _handle_click(self, mouse_pos: tuple[int, int], game_state: dict) -> str | None:
+    def _handle_click(self, mouse_pos: tuple[int, int], game_state: dict) -> str | dict | None:
         x = int(mouse_pos[0])
         y = int(mouse_pos[1])
+        if self.building_interior_overlay.visible:
+            result = self.building_interior_overlay.handle_click((x, y))
+            if result is True:
+                return "close_building_interior_unpause"
+            return result if isinstance(result, dict) else "interior_click"
         profiles = game_state.get("hero_profiles_by_id") or {}
         pin = self._pin_slot
         if pin.hero_id is not None:
@@ -1709,18 +1709,6 @@ class HUD:
 
         if self._quest_tracker.handle_click((x, y)):
             return "quest_tracker_click"
-
-        bio = getattr(self, "building_interior_overlay", None)
-        if bio is not None and getattr(bio, "visible", False):
-            left = self._last_left_rect
-            on_left_panel = left is not None and left.collidepoint(x, y)
-            if not on_left_panel:
-                bio_result = bio.handle_click((x, y))
-                if bio_result is True:
-                    return "close_building_interior_unpause"
-                if isinstance(bio_result, dict):
-                    return bio_result
-                return None
 
         dco = getattr(self, "demolish_confirm_overlay", None)
         if dco is not None and getattr(dco, "visible", False):

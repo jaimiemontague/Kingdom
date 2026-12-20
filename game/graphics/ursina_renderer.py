@@ -118,7 +118,7 @@ _WYM = float(getattr(config, "URSINA_WORKER_BILLBOARD_Y_SCALE_MUL", 0.55))
 PEASANT_SCALE_XZ = _WB * _US
 PEASANT_SCALE_Y = PEASANT_SCALE_XZ * _WYM
 GUARD_SCALE_XZ = 0.5 * _US
-GUARD_SCALE_Y = 0.7 * _US
+GUARD_SCALE_Y = GUARD_SPEC.scale_y
 
 # Ranged VFX billboards — smaller than unit sprites, readable in perspective.
 # 0.3 was large in playtest; 25% of that keeps arrows visible (snapshot + depth fix) without dominating the frame.
@@ -649,6 +649,14 @@ class UrsinaRenderer:
         # WK68 R2 (Agent 09): grid-debug overlay reads b.building_type=="castle" — DTO ok.
         self._terrain_fog.ensure_grid_debug_overlay(world, getattr(snapshot, "building_dtos", ()))
         if _stage_profile: _rec("09_ensure_grid_debug_overlay", _t0); _t0 = time.perf_counter()
+
+        walls = getattr(world, "fortifications", None)
+        if walls is not None or hasattr(self, "_fortification_view"):
+            if not hasattr(self, "_fortification_view"):
+                from game.graphics.ursina_fortifications import FortificationView
+
+                self._fortification_view = FortificationView()
+            self._fortification_view.sync(world, walls, fog_revision, self._camera_active_layer)
 
         if not hasattr(self, "_combat_vfx"):
             from game.graphics.instanced_vfx_renderer import InstancedVFXRenderer

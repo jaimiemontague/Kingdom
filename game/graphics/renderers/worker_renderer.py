@@ -4,7 +4,7 @@ from typing import Any, Mapping
 
 import pygame
 
-from config import COLOR_GREEN, COLOR_RED, COLOR_WHITE, UNIT_SPRITE_PIXELS
+from config import COLOR_GREEN, COLOR_WHITE, UNIT_SPRITE_PIXELS
 from game.graphics.font_cache import get_font, render_text_cached
 from game.graphics.worker_sprites import WorkerSpriteLibrary
 
@@ -177,8 +177,7 @@ class WorkerRenderer:
         bx = sx - bar_w // 2
         by = sy - size // 2 - 7
         pygame.draw.rect(surface, (60, 60, 60), (bx, by, bar_w, bar_h))
-        hc = COLOR_GREEN if health_percent > 0.5 else COLOR_RED
-        pygame.draw.rect(surface, hc, (bx, by, bar_w * health_percent, bar_h))
+        pygame.draw.rect(surface, COLOR_GREEN, (bx, by, bar_w * health_percent, bar_h))
 
     def _render_tax_collector(
         self,
@@ -265,8 +264,7 @@ class WorkerRenderer:
         bx = sx - bar_w // 2
         by = sy - (self.size_px if self._anim else size) // 2 - 7
         pygame.draw.rect(surface, (60, 60, 60), (bx, by, bar_w, bar_h))
-        hc = COLOR_GREEN if health_percent > 0.5 else COLOR_RED
-        pygame.draw.rect(surface, hc, (bx, by, bar_w * health_percent, bar_h))
+        pygame.draw.rect(surface, COLOR_GREEN, (bx, by, bar_w * health_percent, bar_h))
 
 
 class PeasantRenderer(WorkerRenderer):

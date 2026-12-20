@@ -21,8 +21,10 @@ It is preserved in git history if anything ever needs to be looked up.
 - Balance lives in `config.py` knobs and measurement harnesses, not in unit
   tests that pin tuning numbers. A test should check that a knob is wired, not
   freeze the balance.
-- Keep changes small and revertible. Name commits `wkNNN: <title>`, and commit
-  or push only when Jaimie asks or has given a standing go-ahead.
+- Keep changes small and revertible. Name commits `wkNNN: <title>`.
+- Jaimie authorizes automatic commits and pushes to `origin/main` for your own
+  completed Kingdom work once the required checks pass. Include only your
+  changes unless Jaimie explicitly requests others. Verify the push on GitHub.
 
 ## Run the game (PowerShell, repo root)
 
