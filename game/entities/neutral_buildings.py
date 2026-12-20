@@ -7,7 +7,7 @@ slowly generate taxable income over time.
 
 from __future__ import annotations
 
-from config import BUILDING_SIZES, BUILDING_COLORS, BUILDING_COSTS, NEUTRAL_TAX_PER_MINUTE
+from config import BUILDING_SIZES, BUILDING_COLORS, BUILDING_COSTS, NEUTRAL_TAX_BATCH_GOLD, NEUTRAL_TAX_PER_MINUTE
 from game.entities.building import Building
 from game.entities.buildings.hiring_mixin import TaxStashMixin
 
@@ -58,18 +58,18 @@ class NeutralBuilding(TaxStashMixin, Building):
         """
         Generate tax over time.
 
-        We store as integer gold and keep fractional in `_tax_accum`.
+        Keep fractional payments in `_tax_accum` until the next full batch.
         """
         if self.hp <= 0:
             return
         if not getattr(self, "is_constructed", True):
             return
-        gold_per_sec = self.tax_per_minute / 60.0
-        self._tax_accum += gold_per_sec * float(dt)
-        add = int(self._tax_accum)
-        if add > 0:
-            self._tax_accum -= add
-            self.stored_tax_gold += add
+        batches_per_sec = self.tax_per_minute / (60.0 * NEUTRAL_TAX_BATCH_GOLD)
+        self._tax_accum += batches_per_sec * float(dt)
+        batches = int(self._tax_accum)
+        if batches > 0:
+            self._tax_accum -= batches
+            self.stored_tax_gold += batches * NEUTRAL_TAX_BATCH_GOLD
 
 
 class House(NeutralBuilding):

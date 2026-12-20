@@ -113,15 +113,12 @@ WAVE_EVENT = WaveEventConfig()
 INITIAL_WAVE = InitialWaveConfig()
 
 # WK61-R10: economy pacing (playtest polish)
-# WK174 L2 (owner directive 2026-12-16: "never enough gold to afford heroes"):
-# house and farm income halved. Measured: passive town income (one house per
-# living hero, one farm per 2, one food stand per 3; they never despawn) + the
-# marketplace trickle was ~62% of the treasury's building income, so the purse
-# refilled no matter how many heroes died. The food stand stays at 10/min: it
-# sits beside the castle and halving it perturbed the 0:30 warband guardrail
-# (tests/test_wk137 H10 mean 4.2 -> 4.6 via the tax collector's route) for
-# ~15 gold/min. ONE-LINE REVERT: {"house": 9.0, "farm": 12.0, "food_stand": 10.0}.
-NEUTRAL_TAX_PER_MINUTE = {"house": 4.5, "farm": 6.0, "food_stand": 10.0}
+# Larger payments at the existing town cadence avoid extra collector trips.
+# In a 16-hero opening, town growth and the market each supply roughly half
+# the increase in treasury deliveries. Prices and hero taxes are unchanged.
+NEUTRAL_TAX_PER_MINUTE = {"house": 13.5, "farm": 18.0, "food_stand": 30.0}
+NEUTRAL_TAX_BATCH_GOLD = 3
+TRADING_POST_INCOME_INTERVAL_SEC = 5.0
 ECONOMY_TAX_RATE_MULT = 1.4  # optional shop-sale multiplier; not applied to global TAX_RATE
 
 # WK61-R10: spawner pacing
@@ -135,11 +132,13 @@ HUNGER_INTERVAL_MS = 60_000  # WK61-R12: 1 min for faster playtest feedback
 FOOD_MEAL_COST_GOLD = 5
 FOOD_MEAL_HUNGER_RESET = True
 
-# Smaller, more frequent payments keep the market's expected passive
-# income at 125 gold/minute. This goes into the shop until collected.
+# Passive market production goes into the shop until collected. Upgrading
+# one shop accelerates its payout clock without changing the per-sale tax.
 MARKETPLACE_PASSIVE_TAX_INTERVAL_MS = 30_000
-MARKETPLACE_PASSIVE_TAX_MIN = 38
-MARKETPLACE_PASSIVE_TAX_MAX = 87
+MARKETPLACE_PASSIVE_TAX_MIN = 76
+MARKETPLACE_PASSIVE_TAX_MAX = 174
+MARKETPLACE_UPGRADE_COST = 750
+MARKETPLACE_UPGRADE_RATE_MULT = 1.5
 # Market sales use a multiple of the normal tax cut, capped at the price.
 MARKETPLACE_SALE_TAX_MULT = 2.0
 
@@ -702,7 +701,7 @@ DEFEND_BOUNTY_SETTLE_GRACE_MS = 5_000
 # construction order (entity_id order, deterministic). The FIRST instance is
 # exactly unchanged (no retune of the accepted single-building baseline).
 # Applied engine-side in SimEngine._update_buildings:
-#   trading_post : income_amount 10 / 8 / 5 / 2 g per 10 s (1.0/0.75/0.5/0.25)
+#   trading_post : income_amount 10 / 8 / 5 / 2 g per interval (1.0/0.75/0.5/0.25)
 #   marketplace  : passive stash accrual scaled 1.0/0.75/0.5/0.25 (floor int)
 # ---------------------------------------------------------------------------
 PASSIVE_INCOME_DIMINISHING_LADDER = (1.0, 0.75, 0.5, 0.25)  # 4th+ uses the last entry

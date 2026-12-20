@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import COLOR_GOLD, COLOR_GREEN, COLOR_UI_BORDER, COLOR_WHITE
+from config import COLOR_GOLD, COLOR_GREEN, COLOR_UI_BORDER, COLOR_WHITE, MARKETPLACE_UPGRADE_RATE_MULT
 from game.ui.building_renderers import render_hp_block, render_occupants
 from game.ui.widgets import Button, HPBar
 
@@ -28,6 +28,36 @@ class EconomicPanelRenderer:
         y += 25
         return y
 
+    def _render_market_income(self, panel, surface, building, y, economy):
+        interval = building.passive_tax_interval_ms / 1000
+        bonus = f"{MARKETPLACE_UPGRADE_RATE_MULT - 1:.0%}"
+        stash = int(building.stored_tax_gold)
+        surface.blit(panel.font_normal.render(f"Taxable Gold: ${stash}", True, COLOR_GOLD), (10, y))
+        y += 21
+        cadence = f"Produces gold every {interval:g}s"
+        surface.blit(panel.font_small.render(cadence, True, COLOR_WHITE), (10, y))
+        y += 19
+        if building.income_upgraded:
+            label = panel.font_normal.render(f"Upgraded  +{bonus} production", True, (208, 255, 183))
+            surface.blit(label, (10, y))
+            y += 24
+        elif building.can_upgrade():
+            cost = building.get_upgrade_cost()
+            enabled = economy.player_gold >= cost
+            rect = pygame.Rect(10, y, panel.panel_width - 20, 30)
+            button = Button(rect, f"Upgrade Market  (${cost})", panel.font_normal, enabled=enabled)
+            button.render(surface, mouse_pos=rect.center if panel.upgrade_button_hovered else None,
+                          bg_normal=(55, 111, 75), bg_hover=(75, 141, 90),
+                          text_disabled_color=(200, 200, 200))
+            if enabled:
+                panel.upgrade_button_rect = rect.move(panel.panel_x, panel.panel_y - panel.menu_scroll_px)
+            y += rect.height + 4
+            hint = f"{bonus} faster gold production"
+            surface.blit(panel.font_small.render(hint, True, COLOR_WHITE), (10, y))
+            y += 20
+        pygame.draw.line(surface, COLOR_UI_BORDER, (10, y), (panel.panel_width - 10, y))
+        return y + 9
+
     def _render_marketplace(self, panel, surface: pygame.Surface, building, y: int, economy) -> int:
         if hasattr(building, "is_constructed") and not building.is_constructed:
             panel.research_button_rect = None
@@ -35,22 +65,11 @@ class EconomicPanelRenderer:
 
         # WK124-T2: show HP unconditionally (matches the guardhouse menu).
         y = render_hp_block(panel, surface, building, y)
+        y = self._render_market_income(panel, surface, building, y, economy)
         y = render_occupants(panel, surface, building, y)
 
-        if hasattr(building, "potions_researched") and bool(building.potions_researched):
-            researched = panel.font_normal.render("Healing Potions: RESEARCHED", True, COLOR_GREEN)
-            surface.blit(researched, (10, y))
-            y += 25
-            potion_price = int(getattr(building, "potion_price", 20))
-            detail = panel.font_small.render(
-                f"Heroes can buy potions for ${potion_price} each",
-                True,
-                (180, 180, 180),
-            )
-            surface.blit(detail, (10, y))
-            y += 20
-            panel.research_button_rect = None
-        else:
+        # Researched potions already appear with their price in the item list.
+        if not getattr(building, "potions_researched", False):
             not_researched = panel.font_normal.render("Healing Potions: Not Researched", True, (180, 180, 180))
             surface.blit(not_researched, (10, y))
             y += 25
@@ -113,7 +132,6 @@ class EconomicPanelRenderer:
                 )
                 y += 40
 
-        y += 10
         pygame.draw.line(surface, COLOR_UI_BORDER, (10, y), (panel.panel_width - 10, y))
         y += 10
 
@@ -122,14 +140,11 @@ class EconomicPanelRenderer:
         y += 22
 
         for item in building.get_available_items():
-            line = panel.font_small.render(f"- {item['name']} - ${item['price']}", True, (180, 180, 180))
+            label = f"- {item['name']} - ${item['price']}"
+            if item.get("type") == "potion":
+                label += " (researched)"
+            line = panel.font_small.render(label, True, (225, 220, 210))
             surface.blit(line, (15, y))
-            y += 16
-
-        if hasattr(building, "potions_researched") and bool(building.potions_researched):
-            potion_price = int(getattr(building, "potion_price", 20))
-            potion_line = panel.font_small.render(f"- Healing Potion - ${potion_price}", True, COLOR_GREEN)
-            surface.blit(potion_line, (15, y))
             y += 16
 
         return y
@@ -360,8 +375,7 @@ class EconomicPanelRenderer:
         if building_type.startswith("buildingtype.") and "." in building_type:
             building_type = building_type.split(".", 1)[1]
         if building_type == "marketplace":
-            y = self._render_marketplace(panel, surface, building, y, economy)
-            return self._render_taxable_gold(panel, surface, building, y)
+            return self._render_marketplace(panel, surface, building, y, economy)
         if building_type == "blacksmith":
             y = self._render_blacksmith(panel, surface, building, y, economy)
             return self._render_taxable_gold(panel, surface, building, y)

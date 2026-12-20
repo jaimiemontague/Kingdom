@@ -2498,7 +2498,7 @@ class SimEngine:
         for building in self.buildings:
             if building.building_type == "trading_post" and hasattr(building, "update"):
                 # WK159 item 1: the N-th post earns the diminished per-interval
-                # income (10/8/5/2 g per 10 s). income_amount is the plain
+                # income (10/8/5/2 g per interval). income_amount is the plain
                 # attribute TradingPost.update credits each interval, so the
                 # assignment IS the cap — economic.py stays untouched.
                 if hasattr(building, "income_amount"):

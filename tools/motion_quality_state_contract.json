@@ -1160,6 +1160,7 @@
     ],
     "game.entities.buildings.economic.Marketplace": [
       "_passive_tax_next_ms",
+      "income_upgraded",
       "items",
       "potion_price",
       "potions_researched",

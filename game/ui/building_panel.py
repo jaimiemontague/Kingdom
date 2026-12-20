@@ -116,6 +116,7 @@ class BuildingPanel:
         if new_id != self._scroll_anchor_id:
             self.menu_scroll_px = 0
             self._scroll_anchor_id = new_id
+            self.upgrade_button_rect = None
         self.selected_building = building
         self.visible = True
 
@@ -293,10 +294,14 @@ class BuildingPanel:
                             pass
                     return True
 
-        if self._rect_in_viewport(self.upgrade_button_rect) and building_type == "palace":
+        if self._rect_in_viewport(self.upgrade_button_rect) and building_type in ("palace", "marketplace"):
             if self.upgrade_button_rect.collidepoint(mouse_pos):
-                if self.selected_building.can_upgrade() and self.selected_building.upgrade(economy):
+                buildings = (game_state or {}).get("buildings")
+                if buildings is not None and self.selected_building not in buildings:
                     return True
+                if self.selected_building.upgrade(economy):
+                    self.upgrade_button_rect = None
+                return True
 
         if building_type == "blacksmith" and self.blacksmith_research_rects:
             for research_key, rect in self.blacksmith_research_rects.items():

@@ -7,6 +7,7 @@ baseline is not retuned; only spam diminishes.
 """
 from __future__ import annotations
 
+import config
 import pygame
 import pytest
 
@@ -57,23 +58,29 @@ def test_trading_post_income_diminishes_by_construction_order(engine):
         per_building[event["building_id"]] = per_building.get(event["building_id"], 0) + int(event["amount"])
 
     sim.event_bus.subscribe("trading_post_income", tap)
-    _run_sim_seconds(engine, 12.0, keep_alive=posts)  # one 10 s interval each
+    _run_sim_seconds(engine, config.TRADING_POST_INCOME_INTERVAL_SEC * 1.2, keep_alive=posts)
     amounts = [per_building.get(str(p.entity_id), 0) for p in posts]
     assert amounts == [10, 8, 5, 2], amounts
     # The attribute itself carries the capped rate (UI panel reads it).
     assert [p.income_amount for p in posts] == [10, 8, 5, 2]
 
 
-def test_single_trading_post_rate_is_unchanged(engine):
+def test_single_trading_post_pays_once_per_configured_interval(engine):
     sim = engine.sim
     post = _construct(sim, "trading_post", 132, 126)
     seen = []
     sim.event_bus.subscribe("trading_post_income", lambda e: seen.append(int(e["amount"])))
-    _run_sim_seconds(engine, 12.0, keep_alive=[post])
-    assert seen and seen[0] == 10  # pre-WK159 rate exactly
+    assert post.income_interval == config.TRADING_POST_INCOME_INTERVAL_SEC
+    _run_sim_seconds(engine, post.income_interval * 1.2, keep_alive=[post])
+    assert seen == [post.income_amount]
 
 
-def test_marketplace_passive_accrual_diminishes(engine):
+def test_marketplace_passive_accrual_diminishes(engine, monkeypatch):
+    from game.entities.buildings import economic
+
+    # Give all three shops the same draw so this checks the actual ladder.
+    monkeypatch.setattr(economic, "MARKETPLACE_PASSIVE_TAX_MIN", 101)
+    monkeypatch.setattr(economic, "MARKETPLACE_PASSIVE_TAX_MAX", 101)
     sim = engine.sim
     sim.tax_collector = None  # measure the stash at source
     first = next(b for b in sim.buildings if b.building_type == "marketplace")
@@ -81,11 +88,6 @@ def test_marketplace_passive_accrual_diminishes(engine):
     third = _construct(sim, "marketplace", 132, 120)
     markets = [first, second, third]
     start = {id(m): int(m.stored_tax_gold) for m in markets}
-    _run_sim_seconds(engine, 130.0, keep_alive=markets)  # one 120 s accrual
+    _run_sim_seconds(engine, config.MARKETPLACE_PASSIVE_TAX_INTERVAL_MS * 1.2 / 1000, keep_alive=markets)
     deltas = [int(m.stored_tax_gold) - start[id(m)] for m in markets]
-    assert all(d > 0 for d in deltas), deltas
-    # The 2nd/3rd accruals are scaled relative to their own raw draw; raw draws
-    # are 100..400, so scaled deltas must sit inside the scaled bounds.
-    assert 100 <= deltas[0] <= 400          # first: untouched
-    assert 75 <= deltas[1] <= 300           # second: x0.75 (floor)
-    assert 50 <= deltas[2] <= 200           # third: x0.5 (floor)
+    assert deltas == [int(101 * mult) for mult in config.PASSIVE_INCOME_DIMINISHING_LADDER[:3]]

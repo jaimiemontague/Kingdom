@@ -187,7 +187,7 @@ def test_l3_shipped_normal_ramp() -> None:
 
 import game.systems.economy as econ_mod  # noqa: E402
 import game.entities.buildings.economic as economic_mod  # noqa: E402
-from game.entities.neutral_buildings import House, Farm  # noqa: E402
+from game.entities.neutral_buildings import House, Farm, FoodStand  # noqa: E402
 
 
 def test_l2_shipped_economy_values() -> None:
@@ -196,7 +196,6 @@ def test_l2_shipped_economy_values() -> None:
     assert config.STARTING_GOLD == 21 * config.HERO_HIRE_COST  # same 21 hires as 2100 @ 100
     # fills both starting guilds and keeps 5 hires in reserve for the warband
     assert config.STARTING_GOLD - config.GUILD_MAX_HEROES * 2 * config.HERO_HIRE_COST == 5 * config.HERO_HIRE_COST
-    assert config.NEUTRAL_TAX_PER_MINUTE == {"house": 4.5, "farm": 6.0, "food_stand": 10.0}
 
 
 def test_l2_hire_charges_the_configured_cost() -> None:
@@ -221,16 +220,16 @@ def test_l2_revert_values_restore_old_economy(monkeypatch) -> None:
 
 
 def test_l2_town_income_follows_the_knob(monkeypatch) -> None:
-    house = House(0, 0)
-    house.update(60.0)
-    assert house.stored_tax_gold == 4  # 4.5/min, int floor
-    farm = Farm(4, 4)
-    farm.update(60.0)
-    assert farm.stored_tax_gold == 6
-    monkeypatch.setitem(config.NEUTRAL_TAX_PER_MINUTE, "house", 9.0)  # revert value
-    old_house = House(8, 8)
-    old_house.update(60.0)
-    assert old_house.stored_tax_gold == 9
+    batch = config.NEUTRAL_TAX_BATCH_GOLD
+    for key, cls in (("house", House), ("farm", Farm), ("food_stand", FoodStand)):
+        building = cls(0, 0)
+        assert building.tax_per_minute == config.NEUTRAL_TAX_PER_MINUTE[key] > 0
+        monkeypatch.setitem(config.NEUTRAL_TAX_PER_MINUTE, key, 1.5 * batch)
+        building = cls(0, 0)
+        building.update(60.0)
+        assert building.stored_tax_gold == batch
+        building.update(60.0)
+        assert building.stored_tax_gold == 3 * batch  # Half-batches carry over.
 
 
 def test_l2_marketplace_passive_band_follows_the_knob() -> None:

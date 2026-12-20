@@ -12,8 +12,11 @@ from config import (
     MARKETPLACE_PASSIVE_TAX_INTERVAL_MS,
     MARKETPLACE_PASSIVE_TAX_MAX,
     MARKETPLACE_PASSIVE_TAX_MIN,
+    MARKETPLACE_UPGRADE_COST,
+    MARKETPLACE_UPGRADE_RATE_MULT,
     RESEARCH_POTIONS_DURATION_MS,
     RESEARCH_DURATION_MS_PER_100_GOLD,
+    TRADING_POST_INCOME_INTERVAL_SEC,
 )
 from game.content import items as items_registry
 from game.sim.determinism import get_rng
@@ -33,13 +36,38 @@ class Marketplace(TaxStashMixin, Building):
     def __init__(self, grid_x: int, grid_y: int):
         super().__init__(grid_x, grid_y, BuildingType.MARKETPLACE)
         self._init_tax_stash()
-        self._passive_tax_next_ms = int(sim_now_ms()) + int(MARKETPLACE_PASSIVE_TAX_INTERVAL_MS)
+        self.income_upgraded = False
+        self._passive_tax_next_ms = int(sim_now_ms()) + self.passive_tax_interval_ms
         self.potions_researched = True
         self.potion_price = 15
         # WK131: stock sourced from the item registry. to_shop_dict reproduces
         # the pre-WK131 hardcoded dicts exactly (same names/types/styles/prices/
         # stats), so visible shop stock is unchanged for existing saves/tests.
         self.items = [items_registry.to_shop_dict(item_id) for item_id in items_registry.MARKETPLACE_STOCK]
+
+    @property
+    def passive_tax_interval_ms(self) -> int:
+        rate = MARKETPLACE_UPGRADE_RATE_MULT if self.income_upgraded else 1.0
+        return max(1, round(MARKETPLACE_PASSIVE_TAX_INTERVAL_MS / rate))
+
+    def can_upgrade(self) -> bool:
+        return self.is_constructed and self.hp > 0 and not self.income_upgraded
+
+    def get_upgrade_cost(self) -> int:
+        return MARKETPLACE_UPGRADE_COST
+
+    def upgrade(self, economy) -> bool:
+        """Accelerate only this market, preserving progress toward its next payment."""
+        cost = self.get_upgrade_cost()
+        if not self.can_upgrade() or economy.player_gold < cost:
+            return False
+        now = int(sim_now_ms())
+        remaining = max(0, self._passive_tax_next_ms - now)
+        old_interval = self.passive_tax_interval_ms
+        economy.player_gold -= cost
+        self.income_upgraded = True
+        self._passive_tax_next_ms = now + round(remaining * self.passive_tax_interval_ms / old_interval)
+        return True
 
     def get_available_items(self) -> list:
         """Get list of items available for purchase."""
@@ -97,7 +125,7 @@ class Marketplace(TaxStashMixin, Building):
         rng = get_rng("market_passive_tax")
         amount = rng.randint(MARKETPLACE_PASSIVE_TAX_MIN, MARKETPLACE_PASSIVE_TAX_MAX)
         self.add_tax_gold(amount)
-        self._passive_tax_next_ms = now_ms + int(MARKETPLACE_PASSIVE_TAX_INTERVAL_MS)
+        self._passive_tax_next_ms = now_ms + self.passive_tax_interval_ms
 
 
 class Blacksmith(TaxStashMixin, Building):
@@ -265,7 +293,7 @@ class TradingPost(Building):
     def __init__(self, grid_x: int, grid_y: int):
         super().__init__(grid_x, grid_y, BuildingType.TRADING_POST)
         self.income_timer = 0.0
-        self.income_interval = 10.0  # Generate income every 10 seconds
+        self.income_interval = TRADING_POST_INCOME_INTERVAL_SEC
         self.income_amount = 10  # Gold per interval
         self.total_income_generated = 0
 
