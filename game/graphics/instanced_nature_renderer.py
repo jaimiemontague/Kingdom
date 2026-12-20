@@ -1,4 +1,4 @@
-"""Hardware-instanced 3D nature (tree) renderer — Phase 4 of wk58 perf sprint.
+"""Hardware-instanced 3D nature (tree) renderer â€” Phase 4 of wk58 perf sprint.
 
 The Wave 3 static-batch pass collapses ~7,500 grass/doodad/path/water Entities into
 ~hundreds of flattened batches, but the ~2,083 tree Entities stay individual because
@@ -16,16 +16,16 @@ mirrors the pattern from ``game/graphics/instanced_unit_renderer.py`` but trees 
 Public API (called from ``UrsinaTerrainFogCollab``):
 
 - ``register_tree(model_path, world_pos, scale, tile_xy) -> instance_id``
-- ``update_tree_scale(instance_id, scale)`` — growth events
-- ``remove_tree(instance_id)`` — sapling built over, footprint chop, etc.
-- ``set_fog_visibility(tile_xy, visible: bool)`` — fog sync per tile
-- ``update_buffer()`` — per-frame: re-pack the active-only slice into the GPU buffer
+- ``update_tree_scale(instance_id, scale)`` â€” growth events
+- ``remove_tree(instance_id)`` â€” sapling built over, footprint chop, etc.
+- ``set_fog_visibility(tile_xy, visible: bool)`` â€” fog sync per tile
+- ``update_buffer()`` â€” per-frame: re-pack the active-only slice into the GPU buffer
 
 Gated behind ``KINGDOM_URSINA_INSTANCED_TREES`` env var; the collab keeps the legacy
 individual-Entity path as a fallback when the var is "0".
 
 Hard directive (Jaimie, 2026-05-18): perf gains MUST come from instancing. If this
-path is fundamentally blocked, the env flag stays "0" — DO NOT reduce tree density.
+path is fundamentally blocked, the env flag stays "0" â€” DO NOT reduce tree density.
 """
 from __future__ import annotations
 
@@ -71,16 +71,16 @@ DEFAULT_MAX_INSTANCES_PER_MODEL = 1024
 #
 # Fragment stage:
 #   - Uses Panda3D's built-in ``p3d_Material.baseColor`` (the GLB material colors
-#     from the Kenney tree pack — bark dark, leafs dark, etc.).
+#     from the Kenney tree pack â€” bark dark, leafs dark, etc.).
 #   - Applies a fixed lambert term from a fixed sun direction so trees aren't pure
 #     flat-shaded silhouettes. Brightness matches the legacy unlit fallback so the
 #     A/B looks identical at default lighting (``URSINA_DIRECTIONAL_SHADOWS=False``).
 #   - Discards near-zero alpha (no transparent foliage in these Kenney models, but
-#     guard anyway — leaves with alpha-cut textures could appear in future packs).
+#     guard anyway â€” leaves with alpha-cut textures could appear in future packs).
 # -------------------------------------------------------------------------
 
 # WK158 W6: one documented sun (env_grade.SUN_DIR_WORLD) when
-# KINGDOM_ENV_LIGHTING is on — replaces the near-identical ad-hoc
+# KINGDOM_ENV_LIGHTING is on â€” replaces the near-identical ad-hoc
 # (0.35, 0.85, 0.40); with the knob off the legacy constant is kept so the
 # A/B capture is exact. Exponential distance fog toward the shared
 # ``u_horizonColor`` (render-root input, zone-fog retargeted) is compile-time
@@ -96,7 +96,7 @@ _nat_vert_fog_body = (
     vec3 viewPos = (p3d_ModelViewMatrix * vec4(worldPos, 1.0)).xyz;
     float fog_d = max(0.0, length(viewPos) - {env_grade.ENV_FOG_START:.2f});
     float ff = 1.0 - exp(-{env_grade.ENV_FOG_DENSITY:.6f} * fog_d);
-    /* WK158 round 2: squared response (env_grade.NATURE_FOG_EXPONENT) —
+    /* WK158 round 2: squared response (env_grade.NATURE_FOG_EXPONENT) â€”
        foliage keeps its graded hue through the midfield instead of washing
        to mint against the blue horizon; terrain keeps the linear factor.
        Fog starts past the gameplay camera range (ENV_FOG_START). */
@@ -125,7 +125,7 @@ in vec4 p3d_Vertex;
 in vec3 p3d_Normal;
 in vec4 p3d_Color;          /* per-vertex color baked into the Kenney GLBs */
 
-/* Panda3D buffer texture from ``setup_buffer_texture(T_float, F_rgba32)`` → samplerBuffer. */
+/* Panda3D buffer texture from ``setup_buffer_texture(T_float, F_rgba32)`` â†’ samplerBuffer. */
 uniform samplerBuffer instanceData;
 
 out vec3 v_normal_world;
@@ -148,7 +148,7 @@ void main() {{
     v_normal_world = normalize(p3d_Normal);
     /* Kenney nature pack bakes the trunk/foliage colors into per-vertex colors
        rather than a material uniform. Pass through so the fragment stage can
-       use them directly — no ``p3d_Material`` lookup needed (which only auto-
+       use them directly â€” no ``p3d_Material`` lookup needed (which only auto-
        populates under Panda's auto-shader-generator, NOT custom shaders). */
     v_vertex_color = p3d_Color;
 {_nat_vert_fog_body}}}
@@ -160,7 +160,7 @@ in vec4 v_vertex_color;
 {_nat_frag_fog_decl}
 /* Per-model base color extracted from the GLB material at load time. The
    instanced renderer binds this once per model NodePath (16 trees in the
-   Kenney pack ⇒ 16 distinct values). When the model has per-vertex colors
+   Kenney pack â‡’ 16 distinct values). When the model has per-vertex colors
    baked, we multiply them with the model color so individual leaf / trunk
    tints survive; pure-material models render flat at the model color. */
 uniform vec4 u_modelColor;
@@ -169,13 +169,13 @@ out vec4 fragColor;
 
 void main() {{
     /* WK158 W6: the one documented world sun (env_grade.SUN_DIR_WORLD,
-       derived from the scene DirectionalLight placement) — shared with the
+       derived from the scene DirectionalLight placement) â€” shared with the
        terrain lambert and the factor-lit shader when KINGDOM_ENV_LIGHTING
        is on; legacy (0.35, 0.85, 0.40) otherwise. */
     vec3 sunDir = normalize(vec3({_NAT_SUN[0]:.4f}, {_NAT_SUN[1]:.4f}, {_NAT_SUN[2]:.4f}));
     float ndotl = max(dot(normalize(v_normal_world), sunDir), 0.0);
 
-    /* Ambient lift so non-lit faces aren't black — matches the AmbientLight
+    /* Ambient lift so non-lit faces aren't black â€” matches the AmbientLight
        (0.34, 0.38, 0.44) baseline in ``UrsinaRenderer._setup_scene_lighting``. */
     float ambient = 0.55;
     float light = ambient + 0.55 * ndotl;
@@ -216,7 +216,7 @@ def _load_geom_node_for_model(
         (geom_node, source_np, base_color):
           - ``geom_node``: the FIRST GeomNode found under the loaded model. Tree
             models in the Kenney pack are single-mesh; if a model has multiple
-            GeomNodes we currently only use one — log a warning so we know.
+            GeomNodes we currently only use one â€” log a warning so we know.
           - ``source_np``: the loaded model NodePath, kept alive so the GeomNode's
             material/state references aren't garbage-collected.
           - ``base_color``: ``(r, g, b, a)`` extracted from the GLB material's
@@ -224,7 +224,7 @@ def _load_geom_node_for_model(
             uniform input by the instanced shader because ``p3d_Material`` is NOT
             auto-bound for custom GLSL shaders (only for Panda's auto-shader
             generator path), and Kenney trees don't have ``p3d_Color`` baked.
-            Falls back to ``(1, 1, 1, 1)`` if no material can be found — the
+            Falls back to ``(1, 1, 1, 1)`` if no material can be found â€” the
             shader will render the trees white in that case, which is at least
             visible (vs the cyan-defaults that come from an unbound struct).
     """
@@ -336,12 +336,15 @@ def _load_geom_node_for_model(
             except Exception:
                 pass
 
+        # Grade a private copy. The loader can share this mesh with the
+        # individual-Entity fallback and with later terrain rebuilds.
+        geom_node = geom_node.make_copy()
         # WK58 W7 BUG FIX (Agent 03): bake per-geom material colors into a new
         # vertex-color column so the custom instanced shader can read
         # ``p3d_Color`` and produce the right trunk-vs-foliage tint per
         # triangle. Without this, a single per-model uniform can only paint
         # ONE color for the whole tree (some trees are 2-3 Geoms in a single
-        # GeomNode — trunk + leaves + crown — each with its own material).
+        # GeomNode â€” trunk + leaves + crown â€” each with its own material).
         try:
             _bake_per_geom_material_to_vertex_colors(geom_node)
         except Exception:
@@ -404,13 +407,12 @@ def _resolve_geom_color(geom_state) -> tuple[float, float, float, float]:
 
 
 def _bake_per_geom_material_to_vertex_colors(geom_node: GeomNode) -> None:
-    """Rewrite every Geom inside ``geom_node`` so its vertex data has a per-vertex
-    color column filled with the Geom's own material/ColorAttrib base color.
+    """Keep authored vertex colors, or bake the material color if absent.
 
     This is a one-time mutation at load time. After it runs:
     - The vertex data exposes a ``color`` column (vec4 floats).
     - The custom instanced shader's ``in vec4 p3d_Color;`` reads the correct
-      tint for every vertex — trunk vertices get the trunk material color,
+      tint for every vertex â€” trunk vertices get the trunk material color,
       foliage vertices get the foliage material color, etc.
 
     Why this is needed: custom GLSL shaders cannot read ``p3d_Material``
@@ -421,49 +423,58 @@ def _bake_per_geom_material_to_vertex_colors(geom_node: GeomNode) -> None:
     from panda3d.core import (
         Geom as _Geom,
         GeomVertexArrayFormat as _AF,
-        GeomVertexData as _VD,
+        GeomVertexRewriter,
         GeomVertexFormat as _VF,
         GeomVertexWriter as _VW,
         InternalName as _IN,
     )
 
+    _vmul = env_grade.nature_value_multiplier()
     for gi in range(geom_node.get_num_geoms()):
         gs = geom_node.get_geom_state(gi)
+        geom = geom_node.modify_geom(gi)
+        old_vd = geom.get_vertex_data()
+        if old_vd.has_column(_IN.get_color()):
+            # Hearthwood bakes leaves and bark into one draw. Keep the
+            # artist's per-vertex palette instead of painting the tree white.
+            from game.graphics.kenney_material import _grade_vertex_colors_in_place
+
+            _grade_vertex_colors_in_place(geom_node, gi, model_label=_resolve_geom_material_name(gs))
+            if _vmul is not None:
+                data = geom_node.modify_geom(gi).modify_vertex_data()
+                rw = GeomVertexRewriter(data, _IN.get_color())
+                while not rw.is_at_end():
+                    r, g, b, a = rw.get_data4f()
+                    rw.set_data4f(r * _vmul, g * _vmul, b * _vmul, a)
+            continue
+
         color = _resolve_geom_color(gs)
         # WK158 W6 (KINGDOM_ENV_GRADE, default on): the documented nature
-        # grade — remap the authored Kenney teal foliage band to Majesty
+        # grade â€” remap the authored Kenney teal foliage band to Majesty
         # green and apply the ONE nature value constant (replaces the legacy
         # 0.65/0.75/1.2 multiplier stack, which this instanced path never
-        # received at all — root-cause record in env_grade.py). Bark colors
+        # received at all â€” root-cause record in env_grade.py). Bark colors
         # sit outside the band; water/ice/snow/stone families are protected
         # by the material-name denylist (capture round 1 iteration).
         color = env_grade.maybe_grade_nature_color(
             color, _resolve_geom_material_name(gs)
         )
-        _vmul = env_grade.nature_value_multiplier()
         if _vmul is not None:
             color = (color[0] * _vmul, color[1] * _vmul, color[2] * _vmul, color[3])
-        geom = geom_node.modify_geom(gi)
-        old_vd = geom.get_vertex_data()
-        # If a color column already exists, just overwrite it.
-        has_color = bool(old_vd.has_column(_IN.get_color()))
-        if not has_color:
-            # Build new format with the existing arrays + a separate color array.
-            new_fmt = _VF(old_vd.get_format())
-            af = _AF()
-            af.add_column(
-                _IN.get_color(),
-                4,
-                _Geom.NT_float32,
-                _Geom.C_color,
-            )
-            new_fmt.add_array(af)
-            registered = _VF.register_format(new_fmt)
-            new_vd = old_vd.convert_to(registered)
-            geom.set_vertex_data(new_vd)
-            target_vd = geom.modify_vertex_data()
-        else:
-            target_vd = geom.modify_vertex_data()
+        # Build new format with the existing arrays + a separate color array.
+        new_fmt = _VF(old_vd.get_format())
+        af = _AF()
+        af.add_column(
+            _IN.get_color(),
+            4,
+            _Geom.NT_float32,
+            _Geom.C_color,
+        )
+        new_fmt.add_array(af)
+        registered = _VF.register_format(new_fmt)
+        new_vd = old_vd.convert_to(registered)
+        geom.set_vertex_data(new_vd)
+        target_vd = geom.modify_vertex_data()
         # Fill the color column for every vertex.
         cw = _VW(target_vd, _IN.get_color())
         cw.set_row(0)
@@ -487,11 +498,11 @@ class InstancedNatureRenderer:
 
     Memory: 1 ``Texture(T_float, F_rgba32)`` of ``MAX_INSTANCES_PER_MODEL`` texels
     per model, plus one shared NodePath cloned from the loaded model. With 13 models
-    × 1024 cap × 16 B/texel that's ~210 KB total — negligible.
+    Ã— 1024 cap Ã— 16 B/texel that's ~210 KB total â€” negligible.
 
     Fog: ``set_fog_visibility`` toggles a per-tile bit; ``update_buffer`` walks every
     instance and only includes ones whose tile is fog-visible AND whose ``alive`` bit
-    is set. Out-of-fog trees stay registered but simply don't get packed — no need
+    is set. Out-of-fog trees stay registered but simply don't get packed â€” no need
     to re-register on fog flips.
     """
 
@@ -503,7 +514,7 @@ class InstancedNatureRenderer:
         "_next_instance_id",
         "_fog_visible_by_tile",         # (tx, ty) -> bool (True = include; False = skip from buffer)
         "_instances_by_tile",           # (tx, ty) -> list[instance_id] for fast fog flip propagation
-        "_failed_models",               # set[model_path] that failed to load — caller falls back to legacy Entity
+        "_failed_models",               # set[model_path] that failed to load â€” caller falls back to legacy Entity
         "_chunk_visible_set",           # set[(cx, cy)] of chunks currently in camera frustum (per-frame)
         "_chunk_size",                  # tile-size of a chunk (default 16 == TERRAIN_CHUNK_SIZE)
         "_chunk_filter_enabled",        # bool: when False, every fog-visible instance is packed (no chunk cull)
@@ -527,7 +538,7 @@ class InstancedNatureRenderer:
         self._fog_visible_by_tile: dict[tuple[int, int], bool] = {}
         self._instances_by_tile: dict[tuple[int, int], list[int]] = {}
         self._failed_models: set[str] = set()
-        # Camera frustum chunk filter — populated each frame by the collab so that
+        # Camera frustum chunk filter â€” populated each frame by the collab so that
         # the GPU instance count drops from ``total_fog_visible`` (~2,083 after
         # ``/revealmap``) to ``trees_in_visible_chunks`` (~50-400 at default cam).
         # Without this, hardware instancing draws every tree on the map every
@@ -566,7 +577,7 @@ class InstancedNatureRenderer:
         # Create a NEW NodePath wrapping the loaded GeomNode so we can independently
         # reparent under scene + set instance_count without disturbing the source.
         # ``NodePath(geom_node)`` shares the underlying node by reference, which is
-        # what we want — we're not modifying the geometry, only the parent state.
+        # what we want â€” we're not modifying the geometry, only the parent state.
         try:
             from ursina import scene
         except Exception:
@@ -596,7 +607,7 @@ class InstancedNatureRenderer:
         except Exception:
             pass
         # WK158 W6: the fog-enabled shader variant reads the shared
-        # ``u_horizonColor`` from the render root — make sure it exists
+        # ``u_horizonColor`` from the render root â€” make sure it exists
         # before the first instanced draw (idempotent; zone-fog retargets it).
         try:
             env_grade.apply_global_shader_inputs()
@@ -627,7 +638,7 @@ class InstancedNatureRenderer:
         # WK58 W7 BUG FIX (Agent 03): the loaded model's bounding sphere lives in
         # the model's LOCAL coord space (e.g. ``c (0, 0.6, 0), r 0.7``). With
         # hardware instancing, per-instance world positions are computed in the
-        # vertex shader from a buffer texture — the GeomNode's local bounds tell
+        # vertex shader from a buffer texture â€” the GeomNode's local bounds tell
         # Panda3D nothing about where instances actually land in world space.
         # Result: Panda3D's view-frustum cull skips the entire GeomNode because
         # its bsphere is far from where the camera is pointing, even when 300+
@@ -772,7 +783,7 @@ class InstancedNatureRenderer:
         if prev is new:
             return
         self._fog_visible_by_tile[tkey] = new
-        # Any instances on this tile need a re-pack — mark their model dirty.
+        # Any instances on this tile need a re-pack â€” mark their model dirty.
         bucket = self._instances_by_tile.get(tkey)
         if not bucket:
             return
@@ -857,7 +868,7 @@ class InstancedNatureRenderer:
 
         ``$env:KINGDOM_DIAG_INSTANCED_TREES = "1"; python main.py --renderer ursina``
 
-        Originally written for WK58 Wave 7 (WK58-BUG-004 — invisible trees);
+        Originally written for WK58 Wave 7 (WK58-BUG-004 â€” invisible trees);
         kept in place so any future "trees stop rendering" regression can be
         diagnosed without recreating the scaffolding.
         """
@@ -937,7 +948,7 @@ class InstancedNatureRenderer:
                 geom_info = f"geoms={num_geoms} verts={total_verts}"
             except Exception as e:
                 geom_info = f"geom-info-err:{type(e).__name__}"
-            # Inspect bounds — if instance_count > 0 but bounds are degenerate, that's the bug.
+            # Inspect bounds â€” if instance_count > 0 but bounds are degenerate, that's the bug.
             try:
                 bounds = geom_np.get_bounds()
                 bounds_str = str(bounds).replace("\n", " ")[:80]
@@ -962,9 +973,9 @@ class InstancedNatureRenderer:
         collab can surface via ``perf_render_benchmark.py``.
 
         Filtering layers (cheapest first):
-          1. ``alive[slot]`` — slot is free, skip
-          2. ``fog_visible[tile]`` — fog sync hasn't revealed this tile, skip
-          3. ``chunk_visible_set`` — tile's chunk is outside the camera frustum
+          1. ``alive[slot]`` â€” slot is free, skip
+          2. ``fog_visible[tile]`` â€” fog sync hasn't revealed this tile, skip
+          3. ``chunk_visible_set`` â€” tile's chunk is outside the camera frustum
              (only when ``_chunk_filter_enabled`` is True; off by default until
              ``set_visible_chunks`` is called for the first time)
         """
@@ -996,7 +1007,7 @@ class InstancedNatureRenderer:
             # ``active_slots`` in sync.
             for slot in active_slots:
                 tkey = tile_arr[slot]
-                # Default: tile not yet seen by fog sync → leave OUT of buffer.
+                # Default: tile not yet seen by fog sync â†’ leave OUT of buffer.
                 # First fog sync after build will flip every registered tile's bit.
                 if not fog.get(tkey, False):
                     continue

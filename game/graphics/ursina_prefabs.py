@@ -478,6 +478,11 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
     root._ks_prefab_authored_ft = (authored_w, authored_d)
     root._ks_prefab_xz_spread = (spread_x, spread_z)
     root._ks_prefab_xz_centroid = (centroid_x, centroid_z)
+    # A single merged building mesh has no separate door piece. The prefab
+    # can supply a threshold in local, centered footprint coordinates.
+    entry = raw.get("entry_xz")
+    if entry is not None:
+        root._ks_entry_xz = (float(entry[0]), float(entry[1]))
     temple_support = prefab_path.name in {
         "temple_v1.json", "temple_build_20_v1.json", "temple_build_50_v1.json",
     }

@@ -349,3 +349,59 @@ Original geometry, vertex colours, rigs and animation by the Kingdom project. Ge
 - `assets/models/enemies/wolf.glb`
 - `assets/models/enemies/spider.glb`
 - `assets/models/enemies/dragon.glb`
+
+## Kingdom Hearthwood
+
+Original models made in Blender for Kingdom with no third-party source meshes. The ranger campfire and temple base retain their existing Kenney credits.
+
+- `assets/models/buildings/blacksmith.glb`
+- `assets/models/buildings/castle.glb`
+- `assets/models/buildings/farm.glb`
+- `assets/models/buildings/food_stand.glb`
+- `assets/models/buildings/guardhouse.glb`
+- `assets/models/buildings/herald_post.glb`
+- `assets/models/buildings/house.glb`
+- `assets/models/buildings/house_b.glb`
+- `assets/models/buildings/house_c.glb`
+- `assets/models/buildings/inn.glb`
+- `assets/models/buildings/marketplace.glb`
+- `assets/models/buildings/ranger_guild.glb`
+- `assets/models/buildings/rogue_guild.glb`
+- `assets/models/buildings/temple.glb`
+- `assets/models/buildings/trading_post.glb`
+- `assets/models/buildings/warrior_guild.glb`
+- `assets/models/buildings/wizard_guild.glb`
+- `assets/models/buildings/worksite_hall_20.glb`
+- `assets/models/buildings/worksite_hall_50.glb`
+- `assets/models/buildings/worksite_long_20.glb`
+- `assets/models/buildings/worksite_long_50.glb`
+- `assets/models/buildings/worksite_post_20.glb`
+- `assets/models/buildings/worksite_post_50.glb`
+- `assets/models/buildings/worksite_small_20.glb`
+- `assets/models/buildings/worksite_small_50.glb`
+- `assets/models/buildings/worksite_stall_20.glb`
+- `assets/models/buildings/worksite_stall_50.glb`
+- `assets/models/buildings/worksite_stone_20.glb`
+- `assets/models/buildings/worksite_stone_50.glb`
+- `assets/models/environment/bush_bloom_hearthwood.glb`
+- `assets/models/environment/bush_fern_hearthwood.glb`
+- `assets/models/environment/bush_rock_hearthwood.glb`
+- `assets/models/environment/flower_patch_0_hearthwood.glb`
+- `assets/models/environment/flower_patch_1_hearthwood.glb`
+- `assets/models/environment/flower_wild_hearthwood.glb`
+- `assets/models/environment/grass_tuft_0_hearthwood.glb`
+- `assets/models/environment/grass_tuft_1_hearthwood.glb`
+- `assets/models/environment/grass_tuft_2_hearthwood.glb`
+- `assets/models/environment/grass_tuft_3_hearthwood.glb`
+- `assets/models/environment/log_moss_hearthwood.glb`
+- `assets/models/environment/mushroom_hearthwood.glb`
+- `assets/models/environment/rock_small_hearthwood.glb`
+- `assets/models/environment/rock_tall_hearthwood.glb`
+- `assets/models/environment/stone_small_hearthwood.glb`
+- `assets/models/environment/tree_default_hearthwood.glb`
+- `assets/models/environment/tree_meadow_hearthwood.glb`
+- `assets/models/environment/tree_oak_hearthwood.glb`
+- `assets/models/environment/tree_pineround_hearthwood.glb`
+- `assets/models/environment/tree_pinesmall_hearthwood.glb`
+- `assets/models/environment/tree_pinetall_hearthwood.glb`
+- `assets/models/environment/tree_simple_hearthwood.glb`

@@ -8,99 +8,26 @@
   "ground_anchor_y": 0.0,
   "rotation_steps": 90,
   "attribution": [
-    "kenney_retro-fantasy-kit"
+    "Kingdom Hearthwood"
   ],
   "pieces": [
     {
-      "model": "Models/GLB format/tower-paint-base.glb",
+      "model": "buildings/worksite_hall_50.glb",
       "pos": [
-        0.5,
-        0.0,
-        0.5
+        0,
+        0,
+        0
       ],
       "rot": [
-        0.0,
-        0.0,
-        0.0
+        0,
+        0,
+        0
       ],
       "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLB format/structure-pole.glb",
-      "pos": [
-        0.25,
-        1.0,
-        0.5
-      ],
-      "rot": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLB format/structure-pole.glb",
-      "pos": [
-        0.5,
-        1.0,
-        0.75
-      ],
-      "rot": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLB format/structure-pole.glb",
-      "pos": [
-        0.75,
-        1.0,
-        0.25
-      ],
-      "rot": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLB format/bricks.glb",
-      "pos": [
-        0.5,
-        1.05,
-        0.25
-      ],
-      "rot": [
-        0.0,
-        180.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
+        0.432,
+        0.432,
+        0.432
       ]
     }
-  ],
-  "notes": "WK34 ~50%: fortified walls in place, no tower cap."
+  ]
 }

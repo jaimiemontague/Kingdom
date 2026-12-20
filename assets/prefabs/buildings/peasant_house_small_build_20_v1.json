@@ -8,27 +8,26 @@
   "ground_anchor_y": 0.0,
   "rotation_steps": 90,
   "attribution": [
-    "kenney_retro-fantasy-kit"
+    "Kingdom Hearthwood"
   ],
   "pieces": [
     {
-      "model": "Models/GLB format/floor-flat.glb",
+      "model": "buildings/worksite_small_20.glb",
       "pos": [
-        -0.5,
-        0.0,
-        0.5
+        0,
+        0,
+        0
       ],
       "rot": [
-        0.0,
-        0.0,
-        0.0
+        0,
+        0,
+        0
       ],
       "scale": [
-        1.0,
-        1.0,
-        1.0
+        0.368,
+        0.368,
+        0.368
       ]
     }
-  ],
-  "notes": "WK32 revised: ~20% stage — one slab (~25% of final 2-piece count, within budget)."
+  ]
 }

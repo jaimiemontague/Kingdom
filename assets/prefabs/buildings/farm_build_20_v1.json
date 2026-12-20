@@ -8,136 +8,26 @@
   "ground_anchor_y": 0.0,
   "rotation_steps": 90,
   "attribution": [
-    "kenney_fantasy-town-kit_2.0",
-    "kenney_nature-kit"
+    "Kingdom Hearthwood"
   ],
   "pieces": [
     {
-      "model": "Models/GLTF format/crops_wheatStageB.glb",
+      "model": "buildings/worksite_long_20.glb",
       "pos": [
-        1.65,
-        0.0,
-        0.35
+        0,
+        0,
+        0
       ],
       "rot": [
-        0.0,
-        20.0,
-        0.0
+        0,
+        0,
+        0
       ],
       "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLTF format/crops_dirtRow.glb",
-      "pos": [
-        1.0,
-        0.05,
-        0.3
-      ],
-      "rot": [
-        0.0,
-        90.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLB format/fence-fantasy-town.glb",
-      "pos": [
-        0.22,
-        0.0,
-        0.35
-      ],
-      "rot": [
-        0.0,
-        90.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLTF format/crops_leafsStageA.glb",
-      "pos": [
-        1.5,
-        0.0,
-        1.5
-      ],
-      "rot": [
-        0.0,
-        270.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLB format/detail-barrel.glb",
-      "pos": [
-        0.0,
-        0.0,
-        0.5
-      ],
-      "rot": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLB format/structure-cross.glb",
-      "pos": [
-        0.5,
-        0.0,
-        1.5
-      ],
-      "rot": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    {
-      "model": "Models/GLB format/structure-cross.glb",
-      "pos": [
-        0.5,
-        1.0,
-        1.5
-      ],
-      "rot": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
+        0.451,
+        0.451,
+        0.451
       ]
     }
-  ],
-  "notes": "Construction stage ~20%: field rows and early plantings are in, with a fence marker and a barrel on-site."
+  ]
 }

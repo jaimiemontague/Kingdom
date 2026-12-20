@@ -53,8 +53,13 @@ class InsideBuildingPresentation:
     def _door_position(building,previous):
         from game.graphics.ursina_coords import sim_px_to_world_xz
         from game.graphics.terrain_height import get_terrain_height
+        entry = getattr(building, "_ks_entry_xz", None)
         door=getattr(building,'_ks_door_piece',None)
-        if door is not None:
+        if entry is not None:
+            from ursina import scene, Vec3
+            threshold = scene.get_relative_point(building, Vec3(entry[0], 0, entry[1]))
+            x, z = float(threshold.x), float(threshold.z)
+        elif door is not None:
             from ursina import scene
             p=door.world_position;f=door.forward
             bounds=door.get_tight_bounds(scene)

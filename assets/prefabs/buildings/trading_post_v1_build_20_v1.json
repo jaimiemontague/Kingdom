@@ -8,30 +8,26 @@
   "ground_anchor_y": 0.0,
   "rotation_steps": 90,
   "attribution": [
-    "kenney_fantasy-town-kit_2.0",
-    "kenney_retro-fantasy-kit",
-    "kingdomsim_generated_building_textures"
+    "Kingdom Hearthwood"
   ],
   "pieces": [
     {
-      "model": "Models/GLB format/stall-fantasy-town.glb",
+      "model": "buildings/worksite_hall_20.glb",
       "pos": [
-        1.55,
-        0.0,
-        0.45
+        0,
+        0,
+        0
       ],
       "rot": [
-        0.0,
-        270.0,
-        0.0
+        0,
+        0,
+        0
       ],
       "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "texture_override": "textures/buildings/food_stand/food_stand_wood_stall.png"
+        0.432,
+        0.432,
+        0.432
+      ]
     }
-  ],
-  "notes": "WK33 ~20%: first stall + stock barrels before cart and battlement (trading_post_v1)."
+  ]
 }

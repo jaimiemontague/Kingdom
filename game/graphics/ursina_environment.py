@@ -158,6 +158,11 @@ def _stem_is_log_or_mushroom_ground_scatter(name: str) -> bool:
     return s.startswith("log") or s.startswith("mushroom")
 
 
+def _hearthwood_palette(models: list[str]) -> list[str]:
+    """Keep the legacy fallback for installations missing a category of meshes."""
+    return [m for m in models if m.endswith("_hearthwood.glb")] or models
+
+
 def _environment_grass_and_doodad_model_lists() -> tuple[list[str], list[str]]:
     """WK32: scan ``assets/models/environment`` for grass vs other nature props (fallback to legacy names)."""
     global _ENV_SCATTER_MODELS
@@ -179,8 +184,9 @@ def _environment_grass_and_doodad_model_lists() -> tuple[list[str], list[str]]:
                 grass.append(rel)
             elif _is_doodad_scatter_stem(name):
                 doodad.append(rel)
-    grass = _dedupe_env_rels_by_stem(grass)
-    doodad = _dedupe_env_rels_by_stem(doodad)
+    # Selection still uses the existing tile hashes, density and zone prefixes.
+    grass = _hearthwood_palette(_dedupe_env_rels_by_stem(grass))
+    doodad = _hearthwood_palette(_dedupe_env_rels_by_stem(doodad))
     if not grass:
         grass = [default_grass]
     if not doodad:
@@ -190,7 +196,7 @@ def _environment_grass_and_doodad_model_lists() -> tuple[list[str], list[str]]:
 
 
 def _environment_tree_model_list() -> list[str]:
-    """All ``tree_*`` meshes under environment (Kenney Nature pines/oaks/etc.); fallback to ``tree_pine``."""
+    """Use the same tree palette for terrain generation and growing saplings."""
     global _ENV_TREE_MODELS
     if _ENV_TREE_MODELS is not None:
         return _ENV_TREE_MODELS
@@ -203,7 +209,7 @@ def _environment_tree_model_list() -> list[str]:
             name = p.stem.lower()
             if name.startswith("tree"):
                 out.append(f"assets/models/environment/{p.name}")
-    out = _dedupe_env_rels_by_stem(out)
+    out = _hearthwood_palette(_dedupe_env_rels_by_stem(out))
     if not out:
         out = [default]
     _ENV_TREE_MODELS = out
