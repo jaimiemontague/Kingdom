@@ -87,6 +87,8 @@ class CastlePanelRenderer:
 
         # WK159 item 5 — AFTER the committed Build Buildings action so the
         # primary verb stays above the fold at 1024x576 (card scrolls, G1).
+        from game.ui.wall_planner import render_controls
+        y = render_controls(panel, surface, y)
         y = self._render_tier_and_upgrade(panel, surface, building, y, economy)
         y = self._render_tax_stance(panel, surface, y, economy)
         return y

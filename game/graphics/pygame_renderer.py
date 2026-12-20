@@ -185,6 +185,10 @@ class PygameRenderer:
         if draw_fog:
             self._world_terrain.render_fog(world, target, camera_offset)
 
+        if getattr(world, "fortifications", None):
+            from game.graphics.wall_map import draw_walls
+            draw_walls(target, world.fortifications, camera_offset)
+
         if bounty_pipeline:
             # WK68 R3 (Agent 03): bounty ``update_ui_metrics`` (a sim-state mutation
             # keyed on live-object identity, NOT a render read) was relocated to

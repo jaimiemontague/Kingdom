@@ -748,6 +748,7 @@ STARTING_GOLD = 6300
 # Castle fortification orders. A 22 x 22 ring with four 2-tile gates costs 800g.
 WALL_GOLD_PER_TILE = 8
 WALL_GATE_GOLD = 48
+WALL_TOWN_RADIUS = 12
 WALL_INITIAL_MARGIN = 4
 WALL_OUTER_MARGIN = 8
 WALL_HP = 220
@@ -758,6 +759,11 @@ WALL_STONE_PER_LOAD = 6
 WALL_MINE_S = 2.0
 WALL_BUILD_S = 1.55
 WALL_REPAIR_DELAY_S = 9.0
+WALL_ALARM_S = 6.0
+WALL_RESPONSE_RADIUS = 12
+WALL_DEFENDER_MIN_HEALTH = 0.60
+WALL_GATE_STONE = 4
+WALL_GATE_HOLD_S = 0.8
 TAX_RATE = 0.25      # 25% (hero/lair gold uses this; monster gold increased separately for pacing)
 TAX_COLLECTION_INTERVAL_SEC = 45.0  # wk15: collector runs more often (was 60s hardcoded)
 # WK61-R6: building types with ``stored_tax_gold`` / ``has_tax_stash_data`` for hold-G overlay.

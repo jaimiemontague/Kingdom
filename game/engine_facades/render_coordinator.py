@@ -145,7 +145,10 @@ class EngineRenderCoordinator:
             # The room owns the entire HUD, including the watch map and the
             # building panel, both of which normally draw after HUD.render.
             interior = getattr(e.hud, "building_interior_overlay", None)
-            if interior is not None and interior.visible:
+            editor = getattr(e.hud, "wall_editor", None)
+            if getattr(editor, "visible", False) is True:
+                editor.render(e.screen)
+            elif interior is not None and interior.visible:
                 interior.render(e.screen, game_state.get("ui_cursor_pos"))
             elif lr_bp is not None:
                 e.building_panel.render(e.screen, e.heroes, e.economy, left_rect=pygame.Rect(lr_bp))
@@ -186,7 +189,8 @@ class EngineRenderCoordinator:
                 bio = getattr(e.hud, "building_interior_overlay", None)
                 dm = getattr(e, "defeat_modal", None)
                 modal = (
-                    (mc is not None and getattr(mc, "visible", False))
+                    getattr(editor, "visible", False) is True
+                    or (mc is not None and getattr(mc, "visible", False))
                     or (bio is not None and getattr(bio, "visible", False))
                     # WK160: the outcome modal brings its own dim — suppress
                     # the generic PAUSED overlay so it cannot wash the modal out.

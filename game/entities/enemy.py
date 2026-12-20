@@ -637,6 +637,7 @@ class Enemy:
             return
 
         now_ms_val = now_ms()
+        self._walls = getattr(world, "fortifications", None)
         self._target_rosters = (heroes, peasants, buildings, guards)
         self._refresh_obstacle_route(world, heroes, peasants, buildings, guards, now_ms_val)
         
@@ -656,6 +657,9 @@ class Enemy:
             self.state = EnemyState.IDLE
             return
         
+        if self._walls and self._walls.siege(self, dt, now_ms_val):
+            return
+
         # Buildings expose x/y center aliases too; geometry takes precedence.
         target_size = getattr(self.target, "size", None)
         has_footprint = (getattr(self.target, "grid_x", None) is not None
@@ -863,6 +867,10 @@ class Enemy:
             # Scale only at the final hostile hit boundary.  Ranged attacks use
             # this same instant-hit path; their projectile event is visual only.
             damage = self.outgoing_attack_damage
+            walls = getattr(self, "_walls", None)
+            if walls and (section := walls.barrier(self, target)):
+                walls.hit(section, damage, self)
+                return
             # WK174 L3: a war-party raider's hit on a HERO grows with session
             # time (config LAIR_RAID_HERO_HIT_RAMP_*; stamped at release by
             # LairSystem). Applied before the hero's own defense; buildings and
@@ -1022,6 +1030,7 @@ class SkeletonArcher(Enemy):
             self._release_obstacle_route()
             return
         now_ms_val = now_ms()
+        self._walls = getattr(world, "fortifications", None)
         self._target_rosters = (heroes, peasants, buildings, guards)
         self._refresh_obstacle_route(world, heroes, peasants, buildings, guards, now_ms_val)
         
@@ -1050,6 +1059,9 @@ class SkeletonArcher(Enemy):
         if self.target is None:
             self._release_obstacle_route()
             self.state = EnemyState.IDLE
+            return
+
+        if self._walls and self._walls.siege(self, dt, now_ms_val):
             return
 
         # Get target position

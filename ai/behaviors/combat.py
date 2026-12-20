@@ -47,7 +47,9 @@ def handle_fighting(ai: "BasicAI", hero, view) -> None:
 
         # Check if target in range.
         dist = hero.distance_to(hero.target.x, hero.target.y)
-        if dist > hero.attack_range:
+        if dist > hero.attack_range or (
+            hasattr(view.world, "wall_between") and view.world.wall_between(hero, hero.target)
+        ):
             # Move towards target (for lairs/buildings, approach adjacent tile to avoid unreachable goals).
             buildings = view.buildings
             world = view.world

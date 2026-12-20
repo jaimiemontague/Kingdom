@@ -206,7 +206,8 @@ class Guard:
         # Engage (the patrol leg timer restarts when the fight is over)
         self._patrol_leg_deadline_ms = None
         dist = self.distance_to(self.target.x, self.target.y)
-        if dist <= self.attack_range:
+        walls = getattr(world, "fortifications", None)
+        if dist <= self.attack_range and not (walls and walls.barrier(self, self.target)):
             self.state = GuardState.ATTACKING
             if self.attack_cooldown <= 0:
                 killed = self.target.take_damage(self.attack_power)

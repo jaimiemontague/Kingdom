@@ -88,6 +88,12 @@ def handle_mousedown(ih: "InputHandler", event):
                 pass
         return  # Consume all input when menu is open
 
+    editor = getattr(c.hud, "wall_editor", None)
+    if getattr(editor, "visible", False) is True:
+        if event.button == 1:
+            editor.click(event.pos)
+        return
+
     # While paused (without menu), allow only modal overlays (memorial / building interior) LMB,
     # plus LMB that lands inside a visible building panel so its buttons (Enter/Demolish/Hire/
     # research/etc.) still work when paused for a non-modal reason (e.g. speed-control pause).
@@ -128,10 +134,12 @@ def handle_mousedown(ih: "InputHandler", event):
     if event.button == 1:  # Left click
         # UI clicks should consume input before world selection.
         ui_pos = event.pos
-        if ih.pending_bounty_reward is not None and getattr(c, "_ursina_viewer", False):
-            # The 3D map event carries projected simulation coordinates. While
-            # placing, test panels against their actual pixels before committing.
-            ui_pos = c.input_manager.get_mouse_pos()
+        if getattr(c, "_ursina_viewer", False) is True and (
+            ih.pending_bounty_reward is not None or getattr(c.building_panel, "visible", False) is True
+        ):
+            # A projected floor hit may overlap a purchase button at some
+            # zooms. Only the actual HUD pointer can activate the panel.
+            ui_pos = _ursina_unit_pick_pos(c, event.pos)
         action = None
         try:
             gs = c.get_game_state()
@@ -344,6 +352,9 @@ def handle_mousedown(ih: "InputHandler", event):
         # Check if clicking on building panel
         if c.building_panel.visible:
             result = c.building_panel.handle_click(ui_pos, c.economy, c.get_game_state())
+            if isinstance(result, dict) and result.get("type") == "wall_action":
+                c.building_panel.walls.activate(_eng, result["action"])
+                return
             if isinstance(result, dict) and result.get("type") == "open_build_catalog":
                 # Open build catalog from castle
                 c.build_catalog_panel.open()
@@ -415,6 +426,10 @@ def handle_mousedown(ih: "InputHandler", event):
             # WK61-R11 BUG-005: block world pick/placement while sidebar split drag is active.
             return
         else:
+            if getattr(getattr(_eng, "world", None), "fortifications", None):
+                from game.ui.wall_planner import inspect_section
+                if inspect_section(_eng, event.pos):
+                    return
             # WK61-R4-BUG-002: Ursina screen-space pick before floor-ray distance checks.
             # WK156: in the Ursina viewer the screen pick is AUTHORITATIVE for
             # actors — the old world-distance fallbacks (try_select_hero/guard/
@@ -481,6 +496,12 @@ def handle_mousemove(ih: "InputHandler", event):
         c._last_ui_cursor_pos = (int(event.pos[0]), int(event.pos[1]))
     except Exception:
         pass
+
+    editor = getattr(c.hud, "wall_editor", None)
+    if getattr(editor, "visible", False) is True:
+        buttons = getattr(event, "buttons", None) or getattr(getattr(event, "raw_event", None), "buttons", None)
+        editor.move(event.pos, bool(buttons and buttons[0]))
+        return
 
     # Menu slider dragging (only while LMB held — matches pygame.buttons / Ursina mouse.left)
     if c.pause_menu.visible:
@@ -552,7 +573,8 @@ def handle_mousemove(ih: "InputHandler", event):
         c.building_list_panel.update_hover(event.pos, c.economy, c.buildings)
 
     # Update building panel hover state
-    c.building_panel.update_hover(event.pos)
+    c.building_panel.update_hover(_ursina_unit_pick_pos(c, event.pos)
+                                  if getattr(c, "_ursina_viewer", False) is True else event.pos)
 
     # Update build catalog panel hover state
     if c.build_catalog_panel.visible:

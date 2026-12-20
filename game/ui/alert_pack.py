@@ -512,6 +512,9 @@ class AlertPack:
     def radar_pings(self, game_state: dict) -> list[tuple[float, float, bool]]:
         """(wx, wy, is_castle) for every building with a live under-attack window."""
         pings: list[tuple[float, float, bool]] = []
+        walls = getattr(game_state.get("world"), "fortifications", None)
+        if walls:
+            pings.extend((x, y, False) for (x, y), _ in walls.alerts.values())
         for b in game_state.get("buildings") or ():
             if not getattr(b, "is_under_attack", False):
                 continue

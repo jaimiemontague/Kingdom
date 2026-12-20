@@ -251,7 +251,8 @@ def _handle_ursina_input(owner: "UrsinaApp", key: str) -> None:
         # WK61-R11 BUG-005: capture sidebar split handle before deferred world MOUSEDOWN.
         vpos = _virtual_screen_pos(owner)
         hud = getattr(owner.engine, "hud", None)
-        if hud is not None and hasattr(hud, "handle_sidebar_split_pointer_down"):
+        if (hud is not None and not getattr(hud, "wall_editor", None)
+                and hasattr(hud, "handle_sidebar_split_pointer_down")):
             try:
                 hud.handle_sidebar_split_pointer_down(vpos, owner.engine.get_game_state())
             except Exception:
@@ -298,6 +299,8 @@ def _handle_ursina_input(owner: "UrsinaApp", key: str) -> None:
         _wy = 1 if _ks == "scroll up" else -1
         _eng = owner.engine
         _hud = getattr(_eng, "hud", None)
+        if getattr(_hud, "wall_editor", None):
+            return
         if _hud is not None:
             try:
                 _mx = owner.input_manager.get_mouse_pos()

@@ -522,6 +522,10 @@ def find_path(world, start, goal, buildings=None, *, max_expansions=8000, strict
     (exact 1.414 diagonal cost) with an isolated cache key. Legacy default and
     the cardinal ``find_path_to_any`` recovery are unchanged.
     """
+    # Don't exhaust the A* budget trying to cross a completely locked ring.
+    town = getattr(world, "fortifications", None)
+    if town and any((start in r.interior) != (goal in r.interior) for r in getattr(town, 'sealed', ())):
+        return [], 0
     path, spent = _find_path_legacy(world, start, goal, buildings, max_expansions=max_expansions,
                                    strict_building_corners=strict_building_corners, allow_partial=allow_partial,
                                    octile=octile)

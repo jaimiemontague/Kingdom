@@ -109,6 +109,22 @@ def engage(
         hero.set_target_position(enemy.x, enemy.y)
 
 
+def answer_wall_alarm(hero, view):
+    """Idle, healthy local heroes can answer without overriding other plans."""
+    from config import WALL_DEFENDER_MIN_HEALTH, WALL_RESPONSE_RADIUS
+
+    if (hero.state != HeroState.IDLE or hero.is_inside_building or hero.target is not None
+            or hero.health_percent < WALL_DEFENDER_MIN_HEALTH):
+        return False
+    nearby = (e for e in view.enemies if e.entity_id in view.wall_attackers and same_layer(hero, e))
+    enemy = min(nearby, key=lambda e: hero.distance_to(e.x, e.y), default=None)
+    if enemy is None or hero.distance_to(enemy.x, enemy.y) > WALL_RESPONSE_RADIUS * TILE_SIZE:
+        return False
+    engage(hero, enemy, int(sim_now_ms()))
+    hero.state = HeroState.MOVING
+    return True
+
+
 def building_threatened(view: Any, building: Any, radius_tiles: int) -> bool:
     """True iff ``building`` faces an ACTUAL threat: recently damaged
     (``is_under_attack``, the 3 s window that exists to prevent permanent

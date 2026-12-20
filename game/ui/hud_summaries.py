@@ -30,6 +30,8 @@ def peasant_action_label(hud: "HUD", peasant) -> str:
     """Return a short player-facing label for the peasant's current action."""
     if not getattr(peasant, "is_alive", True):
         return "Dead"
+    if getattr(peasant, "is_wall_builder", False):
+        return peasant.task
     state = getattr(peasant, "state", None)
     state_name = getattr(state, "name", str(state) if state else "") or ""
     target = getattr(peasant, "target_building", None)
@@ -72,7 +74,7 @@ def render_peasant_summary(hud: "HUD", surface: pygame.Surface, peasant, left_re
     TextLabel.render(
         surface,
         hud.theme.font_title,
-        "Peasant",
+        "Wall builder" if getattr(peasant, "is_wall_builder", False) else "Peasant",
         (x, header_rect.y + (header_rect.height - hud.theme.font_title.get_height()) // 2),
         COLOR_WHITE,
         shadow_color=(20, 20, 30),

@@ -38,6 +38,8 @@ class Visibility:
 class World:
     """Manages the game world tile map."""
     
+    fortifications = None
+
     def __init__(self):
         self.width = MAP_WIDTH
         self.height = MAP_HEIGHT
@@ -112,6 +114,9 @@ class World:
     
     def is_walkable(self, x: int, y: int) -> bool:
         """Check if a tile can be walked on."""
+        town = self.fortifications
+        if town is not None and (x, y) in getattr(town, 'blocked', ()):
+            return False
         tile = self.get_tile(x, y)
         if tile in BLOCKING_TILES:
             return False
@@ -139,6 +144,9 @@ class World:
         """Check if an area can have a building placed on it."""
         for dy in range(height):
             for dx in range(width):
+                town = self.fortifications
+                if town is not None and (x + dx, y + dy) in town.reserved_tiles:
+                    return False
                 tile = self.get_tile(x + dx, y + dy)
                 if tile in BLOCKING_TILES:
                     return False

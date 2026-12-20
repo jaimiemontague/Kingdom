@@ -75,6 +75,10 @@ class WorldView:
     def is_walkable(self, gx, gy):
         return self._world.is_walkable(gx, gy)
 
+    def wall_between(self, actor, target):
+        town = getattr(self._world, "fortifications", None)
+        return bool(town and town.barrier(actor, target))
+
 
 @dataclass(frozen=True)
 class AiGameView:
@@ -149,3 +153,4 @@ class AiGameView:
     # Defaulted so the frozen dataclass stays constructible without a live sink
     # (e.g. fixture/test construction); SimEngine.build_ai_view always supplies one.
     commands: "CommandSink | None" = None
+    wall_attackers: tuple = ()

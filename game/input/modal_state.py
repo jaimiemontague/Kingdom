@@ -18,7 +18,7 @@ from typing import Any
 # Engine-level modals (attributes on GameEngine).
 _ENGINE_MODAL_ATTRS = ("pause_menu", "defeat_modal", "welcome_card")
 # HUD-owned modal overlays (attributes on engine.hud).
-_HUD_MODAL_ATTRS = ("demolish_confirm_overlay", "memorial_card", "building_interior_overlay")
+_HUD_MODAL_ATTRS = ("demolish_confirm_overlay", "memorial_card", "building_interior_overlay", "wall_editor")
 
 
 def _visible(obj: Any) -> bool:

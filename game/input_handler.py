@@ -102,6 +102,8 @@ class InputHandler:
                 self.handle_mousemove(event)
 
             elif event.type == 'WHEEL':
+                if getattr(getattr(c.hud, "wall_editor", None), "visible", False) is True:
+                    continue
                 # Pause menu: Controls page uses wheel to scroll the keybind list.
                 if c.pause_menu.visible:
                     if getattr(c.pause_menu, "current_page", "") == "controls":

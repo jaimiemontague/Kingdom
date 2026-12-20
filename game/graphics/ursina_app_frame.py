@@ -142,7 +142,8 @@ def run_frame(owner: "UrsinaApp", dt) -> None:
         hud = getattr(eng, "hud", None)
         if hud is not None and hasattr(hud, "handle_sidebar_split_pointer_down"):
             try:
-                hud.handle_sidebar_split_pointer_down(vpos, eng.get_game_state())
+                if not getattr(hud, "wall_editor", None):
+                    hud.handle_sidebar_split_pointer_down(vpos, eng.get_game_state())
             except Exception:
                 pass
         pos = owner._pointer_event_pos()

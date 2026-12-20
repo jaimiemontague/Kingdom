@@ -57,6 +57,14 @@ def handle_keydown(ih: "InputHandler", event):
         _wc.handle_key(event.key)
         return
 
+    editor = getattr(getattr(_eng, "hud", None), "wall_editor", None)
+    if getattr(editor, "visible", False) is True:
+        if event.key in ("esc", "escape"):
+            editor.close()
+        elif event.key == "f12":
+            c.capture_screenshot()
+        return
+
     # wk173 U2c: Esc precedence, topmost first — a confirm overlay's Cancel,
     # then the open pause menu (its own key: resume), then an ARMED placement
     # (bounty or building: Esc cancels it, free, and does NOT open the menu).

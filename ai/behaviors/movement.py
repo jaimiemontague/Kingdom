@@ -614,7 +614,8 @@ def handle_moving(ai: Any, hero: Any, view: Any) -> None:
         dist_to_zone = math.sqrt((hero.x - zone_x) ** 2 + (hero.y - zone_y) ** 2)
         max_chase_dist = TILE_SIZE * 8
 
-        if dist_to_zone > max_chase_dist:
+        if (dist_to_zone > max_chase_dist
+                and getattr(hero.target, "entity_id", None) not in getattr(view, "wall_attackers", ())):
             ai._debug_log(f"{hero.name} -> too far from zone ({dist_to_zone:.0f}px), giving up chase")
             hero.target = None
             hero.target_position = None
@@ -625,6 +626,8 @@ def handle_moving(ai: Any, hero: Any, view: Any) -> None:
     # WK61-FIX: also enter FIGHTING for lair targets (is_lair) so heroes attack lairs.
     if hero.target and hasattr(hero.target, "is_alive") and hero.target.is_alive and (not hasattr(hero.target, "building_type") or getattr(hero.target, "is_lair", False)):
         dist = hero.distance_to(hero.target.x, hero.target.y)
-        if dist <= hero.attack_range:
+        if dist <= hero.attack_range and not (
+            hasattr(view.world, "wall_between") and view.world.wall_between(hero, hero.target)
+        ):
             hero.state = HeroState.FIGHTING
             return

@@ -99,6 +99,7 @@ class BuildingPanel:
         # WK159: last full game_state (stashed by HUD.render each frame) so the
         # castle renderer can reach engine seams at render time; may be empty.
         self.seam_game_state: dict = {}
+        self.walls = None
 
         self.portrait_colors = [
             (70, 130, 180),
@@ -118,6 +119,8 @@ class BuildingPanel:
         """Select a building to show details for."""
         new_id = id(building) if building is not None else None
         if new_id != self._scroll_anchor_id:
+            if self.walls:
+                self.walls.reset_hover()
             self.menu_scroll_px = 0
             self._scroll_anchor_id = new_id
             self.upgrade_button_rect = None
@@ -126,6 +129,8 @@ class BuildingPanel:
 
     def deselect(self) -> None:
         """Deselect the current building."""
+        if self.walls:
+            self.walls.reset_hover()
         self.selected_building = None
         self.visible = False
         self.menu_scroll_px = 0
@@ -259,6 +264,9 @@ class BuildingPanel:
                     self.selected_building.potions_researched = True
                     return True
 
+        if building_type == "castle" and self.walls:
+            if action := self.walls.hit(self, mouse_pos):
+                return {"type": "wall_action", "action": action}
         if self._rect_in_viewport(self.build_catalog_button_rect) and building_type == "castle":
             if self.build_catalog_button_rect.collidepoint(mouse_pos):
                 return {"type": "open_build_catalog"}
@@ -320,6 +328,8 @@ class BuildingPanel:
 
     def update_hover(self, mouse_pos: tuple[int, int]) -> None:
         """Update button hover state from screen-space mouse coordinates."""
+        if self.walls and self.visible:
+            self.walls.hover(self, mouse_pos)
         if self.quest_create_panel.visible:
             self.quest_create_panel.update_hover(mouse_pos)
         if self.create_quest_button_rect:

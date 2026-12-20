@@ -232,6 +232,13 @@ class EconomySystem:
     # ------------------------------------------------------------------
     # WK159 item 4/5: atomic debits for castle upgrade / royal decree
     # ------------------------------------------------------------------
+    def pay_for_wall(self, cost: int, ring: int) -> bool:
+        if cost <= 0 or self.player_gold < cost:
+            return False
+        self.player_gold -= cost
+        self.transaction_log.append({"type": "town_wall", "cost": cost, "ring": ring})
+        return True
+
     def pay_castle_upgrade(self, cost: int, *, to_level: int) -> bool:
         """Debit the castle-upgrade cost atomically. False (no charge) if unaffordable."""
         cost = int(cost)

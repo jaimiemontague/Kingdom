@@ -182,6 +182,21 @@ def resolve_enemy_birth_position(world, buildings, point):
     from game.sim.placement import is_legal_point, nearest_legal_tile
     from game.systems.pathfinding import blocked_tiles_for
     blocked = blocked_tiles_for(buildings)
+    town = getattr(world, "fortifications", None)
+    if town and town.rings:
+        # A wave planned before the order may otherwise pop up in town.
+        ring = town.rings[-1]
+        tile = world.world_to_grid(*point)
+        if tile in ring.interior or tile in ring.boundary:
+            from game.systems.wall_plan import adjacent
+            outside = (p for t in ring.boundary for p in adjacent(t)
+                       if p not in ring.interior and p not in ring.boundary
+                       and p not in blocked and world.is_walkable(*p))
+            closest = min(outside, default=None, key=lambda p: (
+                (p[0] - tile[0])**2 + (p[1] - tile[1])**2, p))
+            if closest is None:
+                return None
+            return tuple((v + .5) * TILE_SIZE for v in closest)
     if is_legal_point(world, blocked, point):
         return point
     origin = (int(point[0] // TILE_SIZE), int(point[1] // TILE_SIZE))

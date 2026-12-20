@@ -484,7 +484,9 @@ def _modal_overlay_visible(eng) -> bool:
         return False
     mc = getattr(hud, "memorial_card", None)
     bio = getattr(hud, "building_interior_overlay", None)
-    return bool(getattr(mc, "visible", False)) or bool(getattr(bio, "visible", False))
+    editor = getattr(hud, "wall_editor", None)
+    return (bool(getattr(mc, "visible", False)) or bool(getattr(bio, "visible", False))
+            or getattr(editor, "visible", False) is True)
 
 
 def _presentation_session_id(eng):

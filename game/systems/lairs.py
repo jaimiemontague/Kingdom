@@ -862,6 +862,9 @@ class LairSystem(GameSystem):
 
     def valid_rebuild_site(self, gx, gy, size, buildings):
         w, h = size
+        town = getattr(self.world, "fortifications", None)
+        if town and town.rings and (gx, gy) in town.rings[-1].interior:
+            return False
         return (1 <= gx <= MAP_WIDTH - w - 2 and 1 <= gy <= MAP_HEIGHT - h - 2
                 and self._distance_tiles(gx, gy, *self._castle_tile(buildings)) >= LAIR_REGROWTH_MIN_DIST_TILES
                 and self.world.is_buildable(gx, gy, w, h)

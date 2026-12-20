@@ -526,6 +526,9 @@ def update_hero(ai, hero, dt: float, view) -> None:
         return
     _stage_chain_leg_approach(hero, view, int(sim_now_ms()))
 
+    if getattr(view, "wall_attackers", ()) and ai.defense_behavior.answer_wall_alarm(hero, view):
+        return
+
     # WK15: Warriors prioritize defending economic buildings (farm, food_stand) under attack.
     if hero.state != HeroState.FIGHTING and getattr(hero, "hero_class", "") == "warrior":
         if ai.defense_behavior.defend_economic_building_warrior(ai, hero, view):

@@ -1591,6 +1591,13 @@ def _seed_tax_gold_for_capture(engine) -> list[str]:
 
 
 URSINA_CAPTURE_SCENARIOS: dict[str, dict[str, object]] = {
+    "town_walls": {
+        "patch_path": "tools/town_walls_capture.py",
+        "default_ticks": 240,
+        "default_out_subdir": "wk186_town_walls",
+        "stem": "walls",
+        "env": {"KINGDOM_URSINA_REVEAL_ON_START": "1", "KINGDOM_URSINA_FPS_OVERLAY": "0"},
+    },
     # WK158 W6 (Agent 09; tools/ is Agent 12's lane — flagged for review): the
     # default capture framing is ~39deg top-down and never shows the W6 sky
     # card / horizon fog / world-edge fade. This scenario tilts the wk156 rig
@@ -4168,7 +4175,44 @@ def scenario_building_interiors(engine, *, seed: int) -> list[Shot]:
     ]
 
 
+def scenario_town_walls(engine, *, seed: int) -> list[Shot]:
+    from game.ui.wall_planner import WallEditor
+
+    castle = engine.sim._castle_building()
+
+    def show(eng):
+        eng.screenshot_hide_ui = eng.welcome_card.visible = eng.show_perf = eng.paused = False
+        eng.selected_building = castle
+        eng.building_panel.select_building(castle, eng.heroes)
+        eng.render()
+        panel = eng.building_panel
+        panel.update_hover(panel.walls.rects["order"].center)
+
+    def edit(eng):
+        show(eng)
+        WallEditor(eng, eng.building_panel.walls, edit=True)
+
+    def inspect(eng):
+        eng.hud.wall_editor.close()
+        show(eng)
+        controls = eng.building_panel.walls
+        town = controls.town
+        town.order(controls.plan)
+        for s in list(town.work):
+            town.finish(s)
+        town.toggle(town.gates[0])
+        WallEditor(eng, controls, edit=False)
+
+    xy = castle.center_x, castle.center_y
+    return [
+        Shot("survey.png", "Castle estimate", *xy, zoom=.65, apply=show),
+        Shot("edit.png", "Survey", *xy, apply=edit),
+        Shot("gate.png", "Gate controls", *xy, width=640, height=480, apply=inspect),
+    ]
+
+
 SCENARIO_REGISTRY: dict[str, Callable[..., list[Shot]]] = {
+    "town_walls": scenario_town_walls,
     'building_interiors': scenario_building_interiors,
     'building_catalog': scenario_building_catalog,
     'enemy_catalog': scenario_enemy_catalog,

@@ -825,6 +825,12 @@ class SimEngine:
         # populate code lands cleanly even if one of the read-model fields ships
         # in a parallel wave.
         _read_model_kwargs = {}
+        walls = getattr(self.world, "fortifications", None)
+        if walls and walls.alerts:
+            _read_model_kwargs["wall_attackers"] = tuple(
+                e.entity_id for e in self.enemies
+                if getattr(e, "wall_alarm_until", 0) > walls.time and e.is_alive
+            )
         _view_fields = getattr(AiGameView, "__dataclass_fields__", {})
         if "quests" in _view_fields:
             _read_model_kwargs["quests"] = tuple(
@@ -1254,6 +1260,12 @@ class SimEngine:
     # called in the WK67 digest scenario, so they are digest-safe by
     # construction.
     # ==================================================================
+
+    def town_defenses(self):
+        from game.systems.fortifications import Fortifications
+        if self.world.fortifications is None:
+            self.world.fortifications = Fortifications(self)
+        return self.world.fortifications
 
     def _castle_building(self):
         return next(
@@ -2042,6 +2054,10 @@ class SimEngine:
                 except Exception:
                     pass
 
+        walls = getattr(self.world, "fortifications", None)
+        if walls and walls.rings:
+            walls.begin_tick(dt)
+
         # AI + hero updates
         # WK67 Move 5 (L3): the AI consumes a read-only AiGameView built from sim
         # state Ã¢â‚¬â€ NOT the live UI dict (which still carries world/economy/sim/engine
@@ -2092,6 +2108,7 @@ class SimEngine:
             p
             for p in self.peasants
             if getattr(p, "is_alive", False) and not isinstance(p, BuilderPeasant)
+            and not getattr(p, 'is_wall_builder', False)
         ]
         if (
             not getattr(self, "_worker_scale_shot_hold", False)
@@ -2162,6 +2179,8 @@ class SimEngine:
         # Separation (copied from engine; sim-owned)
         self._apply_entity_separation(dt)
 
+        if walls and walls.rings:
+            walls.check_crossings()
         # Combat
         self.combat_system.update(system_ctx, dt)
         if enemy_ranged_events:
@@ -2415,6 +2434,8 @@ class SimEngine:
             # beyond the UI-only income ledger.
             _tax_before = int(getattr(self.economy, "total_tax_collected", 0) or 0)
             self.tax_collector.update(dt, self.buildings, self.economy, world=self.world)
+            if walls and walls.rings:
+                walls.check_collector()
             _tax_delta = int(getattr(self.economy, "total_tax_collected", 0) or 0) - _tax_before
             if _tax_delta > 0:
                 self.economy.note_income(self._sim_now_ms, "tax", _tax_delta)

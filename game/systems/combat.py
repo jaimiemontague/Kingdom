@@ -129,7 +129,8 @@ class CombatSystem(GameSystem):
             if ctx.event_bus is not None:
                 ctx.event_bus.emit(event)
 
-        self._run_combat(ctx.heroes, ctx.enemies, ctx.buildings, emit_and_queue)
+        self._run_combat(ctx.heroes, ctx.enemies, ctx.buildings, emit_and_queue,
+                         getattr(getattr(ctx, 'world', None), 'fortifications', None))
 
     def get_emitted_events(self) -> list[dict]:
         """Events emitted by the most recent update() call."""
@@ -143,7 +144,7 @@ class CombatSystem(GameSystem):
         self._run_combat(heroes, enemies, buildings, events.append)
         return events
 
-    def _run_combat(self, heroes: list, enemies: list, buildings: list, emit_event: Callable[[dict], None]) -> None:
+    def _run_combat(self, heroes: list, enemies: list, buildings: list, emit_event: Callable[[dict], None], walls=None) -> None:
         """Shared combat implementation for both update() and process_combat()."""
 
         # Heroes attacking enemies
@@ -182,6 +183,8 @@ class CombatSystem(GameSystem):
                     continue
                 dist = hero.distance_to(enemy.x, enemy.y)
                 if dist <= hero.attack_range and dist < closest_dist:
+                    if walls and walls.barrier(hero, enemy):
+                        continue
                     closest_dist = dist
                     closest_enemy = enemy
 
@@ -311,7 +314,7 @@ class CombatSystem(GameSystem):
 
             # Use center distance with a small slack for footprint.
             dist = hero.distance_to(lair.center_x, lair.center_y)
-            if dist > (hero.attack_range + TILE_SIZE):
+            if dist > (hero.attack_range + TILE_SIZE) or (walls and walls.barrier(hero, lair)):
                 continue
 
             damage = hero.attack
