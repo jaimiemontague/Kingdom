@@ -1,20 +1,32 @@
-"""Batched masonry. Only dirty spans rebuild. Gates animate by translation."""
+"""Hearthwood fortifications. Bake painted masonry into the existing chunk meshes."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from functools import lru_cache
+from math import cos, pi, sin
 
 from game.graphics.terrain_height import get_terrain_height
 
-STONE = (161, 156, 148)
-CAP = (216, 202, 171)
-BASE = (105, 105, 111)
-WOOD = (112, 68, 40)
-IRON = (59, 62, 73)
-GOLD = (249, 181, 77)
+# Vertex paints from castle.glb and guardhouse.glb. The buildings have
+# directional lighting, so bake similar shaded sides and bright tops here.
+STONE = (204, 179, 153)
+ASHLAR = ((199, 176, 155), STONE, (226, 203, 172), (185, 163, 143), (214, 190, 165))
+CAP = (251, 228, 191)
+TRIM = (229, 200, 163)
+BASE = (89, 76, 89)
+SLATE = (112, 98, 114)
+MORTAR = (146, 123, 117)
+WOOD = (107, 62, 42)
+OAK = (182, 95, 47)
+IRON = (61, 71, 91)
+GOLD = (255, 190, 71)
 MINT = (98, 236, 198)
-RED = (213, 59, 43)
+RED = (184, 41, 41)
+BLUE = (42, 120, 164)
+CLAY = ((197, 74, 43), (229, 100, 51), (181, 58, 40), (211, 85, 43))
+# Twelve faces with a flat front. Sample once for all turret bands.
+RIM = tuple((sin((i-.5)*pi/6), cos((i-.5)*pi/6)) for i in range(12))
 
 
 @lru_cache(maxsize=256)
@@ -26,17 +38,22 @@ class Blocks:
     def __init__(self):
         self.vertices, self.colors, self.indices = [], [], []
 
+    def quad(self, a, b, c, d, color, light):
+        i = len(self.vertices)
+        self.vertices.extend((a, b, c, d))
+        self.colors.extend((_tint(color, light),) * 4)
+        self.indices.extend((i, i+1, i+2, i, i+2, i+3))
+
     def box(self, x, y, z, width, height, depth, color):
         l, r = x - width/2, x + width/2
         b, t = y, y + height
         f, a = z - depth/2, z + depth/2
-        corners = ((l,b,f), (r,b,f), (r,t,f), (l,t,f), (l,b,a), (r,b,a), (r,t,a), (l,t,a))
-        for face, light in (((0,1,2,3), .88), ((4,5,6,7), .72), ((0,4,7,3), .66),
-                            ((1,5,6,2), .81), ((3,2,6,7), 1.08), ((0,1,5,4), .54)):
-            i = len(self.vertices)
-            self.vertices.extend(corners[k] for k in face)
-            self.colors.extend((_tint(color, light),) * 4)
-            self.indices.extend((i, i+1, i+2, i, i+2, i+3))
+        self.quad((l,b,f), (r,b,f), (r,t,f), (l,t,f), color, .63)
+        self.quad((l,b,a), (r,b,a), (r,t,a), (l,t,a), color, .57)
+        self.quad((l,b,f), (l,b,a), (l,t,a), (l,t,f), color, .52)
+        self.quad((r,b,f), (r,b,a), (r,t,a), (r,t,f), color, .68)
+        self.quad((l,t,f), (r,t,f), (r,t,a), (l,t,a), color, 1.02)
+        self.quad((l,b,f), (r,b,f), (r,b,a), (l,b,a), color, .45)
 
     def entity(self, *, overlay=False):
         from ursina import Entity, Mesh, color
@@ -44,12 +61,46 @@ class Blocks:
         mesh = Mesh(vertices=self.vertices, triangles=self.indices, colors=self.colors)
         node = Entity(model=mesh, shader=unlit_shader, color=color.white, texture="white_cube",
                       double_sided=True, collision=False, add_to_scene_entities=False)
+        # Sample the neutral center of white_cube, not its gray outline.
+        if not overlay:
+            node.texture_offset = (.5, .5)
         node.hide(0b0001)
         if overlay:
             node.set_depth_test(False)
             node.set_depth_write(False)
             node.set_bin("fixed", 7)
         return node
+
+    def turret(self, x, y, z, radius, height):
+        """Faceted drums, recessed slate walk and pale crenels like the keep."""
+        def band(bottom, top, scale, paint, lid=False):
+            r = radius * scale
+            for i, (u, v) in enumerate(RIM):
+                a, b = RIM[i-1]
+                light = round(.61 + .04*(a+u) - .015*(v+b), 2)
+                self.quad((x+a*r, y+bottom, z+b*r), (x+u*r, y+bottom, z+v*r),
+                          (x+u*r, y+top, z+v*r), (x+a*r, y+top, z+b*r), paint, light)
+            if lid:
+                # A fan of quads spans the dodecagon.
+                for i in range(1, 11, 2):
+                    self.quad(*((x+RIM[k][0]*r, y+top, z+RIM[k][1]*r)
+                                for k in (0, i, i+1, i+2)), paint, 1.02)
+
+        band(-.28, .20, 1.09, BASE, True)
+        band(.19, .24, 1.06, TRIM, True)
+        band(.23, height, 1., STONE)
+        band(height-.19, height-.11, 1.04, BASE)
+        band(height-.11, height-.045, 1.10, TRIM)
+        band(height-.045, height, 1.10, SLATE, True)
+        for i in range(8):
+            u, v = sin(i*pi/4), cos(i*pi/4)
+            def point(a, b, h):
+                return (x + radius*(a*v+b*u), y+h, z + radius*(b*v-a*u))
+            floor = [point(a,b,height) for a,b in ((-.22,.61), (.22,.61), (.22,1.08), (-.22,1.08))]
+            top = [(px, py+.19, pz) for px,py,pz in floor]
+            for j in range(4):
+                self.quad(floor[j-1], floor[j], top[j], top[j-1], CAP, .53 if j%2 else .62)
+            self.quad(*top, CAP, 1.02)
 
     def span(self, tile, section, boundary):
         tx, ty = tile
@@ -63,34 +114,77 @@ class Blocks:
             return
         if not section.hp:
             self.box(x, y-.05, z, .85, .14, .65, BASE)
-            for i in (-1, 1):
-                self.box(x+i*.29, y+.04, z-i*.18, .31, .19, .3, STONE)
+            for i, paint in enumerate((STONE, SLATE, TRIM, MORTAR)):
+                self.box(x+(i-1.5)*.2, y+.04, z+(-1)**i*.16, .25, .11+.055*(i%3), .24, paint)
             return
         if section.gate:
             return
-        corner = across and along
-        w, d = (1.02 if across else .47), (1.02 if along else .47)
         damaged = section.hp * 2 < section.max_hp
-        stone = (132, 117, 108) if damaged else STONE
-        self.box(x, y-.24, z, w+.08, .44, d+.08, BASE)
-        # Two courses with offset joints and a projecting coping.
-        self.box(x, y+.18, z, w, .25, d, stone)
-        if not corner:
-            length = .35 if (tx+ty) % 2 else .65
-            for offset, span, tint in ((length/2-.5, length, stone),
-                                       (length/2, 1-length, (179, 171, 157))):
-                self.box(x + (offset if across else 0), y+.435, z + (offset if along else 0),
-                         span-.01 if across else w, .21, span-.01 if along else d, tint)
+        if across and along and not damaged:
+            self.turret(x, y, z, .55, 1.02)
+            return
+
+        def block(offset, h, width, height, depth, paint):
+            if across:
+                self.box(x+offset, y+h, z, width, height, depth, paint)
+            else:
+                self.box(x, y+h, z+offset, depth, height, width, paint)
+
+        # Split the visible faces at the joints. A second coplanar layer
+        # would shimmer when the camera moves or zooms out.
+        block(0, -.25, 1., .43, .55, BASE)
+        block(0, .18, 1., .038, .51, TRIM)
+        mortar = BASE if damaged else MORTAR
+
+        def face(a, b, bottom, top, paint):
+            low, high = y+bottom, y+top
+            for side in (-1, 1):
+                if across:
+                    p = z + side*.234
+                    self.quad((x+a,low,p), (x+b,low,p), (x+b,high,p), (x+a,high,p),
+                              paint, .63 if side < 0 else .57)
+                else:
+                    p = x + side*.234
+                    self.quad((p,low,z+a), (p,low,z+b), (p,high,z+b), (p,high,z+a),
+                              paint, .52 if side < 0 else .68)
+
+        # Close the ends, including exposed sides at a breach or a slope.
+        for side in (-.5, .5):
+            if across:
+                p = x + side
+                ends = (p, y+.218, z-.234), (p, y+.218, z+.234)
+            else:
+                p = z + side
+                ends = (x-.234, y+.218, p), (x+.234, y+.218, p)
+            a, b = ends
+            self.quad(a, b, (b[0],y+.63,b[2]), (a[0],y+.63,a[2]), mortar, .55)
+
+        seed = tx * 17 + ty * 29
+        face(-.5, .5, .418, .43, mortar)
+        for row, joints in enumerate(((-.5, 0., .5), (-.5, -.25, .25, .5))):
+            bottom = .218 + row*.212
+            for j, (a,b) in enumerate(zip(joints, joints[1:])):
+                tone = (seed + row*3 + j*2) % len(ASHLAR)
+                paint = (MORTAR if tone % 2 else SLATE) if damaged else ASHLAR[tone]
+                face(a, a+.012, bottom, bottom+.2, mortar)
+                face(a+.012, b, bottom, bottom+.2, paint)
+        block(0, .63, 1., .055, .506, BASE)
+        if damaged:
+            block(0, .685, .94, .055, .52, MORTAR)
+            if across and along:
+                self.box(x, y-.22, z, .98, .89, .98, MORTAR)
+            return
+        block(0, .685, .997, .075, .55, TRIM)
+        if (tx if across else ty) % 5 == 0:
+            block(0, -.23, .57, .46, .71, BASE)
+            block(0, .23, .49, .66, .64, STONE)
+            block(0, .86, .54, .08, .69, BASE)
+            block(0, .94, .58, .085, .73, CAP)
+            block(0, 1.025, .33, .13, .42, TRIM)
+            block(0, .42, .064, .28, .66, BASE)
         else:
-            self.box(x, y+.43, z, w, .215, d, stone)
-        self.box(x, y+.63, z, w+.06, .11, d+.06, CAP)
-        if not damaged:
-            self.box(x, y+.74, z, .44, .21, .44, stone)
-            self.box(x, y+.95, z, .46, .05, .46, CAP)
-        if corner or (tx if across else ty) % 5 == 0:
-            self.box(x, y-.12, z, .72, .93, .72, BASE)
-            self.box(x, y+.81, z, .8, .15, .8, CAP)
-            self.box(x, y+.96, z, .58, .19, .58, STONE)
+            for offset in (-.25, .25):
+                block(offset, .76, .255, .21, .31, CAP)
 
     def gate(self, s):
         (tx, ty), (u, v) = s.tiles
@@ -105,32 +199,61 @@ class Blocks:
             else:
                 batch.box(x+offset, base+h, z, w, height, d, color)
 
-        for sign in (-1, 1):
-            p = 1.23 * sign
-            beam(self, p, -.25, .68, 1.68, .85, STONE)
-            beam(self, p, -.18, .75, .47, .94, BASE)
-            beam(self, p, 1.26, .77, .14, .95, CAP)
-            beam(self, p, 1.4, .64, .22, .8, BASE)
-            beam(self, p, 1.62, .68, .09, .86, CAP)
-            beam(self, p, .83, .18, .25, .88, IRON)
-            beam(self, p, 1.71, .36, .13, .51, STONE)
-            # Banners on the two traffic faces make lock state legible
-            # from either approach or from a rotated camera.
-            banner = RED if s.locked else (40, 111, 161)
-            beam(self, p, .44, .37, .68, .9, banner)
-            beam(self, p, 1.09, .46, .07, .95, GOLD)
-            beam(self, p, .53, .085, .39, .93, GOLD)
-        beam(self, 0, 1.02, 1.88, .3, .59, WOOD)
-        beam(self, 0, 1.32, 1.94, .12, .7, CAP)
-        for p in (-.64, 0, .64):
-            beam(self, p, 1.44, .32, .2, .54, STONE)
-        beam(self, 0, .91, .38, .44, .63, RED if s.locked else (43, 99, 131))
-        beam(self, 0, 1.04, .14, .14, .65, GOLD)
+        # Work in gate-local coordinates. Both faces use the same decoration,
+        # so the crest and gate state read from town and from the road.
+        def point(p, h, d):
+            return (x+d, y+h, z+p) if tx == u else (x+p, y+h, z+d)
+
+        def panel(points, depth, paint, light=.64):
+            for side in (-depth, depth):
+                self.quad(*(point(p, h, side) for p, h in points), paint, light)
+
+        for p in (-1.26, 1.26):
+            self.turret(*point(p, 0, 0), .425, 1.55)
+            banner = RED if s.locked else BLUE
+            beam(self, p, 1.28, .53, .048, .91, GOLD)
+            # Pointed standards with the keep's gold crown.
+            panel(((p-.19,1.28), (p+.19,1.28), (p+.19,.68), (p-.19,.68)), .429, banner)
+            panel(((p-.19,.68), (p+.19,.68), (p+.002,.58), (p-.002,.58)), .429, banner)
+            panel(((p-.10,.86), (p+.10,.86), (p+.10,.94), (p-.10,.94)), .456, GOLD)
+            for i in (-1,0,1):
+                a = p + .068*i
+                tip = p + .12*i
+                panel(((a-.033,.94), (a+.033,.94), (tip+.003,1.07), (tip-.003,1.07)), .456, GOLD)
+
+        # Shallow stone arch with individually painted voussoirs and a keystone.
+        for i in range(9):
+            a, b = (i-4.5)*pi/9, (i-3.5)*pi/9
+            left, right = .91*sin(a), .91*sin(b)
+            low, high = .74+.36*cos(a), .74+.36*cos(b)
+            beam_top = 1.30
+            panel(((left,low), (right,high), (right,beam_top), (left,beam_top)), .24, MORTAR)
+            self.quad(point(left,low,-.24), point(right,high,-.24),
+                      point(right,high,.24), point(left,low,.24), BASE, .5)
+            panel(((left,low), (right,high), (right*1.15,high+.16*cos(b)),
+                   (left*1.15,low+.16*cos(a))), .26, CAP if i%2 == 0 else STONE)
+        beam(self, 0, 1.06, .22, .24, .55, TRIM)
+        beam(self, 0, 1.3, 1.94, .087, .65, WOOD)
+        # Short courses of fired clay echo the roof above the castle door.
+        for side in (-1, 1):
+            for row in range(3):
+                eave = side*(.37-row*.12)
+                h = 1.375 + row*.064
+                for j in range(12):
+                    a = -.96 + .16*j
+                    self.quad(point(a,h,eave), point(a+.16,h,eave),
+                              point(a+.16,h+.064,eave-side*.12), point(a,h+.064,eave-side*.12),
+                              CLAY[(j*3 + row + j//4) % len(CLAY)], .82 if side < 0 else .71)
+        beam(self, 0, 1.56, 1.9, .045, .09, CLAY[1])
         for i in range(-4, 5):
-            beam(grille, i*.205, -.02, .078, 1.1, .1, IRON)
-        for h in (.18, .77):
-            beam(grille, 0, h, 1.83, .11, .14, WOOD)
-        beam(grille, 0, .42, .27, .24, .18, GOLD if not s.locked else RED)
+            beam(grille, i*.205, -.02, .068, 1.14, .097, IRON)
+        for h in (.17, .71):
+            beam(grille, 0, h, 1.82, .076, .14, WOOD)
+            beam(grille, 0, h+.076, 1.82, .024, .14, OAK)
+            for p in (-.62, 0, .62):
+                beam(grille, p, h+.022, .043, .043, .20, GOLD)
+        beam(grille, 0, .38, .239, .22, .18, RED if s.locked else GOLD)
+        beam(grille, 0, .435, .057, .102, .255, IRON)
         bars = grille.entity()
         bars.base_height = y
         bars.y = y
