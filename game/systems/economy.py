@@ -93,6 +93,18 @@ class EconomySystem:
             return True
         return False
     
+    def buy_beer(self, inn, brew: str) -> bool:
+        """Pay from the treasury, keeping the inn's takings separate from hero spending."""
+        from config import INN_BEER_PRICE
+
+        if (inn.building_type != "inn" or not inn.is_constructed or inn.hp <= 0
+                or INN_BEER_PRICE <= 0 or self.player_gold < INN_BEER_PRICE):
+            return False
+        self.player_gold -= INN_BEER_PRICE
+        inn.record_drink_purchase(INN_BEER_PRICE)
+        self.transaction_log.append({"type": "beer", "item": brew, "cost": INN_BEER_PRICE})
+        return True
+
     def hero_purchase(self, hero_name: str, item_name: str, price: int):
         """Log a hero shop purchase. Tax gold is stashed on the shop via Hero.buy_item."""
         self.total_spent_by_heroes += price

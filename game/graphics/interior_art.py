@@ -138,3 +138,9 @@ def icon(key: str, size: int) -> pygame.Surface | None:
     except (OSError, pygame.error):
         return None
     return pygame.transform.smoothscale(src, (size, size))
+
+
+@lru_cache(maxsize=32)
+def host_portrait(index: int, size: int) -> pygame.Surface:
+    """The resident staff have their own atlas, separate from visiting heroes."""
+    return pygame.transform.smoothscale(_cell("hosts", 4, 4, index), (size, size))

@@ -82,9 +82,7 @@ def handle_keydown(ih: "InputHandler", event):
             c.paused = False
             return
         if getattr(interior, "visible", False) is True:
-            if getattr(interior, "chat", None) is not None:
-                interior.close_chat()
-            else:
+            if not interior.back():
                 c.apply_hud_pin_action("close_building_interior_unpause")
             return
         if ih.cancel_bounty_placement():

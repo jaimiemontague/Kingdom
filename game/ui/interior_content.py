@@ -57,14 +57,14 @@ def exhibits(building) -> tuple[Exhibit, ...]:
 
     result = []
     if kind == "inn":
-        result.append(Exhibit("ale", "The taproom", "Innkeeper",
-                              "The innkeeper collects a fee when a hero arrives.",
-                              "Entry fee", f"{config.INN_ENTRY_FEE} gold"))
+        result.append(Exhibit("ale", "Order a beer", "The taproom",
+                              "Choose from five casks at the bar.", "Per tankard",
+                              f"{config.INN_BEER_PRICE} gold"))
     definition = BUILDING_DEFS.get(kind)
     if definition and definition.hero_class and hasattr(building, "max_heroes"):
         recruit = definition.hero_class
         result.append(Exhibit(recruit, f"{recruit.title()} recruitment", "Hiring hall",
-                              "Hire from the building panel." if building.can_hire() else "All places are filled.",
+                              "Open the hiring book to recruit here." if building.can_hire() else "All places are filled.",
                               f"{building.heroes_hired} / {building.max_heroes} hired",
                               f"{config.HERO_HIRE_COST} gold"))
     if hasattr(building, "rest_recovery_rate"):
@@ -91,7 +91,7 @@ def exhibits(building) -> tuple[Exhibit, ...]:
                               f"{building.tax_per_minute:g} gold / min"))
     if kind == "herald_post":
         result.append(Exhibit("dispatch", "Quest notices", "Royal herald",
-                              "Create a quest from the Herald's Post to give heroes a new objective."))
+                              "Open the board to fund a quest for your heroes."))
     if kind in ("castle", "palace"):
         tier = castle_tier(building)
         gates = castle_tier_gates(tier)

@@ -154,6 +154,11 @@ class EngineRenderCoordinator:
                 editor.render(e.screen)
             elif interior is not None and interior.visible:
                 interior.render(e.screen, game_state.get("ui_cursor_pos"))
+                if e.hud.quest_journal.visible:
+                    e.hud.quest_journal.update_hover(game_state.get("ui_cursor_pos") or (0, 0))
+                    e.hud.quest_journal.render(e.screen, game_state)
+                if e.hud.demolish_confirm_overlay.visible:
+                    e.hud.demolish_confirm_overlay.render(e.screen)
             elif lr_bp is not None:
                 e.building_panel.render(e.screen, e.heroes, e.economy, left_rect=pygame.Rect(lr_bp))
             else:

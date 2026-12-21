@@ -318,6 +318,7 @@ The game renders the following atlases from `assets/ui/interiors/`.
 - `items.png` contains the shop goods, tankard, bed and coins.
 - `portraits.png` contains the five hero classes and a worker.
 - `visitors.png` contains transparent illustrations of visiting heroes.
+- `hosts.png` contains sixteen original portraits of the people who run the rooms.
 
 ### wk14: Interior ambient and building-under-attack (optional)
 

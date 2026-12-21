@@ -255,6 +255,8 @@ BUILDING_PREREQUISITES = {
 
 # Inn economy (WK18): entry and loiter fees; heroes with gold < 1 are ejected
 INN_ENTRY_FEE = 2
+INN_BEER_PRICE = 2  # The sovereign's own tankard, independent of hero visits.
+POTION_RESEARCH_COST = 100
 INN_LOITER_FEE_GOLD_PER_SEC = 0.5
 
 # Max heroes that can be inside a building at once (0 = not enterable in this sprint)

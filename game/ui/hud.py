@@ -1242,7 +1242,8 @@ class HUD:
 
         if self.memorial_card.visible:
             self.memorial_card.render(surface)
-        if getattr(self, "demolish_confirm_overlay", None) is not None and self.demolish_confirm_overlay.visible:
+        if (getattr(self, "demolish_confirm_overlay", None) is not None
+                and self.demolish_confirm_overlay.visible and not self.building_interior_overlay.visible):
             self.demolish_confirm_overlay.render(surface)
 
         # WK61-R9: Hero-menu chat split inside left column (shrunk hero sheet + chat band).
@@ -1289,7 +1290,7 @@ class HUD:
 
         # WK166: Quest Journal modal (J). Rendered beneath the inventory window
         # so the Bag stays topmost if both are somehow open.
-        if self.quest_journal.visible:
+        if self.quest_journal.visible and not self.building_interior_overlay.visible:
             self.quest_journal.update_hover(cursor_pos)
             self.quest_journal.render(surface, game_state)
 
@@ -1641,7 +1642,7 @@ class HUD:
         x = int(mouse_pos[0])
         y = int(mouse_pos[1])
         if self.building_interior_overlay.visible:
-            result = self.building_interior_overlay.handle_click((x, y))
+            result = self.building_interior_overlay.handle_click((x, y), game_state)
             if result is True:
                 return "close_building_interior_unpause"
             return result if isinstance(result, dict) else "interior_click"

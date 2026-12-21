@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from config import COLOR_GOLD, COLOR_GREEN, COLOR_UI_BORDER, COLOR_WHITE, MARKETPLACE_UPGRADE_RATE_MULT
+from config import COLOR_GOLD, COLOR_GREEN, COLOR_UI_BORDER, COLOR_WHITE, MARKETPLACE_UPGRADE_RATE_MULT, POTION_RESEARCH_COST
 from game.ui.building_renderers import render_hp_block, render_occupants
 from game.ui.widgets import Button, HPBar
 
@@ -102,8 +102,9 @@ class EconomicPanelRenderer:
                 y += 22
             else:
                 local_rect = pygame.Rect(10, y, 200, 30)
-                can_afford = bool(economy.player_gold >= 100)
-                button_text = "Research Potions ($100)" if can_afford else "Research Potions (Need $100)"
+                can_afford = bool(economy.player_gold >= POTION_RESEARCH_COST)
+                cost = f"${POTION_RESEARCH_COST}"
+                button_text = f"Research Potions ({cost})" if can_afford else f"Research Potions (Need {cost})"
                 button = Button(
                     rect=local_rect,
                     text=button_text,

@@ -15,6 +15,7 @@ from config import (
     MARKETPLACE_UPGRADE_COST,
     MARKETPLACE_UPGRADE_RATE_MULT,
     RESEARCH_POTIONS_DURATION_MS,
+    POTION_RESEARCH_COST,
     RESEARCH_DURATION_MS_PER_100_GOLD,
     TRADING_POST_INCOME_INTERVAL_SEC,
 )
@@ -85,9 +86,9 @@ class Marketplace(TaxStashMixin, Building):
         """Start timed potions research (wk15). Deducts gold and starts timer; completion in advance_research."""
         if self.potions_researched or getattr(self, "research_in_progress", None):
             return False
-        if economy.player_gold < 100:
+        if economy.player_gold < POTION_RESEARCH_COST:
             return False
-        economy.player_gold -= 100
+        economy.player_gold -= POTION_RESEARCH_COST
         self.research_in_progress = "potions"
         self.research_started_ms = sim_now_ms()
         self.research_duration_ms = RESEARCH_POTIONS_DURATION_MS

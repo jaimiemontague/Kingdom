@@ -171,7 +171,7 @@ def test_castle_inspection_has_a_button_without_granting_hero_entry(room):
     assert panel.view_interior_button_rect is None
 
 
-def test_interior_owns_clicks_and_escape_then_hands_off_to_real_chat():
+def test_interior_owns_clicks_and_escape_and_keeps_market_chat_inside():
     from game.engine import GameEngine
 
     engine = GameEngine(headless=False, headless_ui=True)
@@ -201,8 +201,12 @@ def test_interior_owns_clicks_and_escape_then_hands_off_to_real_chat():
                 assert not engine.pause_menu.visible
         target = room._visitor_rects[0][0].center
         engine.input_handler.handle_mousedown(InputEvent(type="MOUSEDOWN", button=1, pos=target))
+        assert room.visible and engine.paused
+        assert room.chat.panel.hero_target is hero and hud._chat_panel.hero_target is hero
+        assert engine.selected_building is market
+        engine.input_handler.handle_keydown(InputEvent(type="KEYDOWN", key="esc"))
+        assert room.visible and room.chat is None
+        engine.input_handler.handle_keydown(InputEvent(type="KEYDOWN", key="esc"))
         assert not room.visible and not engine.paused
-        assert engine.selected_hero is hero and hud._chat_panel.hero_target is hero
-        assert engine.selected_building is None
     finally:
         pygame.quit()

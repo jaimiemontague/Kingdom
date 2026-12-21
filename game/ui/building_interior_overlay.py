@@ -8,7 +8,10 @@ import pygame
 from game.graphics import interior_art
 from game.ui.building_renderers import normalize_building_type_key
 from game.ui.guild_chat import GuildChat
+from game.ui.chat_panel import _wrap_text
 from game.ui.interior_content import Exhibit, exhibits
+from game.ui.interior_hosts import BEERS, HOSTS, host_for
+from game.ui.interior_visit import Choice, RoomVisit, VisitBook
 from game.ui.theme import UITheme
 
 _INK = (22, 17, 16)
@@ -64,11 +67,18 @@ class BuildingInteriorOverlay:
         self._overlay = None
         self._fonts = {}
         self.chat = None
+        self._book = VisitBook()
+        self._session = None
         self.hide()
 
     def show(self, building: Any, *, engine=None) -> None:
         self.hide()
         self._building = building
+        session = getattr(engine, "economy", None)
+        if session is not self._session:
+            self._book = VisitBook()
+            self._session = session
+        self.visit = RoomVisit(building, engine, self._book)
         self.visible = True
         self.was_paused = bool(getattr(engine, "paused", False))
         # A hero's inside flag can be set even when the building's roster is full.
@@ -80,9 +90,8 @@ class BuildingInteriorOverlay:
         self._extra_people = tuple(extra)
 
     def talk_to(self, hero, panel, available):
-        """Keep the paused room open for conversations in inns, guilds and temples."""
-        kind = normalize_building_type_key(self._building.building_type)
-        if not (kind in ("inn", "temple") or kind.endswith("_guild") or kind.startswith("temple_")):
+        """Keep every visitor conversation in the paused room."""
+        if hero not in self._people():
             return False
         if self.chat is None:
             self.chat = GuildChat(panel, available)
@@ -104,6 +113,8 @@ class BuildingInteriorOverlay:
         self.close_chat()
         self.visible = False
         self._building = None
+        self.visit = None
+        self._buttons = {}
         self._extra_people = ()
         self._close_rect = None
         self._visitor_rects = []
@@ -111,6 +122,30 @@ class BuildingInteriorOverlay:
         self._selection = None
         self._card = None
         self._signature = None
+
+    def back(self):
+        """Escape closes only the top layer, preserving the original pause state."""
+        if self.close_chat():
+            return True
+        engine = self.visit.engine
+        if getattr(engine, "building_panel", None):
+            for panel in (engine.build_catalog_panel, engine.building_panel.quest_create_panel,
+                          engine.hud.quest_journal):
+                if panel.visible:
+                    panel.close()
+                    return True
+        if not self.visit.page:
+            return False
+        self._choose("manage" if self.visit.page in ("walls", "tax") else "")
+        return True
+
+    def _choose(self, key):
+        self._selection = None
+        self._signature = None
+        self._buttons.clear()
+        self._item_rects.clear()
+        self._visitor_rects.clear()
+        self.visit.choose(key, self._people())
 
     def _people(self):
         people = list(getattr(self._building, "occupants", ()))
@@ -139,15 +174,19 @@ class BuildingInteriorOverlay:
         people = self._people()
         if self.chat and self.chat.panel.hero_target not in people:
             self.close_chat()
-        goods = () if self.chat else exhibits(self._building)
+        goods = () if self.chat or self.visit.page else exhibits(self._building)
         if self._selection and self._selection not in goods and self._selection not in people:
             self._selection = None
         # Only redraw type, icons and borders on a visual change. All of this
         # work is scoped to the open modal, where the simulation is paused.
-        hover = next((obj for rect, obj in self._visitor_rects + self._item_rects
-                      if rect.collidepoint(mouse)), None)
+        hover = next((key for key, rect in self._buttons.items() if rect.collidepoint(mouse)), None)
+        if hover is None and not self.visit.page:
+            hover = next((obj for rect, obj in self._visitor_rects + self._item_rects
+                          if rect.collidepoint(mouse)), None)
         closing = bool(self._close_rect and self._close_rect.collidepoint(mouse))
-        signature = (sw, sh, people, goods, self._selection, hover, closing,
+        walls = getattr(getattr(self.visit.engine, "building_panel", None), "walls", None)
+        signature = (sw, sh, people, goods, self._selection, hover, closing, self.visit.gold,
+                     getattr(walls, "plan", None) if self.visit.page == "walls" else None,
                      getattr(self._building, "is_under_attack", False),
                      getattr(self._building, "research_in_progress", None))
         if self._signature != signature:
@@ -159,11 +198,17 @@ class BuildingInteriorOverlay:
             self.chat.render(surface, self._bounds, anchor, self._footer, mouse,
                              self._font(14 if self._footer < 100 else 17),
                              self._font(15 if self._footer < 100 else 18, title=True))
+        panel = getattr(self.visit.engine, "building_panel", None)
+        if panel and panel.quest_create_panel.visible:
+            panel.quest_create_panel.update_hover(mouse)
+            panel.quest_create_panel.render(surface, self.visit.economy)
 
     def _draw(self, surface, people, goods, mouse):
         sw, sh = surface.get_size()
         compact = sw < 860 or sh < 620
-        foot = self._footer = 94 if compact else 116
+        foot = (94 if compact else 116) if self.chat else (124 if compact else 158)
+        self._footer = foot
+        self._buttons.clear()
         w = max(1, min(1100, sw - 34, int((sh - foot - 38) * 2.16)))
         h = max(1, min(w // 2, sh - foot - 38))
         self._card = canvas = pygame.Surface((w + 12, h + foot + 12))
@@ -173,6 +218,13 @@ class BuildingInteriorOverlay:
         scene = pygame.Rect(6, 6, w, h)
         building = self._building
         kind = normalize_building_type_key(building.building_type)
+        if self.visit.page:
+            self._close_rect = None
+            canvas.blit(interior_art.backdrop(kind, w, h + foot), scene)
+            canvas.fill((150, 150, 150), scene.inflate(0, 2 * foot), special_flags=pygame.BLEND_RGB_MULT)
+            _frame(canvas, canvas.get_rect().inflate(-4, -4), _BRONZE)
+            self._draw_choices(canvas, mouse, compact)
+            return
         canvas.blit(interior_art.backdrop(kind, w, h), scene)
         _frame(canvas, canvas.get_rect().inflate(-4, -4), _BRONZE)
         pygame.draw.line(canvas, _BRONZE, scene.bottomleft, scene.bottomright)
@@ -272,27 +324,153 @@ class BuildingInteriorOverlay:
 
         if self.chat:
             return
+        host = self.visit.host
+        if kind == "inn":
+            # The keeper behind the bar is also a direct conversation target.
+            tap = pygame.Rect(0, 0, round(w * .08), round(h * .135))
+            tap.midbottom = (scene.left + round(w * .653), scene.top + round(h * .52))
+            self._buttons["barkeep"] = tap.union(tap.move(0, -21)).move(offset)
+            hot = self._buttons["barkeep"].collidepoint(mouse)
+            label = pygame.Rect(0, 0, 72 if hot else 29, 21)
+            label.midbottom = tap.midtop
+            self._nameplate(canvas, label, "Talk" if hot else "...", hot, small)
+        portrait = pygame.Rect(left, scene.bottom + 12, foot - 24, foot - 24)
+        canvas.blit(interior_art.host_portrait(host.portrait, portrait.w), portrait)
+        self._buttons["portrait"] = portrait.move(offset)
+        _frame(canvas, portrait, _GOLD, self._buttons["portrait"].collidepoint(mouse))
+        start = portrait.right + pad
         detail = hovered or self._selection
-        if detail is None and not shop and len(goods) == 1:
-            detail = goods[0]
-        if detail is None:
-            if shop:
-                heading = f"{len(goods)} item{'s' if len(goods) != 1 else ''} for sale" if goods else "No stock available"
-            else:
-                heading = "Inside the " + title
-            hint = "Select an item to inspect it." if shop else "Select a feature to inspect it."
-            if not goods:
-                hint = "There is nothing on display."
-            if people:
-                hint += "   Click a hero to talk." if hasattr(people[0], "hero_id") else "   Select a worker to inspect."
-            _text(canvas, self._font(18 if compact else 23, title=True), heading, _IVORY,
-                  scene.centerx, scene.bottom + foot * 2 // 5, align="center", width=w - 24)
-            _text(canvas, body, hint, _MUTED, scene.centerx, scene.bottom + foot * 2 // 3,
-                  width=w - 24, align="center")
-        else:
+        bh = 32 if compact else 39
+        dh = foot - bh - 15
+        if detail:
             if not isinstance(detail, Exhibit):
                 detail = self._person_details(detail)
-            self._draw_details(canvas, scene.bottom, foot, left, right, detail, compact)
+            self._draw_details(canvas, scene.bottom, dh, start, right, detail, compact)
+        else:
+            y = scene.bottom + dh // 3
+            _text(canvas, self._font(18 if compact else 24, title=True), host.name + "  /  " + host.trade,
+                  _IVORY, start, y)
+            _text(canvas, body, f"{self.visit.gold:,} gold", _GOLD, right, y, align="right")
+            _text(canvas, body, host.greeting, _MUTED, start, y + dh // 3, width=right - start)
+        choices = self.visit.home()
+        bw = (right - start - gap * (len(choices) - 1)) // len(choices)
+        for i, choice in enumerate(choices):
+            box = pygame.Rect(start + i * (bw + gap), portrait.bottom - bh, bw, bh)
+            self._button(canvas, mouse, choice, box, small if compact else body, primary=i == 0)
+
+    def _button(self, canvas, mouse, choice, rect, font, *, primary=False, note=""):
+        hit = rect.move(self._bounds.topleft)
+        if choice.enabled:
+            self._buttons[choice.key] = hit
+        hot = choice.enabled and hit.collidepoint(mouse)
+        fill = (97, 60, 30) if hot else (71, 44, 25) if primary else (45, 33, 26)
+        ink = _IVORY if choice.enabled else (159, 142, 122)
+        if choice.key == "demolish":
+            ink = (255, 159, 130)
+        pygame.draw.rect(canvas, fill if choice.enabled else (33, 26, 22), rect, border_radius=4)
+        pygame.draw.rect(canvas, _GOLD if hot or primary else _BRONZE, rect, 1, border_radius=4)
+        if choice.note or note:
+            right = rect.right - 14
+            _text(canvas, font, choice.note, _GOLD if choice.enabled else ink, right, rect.centery, align="right")
+            limit = right - font.size(choice.note)[0] - 16
+            if note:
+                middle = rect.left + rect.w * 2 // 5
+                _text(canvas, font, note, _MUTED, middle, rect.centery, width=limit - middle)
+                limit = middle - 8
+            _text(canvas, font, choice.label, ink, rect.left + 14, rect.centery, width=limit - rect.left - 14)
+        else:
+            _text(canvas, font, choice.label, ink, *rect.center, width=rect.w - 6, align="center")
+
+    def _draw_choices(self, canvas, mouse, compact):
+        visit = self.visit
+        title, description, choices = visit.menu()
+        body = self._font(14 if compact else 18)
+        small = self._font(13 if compact else 16)
+        heading = self._font(20 if compact else 28, title=True)
+        pad, side = (14, 76) if compact else (24, 112)
+        width = min(canvas.get_width() - 38, 790)
+        inner = width - 2 * pad
+        text_width = inner - side - pad
+        lines = _wrap_text(body, description, text_width)
+        step = body.get_linesize() + 2
+        top = max(side, 32 + step * len(lines))
+        gap, bh = (6, 34) if compact else (9, 46)
+        count = 2 if visit.page == "book" else len(choices)
+        if visit.page == "book":
+            bh = min(85, (inner - 7 * gap) // 8)
+        game = visit.game if visit.page == "play" else None
+        strip = (42 if compact else 58) if game and game.host.game in ("dice", "forge") else 0
+        height = 3 * pad + top + strip + count * (bh + gap) + (32 if compact else 42)
+        pane = pygame.Rect(0, 0, width, height)
+        pane.center = canvas.get_rect().center
+        pygame.draw.rect(canvas, (12, 8, 5), pane.inflate(10, 10), border_radius=5)
+        pygame.draw.rect(canvas, _INK, pane)
+        _frame(canvas, pane, _BRONZE)
+        x, y = pane.left + pad, pane.top + pad
+        portrait = pygame.Rect(x, y, side, side)
+        canvas.blit(interior_art.host_portrait(visit.host.portrait, side), portrait)
+        _frame(canvas, portrait, _GOLD)
+        tx = portrait.right + pad
+        ty = y + (top - 32 - len(lines) * step) // 2
+        _text(canvas, heading, title, _GOLD, tx, ty + 13, width=text_width)
+        for i, line in enumerate(lines):
+            _text(canvas, body, line, _IVORY, tx, ty + 32 + step // 2 + i * step)
+        y += top + pad
+        if strip:
+            self._game_strip(canvas, pygame.Rect(x, y, inner, strip - gap), game, small)
+            y += strip
+        if visit.page == "book":
+            hosts = [*HOSTS.items(), ("lairs and ruins", host_for("trail"))]
+            for i, (location, host) in enumerate(hosts):
+                tile = pygame.Rect(x + i % 8 * (bh + gap), y + i // 8 * (bh + gap), bh, bh)
+                self._buttons[f"seal:{location}"] = tile.move(self._bounds.topleft)
+                stamp = interior_art.host_portrait(host.portrait, bh)
+                canvas.blit(stamp, tile)
+                earned = host.portrait in visit.book.seals
+                if not earned:
+                    canvas.fill((100, 100, 100), tile, special_flags=pygame.BLEND_RGB_MULT)
+                _frame(canvas, tile, _GOLD if earned else _BRONZE, earned)
+                self._nameplate(canvas, pygame.Rect(tile.left, tile.bottom - 19, bh, 19), host.name, earned, small)
+        for i, choice in enumerate(choices):
+            row = pygame.Rect(x, y + i * (bh + gap), inner, bh)
+            note = BEERS[i][1] if visit.page == "bar" else ""
+            self._button(canvas, mouse, choice, row, small if note else body, note=note)
+        back = pygame.Rect(x, pane.bottom - pad - (32 if compact else 42), 110, 32 if compact else 42)
+        self._button(canvas, mouse, Choice("back", "Back"), back, body)
+        hint = f"{visit.gold:,} gold"
+        if visit.page == "book":
+            hint = f"{len(visit.book.seals)} / {len(hosts)} seals"
+        elif any(not c.enabled and c.note.endswith("gold") for c in choices):
+            hint = "More gold needed    /    " + hint
+        _text(canvas, body, hint, _GOLD, pane.right - pad, back.centery, align="right")
+
+    @staticmethod
+    def _game_strip(canvas, rect, game, font):
+        if game.host.game == "forge":
+            step = rect.w // 12
+            for i in range(1, 13):
+                segment = pygame.Rect(rect.x + (i - 1) * step, rect.y, step - 3, rect.h)
+                hot = i <= game.total
+                fill = (150 + i * 8, 45 + i * 11, 24) if hot else (49, 40, 33)
+                pygame.draw.rect(canvas, fill, segment, border_radius=3)
+                if not game.finished and i == game.targets[game.stage]:
+                    pygame.draw.rect(canvas, _IVORY, segment, 3, border_radius=3)
+                _text(canvas, font, str(i), _IVORY, *segment.center, align="center")
+            return
+        # Show the latest throw next to the running total.
+        die = pygame.Rect(rect.x, rect.y, rect.h, rect.h)
+        pygame.draw.rect(canvas, _IVORY, die, border_radius=5)
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                if ((i == j == 0 and game.die % 2)
+                        or (i and i == -j and game.die >= 2)
+                        or (i and i == j and game.die >= 4)
+                        or (i and j == 0 and game.die == 6)):
+                    pygame.draw.circle(canvas, _INK, (die.centerx + i * die.w // 4,
+                                                      die.centery + j * die.w // 4), die.w // 12)
+        _text(canvas, font, f"Your total    {game.total}", _IVORY, die.right + 12, die.centery)
+        rival = str(game.rival) if game.finished else f"{game.rival} + ?"
+        _text(canvas, font, f"Bram    {rival}", _GOLD, rect.right, die.centery, align="right")
 
     @staticmethod
     def _nameplate(canvas, label, text, active, font):
@@ -329,8 +507,48 @@ class BuildingInteriorOverlay:
         _text(canvas, title, entry.price, _GOLD, right, y + 2 * h // 5, align="right")
         _text(canvas, body, entry.stat, _IVORY, right, y + 7 * h // 10, align="right")
 
-    def handle_click(self, pos: tuple[int, int]) -> bool | dict:
+    def handle_click(self, pos: tuple[int, int], game_state=None) -> bool | dict:
         if not self.visible:
+            return False
+        engine = self.visit.engine
+        if getattr(engine, "building_panel", None):
+            catalog = engine.build_catalog_panel
+            quest = engine.building_panel.quest_create_panel
+            confirm = engine.hud.demolish_confirm_overlay
+            journal = engine.hud.quest_journal
+            if catalog.visible:
+                kind = catalog.handle_click(pos, engine.economy, engine.buildings)
+                if kind and engine.input_handler.select_building_for_placement(kind):
+                    return True
+                if not catalog.modal.get_panel_rect().collidepoint(pos):
+                    catalog.close()
+                return False
+            if quest.visible:
+                quest.handle_click(pos, engine.economy)
+                self._signature = None
+                return False
+            if journal.visible:
+                result = journal.handle_click(pos, game_state or self.visit.state)
+                if isinstance(result, dict):
+                    engine.apply_hud_pin_action("close_building_interior_unpause")
+                    return result
+                return False
+            if confirm.visible:
+                result = confirm.handle_click(pos)
+                if result == "confirm":
+                    engine.apply_hud_pin_action("confirm_demolish")
+                    return True
+                if result == "cancel":
+                    confirm.hide()
+                return False
+        for key, rect in self._buttons.items():
+            if rect.collidepoint(pos):
+                if key == "back":
+                    self.back()
+                else:
+                    self._choose("talk" if key in ("portrait", "barkeep") else key)
+                return False
+        if self.visit.page:
             return False
         if self._close_rect and self._close_rect.collidepoint(pos):
             return True
@@ -348,6 +566,13 @@ class BuildingInteriorOverlay:
                 return False
         for rect, entry in self._item_rects:
             if rect.collidepoint(pos):
-                self._selection = entry
+                if entry.icon == "ale":
+                    self._choose("bar")
+                elif entry.icon == self.visit.recruit:
+                    self._choose("roster")
+                elif entry.icon == "dispatch":
+                    self._choose("manage")
+                else:
+                    self._selection = entry
                 return False
         return False

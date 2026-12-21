@@ -4138,7 +4138,7 @@ def scenario_building_interiors(engine, *, seed: int) -> list[Shot]:
     castle = next(b for b in engine.buildings if b.building_type == "castle")
     initial = RESEARCH_UNLOCKS.copy()
 
-    def room(cls, count, select=None, *, potions_only=False):
+    def room(cls, count, select=None, *, potions_only=False, action=None):
         def apply(eng):
             eng.screenshot_hide_ui = False
             eng.welcome_card.visible = False
@@ -4162,6 +4162,9 @@ def scenario_building_interiors(engine, *, seed: int) -> list[Shot]:
                 overlay.render(eng.screen, (0, 0))
                 hit = next(rect for rect, item in overlay._item_rects if item.icon == select)
                 overlay.handle_click(hit.center)
+            if action:
+                overlay.render(eng.screen, (0, 0))
+                overlay.handle_click(overlay._buttons[action].center)
         return apply
 
     x, y = castle.center_x, castle.center_y
@@ -4169,8 +4172,15 @@ def scenario_building_interiors(engine, *, seed: int) -> list[Shot]:
         Shot("blacksmith.png", "Weapon research", x, y, apply=room(Blacksmith, 2, "steel_sword")),
         Shot("market.png", "Full stock", x, y, apply=room(Marketplace, 1, "healing_potion")),
         Shot("inn.png", "Full inn", x, y, apply=room(Inn, 6, "bed")),
+        Shot("taproom.png", "Inn casks", x, y, apply=room(Inn, 3, "ale")),
+        Shot("barkeep.png", "Meet Bram", x, y, apply=room(Inn, 3, action="talk")),
+        Shot("inn_hosts.png", "Inn host and visitors", x, y, apply=room(Inn, 4)),
         Shot("guild.png", "Recruitment", x, y, apply=room(WarriorGuild, 0, "warrior")),
+        Shot("seals.png", "Seal book", x, y, apply=room(Marketplace, 0, action="book")),
+        Shot("forge.png", "Forge game", x, y, apply=room(Blacksmith, 0, action="play")),
         Shot("potions.png", "Potion only", x, y, apply=room(Marketplace, 0, potions_only=True)),
+        Shot("dice.png", "Tavern dice", x, y, width=640, height=480, apply=room(Inn, 2, action="play")),
+        Shot("casks.png", "Small taproom", x, y, width=640, height=480, apply=room(Inn, 6, "ale")),
         Shot("compact.png", "Small HUD", x, y, width=640, height=480, apply=room(Marketplace, 3, "long_bow")),
     ]
 
