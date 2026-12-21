@@ -37,7 +37,7 @@ def set_time_multiplier(m: float) -> None:
 
 
 def get_time_multiplier() -> float:
-    """Return current simulation speed multiplier (0 = paused, 1 = normal/fast)."""
+    """Return current simulation speed multiplier (0 = paused, 1 = real time)."""
     return _TIME_MULTIPLIER
 
 

@@ -119,7 +119,7 @@ class SimEngine:
         from game.sim.motion_presentation import MotionPresentation
         self._motion_presentation = MotionPresentation()
         self._castle_loss_notified = False
-        # wk12 Chronos: 5-tier speed control; default NORMAL (0.5x).
+        # wk12 Chronos: 5-tier speed control; default NORMAL (1x).
         set_time_multiplier(DEFAULT_SPEED_TIER)
 
         # Early pacing nudge state (sim-owned; driven by sim dt).

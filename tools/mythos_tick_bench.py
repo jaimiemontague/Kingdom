@@ -101,7 +101,8 @@ def main() -> int:
     )
     # FAST speed (the player's real condition). The per-tick dt is fixed at the
     # engine's 50ms regardless; the multiplier matters for any timebase consumer.
-    set_time_multiplier(1.0)
+    from config import SPEED_FAST
+    set_time_multiplier(SPEED_FAST)
     t_build1 = time.perf_counter()
 
     dt = engine._FIXED_SIM_DT  # 50ms — exactly what lifecycle.tick_simulation drains

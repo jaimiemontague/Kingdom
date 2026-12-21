@@ -24,10 +24,10 @@ if TYPE_CHECKING:
     from game.engine import GameEngine
 
 # Mythos S5 (fast-dt-scaling) — DEFAULT OFF (KINGDOM_FAST_DT_SCALING=1 enables).
-# Speed tiers normally multiply ACCUMULATED time, not tick size: FAST (1.0)
-# drains 20 fixed 50ms ticks per wall-second vs NORMAL's 10, doubling per-tick
+# Speed tiers normally multiply ACCUMULATED time, not tick size: FAST (2.0)
+# drains 40 fixed 50ms ticks per wall-second vs NORMAL's 20, doubling per-tick
 # sim CPU at exactly the player's real condition. With this flag, speeds above
-# NORMAL scale the tick dt instead (FAST: 10 ticks/s of dt=0.1, clamped at 0.1s)
+# NORMAL scale the tick dt instead (FAST: 20 ticks/s of dt=0.1, clamped at 0.1s)
 # — the same sim seconds per wall second, at half the tick count. The effective
 # step is published as an INSTANCE ``_FIXED_SIM_DT`` so the render interpolation
 # (engine.build_presentation_frame blend = accumulator / _FIXED_SIM_DT) and the
@@ -42,7 +42,7 @@ _FAST_DT_MAX_STEP = 0.1  # never coarser than 100ms sim steps
 try:
     from config import SPEED_NORMAL as _SPEED_NORMAL
 except Exception:
-    _SPEED_NORMAL = 0.5
+    _SPEED_NORMAL = 1.0
 
 
 def update(engine: "GameEngine", dt: float):

@@ -417,7 +417,7 @@ def test_discovery_prereject_keeps_exact_radius_boundary():
 def test_fast_dt_scaling_default_off_and_forced_on(monkeypatch):
     from game.engine_facades import lifecycle
     from game.sim.timebase import set_time_multiplier
-    from config import DEFAULT_SPEED_TIER
+    from config import DEFAULT_SPEED_TIER, SPEED_FAST, SPEED_NORMAL
 
     assert os.environ.get("KINGDOM_FAST_DT_SCALING", "0") != "1"
     assert lifecycle._FAST_DT_SCALING is False, "fast-dt-scaling must default OFF"
@@ -425,10 +425,11 @@ def test_fast_dt_scaling_default_off_and_forced_on(monkeypatch):
     engine = _build_engine()
     base_dt = type(engine)._FIXED_SIM_DT
     try:
-        # Default OFF at FAST: 50ms steps, 2 ticks for a 100ms frame.
-        set_time_multiplier(1.0)
+        # Default OFF at FAST: enough elapsed time for two fixed steps.
+        frame_dt = 2 * base_dt / SPEED_FAST
+        set_time_multiplier(SPEED_FAST)
         engine._sim_accumulator = 0.0
-        engine.tick_simulation(0.1)
+        engine.tick_simulation(frame_dt)
         assert engine._last_frame_sim_ticks == 2
         assert engine._FIXED_SIM_DT == base_dt
 
@@ -436,16 +437,16 @@ def test_fast_dt_scaling_default_off_and_forced_on(monkeypatch):
         monkeypatch.setattr(lifecycle, "_FAST_DT_SCALING", True)
         t0 = engine.sim._sim_now_ms
         engine._sim_accumulator = 0.0
-        engine.tick_simulation(0.1)
+        engine.tick_simulation(frame_dt)
         assert engine._FIXED_SIM_DT == pytest.approx(0.1)
         assert engine._last_frame_sim_ticks == 1
         assert engine.sim._sim_now_ms - t0 == 100  # identical sim-time advance
 
         # Back at NORMAL: step restores to the class default.
-        set_time_multiplier(0.5)
+        set_time_multiplier(SPEED_NORMAL)
         engine._sim_accumulator = 0.0
-        engine.tick_simulation(0.1)
+        engine.tick_simulation(base_dt / SPEED_NORMAL)
         assert engine._FIXED_SIM_DT == base_dt
-        assert engine._last_frame_sim_ticks == 1  # 0.1 * 0.5 = 0.05 = one 50ms tick
+        assert engine._last_frame_sim_ticks == 1
     finally:
         set_time_multiplier(DEFAULT_SPEED_TIER)

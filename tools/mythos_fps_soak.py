@@ -268,10 +268,7 @@ _HITCH_COLS = ["spawn_ts", "max_dt_pre_ms", "max_dt_post_ms", "frames_over_80ms_
 
 def _lock_speed():
     import game.sim.timebase as tb
-    if _SPEED_MODE == "fast":
-        tb.set_time_multiplier(1.0)
-    else:  # normal
-        tb.set_time_multiplier(0.5)
+    tb.set_time_multiplier(config.SPEED_FAST if _SPEED_MODE == "fast" else config.SPEED_NORMAL)
 
 
 def _set_zoom(engine):

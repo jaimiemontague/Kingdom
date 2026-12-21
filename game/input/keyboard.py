@@ -368,7 +368,7 @@ def handle_keydown(ih: "InputHandler", event):
     elif event.key == '`':
         current = get_time_multiplier()
         if current <= 0.0:
-            before = getattr(c, "_speed_before_pause", DEFAULT_SPEED_TIER)
+            before = getattr(c, "_speed_before_pause", None) or DEFAULT_SPEED_TIER
             set_time_multiplier(before)
         else:
             c._speed_before_pause = current

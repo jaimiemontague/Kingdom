@@ -26,7 +26,7 @@ from game.ui import kingdom_chrome as chrome
 SPEED_TIERS = [SPEED_PAUSE, SPEED_SUPER_SLOW, SPEED_SLOW, SPEED_NORMAL, SPEED_FAST]
 
 # Button symbols (5 buttons)
-SPEED_SYMBOLS = tuple("II" if tier == 0 else f"{tier/SPEED_NORMAL:g}x" for tier in SPEED_TIERS)
+SPEED_SYMBOLS = tuple("II" if tier == 0 else f"{tier:g}x" for tier in SPEED_TIERS)
 
 
 class SpeedControlBar:
