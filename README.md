@@ -1,224 +1,87 @@
 # Kingdom Sim
 
-A Majesty-inspired fantasy kingdom simulation game where heroes are controlled by AI powered by Large Language Models (LLMs).
+**v2.0.0 - A Kingdom Reforged** · [Release notes](CHANGELOG.md) · [Download the latest source](https://github.com/jaimiemontague/Kingdom/archive/refs/heads/main.zip)
 
-## Prototype Version
+A goblin warband is on the road. Your best ranger has found its camp, your warriors are out hunting, and the masons are still working on the south gate. Do you pay for a strike on the camp, call everyone home, or spend the last of your gold on another guild?
 
-This repository is currently stamped as **Prototype v1.6.1 — Items, Inventory, & Quests** (WK130–WK136: a 22-item registry with loot drops and a real inventory window, quests via a player-placed Herald's Post with an LLM accept/decline Quest-Giver NPC, 5 new points of interest including a Dragon Cave boss arena, a wider sidebar with a usable chat window, and an LLM connection pass — chat-hang fix, gpt-5-family support; see `config.py` and `CHANGELOG.md`).
+Kingdom Sim is a fantasy strategy game about ruling a town full of independent heroes. You build the town, set rewards and issue decrees. Heroes decide which risks to take, who to travel with and when to turn back. The whole game runs locally with the built-in AI. Optional language models add conversations and help shape decisions.
 
-## Overview
+![The Hearthwood castle, guilds and market inside a completed ring of walls as a goblin warband approaches](docs/releases/v2-hearthwood.jpg)
 
-In this game, you play as a ruler who builds a kingdom and hires heroes to defend it. Unlike traditional RTS games, you **don't directly control heroes** — you place incentives (buildings, bounties) and they choose actions on their own. Important decisions (when to retreat, what to buy, which bounties to pursue) can be made by LLM providers like OpenAI, Claude, Gemini, or Grok, and the game is also fully playable without an API key via mock/no‑LLM modes.
+*The first wall ring, shown in a staged in-game capture. A new town starts with open roads.*
 
-## Design Docs (Vision / Scope)
+## Play on Windows
 
-- `docs/vision_pillars.md` — game pillars + “does this ship?” rubric
-- `docs/early_access_scope.md` — proposed Early Access must-haves and explicit cuts
-- `docs/feature_specs/next_slice_specs.md` — small, acceptance-criteria-driven specs for the next milestone slice
+Download and extract the source archive or clone the repository. Open PowerShell in the folder containing **main.py**. Use 64-bit Python 3.13 and a graphics driver that supports the Ursina 3D window.
 
-## Features
+### First launch
 
-- **Indirect Control**: Place buildings and bounties, but heroes decide their own actions
-- **LLM-Powered Decisions**: Heroes consult AI for strategic choices, and you can chat with them in plain English — replies deliver even while paused, with gpt-5-family support (provider setup: `docs/llm_connection.md`)
-- **Multiple LLM Providers**: Support for OpenAI, Claude, Gemini, Grok, or mock AI
-- **Hero Classes & Kits**: Warriors, rangers (frontier roaming), wizards (visible spell casting + kiting), and clerics (ally heals) — each with a unique personality affecting decisions
-- **Items & Inventory**: A 22-item registry of rarity-tiered weapons, armor, accessories, and consumables; heroes loot drops from enemies, bosses, and POIs, auto-equip upgrades, carry a 5-slot backpack, and sell spares at shops — view it all in the inventory window (Inventory button or `I`)
-- **Quests**: Place a Herald's Post (hotkey `9`) and post quests — raid a lair, slay enemies, find a POI, explore far — with gold rewards held in escrow; heroes accept or decline via the LLM through a Quest-Giver NPC with a yellow "!"
-- **Economic System**: Hunger and meals at food stands, marketplace shopping and potion research, taxable gold collected by the tax collector (hold `G` to see each building's stash), and bounty rewards
-- **Wave-Based Combat & Difficulty**: Scheduled enemy waves (goblins, wolves, skeletons, spiders, bandits, and worse) with HUD warnings, lairs to raid, a guardhouse that fires arrow volleys, and an Easy/Normal/Hard difficulty selector
-- **Exploration**: Fog of war, points of interest with discovery events — wells, ruined outposts, ancient ruins, and a Dragon Cave boss arena among them — building interiors, and quest/travelogue views
-- **Peasants + Construction**: Newly placed buildings start at 1 HP and must be built; peasants also repair and prioritize castle repairs
-- **3D Ursina Renderer**: Default 3D presentation with terrain elevation, instanced trees and units (GPU instancing default-on), fog-of-war shading, and a pygame HUD — 44+ FPS sustained at 100+ units
-
-## Requirements
-
-- Python 3.13+
-- Pygame 2.5+
-- (Optional) API keys for LLM providers
-
-## Installation
-
-1. Clone or download this repository
-
-2. Install dependencies:
-```bash
-pip install -r requirements.txt
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py --no-llm
 ```
 
-3. (Optional) Set up your LLM API key:
-   - Create a `.env` file in the project root
-   - Add your OpenAI settings:
-```
-LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-your-key-here
-OPENAI_MODEL=gpt-5-nano
-```
+For later games, run just the last command. No API key is needed. If the `noise` package fails to build on Windows, see the [Windows setup guide](.cursor/plans/windows_development_setup.md) for the C++ Build Tools and Windows SDK requirements.
 
-## Running the Game
+## Your first five minutes
 
-```bash
-# Run with mock AI (no API key needed) — default is 3D Ursina
-python main.py
+1. **Pick a pace.** Choose Easy for time to build or Normal for early skirmishes. Press Enter to begin. On Normal, lairs can send their first scouts 12 seconds in. They still have to reach town.
+2. **Staff both guilds.** Start with 6,300 gold, a castle, warrior and ranger guilds, a marketplace, a food stand and a guardhouse. Tap **H** to hire at 300 gold each. Filling the 12 starting slots leaves 2,700 gold for construction and replacements.
+3. **Watch the roads.** The wave warning shows where to look. Press **C** for Call to Arms if the town is threatened. Use **B** to fund exploration, target a discovered lair or defend a building under attack.
+4. **Decide where to expand.** Select the castle and choose **Edit Wall Outline** to plan the perimeter. Check the price, then use **Fortify Town** to send masons. Leave room for an inn, a temple or a new guild.
+5. **Follow a story.** Build a Herald's Post and open the Quest Journal with **J**. A newly discovered fortress, ruin or dragon cave can lead to a longer adventure. Pin a hero to watch the trip in 3D while you manage town.
 
-# 2D pygame presentation (explicit; for headless-style dev or 2D-only checks)
-python main.py --renderer pygame
+## What changed in v2
 
-# Run with OpenAI (uses OPENAI_API_KEY/OPENAI_MODEL from .env)
-python main.py --provider openai
+- **Hearthwood.** Clay roofs, stone battlements and timber guild halls rise in stages. Windows glow when someone is inside. Enter the blacksmith to inspect the gear on offer or visit a guild or inn to talk to a hero while time is paused.
+- **Sixteen hosts to meet.** Ask for news, win a host's seal in a tabletop game or try your luck at dice with Bram at the inn. You can also recruit, research upgrades and issue orders from inside buildings.
+- **Heroes with lives of their own.** Warriors, rangers, rogues, wizards and clerics remember what they saw and build relationships. They can invite companions on expeditions, seek shelter and find a new home after losing a guild.
+- **A siege you can shape.** Lock a gate, repair a breach or add a second ring. Small raiding parties grow into sustained attacks. Destroying a lair cuts off that source of raiders.
+- **Consequences that last.** Captures can trigger rescue missions. The fallen may leave a graveyard that draws undead. Your quest chronicle records the deeds behind the final score.
 
-# Run with Claude
-python main.py --provider claude
-
-# Run with Gemini
-python main.py --provider gemini
-
-# Run with Grok
-python main.py --provider grok
-
-# Run without LLM (basic AI only)
-python main.py --no-llm
-
-# (Dev) Headless observer runner
-python tools/observe_sync.py --seconds 20 --heroes 10 --seed 3 --log-every 120 --realtime
-
-# (QA) Headless smoke profiles (recommended before commits/releases)
-python tools/qa_smoke.py --quick
-
-# (Art) Standalone Ursina browser for everything under assets/models/ (by pack folder)
-python tools/model_viewer_kenney.py
-```
+See the [full changelog](CHANGELOG.md) for progression, economy, combat, camera and AI changes since v1.6.1.
 
 ## Controls
 
-Controls evolve quickly; the fastest way to see the current bindings is the in-game help/menus. Common defaults include building placement, hiring (`H`), and bounty placement.
+| Action | Input |
+| --- | --- |
+| Select a unit or building · follow a hero | Left-click · double-click the hero |
+| Pan · orbit and tilt · zoom | WASD, screen edge or middle-drag · right-drag · mouse wheel |
+| Return to the castle | Space |
+| Hire · post a bounty · place a Go-To flag | H · B · N |
+| Royal Decrees · Quest Journal | C · J |
+| Selected hero's inventory · use a potion | I · P |
+| Show tax stashes · toggle right sidebar | Hold G · Tab |
+| Pause or resume · slow down or speed up | Backtick · [ or ] |
+| Close the current panel or open the pause menu | Esc |
+| Reduce or increase lair raid intensity | F6 or F7 |
+| Debug panel · performance · controls · screenshot | F1 · F2 · F3 · F12 |
 
-## Gameplay
+## Optional AI and display modes
 
-1. **Start**: Your castle is automatically placed in the center
-2. **Build**: Press 1 or 2 to select a building, then click to place it
-3. **Hire**: Build a Warrior Guild, then press H to hire heroes
-4. **Defend**: Heroes will automatically fight goblins that spawn
-5. **Economy**: Heroes earn gold from kills, spend at marketplace (you get 20% tax)
-6. **Bounties**: Press B to place bounty flags that attract heroes
+Use the [connection guide](docs/llm_connection.md) and [.env.example](.env.example) to set up OpenAI, Claude, Gemini or Grok. Keep keys in your local **.env**. Live providers may charge for hero, storyteller and commander calls.
 
-## LLM Integration
+| Mode | PowerShell command |
+| --- | --- |
+| Built-in AI, no provider | `.\.venv\Scripts\python.exe main.py --no-llm` |
+| Offline chat test with mock replies | `.\.venv\Scripts\python.exe main.py --provider mock` |
+| Provider configured in .env | `.\.venv\Scripts\python.exe main.py` |
+| Configured provider with optional enemy commander | `.\.venv\Scripts\python.exe main.py --enemy-commander` |
+| Legacy 2D view with built-in AI | `.\.venv\Scripts\python.exe main.py --renderer pygame --no-llm` |
 
-The game uses LLMs for **important autonomous moments** (combat danger, recovery, shopping windows) and for **player chat**: you can speak to a selected hero in plain English; their reply is in-character, and **safe** requests (go home, buy potions, explore a direction, status, healing/rest, etc.) can drive **validated** movement and shopping — not free-form coordinates or attack orders (those stay deferred).
+## Development
 
-Legacy examples of autonomous decisions:
+The default client uses Ursina and Panda3D for the world and pygame for the HUD. Start with [config.py](config.py) for balance, [game/sim_engine.py](game/sim_engine.py) for simulation rules and [ai/basic_ai.py](ai/basic_ai.py) for hero decisions.
 
-- **Retreat**: When health is low, should the hero run or fight on?
-- **Shopping**: What should the hero buy at the marketplace?
-- **Risk Assessment**: Is this bounty worth pursuing given the danger?
-
-The LLM receives bounded context (stats, situation, known places, personality), then returns **strict JSON** that **deterministic game code** validates before anything affects the world.
-
-### Context Example
-```json
-{
-    "hero": {"name": "Brock", "class": "warrior", "hp": 35, "max_hp": 100},
-    "inventory": {"weapon": "Iron Sword", "potions": 1},
-    "nearby_enemies": [{"type": "goblin", "distance": 3}],
-    "personality": "brave and aggressive"
-}
+```powershell
+.\.venv\Scripts\python.exe tools\bootstrap_windows.py --check-only
+.\.venv\Scripts\python.exe tools\qa_smoke.py --quick
+.\.venv\Scripts\python.exe tools\qa_smoke.py --full
 ```
 
-### Response Example
-```json
-{
-    "action": "use_potion",
-    "target": "",
-    "reasoning": "Health is critical at 35%, using potion to survive"
-}
-```
+[Design pillars](docs/vision_pillars.md) · [Test plan](QA_TEST_PLAN.md) · [Bug report template](BUG_REPORT_TEMPLATE.md) · [Release checklist](RELEASE_QA_CHECKLIST.md)
 
-## Project Structure
+## Credits and license
 
-```
-Kingdom/
-├── main.py              # Entry point
-├── config.py            # Game configuration
-├── requirements.txt     # Python dependencies
-├── game/
-│   ├── engine.py        # Main game loop
-│   ├── world.py         # Tile map system
-│   ├── entities/        # Hero, Enemy, Building classes
-│   ├── systems/         # Combat, Economy, Pathfinding
-│   └── ui/              # HUD, Menus, Debug panel
-├── ai/
-│   ├── basic_ai.py      # State machine AI
-│   └── providers/       # OpenAI, Claude, Gemini, Grok, mock
-└── assets/              # Sprites, UI, audio, 3D models/prefabs
-```
-
-## Studio Gateway (Autonomous AI Studio)
-
-This repo includes a lightweight **Studio Gateway** that can run the AI Studio workflow as an autonomous multi-round sprint runner (Agent 01 orchestrates, runs QA gates, and can integrate/ship when configured).
-
-See: `docs/studio_gateway.md`
-
-## QA / Regression Checks
-
-- **Bug template**: `BUG_REPORT_TEMPLATE.md`
-- **Test plan**: `QA_TEST_PLAN.md`
-- **Release checklist**: `RELEASE_QA_CHECKLIST.md`
-- **Automated smoke**:
-
-```bash
-python tools/qa_smoke.py --quick
-```
-
-- **Kenney model viewer (manual)**: `python tools/model_viewer_kenney.py`
-
-## Customization
-
-### Hero Animations (Sprites)
-
-Heroes now use an animation system that will automatically load sprite frames if they exist, and otherwise falls back to simple procedural placeholder animations (idle/walk/attack/hurt/inside-building bubble).
-
-To add real art, drop PNG frames into this folder structure:
-
-```text
-assets/
-  sprites/
-    heroes/
-      warrior/
-        idle/   frame_000.png ...
-        walk/   frame_000.png ...
-        attack/ frame_000.png ...
-        hurt/   frame_000.png ...
-        inside/ frame_000.png ...
-      ranger/...
-      rogue/...
-      wizard/...
-```
-
-- Frames are loaded in **filename-sorted** order.
-- Each frame is automatically scaled to **32x32**.
-
-### Adding New Hero Classes
-
-1. Create a new class in `game/entities/hero.py`
-2. Add personality traits and stats
-3. Update the Warrior Guild to allow hiring different types
-
-### Changing LLM Behavior
-
-Edit `ai/prompt_templates.py` (generic prompts), `ai/prompt_packs.py` (WK50 autonomous + direct-prompt packs), and provider adapters under `ai/providers/` as needed.
-
-### Adjusting Difficulty
-
-Edit `config.py` to change:
-- `GOBLIN_SPAWN_INTERVAL`: Time between enemy waves
-- `STARTING_GOLD`: Initial player gold
-- `HERO_HIRE_COST`: Cost to hire heroes
-- `HEALTH_THRESHOLD_FOR_DECISION`: When heroes consult the LLM
-
-## Credits
-
-Inspired by "Majesty: The Fantasy Kingdom Sim" by Cyberlore Studios.
-
-## License
-
-MIT License - Feel free to modify and distribute.
-
+Inspired by *Majesty: The Fantasy Kingdom Sim* by Cyberlore Studios. The game code uses the MIT License. See [asset credits and licenses](assets/ATTRIBUTION.md) for third-party art and audio.

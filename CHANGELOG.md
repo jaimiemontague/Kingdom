@@ -1,5 +1,55 @@
 # Changelog
 
+## Prototype v2.0.0 - A Kingdom Reforged
+
+**December 21, 2026** · Changes since v1.6.1 (WK137–WK202)
+
+The first alarm sounds while your town is still taking shape. You can call defenders home, put a price on the lair sending the raiders, or trust the masons to finish the gate in time. The heroes on the far side of that gate now have their own plans, companions and reasons to come back.
+
+### Hearthwood in 3D
+
+- Rebuilt the castle, guilds, temple, shops, farms and cottages with timber frames, clay roofs and stonework. Construction stages show the town taking shape. Occupied buildings light their windows and lanterns as visitors arrive.
+- Restored rolling terrain on Windows machines where the native noise library could fail. Added greener forests, worn roads, shorelines, rippling water, distance haze and distinctive landmarks for monster lairs.
+- Redrew all five hero classes with leaner silhouettes, equipment and class-specific attacks. The earth cleric carries a jade root staff and wears a mantle of leaves. Portraits help match a hero to the figure in the field.
+- Furnished building interiors now show the people actually inside. Inspect the blacksmith's weapons and armor to see their upgrade tiers. In a guild or inn, select a portrait to chat without leaving the room or resuming time.
+- Meet 16 illustrated hosts, ask for news and win seals in tabletop games. At the inn, challenge Bram to a round of dice or sample one of his five brews. Recruit heroes, start research, upgrade buildings and issue castle orders while the visit stays paused.
+
+### Walls, gates and the first siege
+
+- Use **Fortify Town** at the castle to order a priced wall ring. Edit its outline in a paused overhead view, watch masons build it, then expand to a second ring. Gates can open for friendly traffic or be locked.
+- Enemies have to reach the edge of a building to strike it. Guards respond to attacks on the walls, crews repair damage and raiders route through usable breaches. A collapsed corner no longer traps the attackers on the rubble.
+- Lairs send small, staggered parties from **0:12 on Normal** and **0:08 on Hard**. These are departure times. Travel, interception and destroyed lairs determine when a threat reaches town. Party size and the number of active raiders build toward full strength at 15 minutes.
+- Easy keeps its longer grace period for lair parties. Scheduled waves follow their own clock. Use **F6** and **F7** to adjust raid intensity during play.
+- Wave warnings give a direction and a countdown. Castle alarms, boss health bars and better attack cues make it easier to decide when to intervene. New lairs can emerge beyond town as a game progresses.
+- Death notices name the fallen. Graveyards can bring undead back into play. The defeat screen records survival time, lost heroes, bosses, tax receipts and quest history. Restart clears the previous world's exploration.
+
+### Heroes and their stories
+
+- Heroes pursue personal goals, remember events they witnessed and build trust with companions. They can propose expeditions, invite another hero, ask for an audience and report what they found. The simulation checks destinations and outcomes against the current map.
+- Rangers and warriors hunt lairs on their own. Wounded heroes prioritize retreat and shelter. Shopping, rest and social visits take place inside the destination building.
+- Displaced heroes claim vacancies at matching guilds. If none are available, they can lodge at an inn or roam until a replacement is placed. A guild under construction can reserve a place for them.
+- Added an optional storyteller and an opt-in enemy commander for live providers. The commander can choose among valid rally points and eligible replacement lairs. Local play still supports hero plans, relationships and quest chains without an API key.
+
+### Adventures beyond the gates
+
+- Discoveries can unlock **Relic of the Old Shrine**, **Blackbanner's Toll** and **Ashwing's Hoard** at the Herald's Post. Captures and losses can lead to rescue and revenge missions.
+- Open the **Quest Journal** with **J** to see offers, assigned heroes, objectives, time limits, reasons for delays and a chronicle of recent deeds. Click through to a hero or abandon a quest with confirmation.
+- Heroes pursue their own assignments. Quest notices now explain successes, failures and stalled objectives. Some failures outside the hero's control return half the launch cost. Successful chains can award titles, blessings and gratitude.
+
+### Ruling the town
+
+- A paused welcome screen offers Easy, Normal and Hard. Royal Objectives guide a first game from recruitment through the first Herald's Post quest.
+- Start with **6,300 gold** and two guilds. Heroes cost **300 gold**. Warrior, ranger and rogue guilds house six heroes each. Temples and wizard guilds house four each.
+- Upgrade the castle to expand the workforce and unlock more guild and temple capacity. Set a tax stance and follow income, pending taxes and deliveries. One collector starts on duty, with another for each additional group of six living heroes.
+- Fund exploration, an attack on a discovered lair or the defense of a threatened building. Reward choices and placement feedback show the cost before you commit. Place a **Go-To** flag near town or open **Royal Decrees** with **C** to call defenders home.
+
+### Camera, controls and performance
+
+- Pan across slopes, zoom toward the cursor, then rotate or tilt around the terrain in view. Space returns to the castle. Double-click to follow a hero or pin one for a live 3D Hero Watch view.
+- Improved selection of moving heroes in crowds. Enemy health bars stay red as they shrink, and names and gold appear on hover or selection. Fixed health bars disappearing behind buildings.
+- Corrected the simulation clock at 0.2×, 0.5×, 1× and 2×. Kept the performance overlay behind **F2**. Reduced rendering overhead with shared geometry and texture uploads that skip unchanged HUD rows.
+- The launcher, 3D window, 2D window and Windows build metadata now agree on the version. See the [README](README.md) for setup, controls and offline play.
+
 ## Prototype v1.6.1 — Items, Inventory, & Quests
 
 Everything from WK130 through WK136: heroes now find, carry, equip, and sell **items** (with a real inventory window), a player-placed **Herald's Post** hands out **quests** heroes accept or decline with their own LLM minds, five new **points of interest** round out the map (including a Dragon Cave with a real Dragon boss), the left sidebar and chat got a usability overhaul, and the LLM connection got a verification-and-fix pass — headlined by the chat-hang fix and gpt-5-family support.

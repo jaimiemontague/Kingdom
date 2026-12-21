@@ -16,13 +16,13 @@ import argparse
 from game.engine import GameEngine
 from ai.basic_ai import BasicAI
 from ai.llm_brain import LLMBrain
-from config import LLM_PROVIDER
+from config import GAME_TITLE, LLM_PROVIDER
 
 
 def parse_args():
     """Parse command line arguments."""
     parser = argparse.ArgumentParser(
-        description="Kingdom Sim - A Majesty-inspired game with LLM-controlled heroes"
+        description=GAME_TITLE
     )
     parser.add_argument(
         "--provider",
@@ -63,7 +63,7 @@ def main():
     args = parse_args()
     
     print("=" * 50)
-    print("  Kingdom Sim - LLM-Powered Fantasy Kingdom")
+    print(f"  {GAME_TITLE}")
     print("=" * 50)
     print()
     
@@ -81,7 +81,7 @@ def main():
                 return BasicAI(llm_brain=None)
 
     if args.renderer == "ursina":
-        print("Launching Ursina 3D Viewer (MVP mode)...")
+        print("Launching Kingdom Sim in 3D...")
         from game.graphics.ursina_app import UrsinaApp
         viewer = UrsinaApp(ai_controller_factory=create_ai)
         

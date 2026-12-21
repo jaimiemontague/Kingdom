@@ -100,7 +100,7 @@ class UrsinaApp:
             print(f"[prewarm] ursina Text font-cache patch skipped: {_e}")
 
         self.app = Ursina(
-            title='Kingdom Sim - Ursina 3D Viewer',
+            title=config.GAME_TITLE,
             borderless=False,
             fullscreen=False,
             # WK22 R3: dev mode runs extra bookkeeping that can hitch the main thread
