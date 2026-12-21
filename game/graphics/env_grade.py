@@ -320,7 +320,7 @@ def display_horizon_rgb(r: float, g: float, b: float) -> tuple[float, float, flo
 # Zone ground-tint palette (multiplier colors; (1,1,1) = neutral)
 # ---------------------------------------------------------------------------
 # Brighten the grass base before dirt, sand and the regional tints are blended.
-GRASS_BASE_TINT: tuple[float, float, float] = (1.08, 1.11, 1.00)
+GRASS_BASE_TINT: tuple[float, float, float] = (1.06, 1.20, 0.94)
 ZONE_GROUND_TINT: dict[str, tuple[float, float, float]] = {
     "castle_town": (1.04, 1.02, 0.94),   # warm, tended
     "darkwood": (0.82, 0.95, 0.86),      # cool deep-forest green

@@ -98,7 +98,10 @@ class EngineRenderCoordinator:
                     pass  # alerts are non-authoritative; never kill the frame
 
             watch_map_rect = getattr(e.hud, "watch_card_map_rect", None)
-            if watch_map_rect is not None:
+            watch = getattr(e, "_ursina_watch_view", None)
+            if watch is not None:
+                watch.present(e.screen, e.hud, watch_map_rect, _watchcard_refresh_hz())
+            elif watch_map_rect is not None:
                 pin_slot = getattr(e.hud, "_pin_slot", None)
                 pinned_id = getattr(pin_slot, "hero_id", None) if pin_slot else None
                 if pinned_id:

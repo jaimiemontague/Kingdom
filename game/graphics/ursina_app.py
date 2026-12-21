@@ -286,6 +286,9 @@ class UrsinaApp:
             self.engine.ai_controller = ai_controller_factory()
 
         self.renderer = UrsinaRenderer(self.engine.world)
+        from game.graphics.ursina_watch_view import HeroWatchView
+
+        self.engine._ursina_watch_view = HeroWatchView(self.app, self.renderer)
         bind_numbers = getattr(self.engine, "bind_combat_numbers_callback", None)
         if callable(bind_numbers):
             bind_numbers(self.renderer.set_combat_numbers_enabled)

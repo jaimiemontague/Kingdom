@@ -251,19 +251,16 @@ def cull_terrain_chunks(owner, visible_rect: tuple[int, int, int, int], world) -
     if not getattr(owner, '_chunks_built', False):
         return
 
-    min_tx, min_ty, max_tx, max_ty = visible_rect
-    # Convert tile rect to chunk rect
-    min_cx = min_tx // TERRAIN_CHUNK_SIZE
-    min_cy = min_ty // TERRAIN_CHUNK_SIZE
-    max_cx = max_tx // TERRAIN_CHUNK_SIZE
-    max_cy = max_ty // TERRAIN_CHUNK_SIZE
-
-    # Compute new set of visible chunks
+    # Include just the pin's neighborhood, never the intervening terrain.
     new_visible: set[tuple[int, int]] = set()
-    for cx in range(min_cx, max_cx + 1):
-        for cy in range(min_cy, max_cy + 1):
-            if (cx, cy) in owner._terrain_chunks:
-                new_visible.add((cx, cy))
+    for rect in (visible_rect, getattr(owner._r, "_watch_visible_rect", None)):
+        if rect is None:
+            continue
+        min_tx, min_ty, max_tx, max_ty = rect
+        for cx in range(min_tx // TERRAIN_CHUNK_SIZE, max_tx // TERRAIN_CHUNK_SIZE + 1):
+            for cy in range(min_ty // TERRAIN_CHUNK_SIZE, max_ty // TERRAIN_CHUNK_SIZE + 1):
+                if (cx, cy) in owner._terrain_chunks:
+                    new_visible.add((cx, cy))
 
     # WK58 Phase 1 Fix 1A: when the fog revision changed since last cull,
     # the sync pass may have flipped every prop visible (full reveal) or

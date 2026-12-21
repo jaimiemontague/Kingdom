@@ -297,6 +297,9 @@ def run_frame(owner: "UrsinaApp", dt) -> None:
     # WK67 Move 4 / L6: presentation timing/camera/selection are no longer on
     # the sim snapshot — build the per-frame presentation state and pass both.
     frame = owner.engine.build_presentation_frame()
+    watch = getattr(eng, "_ursina_watch_view", None)
+    if watch is not None:
+        owner.renderer._watch_visible_rect = watch.prepare(eng, snapshot)
     owner.renderer.update(snapshot, frame)
     # wk173 G1: 3D placement ghost (armed building footprint, validity-tinted from
     # the SAME BuildingMenu.preview_valid the click uses) + bounty cursor disc.

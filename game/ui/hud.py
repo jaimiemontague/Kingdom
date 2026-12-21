@@ -1195,7 +1195,9 @@ class HUD:
         # wait behind a live wave toast (hud_toasts.render_quest_lane no-ops
         # when the shared slot is free).
         self._render_quest_banner_lane(surface)
-        self.render_messages(surface, main_col if show_left else None)
+        # A pin can own the sidebar even when no unit or building is selected.
+        # Keep notices clear of its header and the camera cutout.
+        self.render_messages(surface, self._watch_card_rect or (main_col if show_left else None))
 
         # POI discovery + interaction toasts (WK58/WK59)
         self._ensure_poi_interaction_subscription(game_state)

@@ -200,9 +200,12 @@ def get_visible_tile_rect(r: "UrsinaRenderer") -> tuple[int, int, int, int]:
 
 
 def entity_in_view(r: "UrsinaRenderer", sim_x: float, sim_y: float) -> bool:
-    """Check if an entity at sim pixel coords is within the cached visible rect."""
+    """Keep the two viewports separate, even when a pin is across the map."""
     tile_size = float(config.TILE_SIZE)
     tx = int(sim_x / tile_size)
     ty = int(sim_y / tile_size)
     rect = r._frame_visible_rect
-    return rect[0] <= tx <= rect[2] and rect[1] <= ty <= rect[3]
+    if rect[0] <= tx <= rect[2] and rect[1] <= ty <= rect[3]:
+        return True
+    watch = getattr(r, "_watch_visible_rect", None)
+    return watch is not None and watch[0] <= tx <= watch[2] and watch[1] <= ty <= watch[3]
