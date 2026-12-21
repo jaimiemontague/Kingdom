@@ -54,6 +54,7 @@ from game.graphics.ursina_building_ui import (
     _maybe_log_tax_overlay_debug,
 )
 from game.graphics.ursina_unit_overlays import free_entity_overlays as _free_entity_overlays
+from game.graphics.ursina_window_light import occupied_buildings, sync_windows
 from game.world import Visibility
 
 if TYPE_CHECKING:
@@ -82,6 +83,7 @@ def sync_snapshot_buildings(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", w
     # exposes, so they accept the DTO unchanged (lair detection via is_lair, equivalent
     # to the old hasattr(b,"stash_gold") since every lair sets is_lair=True).
     _active_layer = r._camera_active_layer
+    occupied = occupied_buildings(snapshot) if _active_layer == 0 else set()
     for b in getattr(snapshot, "building_dtos", ()):
         obj_id = b.entity_id
         # building CENTER coords (== live b.x/b.y) for placement / cull / fog sampling.
@@ -143,7 +145,8 @@ def sync_snapshot_buildings(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", w
             continue
         # Re-enable building if it was previously culled and is now in view
         _bld_reenable = r._entities.get(obj_id)
-        if _bld_reenable is not None and getattr(_bld_reenable, "enabled", True) is False:
+        was_culled = _bld_reenable is not None and getattr(_bld_reenable, "enabled", True) is False
+        if was_culled:
             _bld_reenable.enabled = True
         bt_raw = getattr(b, "building_type", "") or ""
         is_castle = bts == "castle"
@@ -215,6 +218,7 @@ def sync_snapshot_buildings(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", w
                 state=state,
                 terrain_y=bld_terrain_y,
             )
+            sync_windows(ent, b, occupied, r._render_time_ms, snap=was_culled)
             # WK57: Visual hint for cave/mine entrances — cool dark tint
             # WK68 R2 (Agent 09): poi_type from the DTO (== live poi_def.poi_type).
             if not getattr(ent, "_ks_cave_tint_applied", False):

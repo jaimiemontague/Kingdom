@@ -441,6 +441,7 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
         pack_extent_multiplier_for_rel,
     )
     from game.graphics.ursina_fire_vfx import fire_kind_for_model
+    from game.graphics.ursina_window_light import prepare_windows
 
     raw = json.loads(prefab_path.read_text(encoding="utf-8"))
     pieces = raw.get("pieces") or []
@@ -554,6 +555,8 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
         except Exception:
             pass
 
+        if entry is not None and rel.startswith("buildings/") and child.model is not None:
+            prepare_windows(root, child, rel)
         if temple_support:
             role = {
                 "wall-block-half-fantasy-town.glb": "foundation",
@@ -620,11 +623,14 @@ def prewarm_building_prefab_models() -> int:
     Returns the count of models successfully warmed (for logging).
     """
     from ursina import load_model
+    from game.graphics.ursina_window_light import window_field
 
     warmed = 0
     for model_str in _collect_prefab_building_model_strings():
         try:
-            load_model(model_str, use_deepcopy=False)
+            model = load_model(model_str, use_deepcopy=False)
+            if model is not None and model_str.startswith("assets/models/buildings/"):
+                window_field(model, model_str.removeprefix("assets/models/"))
             warmed += 1
         except Exception:
             # Skip any model that fails to load (missing GL context, bad mesh, etc.).
