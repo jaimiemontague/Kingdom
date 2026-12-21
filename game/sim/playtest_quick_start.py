@@ -71,14 +71,16 @@ def apply_playtest_quick_start(engine) -> None:
             register_name(hero.name)
         return hero
 
-    for _ in range(5):
+    for _ in range(min(5, warrior_guild.max_heroes)):
         h = _new_hero(warrior_guild.center_x + TILE_SIZE, warrior_guild.center_y, "warrior")
         h.home_building = warrior_guild
+        warrior_guild.hire_hero()
         h.gold = max(int(getattr(h, "gold", 0)), 200)
         heroes.append(h)
-    for _ in range(5):
+    for _ in range(min(5, ranger_guild.max_heroes)):
         h = _new_hero(ranger_guild.center_x + TILE_SIZE, ranger_guild.center_y, "ranger")
         h.home_building = ranger_guild
+        ranger_guild.hire_hero()
         h.gold = max(int(getattr(h, "gold", 0)), 200)
         heroes.append(h)
 
@@ -111,6 +113,6 @@ def apply_playtest_quick_start(engine) -> None:
     try:
         hud = getattr(engine, "hud", None)
         if hud is not None and hasattr(hud, "add_message"):
-            hud.add_message("Playtest start: guilds, market (potions), inn, 10 heroes.", (120, 200, 255))
+            hud.add_message(f"Playtest start: guilds, market (potions), inn, {len(heroes)} heroes.", (120, 200, 255))
     except Exception:
         pass

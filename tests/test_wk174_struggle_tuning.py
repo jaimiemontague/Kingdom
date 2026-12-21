@@ -194,8 +194,6 @@ def test_l2_shipped_economy_values() -> None:
     assert config.HERO_HIRE_COST == 300
     assert config.STARTING_GOLD == 6300
     assert config.STARTING_GOLD == 21 * config.HERO_HIRE_COST  # same 21 hires as 2100 @ 100
-    # fills both starting guilds and keeps 5 hires in reserve for the warband
-    assert config.STARTING_GOLD - config.GUILD_MAX_HEROES * 2 * config.HERO_HIRE_COST == 5 * config.HERO_HIRE_COST
 
 
 def test_l2_hire_charges_the_configured_cost() -> None:

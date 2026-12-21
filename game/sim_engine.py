@@ -20,6 +20,7 @@ from game.world import Visibility, World
 from game.events import EventBus, GameEventType
 from game.sim.determinism import clone_rng, get_rng, set_sim_seed
 from game.sim.tax_collection import update_tax_collectors
+from game.sim.hero_housing import rehouse_heroes
 from game.sim.timebase import set_time_multiplier
 from game.sim.timebase import set_sim_now_ms, get_time_multiplier
 
@@ -142,6 +143,7 @@ class SimEngine:
         # name already in use resolves with NO extra RNG draw. Restart builds a
         # fresh SimEngine, so this is per-session by construction. RNG-free.
         self.hero_names_used: set[str] = set()
+        self.displaced_heroes: list[Hero] = []
         self.enemies = []
         self._reset_poi_combat_spawns()
         self.bounties = []
@@ -2301,6 +2303,9 @@ class SimEngine:
         # WK61-FIX: Destroyed-building cleanup (was missing from SimEngine Ã¢â‚¬â€ only ran
         # in the old presentation-layer path via CleanupManager).
         self._cleanup_destroyed_buildings()
+        if self.displaced_heroes:
+            # Construction, deaths and departing inn visitors can all free places.
+            rehouse_heroes(self)
 
         # WK159 item 4: decree expiry advances ONLY here (never during reads).
         if self._active_decree is not None and self._sim_now_ms >= int(self._active_decree.active_until_ms):

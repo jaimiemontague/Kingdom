@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from config import TILE_SIZE
 from game.events import GameEventType
 from game.sim.tax_collection import collectors_for
+from game.sim.hero_housing import homes_destroyed
 from game.systems.pathfinding import invalidate_blocked_cache
 
 if TYPE_CHECKING:  # type-only; avoids a runtime import cycle with game.sim_engine
@@ -71,8 +72,6 @@ def cleanup_destroyed_buildings(sim: "SimEngine") -> None:
         for hero in sim.heroes:
             if getattr(hero, "target", None) is building:
                 hero.target = None
-            if getattr(hero, "home_building", None) is building:
-                hero.home_building = None
         for enemy in sim.enemies:
             if getattr(enemy, "target", None) is building:
                 enemy.target = None
@@ -127,5 +126,6 @@ def cleanup_destroyed_buildings(sim: "SimEngine") -> None:
         building_name = str(getattr(kind, "value", kind)).replace("_", " ").title()
         sim._emit_hud_message(f"{building_name} destroyed", (220, 20, 60))
 
+    homes_destroyed(sim, destroyed)
     if destruction_events:
         sim.event_bus.emit_batch(destruction_events)

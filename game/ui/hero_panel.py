@@ -916,6 +916,15 @@ class HeroPanel:
             TextLabel.render(surface, self.theme.font_body, activity_line,
                              (panel_x + pad, y - scroll_off), (230, 210, 135))
             y += self.theme.font_body.get_height() + 2
+        lost = getattr(hero, "displaced_from", None)
+        if lost:
+            hall = str(getattr(lost, "value", lost)).replace("_", " ").title()
+            lodging = "Lodging at the Inn" if hero.home_building else "No lodging"
+            membership = f"{hall} slot reserved" if hero.reserved_guild else f"Seeking a {hall}"
+            for line in (lodging, *_wrap_text(self.theme.font_small, membership, bar_width)):
+                TextLabel.render(surface, self.theme.font_small, line,
+                                 (panel_x + pad, y - scroll_off), (238, 191, 103))
+                y += line_skip_sm + 2
         life = getattr(hero, "life", None)
         if life is not None:
             y = self._render_plan(surface, hero, panel_x + pad, y - scroll_off,

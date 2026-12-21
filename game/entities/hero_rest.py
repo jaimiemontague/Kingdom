@@ -30,6 +30,9 @@ class HeroRestMixin:
         if self.state == HeroState.RESTING:
             return False
 
+        if self.needs_inn_check_in:
+            return True
+
         # First time threshold: took 10+ damage total
         if self.damage_since_left_home >= 10:
             return True
@@ -61,6 +64,10 @@ class HeroRestMixin:
         # WK127-T5: cannot start resting in a building under attack (recently
         # damaged); permanent chip damage (is_damaged) must NOT block resting.
         if getattr(building, "is_under_attack", False):
+            self.state = HeroState.IDLE
+            return False
+
+        if self.displaced_from and building is self.home_building and building.is_full():
             self.state = HeroState.IDLE
             return False
 
@@ -107,7 +114,8 @@ class HeroRestMixin:
             return False
 
         # WK18-FEAT-002: Inn loiter fee and eject when broke (resting at Inn)
-        if getattr(rest_building, "building_type", None) == "inn":
+        if (getattr(rest_building, "building_type", None) == "inn"
+                and not (self.displaced_from and rest_building is self.home_building)):
             from config import INN_LOITER_FEE_GOLD_PER_SEC
             deduct = max(0.0, float(INN_LOITER_FEE_GOLD_PER_SEC)) * dt
             if deduct > 0 and getattr(self, "gold", 0) > 0:
@@ -240,6 +248,8 @@ class HeroRestMixin:
             return False
         # Cannot rest in buildings under attack (recently damaged) — WK127-T5:
         # permanent chip damage must not block resting forever.
+        if self.displaced_from and self.home_building.is_full():
+            return False
         return not self.home_building.is_under_attack
 
     def finish_resting(self):

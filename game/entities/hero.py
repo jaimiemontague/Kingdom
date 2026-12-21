@@ -149,6 +149,9 @@ class Hero(HeroRestMixin, HeroEconomyMixin, HeroMemoryMixin):
         
         # Home building reference (set when hired)
         self.home_building = None
+        self.displaced_from = None  # Guild type while waiting for a permanent home.
+        self.reserved_guild = None  # Worksite with a slot already counted.
+        self.needs_inn_check_in = False
         
         # Healing/rest tracking
         self.hp_when_left_home = self.max_hp  # Track HP when leaving home

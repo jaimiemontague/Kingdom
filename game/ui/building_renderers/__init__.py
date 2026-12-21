@@ -144,6 +144,7 @@ _GUILD_TYPES = {
     "wizard_guild",
 }
 _TEMPLE_TYPES = {
+    "temple",
     "temple_agrela",
     "temple_dauros",
     "temple_fervus",

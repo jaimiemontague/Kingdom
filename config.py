@@ -22,7 +22,8 @@ STARTING_BUILDINGS = [
 ]
 
 # WK60: Guild Hero Cap (Feature 3 Ã¢â‚¬â€ Make It Fun)
-GUILD_MAX_HEROES = 8
+GUILD_MAX_HEROES = 6
+TEMPLE_AND_WIZARD_MAX_HEROES = 4
 HEROES_PER_TAX_COLLECTOR = 6  # One collector from the start, then round up.
 
 # WK60: Guardhouse Arrow Config (Feature 5 Ã¢â‚¬â€ Make It Fun)
@@ -901,5 +902,6 @@ if DEV_MODE:
     HERO_HIRE_COST = 0
     STARTING_GOLD = 999_999
     GUILD_MAX_HEROES = 999
+    TEMPLE_AND_WIZARD_MAX_HEROES = GUILD_MAX_HEROES
     print("*** DEV MODE ACTIVE Ã¢â‚¬â€ free heroes, infinite gold ***")
 

@@ -24,6 +24,7 @@ from config import (
 )
 from game.entities import Hero
 from game.events import GameEventType
+from game.sim.hero_housing import rehouse_heroes
 from game.types import BountyType, HeroClass
 from game.systems.pathfinding import invalidate_blocked_cache
 from game.world import Visibility
@@ -263,6 +264,7 @@ def place_building(engine: "GameEngine", grid_x: int, grid_y: int):
         building.mark_unconstructed()
 
     engine.buildings.append(building)
+    rehouse_heroes(engine.sim)
     invalidate_blocked_cache()
     for entity, point in relocations:
         relocate_entity(entity, point)

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from config import COLOR_RED, TILE_SIZE
 from game.events import GameEventType
 from game.sim.tax_collection import collectors_for
+from game.sim.hero_housing import homes_destroyed
 from game.entities.rubble import RubbleRecord, make_rubble_id
 from game.sim.timebase import now_ms as sim_now_ms
 
@@ -101,11 +102,7 @@ class CleanupManager:
                 if getattr(guard, "target", None) is building:
                     guard.target = None
 
-            # 4. Clear home_building references
-            for hero in engine.heroes:
-                if getattr(hero, "home_building", None) is building:
-                    hero.home_building = None
-
+            # Reassign heroes after the whole batch of buildings is removed.
             for guard in engine.guards:
                 if getattr(guard, "home_building", None) is building:
                     guard.home_building = None
@@ -148,6 +145,7 @@ class CleanupManager:
                 "h": int(building_h),  # Footprint height in pixels
             })
 
+        homes_destroyed(engine.sim, destroyed)
         # EventBus subscribers (Audio/VFX) handle downstream processing.
         if destruction_events and hasattr(engine, "event_bus"):
             engine.event_bus.emit_batch(destruction_events)

@@ -2115,6 +2115,9 @@ def _pick_opportunity_target(hero: Any, buildings: list[Any], view: Any) -> Any 
 def _pick_home_or_guild_target(hero: Any, buildings: list[Any], home: Any) -> Any | None:
     if home is not None:
         return home
+    if getattr(hero, "displaced_from", None):
+        # A full hall or construction site is not a home. Leave roaming available.
+        return None
     class_slug = str(getattr(hero, "hero_class", "") or "").lower()
     guild_slug = f"{class_slug}_guild" if class_slug else ""
     candidates = [b for b in buildings if _building_slug(b) == guild_slug]

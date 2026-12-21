@@ -13,6 +13,7 @@ from config import (
     COLOR_WHITE,
     HERO_HIRE_COST,
 )
+from game.entities.buildings.hiring_mixin import hero_capacity
 from game.ui.building_renderers import get_panel_renderer, normalize_building_type_key
 from game.ui.hud import HERO_LEFT_MIN_H, LEFT_COL_W, RADAR_MINIMAP_H
 from game.ui.quest_create_panel import QuestCreatePanel
@@ -763,7 +764,7 @@ class BuildingPanel:
 
         # Cap sub-line below the button.
         hired = int(getattr(building, "heroes_hired", 0))
-        cap = int(getattr(building, "max_heroes", 8))
+        cap = int(getattr(building, "max_heroes", hero_capacity(building.building_type)))
         sub_color = (180, 180, 180) if enabled else (120, 120, 120)
         sub = self.font_small.render(f"Heroes: {hired}/{cap}", True, sub_color)
         sub_y = local_rect.bottom + 2

@@ -272,6 +272,10 @@ class Inn(Building):
     def on_hero_enter(self, hero: Hero) -> None:
         """Track heroes currently inside the inn; deduct entry fee. WK18-FEAT-002."""
         super().on_hero_enter(hero)
+        # Temporary residents can come home and recover even when penniless.
+        if getattr(hero, "displaced_from", None) and hero.home_building is self:
+            hero.needs_inn_check_in = False
+            return
         entry_fee = max(0, int(getattr(hero, "gold", 0)))
         entry_fee = min(entry_fee, INN_ENTRY_FEE)
         if entry_fee > 0:
