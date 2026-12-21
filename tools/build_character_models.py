@@ -22,6 +22,15 @@ DARK, INK, WOOD, BOOT = "332638", "191a2d", "a56033", "503044"
 STEEL, SILVER, LIGHT, GOLD, SUN = "557091", "a0c4de", "e2f7ff", "ec9b32", "ffdd68"
 RED, BONE, SKIN, MOSS, MINT = "c32a42", "ffe5b3", "ea9962", "7daa3e", "68ffdb"
 
+# Mantle, lining, edging. Echo the colours and equipment in the guild portraits.
+HERO_OUTFIT = {
+    "warrior": ("be263b", "791f39", "e7ae55"),
+    "ranger": ("448950", "244d3c", "deba68"),
+    "rogue": ("473860", "9b2441", "a39abc"),
+    "wizard": ("53439e", "372858", "d6a354"),
+    "cleric": ("fff0cf", "208b8a", "e5aa48"),
+}
+
 
 class Figure:
     def __init__(self, name):
@@ -124,20 +133,11 @@ class Figure:
             self.bind("arrow",(10,15,4))
             self.rod(BONE,(4,15,4),(16,15,4),.43)
             self.rod(LIGHT,(16,15,4),(19,15,4),1.35,.02,4)
-        if kind in ("staff","crosier","spear","scroll"):
+        if kind in ("spear","scroll"):
             self.rod(WOOD,(12,2,3),(12,30,3),.89)
             for h in (5,23,28):
                 self.rod(GOLD,(12,h,3),(12,h+1,3),1.24)
-            if kind=="staff":
-                for s in (-1,1):
-                    self.rod(GOLD,(12,28,3),(12+s*3.6,31,3),1)
-                self.gem(MINT,(12,33,3),(2.65,4,2.65),5)
-                self.rod(LIGHT,(11,32,5),(12,35,4),.75,.12)
-            elif kind=="crosier":
-                self.block(SUN,(12,31,3),(1.4,5,1))
-                self.block(SUN,(12,32,3),(4,1.45,1))
-                self.gem(MINT,(12,32,4.6),(1.55,1.7,1))
-            elif kind=="scroll":
+            if kind=="scroll":
                 self.rod(BONE,(12,10,3),(12,23,3),1.9)
                 self.rod(RED,(12,15,3),(12,18,3),2.15)
                 self.gem(GOLD,(12,16,5),(1.6,1.8,1))
@@ -161,16 +161,194 @@ class Figure:
             self.rod(GOLD,(10,14,4),(10,15.6,4),3)
             self.gem(SUN,(10,11,7.5),(2,2,.6),6)
 
+    def hero(self):
+        """Adult silhouettes at the same foot and crown heights as the town units."""
+        name = self.name
+        cloth, lining, trim = HERO_OUTFIT[name]
+        plate = name == "warrior"
+        robed = name in ("wizard", "cleric")
+        leather, brass = "60372c", "dc9b4c"
+        # The mantle flares behind the legs. Leave a gap between the boots.
+        hem = 3.7 if robed else 10 if name == "rogue" else 7.5
+        self.rings(lining, [(-1.5,hem,-4.4,6.7,1.2),(-.5,17,-3.4,5,1.6),
+                            (0,28,-1.9,5.7,1.8)])
+        self.rings(cloth, [(0,4 if robed else 13,0,5.35,3.45),(0,17,0,4.1,2.8),
+                           (0,20,0,3.45,2.45),(0,26,0,5.25,3.05),(0,28,0,3.2,2.3)])
+        if robed:
+            self.rings(trim, [(0,4.1,0,5.38,3.5),(0,4.8,0,5.35,3.48)])
+            for s in (-1,1):
+                self.rod(lining,(s*1.6,5,3.72),(s*.65,17.7,3.27),.87,.65,4)
+                self.rod(trim,(s*2.1,5,4.1),(s*1,17.7,3.62),.26,.18,4)
+        if plate:
+            self.rings("516785", [(0,19,0,3.75,2.7),(0,24,.3,5,3.5),
+                                  (0,26,.3,5.25,3.2),(0,28,0,3.3,2.2)])
+            for s in (-1,1):
+                self.rod(SILVER,(0,22,3.9),(s*4.35,25,2.3),.46,.68,4)
+                self.rod("37415c",(s*2,17,0),(s*3,14,.5),2.3,2.05)
+        else:
+            self.rod(leather,(-3.4,19.7,2),(3.8,27.7,2.25),.76)
+            self.rod(leather,(-1.8,21,3),(2.7,26,3.3),.85)
+        self.rings(leather, [(0,17.45,0,4.25,3.07),(0,19.4,0,3.92,2.97)])
+        self.block(brass,(.1,18.4,3), (1.2,.89,.35))
+        self.block(DARK,(.1,18.4,3.4),(.62,.42,.12))
+        if name == "ranger":
+            # Angle the quiver to show above the opposite shoulder.
+            self.rod(leather,(-1,18,-3),(-5.7,30.8,-3),2.1,2.35)
+            self.rod(brass,(-5.65,30.4,-3),(-5.95,31.2,-3),2.42)
+            for j in range(3):
+                x, y = -9.3 + j*1.45, 35+j*.8
+                self.rod(WOOD,(-6.5+j,30,-3),(x,y,-3),.25,sides=4)
+                self.rod(BONE,(x+.7,y-2,-3),(x,y,-3),.57,.34,4)
+        # Raised collar, folded scarf and clasp.
+        self.rings(lining, [(0,25,.65,3.65,3.4),(0,27,0,6.2,4.05),(0,29,0,3.7,3)])
+        self.rings(cloth, [(0,26,.75,4.2,3.5),(0,28,.3,5.9,4),(0,30,0,3.15,2.9)])
+        self.gem(trim,(2.5,26.6,4.1),(1.13,1.24,.55),6)
+        for s, side in ((-1,"left"),(1,"right")):
+            hip = s*2.05
+            foot = s*(3.05 if name != "rogue" else 3.55)
+            self.bind(side+"_leg",(hip,16,0))
+            self.rod("332b3b",(hip,16,0),(foot,8.5,.35),2.08,1.62)
+            self.rings("394968" if plate else "472e31",
+                       [(foot,1.3,.1,1.52,1.7),(foot,4,0,1.42,1.5),
+                        (foot,7,0,1.93,1.92),(foot,9.2,.4,1.8,1.72)],6)
+            self.rod(SILVER if plate else leather,(foot,8,.45),(foot,9.5,.45),2.02,2.12)
+            self.rings("392631",[(foot,0,1,2.15,3.16),(foot,1.65,1,2.07,3.08),
+                                  (foot,2.9,0,1.53,1.88)],6)
+            self.rod(INK,(foot,0,1),(foot,.52,1),2.25,2.2)
+            if plate:
+                self.gem("718ba7",(foot,9,1.5),(1.87,2,1.36),5)
+            self.bind(side+"_arm",(s*4.45,26.3,0))
+            elbow = (s*6.4,21.25,0)
+            hand = (s*(8.55 if robed and s>0 else 7.05),18.6,4.35)
+            self.rod("38465e" if plate else cloth,(s*4.75,26.1,0),elbow,1.98,1.46)
+            self.rings("8399b5" if plate else cloth,[(s*5.8,23.9,.1,2.36,2.57),
+                       (s*5.5,26.35,0,2.52,2.65),(s*4.7,27.47,0,1.57,1.95)],6)
+            self.rod(trim,(s*5.8,23.75,0),(s*5.8,24.4,0),2.45,2.5)
+            self.rod("52657f" if plate else leather,elbow,hand,1.77,1.22)
+            self.gem("412932",hand,(1.48,1.68,1.42),6)
+            if s == 1 or name == "rogue":
+                self.hero_weapon(hand, s)
+            elif plate:
+                self.kite_shield()
+            elif robed:
+                self.block(leather,(-6.75,18.1,5.1),(2.55,3.65,1.1))
+                self.block(BONE,(-6.75,18.1,6.3),(2.2,3.22,.32))
+                self.block(lining,(-6.75,18.1,6.8),(2.45,3.44,.26))
+                self.gem(brass,(-6.75,18.1,7.1),(1.05,1.65,.32),4)
+        self.bind("head",(0,29,0))
+        if plate:
+            self.visor()
+        else:
+            self.cowl(cloth, lining, trim)
+
+    def kite_shield(self):
+        # A folded steel ridge catches the light along the tapered shield.
+        for color, z, scale in (("d9a554",6.1,1),("a02337",6.55,.85)):
+            self.rings(color,[(-7.65,18-6.6*scale,z,.34,.22),
+                              (-7.65,18-2.65*scale,z,4.1*scale,.94),
+                              (-7.65,18+4.2*scale,z,5.15*scale,1.14),
+                              (-7.65,18+5.8*scale,z,1.85*scale,.8)],6)
+        for s in (-1,1):
+            self.rod("ffe1a1",(-7.65,16.8,7.8),(-7.65+s*2.95,20.9,7.47),.59,.19,4)
+        self.rod(GOLD,(-7.65,14.25,7.55),(-7.65,19.3,7.8),.18,.59,4)
+
+    def hero_weapon(self, hand, sign):
+        x,y,z = hand
+        if self.name in ("warrior","rogue"):
+            # The blade is narrow in profile with a contrasting central bevel.
+            reach = 16.4 if self.name == "warrior" else 9.4
+            lean = sign*(3.8 if self.name == "warrior" else 5.5)
+            guard = (x+sign*.65,y+2.6,z)
+            tip = (x+lean,y+reach,z)
+            self.rod(BOOT,(x-sign*.67,y-2.55,z),guard,.53)
+            self.gem(GOLD,(x-sign*.67,y-2.55,z),(.73,.86,.74),5)
+            self.rod(GOLD,(x-1.9,y+2.6+.62*sign,z),(x+3.1,y+2.6-.62*sign,z),.49,.46)
+            self.rod(SILVER,guard,tip,1.26,.03,4)
+            self.rod(LIGHT,(guard[0]-.35,guard[1],z+.62),tip,.51,.02,4)
+        elif self.name == "ranger":
+            points = [(4.1,5.1,z),(8.05,9.6,z),(8.51,14.3,z),hand,
+                      (8.51,23,z),(8.05,27.35,z),(4.1,32.3,z)]
+            for i,(a,b) in enumerate(zip(points,points[1:])):
+                self.rod("deb677" if i in (0,5) else WOOD,a,b,.48 if i in (0,5) else .76)
+            self.rod(BONE,points[0],points[-1],.18,sides=4)
+            self.bind("arrow",hand)
+            self.rod(BONE,(3.9,y,5.8),(12.4,y,5.8),.27,sides=4)
+            self.rod(SILVER,(12.4,y,5.8),(15,y,5.8),.87,.01,4)
+        else:
+            self.rod("895030",(x,1.4,z),(x,33.2,z),.55,.72)
+            for h in (2,21,29,32):
+                self.rod(GOLD,(x,h,z),(x,h+.86,z),.87)
+            if self.name == "cleric":
+                self.block("e8b24f",(x,34,z),(.87,4.1,.86))
+                self.block("ffdc86",(x,35,z),(3.25,.85,.81))
+                self.gem("21b9af",(x,35,z+1),(1.29,1.4,.57),4)
+            else:
+                for s in (-1,1):
+                    self.rod(GOLD,(x,30,z),(x+s*2.57,34.7,z),.75,.17)
+                self.gem("38b8ee",(x,35,z),(1.86,3.6,1.85),5)
+                self.rod("d2ffff",(x-.8,34,z+1.4),(x,37.8,z+.6),.46,.07)
+
+    def visor(self):
+        # A closed sallet with a recessed sight slit and fluted cheek plates.
+        self.rings("5b6983",[(0,28.1,0,2.7,3),(0,31,0,4.3,4.2),(0,35,0,4.56,4.6),
+                             (0,37.3,-.1,3.28,3.51),(0,38.2,0,1.25,1.6)],10)
+        self.rings(INK,[(0,31,.3,4.36,4.55),(0,34.26,.3,4.52,4.53)])
+        self.rings("c7964b",[(0,33.76,0,4.93,5.46),(0,34.6,0,4.75,5.18)],10)
+        self.rings("9aabc1",[(0,28.6,.6,2.35,3.6),(0,31.9,.5,4.46,4.76),
+                              (0,32.47,.5,4.45,4.8)],8)
+        for x in (-2.5,-1.35,1.35,2.5):
+            self.rod("252638",(x*.83,29.8,4.65-.23*abs(x)),(x,31.8,5.46-.21*abs(x)),.26)
+        self.rod(LIGHT,(0,28.95,4.3),(0,32.47,5.19),.3,.48,4)
+        self.rod(SILVER,(0,37.85,1.6),(0,34.62,4.78),.47,.54,4)
+        self.rod(GOLD,(0,37.75,0),(0,39,0),1.18)
+        plume = [(0,39,0),(-2.7,40.4,-.6),(-6.7,38,-1.3),(-8.55,32.5,-2)]
+        for i,(a,b) in enumerate(zip(plume,plume[1:])):
+            self.rod("bd2438",a,b,1.33 if i==0 else 1.85,.1 if i==2 else 1.93)
+        self.rod("ef4a46",(-1.1,41.1,.92),(-7.2,38.4,-.6),.67,.21,4)
+
+    def cowl(self, cloth, lining, trim):
+        # A deep opening under the hood keeps the face in shadow like the
+        # painted guild portraits, with light confined to the folded rim.
+        wizard = self.name == "wizard"
+        hood = "39316e" if wizard else cloth
+        edge = trim if self.name != "rogue" else "a63751"
+        self.rings(hood,[(0,27.7,-1,5.3,4.35),(0,32,-.15,5.35,4.95),
+                         (0,36,-.2,4.65,4.9),(-.5,38.4,-.55,3.3,3.35),
+                         (-2.6,39.55,-2.25,.8,.8)],9)
+        self.rings("211a29",[(0,28,2.6,2.16,2.36),(0,32,3.25,3.9,2.55),
+                              (0,34.4,3.15,3.66,2.5),(0,36.63,2.7,.4,2.72)])
+        if wizard:
+            self.rings(cloth,[(0,34.45,0,7.1,7.1),(0,35.23,0,7.4,7.3),
+                              (0,36,0,4.85,5),(0,39.7,0,3.1,3.3),(-4.8,41.6,-.5,.38,.46)],10)
+            self.rings("b0865c",[(0,35.85,0,5.06,5.2),(0,36.85,0,4.61,4.81)])
+            self.gem("a57aff",(0,36.4,5.13),(1.12,1.23,.62),5)
+            self.rings("c2bccc",[(0,24,5,.23,.25),(0,29,4.6,2.57,1.48),
+                                   (0,31.9,4.45,3.1,1.15)],6)
+        else:
+            for s in (-1,1):
+                self.rod(edge,(0,36.65,5.18),(s*3.91,34.1,4.6),.52,.38)
+                self.rod(edge,(s*3.91,34.1,4.6),(s*3.67,30.35,4.18),.4,.21)
+            self.rings(lining,[(0,26.22,2.25,2.5,2.6),(0,29.1,1.85,4.74,3.91),
+                               (0,31.65,2.5,3.41,3.14)],7)
+            self.rod(cloth,(-3.8,31.6,4.5),(2.7,28.65,5.25),.69,.4)
+            self.rod(lining,(3.6,31.6,4.5),(-3.18,29.36,5.15),.56,.49)
+            if self.name == "cleric":
+                self.gem("ffe4a7",(0,26.9,5.02),(1.76,1.73,.85),8)
+                self.gem("edac43",(0,26.9,5.98),(1.12,1.09,.48),6)
+
     def humanoid(self):
         name = self.name
+        if name in HERO_OUTFIT:
+            self.hero()
+            return
         cloth, trim, weapon = OUTFIT[name]
-        metal = name in ("warrior","guard","goblin_warchief","bandit_lord","demon_overlord")
+        metal = name in ("guard","goblin_warchief","bandit_lord","demon_overlord")
         bone = name.startswith("skeleton")
         goblin = name.startswith("goblin")
         demon = name=="demon_overlord"
         skin = BONE if bone else MOSS if goblin else "82b783" if name=="zombie" else RED if demon else SKIN
-        robes = name in ("cleric","wizard","tax_collector","herald")
-        if name in ("warrior","wizard","cleric","ranger","bandit_lord","herald","goblin_warchief"):
+        robes = name in ("tax_collector","herald")
+        if name in ("bandit_lord","herald","goblin_warchief"):
             self.rings(cloth,[(0,6,-6,8.2,2.6),(0,21,-3,6.4,2)])
         self.rings(cloth,[(0,6 if robes else 9,0,7.1,4.8),(0,15,0,5.3,4),
                           (0,20,0,6.7,4.7),(0,22,0,4,3)])
@@ -203,11 +381,9 @@ class Figure:
             self.gem(BOOT if metal else skin,(s*9.6,14.9,3),(2.6,2.75,2.7))
             if s==1:
                 self.weapon(weapon)
-            elif name in ("warrior","guard","bandit_lord","skeleton","goblin_warchief"):
+            elif name in ("guard","bandit_lord","skeleton","goblin_warchief"):
                 self.shield(cloth)
-            elif name=="rogue":
-                self.blade(-11,15,4,8)
-            elif name in ("wizard","cleric","herald","tax_collector"):
+            elif robes:
                 self.block(BOOT,(-8,15,5),(3.7,4.45,1.4))
                 self.block(BONE,(-8,15,6.45),(3.12,3.92,.7))
                 self.block(cloth,(-8,15,7.3),(3.32,3.95,.38))
@@ -216,7 +392,7 @@ class Figure:
             self.bind("coin",(10,12,4))
             self.rod(SUN,(10,12,3),(10,12,4),2.25,2.25,9)
         self.bind("head",(0,23,0))
-        hood = name in ("rogue","ranger","cleric","skeleton_archer")
+        hood = name == "skeleton_archer"
         if hood:
             self.gem(cloth,(0,28,-1),(9.6,9.7,8.6))
             self.rod(cloth,(0,33,-2),(-5,37,-5),5.6,.4)
@@ -228,29 +404,20 @@ class Figure:
                 self.gem("ff5133",(s*2.5,29,8),(.65,.75,.35))
                 self.block(DARK,(s*1.7,23.4,7.05),(.4,1,.3))
             self.gem(INK,(0,26,7.4),(.76,1,.44))
-        elif name not in ("guard","warrior"):
+        elif name != "guard":
             self.eyes(28.5,7.56, SUN if demon else INK, goblin or demon or name in ("zombie","bandit","bandit_lord"))
             self.gem(skin,(0,26.5,7.28),(1.4,1.2,1.24))
         if goblin or demon:
             for s in (-1,1):
                 self.rod(skin,(s*5.6,28,0),(s*13,31.7,0),3.2,.08)
                 self.rod(BONE,(s*3,23.2,6),(s*3.5,26.8,7.4),1.1,.08)
-        if name in ("rogue","ranger","bandit"):
+        if name=="bandit":
             self.rings(trim,[(0,21,4,4,3.8),(0,25,4,7,4.6),(0,26.3,4,6.6,4.5)])
-        if name=="wizard":
-            self.rings(BONE,[(1,16,7,.25,.4),(0,23,5,5,4),(0,26,4,6.6,4)])
-            self.rod(cloth,(0,32,0),(0,34,0),11.4,10)
-            self.rings(cloth,[(0,33,0,7.8,7),(0,39,0,4.3,4.2),(-5,43,0,1,.85)])
-            self.rod(GOLD,(0,34,0),(0,35.5,0),7.6,6.6)
-            self.gem(MINT,(0,35,7),(1.65,1.8,.7),4)
-        elif name=="cleric":
-            self.block(SUN,(0,34,6),(1,3,1))
-            self.block(SUN,(0,34.7,6),(2.49,.8,1))
-        elif metal:
+        if metal:
             steel = DARK if demon else STEEL
             self.rings(steel,[(0,30,0,8.3,8.4),(0,34,0,7.65,7.3),(0,36,0,4,4)])
             self.rod(trim,(0,30,0),(0,32,0),8.7,8.45,10)
-            if name in ("warrior","guard"):
+            if name=="guard":
                 self.rod(INK,(0,25,0),(0,30,0),8.05)
                 self.rings(SILVER,[(0,21,0,5,6),(0,25,0,8.4,8.7),(0,26.5,0,8.45,8.8)])
                 self.block(SILVER,(0,28,8.1),(.95,3.1,.84))
@@ -258,10 +425,6 @@ class Figure:
                     self.gem(MINT,(s*3.4,28,7.6),(1.35,.66,.45))
                     self.block(INK,(s*2.5,24.1,7.44),(.45,1.37,.56))
                 self.rod(SILVER,(0,36,0),(0,32,7),1.3)
-                if name=="warrior":
-                    self.rod(RED,(0,35,0),(-2,40,0),2,3)
-                    self.rod(RED,(-2,40,0),(-10,37,0),3.25,1.4)
-                    self.rod(RED,(-10,37,0),(-11,32,0),1.6,.1)
             else:
                 for s in (-1,1):
                     self.horn(s*5,34,0,s,SUN if demon else BONE)
@@ -340,9 +503,7 @@ class Figure:
 
 
 OUTFIT = {
-    "warrior": (RED,GOLD,"sword"), "ranger": ("268254","92d859","bow"),
-    "rogue": ("382963","ab5dea","dagger"), "wizard": ("523fc0","34c7e6","staff"),
-    "cleric": ("ffefd2","109e9b","crosier"), "guard": ("25519c",SILVER,"spear"),
+    "guard": ("25519c",SILVER,"spear"),
     "tax_collector": ("9f2858",GOLD,"bag"), "herald": ("3156c5",GOLD,"scroll"),
     "peasant": ("ce8839",BONE,"pick"), "peasant_builder": ("258558","bedd61","hammer"),
     "goblin": ("b5442d",WOOD,"dagger"), "goblin_warchief": ("a92626",GOLD,"axe"),
@@ -369,6 +530,11 @@ def pose(name, joint, clip, t):
     if joint=="head":
         return (1.6*swing,.65*breathe-.85*abs(step)-1.5*flinch-(2 if clip=="rest" else 0),0,2*breathe+6*flinch-6*swing)
     if joint.endswith("_leg") or joint.startswith(("paw","leg")):
+        if name in HERO_OUTFIT:
+            # Longer legs swing from the hips. Offset in depth so the boots
+            # pass one another without crossing in the atlas projection.
+            stride = side*step
+            return (0, 2.05*max(0,stride)-.45*abs(step), 2.05*stride, 3.65*stride)
         if joint.startswith("paw"):
             side = (-1 if joint[3]=="-" else 1)*(-1 if "_-" in joint else 1)
         if joint.startswith("leg"):
@@ -376,12 +542,12 @@ def pose(name, joint, clip, t):
         lift = max(0,side*step)
         return (side*2*step,2*lift,0,side*10*step)
     if joint.endswith("_arm"):
-        angle = -side*11*step
+        angle = -side*(5 if name in HERO_OUTFIT else 11)*step
         if side>0:
             if name in ("ranger","skeleton_archer"):
                 return (swing*1.5,2*swing,0,angle+8*swing)
             if name in ("cleric","wizard"):
-                return (0,3*swing,0,angle+12*swing)
+                return (.65*swing,2.4*swing,0,angle-7*swing)
             if name=="tax_collector" and clip=="collect":
                 angle = 14*math.sin(math.pi*t)
             angle += swing*(38*math.cos(math.pi*t)-12)
@@ -464,7 +630,7 @@ if __name__=="__main__":
     for group, keys in ROSTER.items():
         for key in keys.split():
             figure = Figure(key)
-            if key in OUTFIT:
+            if key in HERO_OUTFIT or key in OUTFIT:
                 figure.humanoid()
             else:
                 figure.beast()
