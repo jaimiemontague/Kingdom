@@ -130,6 +130,53 @@ def test_raider_hits_stone_before_target_and_breach_is_passable(town, kind):
     assert gate in town.work and gate.repair_at > town.time
 
 
+@pytest.mark.parametrize("x_end,y_end", [(min, min), (min, max), (max, min), (max, max)])
+def test_raiders_widen_a_broken_corner_then_leave_both_repairs_clear(town, x_end, y_end):
+    """Reproduce a packed corner with the real goblin movement and repair crew."""
+    sim = town.sim
+    plan = town.survey().propose()
+    town.order(plan)
+    complete(town)
+    for gate in town.gates:
+        town.toggle(gate, confirm=True)
+    xs, ys = zip(*plan.boundary)
+    tile = x_end(xs), y_end(ys)
+    corner = town.by_tile[tile]
+    castle = sim._castle_building()
+    # Keep the same target alive long enough to observe the repairs.
+    castle.hp = castle.max_hp = 100000
+    sim.enemies = [Goblin(*center(tile)) for _ in range(7)]
+    for enemy in sim.enemies:
+        enemy.target = castle
+    town.hit(corner, corner.hp, sim.enemies[0])
+    assert tile not in town.gaps and corner in town.work
+    diagonal = (tile[0] + (1 if x_end is min else -1), tile[1] + (1 if y_end is min else -1))
+    assert diagonal in plan.interior and sim.world.is_walkable(*diagonal)
+    assert not find_path(sim.world, tile, diagonal, sim.buildings)[0]
+    entered = set()
+    openings = set()
+    for tick in range(500):
+        set_sim_now_ms(tick * 100)
+        get_pathfinding_budget().begin_frame()
+        town.begin_tick(.1)
+        for enemy in sim.enemies:
+            enemy.update(.1, [], sim.peasants, sim.buildings, [], sim.world)
+        for worker in sim.peasants:
+            worker.update(.1, {})
+        sim._apply_entity_separation(.1)
+        town.check_crossings()
+        sim.peasants[:] = [p for p in sim.peasants if p.is_alive and not p.should_despawn]
+        openings.update(town.gaps)
+        entered.update(e.entity_id for e in sim.enemies
+                       if sim.world.world_to_grid(e.x, e.y) in plan.interior)
+        assert not entered or openings
+        if len(entered) == len(sim.enemies) and not town.work:
+            break
+    assert any(abs(x - tile[0]) + abs(y - tile[1]) == 1 for x, y in openings)
+    assert len(entered) == len(sim.enemies)
+    assert not town.work and corner.hp == corner.max_hp and town.sealed
+
+
 @pytest.mark.slow
 def test_two_rings_finish_with_a_lost_hauler_and_no_ordinary_labor(town):
     sim = town.sim

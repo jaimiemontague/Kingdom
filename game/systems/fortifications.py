@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import config
 from config import TILE_SIZE as T
@@ -29,6 +29,8 @@ class Section:
     hold: float = 0.0
     repair_at: float = 0.0
     worker: object = None
+    # For each traversable span, the two cardinal landings (inside, outside).
+    crossings: dict[Tile, tuple[Tile, Tile]] = field(default_factory=dict)
 
     @property
     def gate(self):
@@ -43,7 +45,7 @@ class Section:
         if not self.built:
             return "Planned"
         if not self.hp:
-            return "Breach"
+            return "Breach" if self.crossings else "Collapsed"
         if self.locked:
             return "Closing" if self.lift else "Locked"
         return "Automatic" if self.gate else "Standing"
@@ -118,6 +120,13 @@ class Fortifications:
                 self.gates.append(section)
             for t in tiles:
                 self.by_tile[t] = section
+                # A destroyed bend has both free neighbors on the same side.
+                # Reaching town diagonally would cut through intact masonry.
+                free = [n for n in adjacent(t) if n not in plan.boundary]
+                if len(free) == 2:
+                    a, b = free
+                    if (a in plan.interior) != (b in plan.interior):
+                        section.crossings[t] = (a, b) if a in plan.interior else (b, a)
             self.work.append(section)
             self.remaining += 1
         self.revision += 1
@@ -183,11 +192,12 @@ class Fortifications:
             self.work.insert(0, section)
         if not section.hp:
             section.lift = section.hold = 0
-            self.gaps.update(section.tiles)
+            self.gaps.update(section.crossings)
             self._changed(section)
         elif old * 2 >= section.max_hp > section.hp * 2:
             self.revision += 1
-        self._alarm(section, "under attack" if section.hp else "breached", enemy)
+        reason = "under attack" if section.hp else ("breached" if section.crossings else "collapsed")
+        self._alarm(section, reason, enemy)
 
     def begin_tick(self, dt):
         from game.entities.wall_builder import staff_work
@@ -290,6 +300,41 @@ class Fortifications:
                 return s
         return None
 
+    def _passage_goal(self, enemy, ring, limit):
+        """Aim beyond a passable hole, never at the rubble underfoot."""
+        from game.systems.pathfinding import blocked_tiles_for
+
+        openings = [t for t in self.gaps if self.by_tile[t].ring == ring]
+        for gate in self.gates:
+            if gate.ring == ring and gate.lift == 1 and not gate.locked:
+                openings.extend(gate.crossings)
+        if not openings:
+            return None
+        plan = self.rings[ring - 1]
+        world = self.sim.world
+        start = world.world_to_grid(enemy.x, enemy.y)
+        target = enemy.target
+        target_pos = (target.x, target.y) if hasattr(target, "x") else (target.center_x, target.center_y)
+        entering = world.world_to_grid(*target_pos) in plan.interior
+        if start not in plan.boundary and (start in plan.interior) == entering:
+            return None
+        blocked = blocked_tiles_for(self.sim.buildings)
+        best = None
+        for tile in openings:
+            distance = enemy.distance_to(*center(tile))
+            if distance >= limit:
+                continue
+            inside, outside = self.by_tile[tile].crossings[tile]
+            approach, landing = (outside, inside) if entering else (inside, outside)
+            if landing in blocked or not world.is_walkable(*landing):
+                continue
+            if start not in plan.boundary and (approach in blocked or not world.is_walkable(*approach)):
+                continue
+            candidate = (distance, tile, landing)
+            if best is None or candidate < best:
+                best = candidate
+        return best[2] if best else None
+
     def siege(self, enemy, dt, now):
         """Attack the obstructing face, or use a nearby opening instead."""
         from game.entities.enemy import EnemyState
@@ -304,13 +349,8 @@ class Fortifications:
         enemy._release_obstacle_route()
         # A nearby breach or raised gate is quicker than chopping through
         # intact masonry. Only consider openings on the blocking ring.
-        gaps = [p for p in self.gaps if self.by_tile[p].ring == section.ring]
-        gaps.extend(t for g in self.gates if g.ring == section.ring and g.lift == 1
-                    and not g.locked for t in g.tiles)
-        gap = min(gaps, key=lambda t: (enemy.distance_to(*center(t)), t), default=None)
-        if gap and enemy.distance_to(*center(gap)) < distance + 3 * T:
-            goal = gap
-        elif distance <= max(1.55 * T, enemy.attack_range):
+        goal = self._passage_goal(enemy, section.ring, distance + 3 * T)
+        if goal is None and distance <= max(1.55 * T, enemy.attack_range):
             enemy.state = EnemyState.ATTACKING
             if enemy.attack_cooldown <= 0:
                 enemy.attack_seq += 1
@@ -318,7 +358,7 @@ class Fortifications:
                 enemy.attack_cooldown = enemy.attack_cooldown_max
                 self.hit(section, enemy.outgoing_attack_damage, enemy)
             return True
-        else:
+        if goal is None:
             from game.systems.pathfinding import blocked_tiles_for
             blocked = blocked_tiles_for(self.sim.buildings)
             goal = min((n for t in section.tiles for n in adjacent(t)
