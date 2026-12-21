@@ -80,9 +80,9 @@ class BuildingInteriorOverlay:
         self._extra_people = tuple(extra)
 
     def talk_to(self, hero, panel, available):
-        """Guilds and temples keep their hiring hall visible during conversations."""
+        """Keep the paused room open for conversations in inns, guilds and temples."""
         kind = normalize_building_type_key(self._building.building_type)
-        if not (kind.endswith("_guild") or kind == "temple" or kind.startswith("temple_")):
+        if not (kind in ("inn", "temple") or kind.endswith("_guild") or kind.startswith("temple_")):
             return False
         if self.chat is None:
             self.chat = GuildChat(panel, available)

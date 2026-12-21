@@ -40,6 +40,7 @@ import config
 from ai.basic_ai import BasicAI
 from ai.llm_brain import LLMBrain
 from game.engine import GameEngine
+from game.entities.buildings import Inn, WarriorGuild, WizardGuild
 from game.entities.hero import Hero
 from game.sim.timebase import set_time_multiplier
 
@@ -199,9 +200,9 @@ def test_chat_response_delivered_while_engine_paused(engine):
     assert chat_panel.waiting_for_response is False
 
 
+@pytest.mark.parametrize("building_cls", [WarriorGuild, Inn])
 @pytest.mark.parametrize("was_paused", [True, False])
-def test_guild_chat_stays_in_room_and_keeps_same_named_heroes_separate(engine, was_paused):
-    from game.entities.buildings import WarriorGuild
+def test_chat_stays_in_room_and_keeps_same_named_heroes_separate(engine, was_paused, building_cls):
     from game.input_manager import InputEvent
     from game.ursina_input_manager import ursina_text_to_input_event
 
@@ -209,15 +210,15 @@ def test_guild_chat_stays_in_room_and_keeps_same_named_heroes_separate(engine, w
     brain.provider = _ChatStubProvider()
     other = Hero(500, 500, "wizard", hero_id="other", name=hero.name)
     eng.heroes.append(other)
-    guild = WarriorGuild(10, 10)
-    eng.buildings.append(guild)
+    building = building_cls(10, 10)
+    eng.buildings.append(building)
     for visitor in (hero, other):
-        visitor.enter_building_briefly(guild)
-    eng.selected_building = guild
-    eng.building_panel.select_building(guild, eng.heroes)
+        visitor.enter_building_briefly(building)
+    eng.selected_building = building
+    eng.building_panel.select_building(building, eng.heroes)
     eng.paused = was_paused
     room = eng.hud.building_interior_overlay
-    room.show(guild, engine=eng)
+    room.show(building, engine=eng)
     eng.apply_hud_pin_action("open_building_interior")
     surface = pygame.Surface((640, 480))
     room.render(surface, (0, 0))
@@ -233,7 +234,8 @@ def test_guild_chat_stays_in_room_and_keeps_same_named_heroes_separate(engine, w
     click(first)
     panel = eng.hud._chat_panel
     assert room.visible and eng.paused and room.chat.panel is panel
-    assert eng.selected_building is guild and panel.hero_target is hero
+    assert eng.selected_building is building and panel.hero_target is hero
+    assert eng.selected_hero is None and not room._item_rects
     assert room.chat.bubble.bottom < room._visitor_rects[0][0].top
     eng.input_handler.handle_keydown(ursina_text_to_input_event("H"))
     key("i")
@@ -251,7 +253,7 @@ def test_guild_chat_stays_in_room_and_keeps_same_named_heroes_separate(engine, w
     assert panel.waiting_for_response and panel._input_text == "a"
     replies = _pump_frames_until_reply(eng, panel)
     assert _ChatStubProvider.REPLY in replies[-1]["text"]
-    assert room.visible and eng.paused and eng.selected_building is guild
+    assert room.visible and eng.paused and eng.selected_building is building
     click(second)
     assert panel._input_text == "b" and not panel.conversation_history
     # Simulate expiry of the normal cooldown without a real-time sleep.
@@ -267,6 +269,7 @@ def test_guild_chat_stays_in_room_and_keeps_same_named_heroes_separate(engine, w
     assert room.chat._offset > 0
     click(room.chat.close_rect.center)
     assert room.visible and eng.paused and not panel.is_active()
+    assert room._item_rects
     click(first)
     key("esc")
     assert room.visible and room.chat is None and eng.paused
@@ -274,17 +277,17 @@ def test_guild_chat_stays_in_room_and_keeps_same_named_heroes_separate(engine, w
     assert not room.visible and eng.paused is was_paused
 
 
-def test_guild_chat_offline_does_not_accept_or_lose_a_message(engine):
-    from game.entities.buildings import WizardGuild
+@pytest.mark.parametrize("building_cls", [WizardGuild, Inn])
+def test_room_chat_offline_does_not_accept_or_lose_a_message(engine, building_cls):
     from game.input_manager import InputEvent
 
     eng, _, hero = engine
     eng.ai_controller = BasicAI(llm_brain=None)
-    guild = WizardGuild(9, 10)
-    eng.buildings.append(guild)
-    hero.enter_building_briefly(guild)
+    building = building_cls(9, 10)
+    eng.buildings.append(building)
+    hero.enter_building_briefly(building)
     room = eng.hud.building_interior_overlay
-    room.show(guild, engine=eng)
+    room.show(building, engine=eng)
     eng.apply_hud_pin_action("open_building_interior")
     eng.render()
     pos = room._visitor_rects[0][0].center
