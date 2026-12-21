@@ -28,7 +28,7 @@ HERO_OUTFIT = {
     "ranger": ("448950", "244d3c", "deba68"),
     "rogue": ("473860", "9b2441", "a39abc"),
     "wizard": ("53439e", "372858", "d6a354"),
-    "cleric": ("fff0cf", "208b8a", "e5aa48"),
+    "cleric": ("216059", "934521", "e99948"),
 }
 
 
@@ -169,12 +169,20 @@ class Figure:
         robed = name in ("wizard", "cleric")
         leather, brass = "60372c", "dc9b4c"
         # The mantle flares behind the legs. Leave a gap between the boots.
-        hem = 3.7 if robed else 10 if name == "rogue" else 7.5
+        hem = {"wizard": 3.7, "cleric": 6.5, "rogue": 10}.get(name, 7.5)
+        tunic = {"wizard": 4, "cleric": 11.5}.get(name, 13)
         self.rings(lining, [(-1.5,hem,-4.4,6.7,1.2),(-.5,17,-3.4,5,1.6),
                             (0,28,-1.9,5.7,1.8)])
-        self.rings(cloth, [(0,4 if robed else 13,0,5.35,3.45),(0,17,0,4.1,2.8),
+        self.rings(cloth, [(0,tunic,0,5.35,3.45),(0,17,0,4.1,2.8),
                            (0,20,0,3.45,2.45),(0,26,0,5.25,3.05),(0,28,0,3.2,2.3)])
-        if robed:
+        if name == "cleric":
+            # A tapered leather apron leaves the knees free on long strides.
+            self.rings(lining, [(0,8.6,3.9,.48,.25),(0,11,3.8,2.67,.42),
+                                (0,17.55,3,2.05,.43)],6)
+            for s in (-1,1):
+                self.rod(trim,(0,8.7,4.21),(s*2.31,11.12,4.02),.25,.32,4)
+            self.gem("99af49",(.6,13.3,4.08),(.66,1.6,.31),4)
+        elif name == "wizard":
             self.rings(trim, [(0,4.1,0,5.38,3.5),(0,4.8,0,5.35,3.48)])
             for s in (-1,1):
                 self.rod(lining,(s*1.6,5,3.72),(s*.65,17.7,3.27),.87,.65,4)
@@ -202,7 +210,10 @@ class Figure:
         # Raised collar, folded scarf and clasp.
         self.rings(lining, [(0,25,.65,3.65,3.4),(0,27,0,6.2,4.05),(0,29,0,3.7,3)])
         self.rings(cloth, [(0,26,.75,4.2,3.5),(0,28,.3,5.9,4),(0,30,0,3.15,2.9)])
-        self.gem(trim,(2.5,26.6,4.1),(1.13,1.24,.55),6)
+        if name == "cleric":
+            self.oak_mantle()
+        else:
+            self.gem(trim,(2.5,26.6,4.1),(1.13,1.24,.55),6)
         for s, side in ((-1,"left"),(1,"right")):
             hip = s*2.05
             foot = s*(3.05 if name != "rogue" else 3.55)
@@ -230,7 +241,13 @@ class Figure:
                 self.hero_weapon(hand, s)
             elif plate:
                 self.kite_shield()
-            elif robed:
+            elif name == "cleric":
+                # A stoppered flask of herbs hangs from the gloved hand.
+                self.rod(leather,(-7,16.2,5),(-7,18.5,5),.64)
+                self.rod(brass,(-7,16.1,5),(-7,16.9,5),.97)
+                self.gem("84c342",(-7,14.9,5),(1.63,1.74,1.39),6)
+                self.gem("edffaf",(-7.59,15.35,6.2),(.42,.61,.24),5)
+            elif name == "wizard":
                 self.block(leather,(-6.75,18.1,5.1),(2.55,3.65,1.1))
                 self.block(BONE,(-6.75,18.1,6.3),(2.2,3.22,.32))
                 self.block(lining,(-6.75,18.1,6.8),(2.45,3.44,.26))
@@ -238,8 +255,60 @@ class Figure:
         self.bind("head",(0,29,0))
         if plate:
             self.visor()
+        elif name == "cleric":
+            self.cowl(lining, leather, trim)
+            self.branch_crown()
         else:
             self.cowl(cloth, lining, trim)
+
+    def oak_mantle(self):
+        # Overlapping folded leaves taper out over the shoulders. Keep their
+        # roots behind the clasp and the tips clear of the swinging elbows.
+        for s in (-1,1):
+            for i, color in enumerate(("738134","b3ad41","819428","c6b954")):
+                x = 2.65 + 1.46*i
+                y = 21.2 + .94*i
+                base = (s*(.6+i),27.4,3.93)
+                tip = (s*(x+1.25),y,4)
+                ridge = (s*x,y+2.86,5.35)
+                outer = (s*(x+1.65),y+2.47,4.25)
+                inner = (s*(x-1.58),y+1.83,4.25)
+                left, right = (inner,outer) if s>0 else (outer,inner)
+                self.face(color,base,left,ridge)
+                self.face(color,left,tip,ridge)
+                self.face(color,ridge,tip,right)
+                self.face(color,ridge,right,base)
+        self.gem("d88941",(0,25.5,5.64),(1.92,2.17,.64),7)
+        self.gem("30dcb5",(0,25.5,6.27),(1.34,1.65,.69),6)
+        self.gem("c2fff0",(-.37,26.14,6.96),(.4,.52,.18),4)
+        self.gem("854624",(-2.6,16.8,3.3),(1.86,2.11,1.25),5)
+        self.rod("e19a51",(-4.25,17.36,4.43),(-1.09,17.21,4.54),.26)
+
+    def branch_crown(self):
+        for s in (-1,1):
+            # Branches grow out of the leather hood, leaving the face dark.
+            fork = (s*6.01,37.3,1.8)
+            self.rod("9d5527",(s*3.61,34.83,1.7),fork,1.04,.76)
+            self.rod("e89e51",fork,(s*5.07,41.7,1.48),.87,.08)
+            self.rod("bf7342",fork,(s*7.96,38.48,1.81),.74,.57)
+            self.rod("edb967",(s*7.96,38.48,1.81),(s*8.42,40.94,1.69),.64,.05)
+            self.rod("9fa539",(s*4.52,35.7,2),(s*7.68,35.02,1.86),.91,.06,4)
+            self.rod("c3ffbb",(s*1.17,33.13,5.88),(s*2.37,33.46,5.54),.36,.17,4)
+
+    def root_staff(self, hand):
+        x, y, z = hand
+        # Bent hardwood forks around a piece of raw jade.
+        self.rod("804125",(x-.41,1.4,z),hand,.49,.89)
+        self.rod("a05a2f",hand,(10.87,28,z),.93,.76)
+        self.rod("d88743",(9.05,y+2,z),(9.37,y+3.12,z),1.06)
+        self.rod("91512d",(10.87,28,z),(10.04,30.74,z),.81,1.09)
+        self.gem("25be96",(10.94,33.43,z),(2.17,2.84,1.93),5)
+        self.rod("a3ffca",(10.06,32.51,z+1.7),(10.96,35.85,z+1),.81,.07,4)
+        for s in (-1,1):
+            bend = (10.94+s*2.28,32.82,z+.71)
+            self.rod("b16932",(10.04,30.23,z),bend,1.07,.62)
+            self.rod("e2a655",bend,(10.9+s*1.63,36.25+s,z+.41),.68,.06)
+        self.rod("96b338",(11.7,31.64,z),(15.37,33.03,z),1.2,.04,4)
 
     def kite_shield(self):
         # A folded steel ridge catches the light along the tapered shield.
@@ -274,19 +343,16 @@ class Figure:
             self.bind("arrow",hand)
             self.rod(BONE,(3.9,y,5.8),(12.4,y,5.8),.27,sides=4)
             self.rod(SILVER,(12.4,y,5.8),(15,y,5.8),.87,.01,4)
+        elif self.name == "cleric":
+            self.root_staff(hand)
         else:
             self.rod("895030",(x,1.4,z),(x,33.2,z),.55,.72)
             for h in (2,21,29,32):
                 self.rod(GOLD,(x,h,z),(x,h+.86,z),.87)
-            if self.name == "cleric":
-                self.block("e8b24f",(x,34,z),(.87,4.1,.86))
-                self.block("ffdc86",(x,35,z),(3.25,.85,.81))
-                self.gem("21b9af",(x,35,z+1),(1.29,1.4,.57),4)
-            else:
-                for s in (-1,1):
-                    self.rod(GOLD,(x,30,z),(x+s*2.57,34.7,z),.75,.17)
-                self.gem("38b8ee",(x,35,z),(1.86,3.6,1.85),5)
-                self.rod("d2ffff",(x-.8,34,z+1.4),(x,37.8,z+.6),.46,.07)
+            for s in (-1,1):
+                self.rod(GOLD,(x,30,z),(x+s*2.57,34.7,z),.75,.17)
+            self.gem("38b8ee",(x,35,z),(1.86,3.6,1.85),5)
+            self.rod("d2ffff",(x-.8,34,z+1.4),(x,37.8,z+.6),.46,.07)
 
     def visor(self):
         # A closed sallet with a recessed sight slit and fluted cheek plates.
@@ -332,9 +398,6 @@ class Figure:
                                (0,31.65,2.5,3.41,3.14)],7)
             self.rod(cloth,(-3.8,31.6,4.5),(2.7,28.65,5.25),.69,.4)
             self.rod(lining,(3.6,31.6,4.5),(-3.18,29.36,5.15),.56,.49)
-            if self.name == "cleric":
-                self.gem("ffe4a7",(0,26.9,5.02),(1.76,1.73,.85),8)
-                self.gem("edac43",(0,26.9,5.98),(1.12,1.09,.48),6)
 
     def humanoid(self):
         name = self.name
