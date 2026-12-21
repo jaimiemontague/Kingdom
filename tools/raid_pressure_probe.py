@@ -8,6 +8,8 @@ prints per-minute means across seeds:
   near20      enemies within 20 tiles of the castle (what the player sees
               around town at the default zoom; the number Jaimie judges)
   near12      enemies within 12 tiles (at the walls)
+  quiet20%    percent of samples with no enemies within 20 tiles
+  raid20      lair raiders within 20 tiles, excluding the scripted warband
   raiders     lair war-party raiders alive anywhere
   alive       all enemies alive anywhere
   heroes      heroes alive
@@ -41,7 +43,7 @@ REPO = Path(__file__).resolve().parents[1]
 DEFAULT_SEEDS = (3, 11, 23, 37, 41, 53, 67, 83)
 NEAR_TILES = 20.0
 WALL_TILES = 12.0
-COLS = ["sim_sec", "near20", "near12", "raiders", "alive", "heroes", "deaths", "gold", "castle_hp"]
+COLS = ["sim_sec", "near20", "near12", "raiders", "alive", "heroes", "deaths", "gold", "castle_hp", "raid20"]
 
 
 def _apply_overrides(pairs: list, config, lairs_mod) -> None:
@@ -133,8 +135,10 @@ def _child(args) -> int:
             if len(engine.heroes) <= before:
                 break
 
-    tick_hz = int(config.SIM_TICK_HZ)
-    dt = 1.0 / float(tick_hz)
+    # Use the fixed step that tick_simulation feeds to update in live play.
+    # SIM_TICK_HZ controls frame timing and can differ from the gameplay rate.
+    dt = engine._FIXED_SIM_DT
+    tick_hz = round(1.0 / dt)
     total = int(round(args.minutes * 60 * tick_hz))
     rows = []
     end = "completed"
@@ -156,6 +160,7 @@ def _child(args) -> int:
                 deaths[0] - last_deaths,
                 int(econ.player_gold),
                 int(castle.hp),
+                sum(1 for e, dist in zip(alive, d) if dist <= NEAR_TILES and getattr(e, "lair_raider", False)),
             ])
             last_deaths = deaths[0]
         if getattr(castle, "hp", 1) <= 0:
@@ -202,7 +207,7 @@ def summarize(runs: list[dict], minutes: float) -> str:
     marks = [m for m in (1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30) if m <= minutes + 1e-9]
     head = "minute     " + "".join(f"{m:>7}" for m in marks)
     lines.append(head)
-    for name in ("near20", "near12", "raiders", "alive", "heroes", "deaths", "gold", "castle_hp"):
+    for name in ("near20", "near12", "quiet20%", "raid20", "raiders", "alive", "heroes", "deaths", "gold", "castle_hp"):
         cells = []
         for m in marks:
             vals = []
@@ -212,6 +217,8 @@ def summarize(runs: list[dict], minutes: float) -> str:
                     continue
                 if name == "deaths":
                     vals.append(sum(row[idx[name]] for row in win))
+                elif name == "quiet20%":
+                    vals.append(100 * statistics.fmean(row[idx["near20"]] == 0 for row in win))
                 else:
                     vals.append(statistics.fmean(row[idx[name]] for row in win))
             cells.append(f"{statistics.fmean(vals):7.1f}" if vals else "    n/a")
@@ -219,6 +226,12 @@ def summarize(runs: list[dict], minutes: float) -> str:
     alive_n = [sum(1 for r in runs if r["end"] != "castle_lost" or r["end_sim_sec"] > (m - 1) * 60)
                for m in marks]
     lines.append(f"{'(seeds in)':<11}" + "".join(f"{n:7d}" for n in alive_n))
+    arrivals = [next((row[idx["sim_sec"]] for row in run["rows"] if row[idx["raid20"]]), None)
+                for run in runs]
+    seen = [sec for sec in arrivals if sec is not None]
+    if seen:
+        lines.append(f"first lair raider within 20 tiles: median {statistics.median(seen):.1f}s "
+                     f"({len(seen)}/{len(runs)} seeds with contact)")
     lost = sorted(r["end_sim_sec"] for r in runs if r["end"] == "castle_lost")
     lines.append(f"castle lost on {len(lost)}/{len(runs)} seeds"
                  + (": " + " ".join(_fmt_t(t) for t in lost) if lost else ""))

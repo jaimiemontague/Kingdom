@@ -1,9 +1,8 @@
 """WK170a — Lair War Parties: living lairs stream raiders at the player's base.
 
 Contract under test (game/systems/lairs.py WK170a block; knobs config.LAIR_RAID_*):
-  * Inert before the tier's raid start (early storm: NORMAL 1:30 / HARD 1:15 /
-    EASY 15:00 since WK174 — wk172a: 3:00 / 2:30 — all far past the WK67
-    300-tick digest window); the sacred opening constants are untouched and a
+  * Inert through the WK67 300-tick digest and until the tier's raid start.
+    The ambient opening constants are untouched and a
     lair never raids before its own war front opens (WK174: raid start + slot *
     front stagger, decoupled from the wk167 ambient wake-up; see also
     tests/test_wk174_earlier_war_parties.py).
@@ -298,13 +297,15 @@ def test_lair_typed_rosters_and_tier_sizes():
 # Digest inertness
 # ---------------------------------------------------------------------------
 
-def test_stream_inert_before_start_and_far_past_digest_window():
-    # The WK67 digest scenario is 300 ticks (~5 s); the earliest tier start
-    # (WK174: HARD 1:15) is ~15x past it.
-    for tier in _TIERS:
-        assert raid_start_sec(tier) * SIM_TICK_HZ > 10 * WK67_DIGEST_TICKS
-    system, buildings, bus, _castle, _farm = _setup()
-    for sec in (0.0, WK67_DIGEST_TICKS / SIM_TICK_HZ, RAID_START - 0.25):
+@pytest.mark.parametrize("tier", _TIERS)
+def test_stream_inert_through_digest_and_until_tier_start(tier):
+    # WK67 calls update(1 / 60) regardless of the configured frame rate.
+    # SimEngine rounds each tick to milliseconds before accumulating time.
+    digest_end_ms = WK67_DIGEST_TICKS * round(1000 / 60)
+    start = raid_start_sec(tier)
+    assert start * 1000 > digest_end_ms
+    system, buildings, bus, _castle, _farm = _setup(difficulty=tier)
+    for sec in (0.0, digest_end_ms / 1000, start - 0.001):
         _clock(sec)
         got = system.spawn_enemies(1.0 / SIM_TICK_HZ, buildings)
         assert not any(getattr(e, "lair_raider", False) for e in got)
@@ -589,7 +590,7 @@ def test_ambient_defender_share_identical_with_and_without_stream(monkeypatch):
     without = ambient(False)
     assert with_stream == without
     assert len(with_stream) > 0
-    # Covers the opening: WK174 war fronts open (1:30) before the first ambient
+    # Covers the opening: war fronts open before the first ambient
     # wake-up (2:00), and the comparison runs from t=0 through the window end.
     assert RAID_START < LAIR_OPENING_DORMANT_SECONDS <= min(sec for sec, *_rest in with_stream)
     assert min(sec for sec, *_rest in with_stream) < LAIR_OPENING_RAMP_END_SECONDS

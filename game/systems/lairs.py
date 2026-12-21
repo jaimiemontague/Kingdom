@@ -104,8 +104,7 @@ _REGROWTH_PLACEMENT_TRIES = 120
 #
 # Ambient lair spawns keep their exact wk167 behaviour (they are the lair's
 # "defender share": global-nearest hero hunters). ON TOP of that, from the
-# tier's raid start (early storm: NORMAL 3:00 / HARD 2:30 / EASY 15:00; WK174:
-# NORMAL 1:30 / HARD 1:15, EASY unchanged), every living lair whose war front
+# tier's configured raid start, every living lair whose war front
 # has opened musters a lair-typed war party each
 # LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY seconds (lairs phase-offset by their
 # placement slot, so the town sees a party every interval/5 s from alternating
@@ -126,13 +125,10 @@ _REGROWTH_PLACEMENT_TRIES = 120
 #   * free-roam (ordinary monster) only after the objective falls with them
 #     inside the town, or after LAIR_RAID_TRACK_MAX_SEC.
 # Destroying a lair drops its un-departed members and ends its schedule.
-# Bounded by LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY and the global MAX_ALIVE_ENEMIES
-# (120 since wk173 — above every tier's raider cap, so HARD's 90 is reachable;
-# see _RAID_RELEASE_PER_CALL); near the cap a pulse that cannot field at least
-# LAIR_RAID_MIN_PARTY_FRACTION of its party is held, so top-ups stay waves —
-# at every point of the slope (party and budget scale together).
-# Zero RNG draws; inert before raid_start_sec() (WK174: >= 75 s — was >= 150 s —
-# still far past the WK67 300-tick ~5 s digest window). Before the first ambient
+# Bounded by LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY and the global MAX_ALIVE_ENEMIES.
+# A pulse that cannot field LAIR_RAID_MIN_PARTY_FRACTION of the current
+# party size is held, so small opening groups can refill more often.
+# Zero RNG draws; inert before raid_start_sec(). Before the first ambient
 # wake-up (LAIR_OPENING_DORMANT_SECONDS = 120 s) ONLY the raid stream runs; the
 # ambient loop stays exactly as dormant as before.
 # ---------------------------------------------------------------------------
@@ -212,7 +208,7 @@ def raid_front_open_sec(slot: int, difficulty=None) -> float:
 
     Early storm: raid_start_sec + slot * raid_front_stagger_sec — the lair's OWN
     schedule, independent of its wk167 ambient wake-up, so NORMAL/HARD fronts
-    open one by one from the tier start (NORMAL 1:30 / 2:04 / 2:37 / 3:11 / 3:44).
+    open one by one from the tier start.
     Revert switch (wk170g shape): the later of the stream start and the lair's
     wk167 ambient wake-up (the pre-WK174 rule).
     """
@@ -340,7 +336,7 @@ class LairSystem(GameSystem):
         self.event_bus = event_bus
         self._regrowth_next_check_sec: float = LAIR_REGROWTH_START_SEC
         self._regrown_total: int = 0
-        # WK170a war parties (all inert until LAIR_RAID_START_SECONDS). Keys are
+        # WK170a war parties (all inert until the tier's raid start). Keys are
         # "<type>:<gx>:<gy>" (deterministic; lairs never overlap). Iteration is
         # always over self.lairs / list order, never over these dicts.
         self._raid_next_sec: dict[str, float] = {}
@@ -515,7 +511,7 @@ class LairSystem(GameSystem):
         if elapsed_sec < LAIR_OPENING_DORMANT_SECONDS:
             # Do not accumulate a timer debt that bursts on the activation tick.
             # WK174: NORMAL/HARD war fronts open before any lair's ambient
-            # wake-up (1:30 / 1:15), so ONLY the raid stream runs here (it is
+            # wake-up, so ONLY the raid stream runs here (it is
             # inert — returns [] — before the tier start, and always on EASY /
             # with the revert switch). Ambient timers, the opening-cap
             # bookkeeping and regrowth stay exactly as dormant as before.

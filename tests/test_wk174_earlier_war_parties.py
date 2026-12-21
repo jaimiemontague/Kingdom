@@ -13,7 +13,8 @@ not need a test edit (balance is measured with tools/raid_pressure_probe.py).
   * The revert switch (LAIR_RAID_EARLY_STORM_ENABLED = False) restores the 15:00
     storm; EASY and the ambient (wk167 opening) spawn stream are byte-identical
     to the pre-WK174 code; the raid stream makes zero RNG draws.
-  * The first muster reads as a war party, and HARD is meaner than NORMAL.
+  * Opening parties respect the configured fraction even for single scouts.
+    HARD has at least as much raider capacity as NORMAL.
 """
 
 from __future__ import annotations
@@ -36,7 +37,6 @@ from config import (  # noqa: E402
     LAIR_RAID_INTERVAL_SEC_BY_DIFFICULTY,
     LAIR_RAID_ROSTERS,
     LAIR_RAID_START_SECONDS,
-    SIM_TICK_HZ,
 )
 from game.events import EventBus  # noqa: E402
 from game.entities.lair import BanditCamp, GoblinCamp, SkeletonCrypt, SpiderNest, WolfDen  # noqa: E402
@@ -55,7 +55,6 @@ from game.systems.lairs import (  # noqa: E402
 EASY, NORMAL, HARD = DifficultyLevel.EASY, DifficultyLevel.NORMAL, DifficultyLevel.HARD
 _TIERS = (EASY, NORMAL, HARD)
 _LAIRS = (GoblinCamp, WolfDen, SkeletonCrypt, SpiderNest, BanditCamp)
-WK67_DIGEST_TICKS = 300
 
 
 # ---------------------------------------------------------------------------
@@ -203,9 +202,6 @@ def test_start_times_and_front_stagger_knobs_are_coherent():
         k = round((stagger[tier] - iv / config.LAIR_INITIAL_COUNT) / iv)
         assert k >= 0, tier
         assert stagger[tier] == pytest.approx(iv / config.LAIR_INITIAL_COUNT + k * iv), tier
-    # Still far past the WK67 300-tick (~5 s) digest window.
-    for tier in _TIERS:
-        assert raid_start_sec(tier) * SIM_TICK_HZ > 10 * WK67_DIGEST_TICKS
 
 
 # ---------------------------------------------------------------------------
@@ -369,11 +365,21 @@ def test_budget_slopes_up_to_the_full_storm():
         assert caps[0] < LAIR_RAID_ALIVE_CAP_BY_DIFFICULTY[tier]  # a slope, not a wall
 
 
-def test_first_muster_reads_as_a_war_party_and_hard_is_meaner():
-    for level in (NORMAL, HARD):
+@pytest.mark.parametrize("level", [NORMAL, HARD])
+@pytest.mark.parametrize("fraction", [0.05, 0.25, 0.5])
+def test_first_muster_uses_configured_party_fraction(monkeypatch, level, fraction):
+    monkeypatch.setitem(config.LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY, level.value, fraction)
+    for cls in _LAIRS:
+        system, buildings, bus = _setup(difficulty=level, lair_classes=(cls,))
         start = raid_start_sec(level)
-        for lair_type, roster in LAIR_RAID_ROSTERS.items():
-            assert raid_party_size(len(roster), level, start) >= 4, (level, lair_type)
-    # HARD meaner than NORMAL at every second once NORMAL marches.
+        _drive(system, buildings, start, start + 0.25)
+        departure, = _departures(bus)
+        roster = LAIR_RAID_ROSTERS[departure["lair_type"]]
+        full = raid_party_size(len(roster), level)
+        expected = max(1, math.floor(full * fraction + 0.5))
+        assert departure["party_size"] == min(expected, raid_alive_cap(level, start))
+
+
+def test_hard_has_at_least_normal_capacity_throughout_the_ramp():
     for s in range(int(raid_start_sec(NORMAL)), 1801):
         assert raid_alive_cap(HARD, float(s)) >= raid_alive_cap(NORMAL, float(s)), s

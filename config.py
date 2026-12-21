@@ -418,122 +418,28 @@ GRAVEYARD_STASH_GOLD = 60
 LAIR_STASH_GROWTH_PER_SPAWN = 8
 ROGUE_LAIR_GOLD_THRESHOLD = 100
 
-# WK170a Ã¢â‚¬â€ Lair War Parties ("the lairs pump out raiders"; diagnosis:
-# tmp/wk170a/diagnosis.md). Ambient lair spawns have NO objective Ã¢â‚¬â€ global-
-# nearest targeting turns them into hero hunters in the wilds, so the stream
-# that reaches the town is stragglers. Living lairs now ALSO muster a small,
-# lair-typed war party on a cadence; its members leave together from the lair
-# side facing the kingdom, march on the player building nearest that lair,
-# fight back when struck (leashed), and free-roam only once their objective
-# falls. Destroying a lair ends its parties. The wk167 opening is untouched:
-# the stream starts when the opening window closes and ramps in. Bounded by its
-# own concurrent cap and the global MAX_ALIVE_ENEMIES (80 -> 120 in wk173).
+# Lair war parties march on town independently of ambient lair defenders.
+# Easy (and all tiers with early storm disabled) still waits for the end
+# of the ambient opening, then grows from half to full parties in a minute.
 LAIR_RAID_STREAM_ENABLED = True
-# wk170g LATE shape (every tier): stream starts when the opening window closes,
-# party size 50% -> 100% over the first minute, flat alive cap. Since the early
-# storm below it is EASY's shape and the whole-game fallback when the early storm
-# is switched off.
-LAIR_RAID_START_SECONDS = LAIR_OPENING_RAMP_END_SECONDS  # 900 s
-LAIR_RAID_RAMP_SECONDS = 60.0  # "the storm arrives": party size 50% -> 100% over the first minute
-# --- early storm (Jaimie live-playtest verdict 2026-12-10, UNSEALS the pre-15:00
-# window: "not enough monsters, you've been surviving for several minutes with
-# just a few [heroes], you should be dead by now" / "you should NEED to
-# [rebuild guilds and recruit more heroes] to survive"). Evidence: on NORMAL,
-# minutes ~1:40-5:00 sat at 0-3 enemies after the 0:30 Goblin Warband, then the
-# full storm landed as a cliff at 15:00. NORMAL/HARD lairs now start marching
-# war parties in minute 3 and the storm climbs a (gently convex) slope to the
-# full wk170g storm at 15:00 - a slope, not a cliff. The cadence (interval/5
-# between parties, alternating directions) is the wk170g rhythm from the first
-# party on; what ramps is party size and the alive-raider budget. Measured
-# (tmp/early_storm/, subprocess A/B pairs, NORMAL): 8 warriors hired at 0:00
-# and left alone now fall in minutes 4-8 (8/9 seeds that survive the warband;
-# 6/9 held past 12:00 before); a player who only re-hires toward 12 heroes
-# survives 20:00 on 6/8 seeds (4/4 canonical; the old cliff: 6/8, 2/4), and one
-# who also REBUILDS razed guilds survives 8/8. Raiders keep their OWN budget
-# (never the wk167 opening ambient cap), so the opening's ambient lair spawns are
-# byte-identical with or without the stream. A lair still sends nothing before
-# its own wk167 staggered wake-up (2:00 / 2:35 / 3:10 / 3:45 / 4:20), so the
-# five war fronts open one by one. EASY keeps the late 15:00 storm (a newcomer
-# still gets a life); the 0:30 warband, wk137 bands and LAIR_OPENING_* are
-# untouched. ONE-LINE REVERT: set False -> the wk170g shape at every tier.
-# --- WK174 (owner directive 2026-12-16, after playing Normal: "starting at 3:00
-# is too late for war parties"): the first war party now musters at 1:30 NORMAL /
-# 1:15 HARD (EASY unchanged at 15:00), and each lair's war front opens on its OWN
-# schedule (LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY below) instead of
-# waiting for its wk167 ambient wake-up Ã¢â‚¬â€ that gate held every front shut until
-# 2:00+, so moving the start alone did nothing. The slope start fractions and
-# exponents below were refit so the 6:00-15:00 alive-raider budget stays within
-# +-10% of the wk172a curve; what got busier is the opening (1:30-5:00). Measured
-# (tmp/wk174_raids/, 8 seeds, LLM off, heroes' lair-hunt drive 2:00 -> 8:00): with
-# re-hiring toward 12 heroes, enemies within 20 tiles of the castle over 2:00-4:00
-# rose 2.4 -> 5.4 and the first raider comes within 12 tiles of the castle at
-# 1:43-2:26 (was 3:08-3:31), while 20:00 survival held (6/8 -> 6/8; also 6/8 ->
-# 6/8 when razed guilds are rebuilt). The wk167 ambient opening (LAIR_OPENING_*)
-# is byte-identical. The one-line revert above still restores the wk170g shape.
+LAIR_RAID_START_SECONDS = LAIR_OPENING_RAMP_END_SECONDS
+LAIR_RAID_RAMP_SECONDS = 60.0
 LAIR_RAID_EARLY_STORM_ENABLED = True
-# --- wk175 (Jaimie 2026-12-19, after five "not enough monsters" verdicts; targets
-# for monsters within ~20 tiles of the castle on NORMAL: 5-10 by minute 2, 15-25
-# by minute 5, 40+ by minute 10). Measured on tools/raid_pressure_probe.py
-# (near20 ~= 0.45 x the alive-raider budget at 5:00, ~0.3 at 10:00), so NORMAL's
-# budget now reads 18 at 1:00 -> 32 at 5:00 -> 60 at 10:00 -> 96 at 15:00
-# (was 17 -> 19 -> 34 -> 70) with 2.5x tougher monsters (monster HP note near
-# GOBLIN_HP), parties leave at 80% size from the first muster,
-# and all five war fronts open within ~22 s of 1:00 instead of one every 34 s.
-# HARD sits above NORMAL everywhere; EASY is untouched (not yet ruled on).
-# The F6/F7 raid-intensity dial (LAIR_RAID_INTENSITY_*) scales this whole curve.
-# History of the earlier shapes (wk170a/g, wk172a, wk174) is in git.
-LAIR_RAID_START_SECONDS_BY_DIFFICULTY = {"easy": 900.0, "normal": 60.0, "hard": 52.0}
-# WK174: war-front stagger (sim-seconds). Early storm: the lair in placement slot
-# i opens its war front at the tier start + i * stagger, decoupled from its wk167
-# ambient wake-up (2:00 / 2:35 / 3:10 / 3:45 / 4:20, unchanged), so the five fronts
-# still open one by one. NORMAL/HARD = interval + interval/5 (28+5.6 / 22+4.4) so
-# each front opens exactly on its own pulse grid: NORMAL 1:30 / 2:04 / 2:37 / 3:11
-# / 3:44, HARD 1:15 / 1:41 / 2:08 / 2:34 / 3:01. EASY 0.0: every front opens with
-# its 15:00 storm, as before (every lair woke long before 15:00).
-# wk175: stagger = interval / 5, so every front opens exactly on its lair's first
-# pulse (NORMAL 1:00 / 1:04 / 1:08 / 1:12 / 1:16; HARD 0:52 .. 1:05). HARD starts
-# at 52 s, not 50: the tests keep every start > 10x the WK67 300-tick window.
-LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY = {"easy": 0.0, "normal": 4.0, "hard": 3.2}
-# The slope reaches the full wk170g storm here (party scale + alive cap below).
-# EASY = 900 + LAIR_RAID_RAMP_SECONDS (its 60 s ramp, unchanged).
+
+# Send small groups early enough to cover the walk to town. Normal opens
+# one lair per pulse. On Hard, allow one extra interval between new lairs
+# so their stronger groups don't all converge with the 0:30 warband.
+LAIR_RAID_START_SECONDS_BY_DIFFICULTY = {"easy": 900.0, "normal": 12.0, "hard": 8.0}
+LAIR_RAID_FRONT_STAGGER_SECONDS_BY_DIFFICULTY = {"easy": 0.0, "normal": 4.0, "hard": 19.2}
 LAIR_RAID_FULL_STORM_SECONDS_BY_DIFFICULTY = {"easy": 960.0, "normal": 900.0, "hard": 900.0}
-# Party size at the first muster as a fraction of the full party, sloping to 1.0
-# at full storm. wk172a: NORMAL 0.35 -> goblin/wolf/crypt 5, spider 7, bandit 4 at
-# 3:00 (big enough to read as a war party). WK174: NORMAL 0.5 -> 8 / 10 / 5 at
-# 1:30 (bigger opening pushes reach the town); HARD 0.4 (unchanged) -> 8 / 11 / 6
-# at 1:15, still >= NORMAL's. EASY 0.5 = its wk170g ramp.
-# Smaller opening parties allow recovery after the warband. Hard has the larger
-# base party scale and still sends more attackers on its first pulse.
-LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.62, "hard": 0.46}
-# Alive-raider budget at the first muster as a fraction of the tier cap, sloping
-# to 1.0 at full storm. This is the pressure dial of the slope (production runs
-# well ahead of it, so the field rides the budget). wk172a (start 3:00 / 2:30):
-# NORMAL 0.18 of the 70 cap: 13 raiders at 3:00 -> 16 at 5:00 -> 27 at 8:00 -> 37
-# at 10:00 -> 49 at 12:00 -> 70 at 15:00; HARD 0.24 of 90: 22 at 2:30 -> 27 at
-# 5:00 -> 40 at 8:00 -> 66 at 12:00 -> 90.
-# WK174 refit (start 1:30 / 1:15; 6:00-15:00 within +-10% of wk172a):
-# NORMAL 0.24: 17 at 1:30 -> 17 at 3:00 -> 19 at 5:00 -> 20 at 6:00 -> 26 at 8:00
-# -> 34 at 10:00 -> 46 at 12:00 -> 70 at 15:00. The opening is budget-bound (the
-# field rides the budget and pulses are held at it), so the 2:00-4:00 pressure is
-# this start value: 0.15 (11 raiders) only lifted near-castle density 1.5x; 0.24
-# with the bigger parties above gives ~2.2x. HARD 0.2: 18 at 1:15 -> 20 at 3:00 ->
-# 26 at 5:00 -> 30 at 6:00 -> 40 at 8:00 -> 52 at 10:00 -> 66 at 12:00 -> 90 at
-# 15:00 (strictly above NORMAL at every second). EASY 1.0 = flat (wk170g).
-# wk175: NORMAL 0.19 of 96 = 18 raiders at 1:00; HARD 0.2 of 143 = 29 at 0:52.
-LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.15, "hard": 0.12}
-# Slope shape: level = start + (1 - start) * progress ** exponent (1.0 = linear),
-# applied to both party size and budget. 1.6 = gently convex: the early fronts
-# bite (a few heroes die), the middle stays holdable by a recruiting player, the
-# last minutes climb into the storm. Measured: linear (1.0, cap 0.15) had the
-# re-hiring 12-hero player losing the castle at ~13:45 on 3/8 NORMAL seeds;
-# 1.6 held all four canonical seeds to 22:00 (2.0 let one static-8 seed hold to
-# 10:08 - too soft). WK174: with the slope now starting at 1:30 / 1:15, NORMAL
-# 2.45 (flat near its 0.24 start through ~6:00, then the climb) / HARD 1.65 keep
-# the 6:00-15:00 budget within +-10% of that wk172a 1.6 curve (NORMAL 20/26/34/46/70
-# vs 19/27/37/49/70; HARD 30/40/52/66/90 vs 31/40/52/66/90).
-# wk175: NORMAL 1.4 -> budget 18 / 32 / 60 / 96 at 1:00 / 5:00 / 10:00 / 15:00;
-# HARD 1.3 -> 29 / 52 / 93 / 143.
-LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 1.4, "hard": 1.5}
+
+# Smaller parties share the opening cap across more lairs. Both party size
+# and live raider cap grow from these fractions to 100% using progress **
+# exponent (1.0 is linear). Check arrival times and quiet20% around the
+# castle with tools/raid_pressure_probe.py when tuning these together.
+LAIR_RAID_SLOPE_PARTY_FRACTION_BY_DIFFICULTY = {"easy": 0.5, "normal": 0.24, "hard": 0.18}
+LAIR_RAID_SLOPE_CAP_FRACTION_BY_DIFFICULTY = {"easy": 1.0, "normal": 0.11, "hard": 0.085}
+LAIR_RAID_SLOPE_EXPONENT_BY_DIFFICULTY = {"easy": 1.0, "normal": 1.12, "hard": 1.35}
 # --- wk170a crank (Jaimie live-playtest verdict 2026-12-10: "not nearly enough
 # monsters, needs like 10-100x more production from lairs"). Sized so the alive
 # plateau holds near the cap in REAL sessions: by 15:00 heroes have typically
