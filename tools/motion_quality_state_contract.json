@@ -65,6 +65,7 @@
       "quest_system",
       "rubble_records",
       "spawner",
+      "stories",
       "tax_collector",
       "trees",
       "underground_areas",
@@ -87,7 +88,29 @@
       "visibility",
       "width"
     ],
+    "game.systems.realm_stories.RealmStories": [
+      "sim", "castle", "rng", "name", "tradition", "founding", "theme", "cast", "news",
+      "now", "next_check", "next_director", "next_plan", "next_petition", "trails", "warning", "alarm",
+      "cooldowns", "expeditions", "director", "turn", "stats", "lives"
+    ],
+    "game.systems.hero_lives.HeroLives": [
+      "sim", "publish", "_roster", "_count", "_now", "_next", "_fallen", "_attacks", "_met"
+    ],
+    "game.systems.hero_lives.HeroLife": [
+      "origin", "goal", "drive", "mood", "stage", "trust", "companion", "companion_id",
+      "rival", "rival_id", "party", "loss", "ties", "news", "memories", "_grief_until",
+      "_shaken_until", "_hurt", "_last_kill", "_last_battle", "_last_purchase", "_room", "_heard"
+    ],
+    "ai.storyteller.Turn": ["future", "deadline", "payload"],
+    "game.systems.expeditions.Lead": [
+      "kind", "site", "anchor", "site_type", "direction", "objective", "key", "destination"
+    ],
+    "game.systems.expeditions.Expedition": [
+      "lead", "leader", "friend", "home", "rally", "source", "until", "phase", "since",
+      "announced", "resupply", "finding", "together", "wait_since", "catch_up", "tried_market"
+    ],
     "game.entities.hero.Hero": [
+      "life", "realm_history", "_personal_plan", "_story_rest_until", "plan_reason", "story_plan", "petition",
       "_ai_exterior_route",
       "_anim_trigger_seq",
       "_bounty_commit_until_ms",
@@ -1332,6 +1355,7 @@
     ]
   },
   "actor_external_fields": [
+    "raid_source_id",
     "_accepted_quest_trip",
     "_active_attack_lair_bounty_id",
     "_ai_exterior_route",

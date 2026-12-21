@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 import pygame
@@ -17,6 +18,12 @@ from game.ui.widgets import HPBar, TextLabel
 from game.ui.chat_panel import _wrap_text
 
 MAX_PANEL_CHARS = 48
+
+
+@lru_cache(maxsize=128)
+def _sheet_rows(font, text, width):
+    # Measurement and the visible card use the same narrow column.
+    return tuple(_wrap_text(font, text, width))
 
 
 def truncate_panel_line(text: str, max_chars: int = MAX_PANEL_CHARS) -> str:
@@ -162,6 +169,8 @@ class HeroPanel:
         self.menu_scroll_px = 0
         self._menu_scroll_hero_key: str | None = None
         self._menu_max_scroll = 0
+        self._measure_surface = None
+        self._petition_rect = None
         # WK115 BUG 1: natural full content height of the last-rendered hero card
         # (header + body + small bottom pad, clamped >= HERO_LEFT_MIN_H, NOT clamped
         # to the viewport). Lets the left-column solo layout size the card to its
@@ -177,6 +186,9 @@ class HeroPanel:
 
     def handle_click(self, mouse_pos: tuple[int, int]) -> dict | None:
         """Check for chat/inventory button clicks. Returns action dict or None."""
+        if (self._petition_rect and self._petition_rect.collidepoint(mouse_pos)
+                and getattr(self._current_hero, "petition", "")):
+            return {"type": "start_conversation", "hero": self._current_hero}
         if (
             self._chat_button_rect is not None
             and self._chat_button_visible
@@ -209,7 +221,7 @@ class HeroPanel:
         debug_ui: bool = False,
         hero_profile: Any | None = None,
     ) -> int:
-        """Render to a throwaway surface (tall rect, no scroll/clip) just to learn the
+        """Render to a scratch surface (tall rect, no scroll/clip) just to learn the
         natural content height, so the caller can size the on-screen card to its content
         on the SAME frame (WK115 BUG 1). Returns ``last_content_height``.
 
@@ -220,10 +232,15 @@ class HeroPanel:
             return int(self.last_content_height or 0)
         # Tall scratch rect so nothing clips/scrolls during measurement.
         tall = pygame.Rect(int(rect.x), int(rect.y), int(rect.width), 4000)
-        scratch = pygame.Surface((int(rect.x) + int(rect.width), tall.bottom), pygame.SRCALPHA)
+        size = (tall.right, tall.bottom)
+        if self._measure_surface is None or self._measure_surface.get_size() != size:
+            self._measure_surface = pygame.Surface(size, pygame.SRCALPHA)
+        # Tall content always fits in this pass. Don't reset the player's scroll
+        # to zero before the visible pass, especially on split watch cards.
+        saved = self.menu_scroll_px, self._menu_max_scroll, self._menu_scroll_hero_key
         try:
             self.render(
-                scratch,
+                self._measure_surface,
                 hero,
                 tall,
                 right_close_rect=None,
@@ -232,6 +249,8 @@ class HeroPanel:
             )
         except Exception:
             pass
+        finally:
+            self.menu_scroll_px, self._menu_max_scroll, self._menu_scroll_hero_key = saved
         return int(self.last_content_height or 0)
 
     def _draw_section_divider(self, surface: pygame.Surface, x: int, y: int, width: int) -> None:
@@ -575,6 +594,79 @@ class HeroPanel:
         # WK115 BUG 1: content-size the solo card (header top to last line + pad).
         self.last_content_height = max(HERO_LEFT_MIN_H, int(y) - panel_y + 8)
 
+    def _render_plan(self, surface, hero, x, y, width, viewport, chat_open):
+        """The sim supplies the actual plan and petition. Never promote model prose to a lead."""
+        font = self.theme.font_small
+        step = font.get_height() + 3
+        petition = getattr(hero, "petition", "")
+        if petition and not chat_open:
+            wrapped = _sheet_rows(font, petition, width - 18)
+            card = pygame.Rect(x, y + 2, width, (len(wrapped) + 1) * step + 14)
+            self._petition_rect = card.clip(viewport)
+            hovered = self._petition_rect.collidepoint(pygame.mouse.get_pos())
+            pygame.draw.rect(surface, (84, 63, 36) if hovered else (59, 46, 32), card, border_radius=4)
+            pygame.draw.rect(surface, (210, 158, 84), card, 1, border_radius=4)
+            ty = card.top + 7
+            for row in wrapped:
+                TextLabel.render(surface, font, row, (x + 9, ty), (255, 237, 201))
+                ty += step
+            TextLabel.render(surface, font, "Chat to reply  /  yes, no or wait", (x + 9, ty + 2), (255, 204, 110))
+            y = card.bottom + 7
+        plan = getattr(hero, "story_plan", "")
+        reason = getattr(hero, "plan_reason", "") if plan else ""
+        goal = hero.life.goal
+        if goal and goal.lower() in reason.lower():
+            reason = ""
+        for label, value in (("Plan", plan), ("Why", reason), ("Goal", goal)):
+            if not value:
+                continue
+            TextLabel.render(surface, font, label, (x, y), (159, 241, 217), shadow_color=(40, 41, 41))
+            for row in _sheet_rows(font, value, width - 35):
+                TextLabel.render(surface, font, row, (x + 35, y), (247, 242, 229), shadow_color=(40, 41, 41))
+                y += step
+            y += 3
+        return y + 4
+
+    def _render_personal(self, surface, life, x, y, width):
+        font = self.theme.font_small
+        step = font.get_height() + 3
+        width -= 16
+        x += 8
+        origin = _sheet_rows(font, life.origin, width)
+        ties = [(label, _sheet_rows(font, name, width - 76))
+                for label, name in (("Party", life.party), ("Companion", life.companion),
+                                    ("Rival", life.rival)) if name]
+        news = _sheet_rows(font, life.news[-1], width - 10) if life.news else ()
+        line_count = 1 + len(origin) + sum(len(rows) for _, rows in ties) + len(news)
+        card = pygame.Rect(x - 8, y, width + 16, 18 + line_count * step + 5 * bool(ties) + 5 * bool(news))
+        pygame.draw.rect(surface, (30, 40, 51), card, border_radius=4)
+        y += 8
+        trust = int(getattr(life, "trust", 0) or 0)
+        feeling = "Trusts you" if trust > 0 else "Wary of you" if trust < 0 else "Neutral to you"
+        color = (147, 214, 187) if trust >= 0 else (246, 166, 148)
+        trust_x = x + width - font.size(feeling)[0]
+        outlook = f"{life.mood.capitalize()} {life.stage}"
+        TextLabel.render(surface, font, fit_panel_line(font, outlook, trust_x - x - 4), (x, y), (238, 191, 103))
+        TextLabel.render(surface, font, feeling, (trust_x, y), color)
+        y += step + 3
+        for row in origin:
+            TextLabel.render(surface, font, row, (x, y), (238, 233, 219))
+            y += step
+        if ties:
+            y += 5
+        for label, rows in ties:
+            TextLabel.render(surface, font, label, (x, y), (159, 177, 202))
+            for row in rows:
+                TextLabel.render(surface, font, row, (x + 76, y), (228, 234, 242))
+                y += step
+        if news:
+            y += 5
+            pygame.draw.line(surface, (85, 152, 149), (x, y), (x, y + len(news) * step - 3), 2)
+            for row in news:
+                TextLabel.render(surface, font, row, (x + 8, y), (151, 208, 207))
+                y += step
+        return card.bottom + 6
+
     def _render_standard_hero(
         self,
         surface: pygame.Surface,
@@ -584,6 +676,7 @@ class HeroPanel:
         hero_profile: Any | None,
         right_close_rect: pygame.Rect | None,
         debug_ui: bool,
+        chat_open: bool,
     ) -> None:
         """Main hero sheet — prefers ``hero_profile`` when present (WK49 read model)."""
         panel_width = int(rect.width)
@@ -823,22 +916,27 @@ class HeroPanel:
             TextLabel.render(surface, self.theme.font_body, activity_line,
                              (panel_x + pad, y - scroll_off), (230, 210, 135))
             y += self.theme.font_body.get_height() + 2
-        decision_line, decision_color = self._format_last_decision(
-            hero, last_decision_override=ld_override if isinstance(ld_override, dict) else None
-        )
-        if motive_info is not None and motive_info.get("ambient"):
-            decision_line = self._ambient_decision_line(hero, decision_line, motive_info)
-        reason_lines = _wrap_text(self.theme.font_small, decision_line, bar_width)
-        for index, reason_line in enumerate(reason_lines[:3]):
-            if index == 2 and len(reason_lines) > 3:
-                reason_line = fit_panel_line(self.theme.font_small, reason_line + " ...", bar_width)
-            TextLabel.render(surface, self.theme.font_small, reason_line,
-                             (panel_x + pad, y - scroll_off), decision_color)
-            y += line_skip_sm + 2
-        TextLabel.render(surface, self.theme.font_small,
-                         fit_panel_line(self.theme.font_small, f"Intent: {intent_display}", bar_width),
-                         (panel_x + pad, y - scroll_off), muted)
-        y += line_skip_sm + 8
+        life = getattr(hero, "life", None)
+        if life is not None:
+            y = self._render_plan(surface, hero, panel_x + pad, y - scroll_off,
+                                  bar_width, viewport, chat_open) + scroll_off
+        if life is None or debug_ui:
+            decision_line, decision_color = self._format_last_decision(
+                hero, last_decision_override=ld_override if isinstance(ld_override, dict) else None
+            )
+            if motive_info is not None and motive_info.get("ambient"):
+                decision_line = self._ambient_decision_line(hero, decision_line, motive_info)
+            reason_lines = _wrap_text(self.theme.font_small, decision_line, bar_width)
+            for index, reason_line in enumerate(reason_lines[:3]):
+                if index == 2 and len(reason_lines) > 3:
+                    reason_line = fit_panel_line(self.theme.font_small, reason_line + " ...", bar_width)
+                TextLabel.render(surface, self.theme.font_small, reason_line,
+                                 (panel_x + pad, y - scroll_off), decision_color)
+                y += line_skip_sm + 2
+            TextLabel.render(surface, self.theme.font_small,
+                             fit_panel_line(self.theme.font_small, f"Intent: {intent_display}", bar_width),
+                             (panel_x + pad, y - scroll_off), muted)
+            y += line_skip_sm + 8
 
         TextLabel.render(
             surface,
@@ -890,6 +988,8 @@ class HeroPanel:
         )
         y += hp_bar_rect.height + 6
 
+        if life is not None:
+            y = self._render_personal(surface, life, panel_x + pad, y - scroll_off, bar_width) + scroll_off
         self._draw_section_divider(surface, panel_x + pad, y - scroll_off, bar_width)
         y += 6
         TextLabel.render(
@@ -1032,11 +1132,11 @@ class HeroPanel:
 
         self._draw_section_divider(surface, panel_x + pad, y - scroll_off, bar_width)
         y += 6
-        if locations_line:
+        if locations_line and (life is None or debug_ui):
             TextLabel.render(
                 surface,
                 self.font_tiny,
-                truncate_panel_line(locations_line),
+                fit_panel_line(self.font_tiny, locations_line, bar_width),
                 (panel_x + pad, y - scroll_off),
                 (210, 220, 245),
                 shadow_color=(18, 18, 26),
@@ -1071,30 +1171,20 @@ class HeroPanel:
                 )
                 y += line_skip_tiny + 2
             else:
-                TextLabel.render(
-                    surface,
-                    self.font_tiny,
-                    "Recent:",
-                    (panel_x + pad, y - scroll_off),
-                    (165, 180, 205),
-                    shadow_color=(18, 18, 26),
-                )
-                y += line_skip_tiny + 2
-                for ent in tail:
-                    try:
-                        sm = truncate_panel_line(str(getattr(ent, "summary", "") or ""))
-                        if sm:
-                            TextLabel.render(
-                                surface,
-                                self.font_tiny,
-                                f" -{sm}",
-                                (panel_x + pad, y - scroll_off),
-                                (200, 200, 210),
-                                shadow_color=(18, 18, 26),
-                            )
-                            y += line_skip_tiny + 1
-                    except Exception:
+                TextLabel.render(surface, self.theme.font_small, "Recent memories",
+                                 (panel_x + pad, y - scroll_off), (255, 222, 162), shadow_color=(40, 41, 41))
+                y += line_skip_sm + 4
+                for entry in reversed(tail):
+                    summary = getattr(entry, "summary", "")
+                    if not summary:
                         continue
+                    pygame.draw.circle(surface, (158, 232, 213), (panel_x + pad + 2, y - scroll_off + 5), 2)
+                    for row in _sheet_rows(self.theme.font_small, summary, bar_width - 10):
+                        TextLabel.render(surface, self.theme.font_small, row,
+                                         (panel_x + pad + 10, y - scroll_off), (237, 238, 242),
+                                         shadow_color=(40, 41, 41))
+                        y += line_skip_sm + 3
+                    y += 3
 
             TextLabel.render(
                 surface,
@@ -1171,6 +1261,10 @@ class HeroPanel:
             vh = max(0, viewport_h)
             self._menu_max_scroll = max(0, content_h - vh) if vh > 0 else 0
             self.menu_scroll_px = max(0, min(self.menu_scroll_px, self._menu_max_scroll))
+            if self._menu_max_scroll and vh > 20:
+                thumb = max(18, vh * vh // content_h)
+                top = viewport_top + (vh - thumb) * self.menu_scroll_px // self._menu_max_scroll
+                pygame.draw.rect(surface, (139, 147, 166), (viewport.right - 6, top, 3, thumb))
             # WK115 BUG 1: natural full height the card needs to show everything =
             # from the panel top (panel_y) down to the bottom of the last drawn
             # element (y), plus a small bottom pad. NOT clamped to the viewport.
@@ -1259,13 +1353,19 @@ class HeroPanel:
             return
 
         nar = getattr(hero_profile, "narrative", None)
+        width = inset.right - px - int(self.theme.margin)
         if nar is not None:
             emo = str(getattr(nar, "emotional_state", "") or "").strip()
             goal = str(getattr(nar, "personal_goal", "") or "").strip()
-            if emo or goal:
-                gn = truncate_panel_line(f"{emo} · {goal}" if emo else goal, 56)
-                TextLabel.render(surface, self.font_tiny, gn, (px, y), teal, shadow_color=(15, 15, 22))
-                y += line_h + 2
+            outlook = " · ".join(item for item in (emo.capitalize(), goal) if item)
+            for text in (getattr(hero, "story_plan", ""), outlook):
+                for line in _sheet_rows(self.font_tiny, text, width):
+                    if y + line_h >= inset.bottom - 6:
+                        return
+                    TextLabel.render(surface, self.font_tiny, line, (px, y), teal, shadow_color=(15, 15, 22))
+                    y += line_h + 2
+            if y + 2 * line_h >= inset.bottom - 6:
+                return
 
         try:
             kpl = tuple(getattr(hero_profile, "known_places", ()) or ())[-6:]
@@ -1281,7 +1381,7 @@ class HeroPanel:
             for p in kpl:
                 if y + line_h >= inset.bottom - 6:
                     break
-                dn = truncate_panel_line(f" • {str(getattr(p, 'display_name', '') or '')}", 56)
+                dn = fit_panel_line(self.font_tiny, f" • {getattr(p, 'display_name', '') or ''}", width)
                 TextLabel.render(surface, self.font_tiny, dn, (px, y), (200, 210, 200), shadow_color=(15, 15, 22))
                 y += line_h - 1
 
@@ -1303,10 +1403,11 @@ class HeroPanel:
         for m in mem:
             if y + line_h >= inset.bottom - 6:
                 break
-            ms = truncate_panel_line(str(getattr(m, "summary", "") or ""), 58)
+            ms = str(getattr(m, "summary", "") or "")
             if not ms:
                 continue
-            TextLabel.render(surface, self.font_tiny, f" ·{ms}", (px, y), (210, 210, 218), shadow_color=(15, 15, 22))
+            TextLabel.render(surface, self.font_tiny, fit_panel_line(self.font_tiny, f" ·{ms}", width),
+                             (px, y), (210, 210, 218), shadow_color=(15, 15, 22))
             y += line_h - 1
 
     def render(
@@ -1318,7 +1419,9 @@ class HeroPanel:
         right_close_rect: pygame.Rect | None = None,
         debug_ui: bool = False,
         hero_profile: Any | None = None,
+        chat_open: bool = False,
     ) -> None:
+        self._petition_rect = None
         if isinstance(hero, TaxCollector):
             self._render_tax_collector(surface, rect, hero, right_close_rect=right_close_rect)
             return
@@ -1333,4 +1436,5 @@ class HeroPanel:
             hero_profile=hero_profile,
             right_close_rect=right_close_rect,
             debug_ui=debug_ui,
+            chat_open=chat_open,
         )

@@ -236,6 +236,7 @@ class SimEngine:
 
         # AI controller (wired by main.py / UrsinaApp)
         self.ai_controller = None
+        self.stories = None
 
         # Tax collector (created after castle is placed)
         self.tax_collector = None
@@ -651,6 +652,11 @@ class SimEngine:
 
         self._update_fog_of_war()
 
+        from config import KINGDOM_STORIES
+        if KINGDOM_STORIES:
+            from game.systems.realm_stories import RealmStories
+            self.stories = RealmStories(self)
+
     def _build_system_context(self) -> SystemContext:
         castle = next(
             (b for b in self.buildings if getattr(b, "building_type", None) == "castle"),
@@ -748,6 +754,9 @@ class SimEngine:
             "screen_w": int(screen_w),
             "screen_h": int(screen_h),
             "sim_now_ms": _ms,
+            "kingdom_history": self.stories.history if self.stories else "",
+            "kingdom_name": self.stories.name if self.stories else "",
+            "kingdom_news": self.stories.news if self.stories else (),
             # --- WK159 additive UI read-models (engine lane -> UI lane) ---
             "income_per_min": int(self.economy.income_per_min(_ms)),
             "income_breakdown_per_min": self.economy.income_breakdown_per_min(_ms),
@@ -2070,6 +2079,8 @@ class SimEngine:
             if callable(bind):
                 bind(self.world, self.buildings)
         if self.ai_controller:
+            if self.stories is not None:
+                self.stories.update(self._sim_now_ms)
             self.ai_controller.update(dt, self.heroes, self.build_ai_view())
 
         from game.entities.hero import HeroState

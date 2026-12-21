@@ -1084,6 +1084,7 @@ class HUD:
                 selected_hero,
                 hero_panel_rect,
                 right_close_rect=None,
+                chat_open=self._hero_menu_chat_rect is not None or self._uses_pinned_watch_card_chat(str(getattr(selected_hero, "hero_id", ""))),
                 debug_ui=bool(game_state.get("debug_ui", False)),
                 hero_profile=game_state.get("selected_hero_profile"),
             )

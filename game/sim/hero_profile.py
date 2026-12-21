@@ -525,7 +525,13 @@ def build_hero_profile_snapshot(
         purchases_made=int(pc_raw.get("purchases_made", 0)),
     )
 
-    narrative = HeroNarrativeSeedSnapshot()
+    life = getattr(hero, "life", None)
+    narrative = (
+        HeroNarrativeSeedSnapshot(
+            emotional_state=life.mood, life_stage=life.stage,
+            personal_goal=life.goal, origin_hint=life.origin,
+        ) if life is not None else HeroNarrativeSeedSnapshot()
+    )
 
     st = getattr(hero, "state", None)
     try:

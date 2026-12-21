@@ -256,6 +256,18 @@ def score_bounty(
     if cls == "wizard" and btype == "defend_building":
         type_bonus += 0.4
 
+    life = getattr(hero, "life", None)
+    if life is not None:
+        # A kept promise makes future rewards more credible. Danger, distance,
+        # health and existing commitments still apply in full.
+        reward_w *= 1.0 + life.trust * 0.02
+        if life.drive == "earn":
+            reward_w *= 1.1
+        elif life.drive == "protect" and btype == "defend_building":
+            type_bonus += 0.6
+        elif life.drive == "scout" and btype == "explore":
+            type_bonus += 0.6
+
     # WK6: Apply black fog distance penalty (uncertainty multiplier).
     effective_dist_tiles = dist_tiles * (
         BOUNTY_BLACK_FOG_DISTANCE_PENALTY if is_black_fog else 1.0

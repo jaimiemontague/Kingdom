@@ -158,3 +158,34 @@ Headless equivalents:
 python tools/qa_smoke.py --quick
 python -m pytest tests/test_wk134_llm_e2e.py -q
 ```
+
+## Hero lives and the Herald
+
+Select a hero to see their current plan, reasons, ambitions, relationships and
+recent memories. In chat, ask “What have you been up to?”, “Who are your
+friends?” or “What is the history of this kingdom?” Open **J → Herald** for the
+founding record, reports brought home by scouts, new parties and fallen heroes.
+
+A hero may ask for an audience. Reply **yes**, **no** or **wait** in their chat.
+**Go alone** releases a companion and **take someone** checks whether a
+companion agreed to join. Silence lets the request lapse. A suggestion to post
+a bounty leaves the spending decision with you.
+
+The director picks a tradition, a focus and a hero. A hero can decline, invite a
+companion or choose a trip. Invitations get a separate answer. The simulation
+supplies the map, verifies the destination again on arrival and checks it on
+return. A wave warning can prompt a survey in the same direction. Only a
+witnessed raiding party tied to a living lair can create a trail. Old news is
+historical. Ask a hero for directions to check current knowledge.
+
+The OpenAI director uses `KINGDOM_DIRECTOR_MODEL` (default `gpt-6-terra`).
+Set it to an empty string in the environment to share the normal hero model.
+Other providers use their normal model. A failed director model falls back to
+the hero provider. Missing, late or unusable replies use local choices. The
+default cadence allows one director call per simulated minute and a planning
+opportunity every 22 simulated seconds, with a separate call for an invitation.
+Real providers may bill for these calls. Story state lasts for the current game.
+
+With `--no-llm`, local heroes still pursue plans and build relationships,
+without chat petitions. `--provider mock` exercises chat and petitions offline.
+Set `KINGDOM_STORIES=0` to disable the storyteller and hero lives.

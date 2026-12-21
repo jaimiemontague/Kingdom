@@ -362,6 +362,23 @@ class ContextBuilder:
                 for item in catalog_market.get_available_items()
             ]
         context["market_catalog_items"] = market_catalog_items
+        if getattr(hero, "life", None) is not None:
+            from game.systems.hero_lives import life_context
+
+            context["life"] = life_context(hero)
+            context["life"].update(
+                plan=getattr(hero, "story_plan", ""),
+                reason=getattr(hero, "plan_reason", ""),
+                petition=getattr(hero, "petition", ""),
+                charter=getattr(hero, "realm_history", ""),
+            )
+            # Occupants must be present now. Avoid using a stale interior list.
+            if hero.is_inside_building:
+                context["building_occupants"] = [
+                    other.name for other in game_state.get("heroes", ())
+                    if other is not hero and other.is_alive and other.is_inside_building
+                    and other.inside_building is hero.inside_building
+                ][:8]
         return context
     
     @staticmethod

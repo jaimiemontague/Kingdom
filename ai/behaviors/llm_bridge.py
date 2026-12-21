@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from config import LLM_DECISION_COOLDOWN, QUEST_DECLINE_COOLDOWN_MS, TILE_SIZE
-from ai.behaviors import hunger
+from ai.behaviors import hunger, movement
+from ai.behaviors.targeting import same_layer
 from ai.behaviors.view_compat import as_ai_view, view_to_legacy_context
 from ai.context_builder import ContextBuilder
 from ai.decision_moments import (
@@ -18,41 +19,92 @@ from ai.decision_moments import (
 from ai.quest_chain_context import select_focus_quest_chain
 from ai.profile_context_adapter import build_llm_context_for_moment
 from game.entities.hero import HeroState
+from game.sim.direct_prompt_targets import resolve_explore_direction_target
+from game.sim.placement import nearest_legal_tile
 from game.sim.timebase import now_ms as sim_now_ms
+from game.systems.hero_memory import stable_place_id
+from game.systems.pathfinding import blocked_tiles_for
+
+
+_ALIASES = {"market": "marketplace", "tavern": "inn", "smith": "blacksmith", "safety": "castle"}
+_TOWN_LABELS = frozenset({
+    "castle", "marketplace", "inn", "blacksmith", "warrior_guild",
+    "ranger_guild", "rogue_guild", "wizard_guild", "temple",
+})
+_HEADINGS = {
+    "n": "north", "s": "south", "e": "east", "w": "west",
+    "ne": "northeast", "nw": "northwest", "se": "southeast", "sw": "southwest",
+}
+
+
+def _move_site(target: str, view: Any, hero: Any, *, require_known: bool) -> Any:
+    """Resolve a place against the live map. A stale exact id never picks a namesake."""
+    label = target.strip().lower()
+    if not label:
+        return None
+    slug = _ALIASES.get(label, label.replace(" ", "_"))
+    known = getattr(hero, "known_places", {}) or {}
+    home = getattr(hero, "home_building", None)
+    matches = []
+    for building in view.buildings:
+        if (getattr(building, "hp", 1) <= 0 or not getattr(building, "is_constructed", True)
+                or not same_layer(hero, building)):
+            continue
+        kind = getattr(building, "building_type", "")
+        kind = str(getattr(kind, "value", kind))
+        gx, gy = getattr(building, "grid_x", None), getattr(building, "grid_y", None)
+        key = stable_place_id(kind, gx, gy) if gx is not None and gy is not None else ""
+        memory = known.get(key)
+        if getattr(memory, "is_destroyed", False):
+            continue
+        if memory is None and building is not home and (require_known or kind not in _TOWN_LABELS):
+            continue
+        if label == key or (label == "home" and building is home):
+            return building
+        if kind == slug or label == getattr(memory, "display_name", "").lower():
+            matches.append(building)
+    return min(matches, key=lambda b: (hero.x - b.center_x) ** 2 + (hero.y - b.center_y) ** 2,
+               default=None)
 
 
 def _resolve_move_target(target: str, view: Any, hero: Any) -> tuple[float, float] | None:
-    """Resolve LLM move_to target string to world (x, y). WK18: used to hook move_to into physical engine."""
+    """Legacy label fallback for already validated direct orders."""
     if not target or not isinstance(target, str):
         return None
-    view = as_ai_view(view)
-    t = target.strip().lower()
-    buildings = view.buildings or []
-    # Map common names to building_type.
-    type_map = {
-        "castle": "castle",
-        "market": "marketplace",
-        "marketplace": "marketplace",
-        "inn": "inn",
-        "tavern": "inn",
-        "blacksmith": "blacksmith",
-        "smith": "blacksmith",
-        "safety": "castle",  # retreat-like
-        "warrior_guild": "warrior_guild",
-        "ranger_guild": "ranger_guild",
-        "rogue_guild": "rogue_guild",
-        "wizard_guild": "wizard_guild",
-        "temple": "temple",
-    }
-    btype = type_map.get(t)
-    if not btype:
+    site = _move_site(target, as_ai_view(view), hero, require_known=False)
+    return (float(site.center_x), float(site.center_y)) if site is not None else None
+
+
+def _explore_heading(hero: Any, view: Any, target: str) -> str | None:
+    """An autonomous bearing has the same stride as a Sovereign order, but can be interrupted."""
+    heading = target.strip().lower().replace("-", "").replace(" ", "")
+    heading = _HEADINGS.get(heading, heading)
+    point = resolve_explore_direction_target(hero, {"world": view.world}, heading)
+    if point is None:
         return None
-    candidates = [b for b in buildings if getattr(b, "building_type", None) == btype]
-    if not candidates:
-        return None
-    # Nearest to hero.
-    best = min(candidates, key=lambda b: (hero.x - getattr(b, "center_x", 0)) ** 2 + (hero.y - getattr(b, "center_y", 0)) ** 2)
-    return (float(getattr(best, "center_x", 0)), float(getattr(best, "center_y", 0)))
+    tile = (int(point[0] // TILE_SIZE), int(point[1] // TILE_SIZE))
+    if hasattr(view.world, "is_walkable"):
+        tile = nearest_legal_tile(view.world, blocked_tiles_for(view.buildings), tile, max_radius=2)
+        if tile is None:
+            return None
+    hero.target = {"type": "explore_frontier", "direction": heading}
+    hero.set_target_position((tile[0] + .5) * TILE_SIZE, (tile[1] + .5) * TILE_SIZE)
+    return heading
+
+
+def release_lost_destination(hero: Any, view: Any) -> None:
+    """A building may fall after departure, even while its visitor is in combat."""
+    task = hero.target
+    if not isinstance(task, dict) or not task.get("autonomous_site"):
+        return
+    site = task["target_ref"]
+    if (getattr(site, "hp", 1) > 0 and same_layer(hero, site)
+            and getattr(site, "is_constructed", True) and site in view.buildings):
+        return
+    hero.target = None
+    hero.target_position = None
+    if hero.state == HeroState.MOVING:
+        hero.state = HeroState.IDLE
 
 
 def _commit_accept_bounty(ai: Any, hero: Any, view: Any, target: str) -> bool:
@@ -296,6 +348,9 @@ def request_llm_decision(ai: Any, hero: Any, view: Any) -> None:
         hero._llm_request_stamp = {
             "moment_type": moment.moment_type.value,
             "requested_ms": int(now),
+            "layer": getattr(hero, "layer", 0),
+            "chain_id": (autonomous.get("quest_chain") or {}).get("chain_id"),
+            "quest_id": (getattr(hero, "_pending_quest_offer", None) or {}).get("quest_id"),
         }
         ai.record_decision(
             hero,
@@ -332,7 +387,8 @@ def apply_llm_decision(
     # never become a quest verdict or any other action). Stamp-less calls
     # (fallback source, direct/legacy callers, tests) behave exactly as before.
     request_moment_type: str | None = None
-    if source in ("llm", "mock"):
+    stamp = None
+    if source in ("llm", "mock") or decision.get("decision_source") == "fallback":
         stamp = getattr(hero, "_llm_request_stamp", None)
         if isinstance(stamp, dict):
             hero._llm_request_stamp = None
@@ -365,9 +421,27 @@ def apply_llm_decision(
                 return
 
     action = decision.get("action", "")
-    target = decision.get("target", "")
+    target = str(decision.get("target") or "").strip()
     tool_action = decision.get("tool_action") or action
-    obey_defy = decision.get("obey_defy", "Obey")
+
+    if request_moment_type and stamp:
+        # A short round trip can still cross a layer transition or a combat
+        # engagement. Never let an old leisure choice interrupt either one.
+        if stamp.get("layer", 0) != getattr(hero, "layer", 0):
+            return
+        if request_moment_type == "quest_offer":
+            offer = getattr(hero, "_pending_quest_offer", None) or {}
+            if (offer.get("quest_id") != stamp.get("quest_id")
+                    or int(offer.get("expires_ms", 0)) <= sim_now_ms()):
+                return
+        if request_moment_type in ("idle_seeking_activity", "shopping_opportunity", "rested_and_ready",
+                                   "quest_offer", "quest_chain"):
+            if (hero.state in (HeroState.FIGHTING, HeroState.RETREATING)
+                    or getattr(hero.target, "is_alive", False)
+                    or getattr(hero.target, "is_lair", False)):
+                return
+        if request_moment_type == "low_health_combat" and hero.state != HeroState.FIGHTING:
+            return
 
     hero.last_llm_action = decision
 
@@ -405,7 +479,10 @@ def apply_llm_decision(
         return
 
     if action in {"accept_chain", "continue_phase", "decline_chain", "retreat_to_heal", "prepare_supplies"}:
-        focus = _quest_chain_focus_from_context(context, hero, target)
+        chain_id = str((stamp or {}).get("chain_id") or "")
+        focus = _quest_chain_focus_from_context(context, hero, chain_id or target)
+        if chain_id and focus and str(focus.get("chain_id")) != chain_id:
+            return
         if focus is None:
             ai._debug_log(
                 f"{hero.name} received quest_chain action={action!r} without a focus chain",
@@ -588,16 +665,23 @@ def apply_llm_decision(
         )
         hero.use_potion()
     elif action == "explore":
-        ai.set_intent(hero, "idle")
+        heading = _explore_heading(hero, view, target) if target else None
+        intent = "moving_to_destination" if heading else "idle"
+        ai.set_intent(hero, intent)
+        # The public decision must never advertise an invented destination.
+        if target:
+            reason = f"Scouting {heading}" if heading else "Exploring nearby"
+            hero.last_llm_action = {**decision, "target": heading or "", "reasoning": reason}
         ai.record_decision(
             hero,
             action="explore",
             reason=reason or "Exploring",
-            intent="idle",
+            intent=intent,
             inputs_summary=inputs_summary,
             source=source,
         )
-        ai.exploration_behavior.explore(ai, hero, view)
+        if not heading:
+            ai.exploration_behavior.explore(ai, hero, view)
     elif action == "accept_bounty":
         # WK134: previously a dead no-op while IDLE_SEEKING_ACTIVITY offered
         # accept_bounty to the LLM. Now routes through the bounty-pursuit
@@ -644,25 +728,36 @@ def apply_llm_decision(
         )
         hero.state = HeroState.IDLE
     elif tool_action == "move_to" or action == "move_to":
-        # WK18: Resolve target to (x,y) and set llm_move_request; engine drains into physical state.
-        dest = _resolve_move_target(target or "", view, hero)
-        if dest is not None:
-            hero.llm_move_request = dest
+        # Bind the live site before the idle handler can overwrite the order.
+        # A queued center point alone would also override a same-tick retreat.
+        site = _move_site(target, view, hero, require_known=bool(request_moment_type or view.world))
+        if site is not None:
+            if view.world is None:
+                hero.llm_move_request = (float(site.center_x), float(site.center_y))
+            else:
+                movement.route_to_building(hero, view.world, view.buildings, site)
+                hero.target = {"type": "visit_poi", "target_ref": site, "autonomous_site": True}
+                hero.state = HeroState.MOVING
+            name = str(getattr(site.building_type, "value", site.building_type)).replace("_", " ").title()
+            reason = f"Visiting {name}"
+            hero.last_llm_action = {**decision, "target": name, "reasoning": reason}
             ai.set_intent(hero, "moving_to_destination")
             ai.record_decision(
                 hero,
                 action="move_to",
-                reason=reason or f"Moving to {target or 'destination'}",
+                reason=reason,
                 intent="moving_to_destination",
                 inputs_summary=inputs_summary,
                 source=source,
             )
         else:
+            reason = "Destination unavailable, exploring nearby"
+            hero.last_llm_action = {"action": "explore", "target": "", "reasoning": reason}
             ai.set_intent(hero, "idle")
             ai.record_decision(
                 hero,
-                action="move_to",
-                reason=reason or f"Moving to {target or 'destination'}",
+                action="explore",
+                reason=reason,
                 intent="idle",
                 inputs_summary=inputs_summary,
                 source=source,

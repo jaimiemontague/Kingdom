@@ -1,6 +1,7 @@
 """
 OpenAI GPT provider implementation.
 """
+from copy import copy
 import os
 import threading
 
@@ -66,6 +67,13 @@ class OpenAIProvider(BaseLLMProvider):
 
     def is_available(self) -> bool:
         return self.client is not None and bool(OPENAI_API_KEY)
+
+    def for_model(self, model: str):
+        """Share the existing transport without changing any in-flight hero request."""
+        other = copy(self)
+        other.model = model
+        other._service_tier_lock = threading.Lock()
+        return other
 
     def _token_attempts(self) -> tuple:
         """Ordered request-parameter attempts (token budget + reasoning effort)."""

@@ -19,6 +19,8 @@ import threading
 from collections import deque
 from concurrent.futures import Future
 from typing import Optional
+
+import config
 from ai.decision_moments import decision_moment_from_prompt_dict
 from ai.decision_output_validator import validate_autonomous_decision
 from ai.direct_prompt_validator import validate_direct_prompt_output
@@ -48,6 +50,11 @@ LLM_MAX_CONCURRENCY_MIN = 1
 LLM_MAX_CONCURRENCY_MAX = 16
 # Total wall-time budget stop() spends joining workers (same as the old single join).
 _STOP_JOIN_BUDGET_S = 2.0
+
+
+def _fallback(context: dict) -> dict:
+    # The fallback table shares dictionaries. Never annotate them in place.
+    return {**get_fallback_decision(context), "decision_source": "fallback"}
 
 
 def resolve_llm_max_concurrency() -> int:
@@ -93,9 +100,24 @@ class LLMBrain:
         self._queued_decisions = {}  # hero_key -> (seq, context), queued, not started
         self._decision_seq = {}  # hero_key -> seq of the hero's newest decision request
         self._in_flight = 0
+        # Story replies are owned by one simulation. Bound both queued and in-flight
+        # calls so a slow director cannot displace the player or flood the pool.
+        self._stories: dict[Future, bool] = {}
+        self._story_failures = {True: 0, False: 0}
+        self._director_provider = self.provider
+        director_model = config.KINGDOM_DIRECTOR_MODEL
+        if (
+            config.KINGDOM_STORIES and director_model and not self._uses_serial_worker()
+            and self.provider_name == "openai" and hasattr(self.provider, "for_model")
+            and director_model != self.provider.model
+        ):
+            self._director_provider = self.provider.for_model(director_model)
         self._stats = {
             "decision_requests": 0,
             "conversation_requests": 0,
+            "story_requests": 0,
+            "story_failures": 0,
+            "story_skipped": 0,
             "superseded_queued": 0,
             "superseded_in_flight": 0,
             "decisions_delivered": 0,
@@ -233,7 +255,13 @@ class LLMBrain:
         self.running = False
         with self._work_available:
             self._generation += 1
+            stories = tuple(self._stories)
+            self._stories.clear()
+            self._queue = deque(item for item in self._queue if item[0] != "story")
             self._work_available.notify_all()
+        # Completing or cancelling futures may call user callbacks synchronously.
+        for reply in stories:
+            reply.cancel()
         workers = [w for w in self.worker_threads if w is not threading.current_thread()]
         # Idle workers exit at once (notify_all); the budget is split per worker
         # so the total stays bounded without reading a clock (determinism guard).
@@ -268,6 +296,63 @@ class LLMBrain:
             self._work_available.notify()
         return reply
 
+    def request_story(self, system_prompt: str, briefing: str, *, director: bool = False) -> Future:
+        """Return raw text for simulation-side validation, or "" to use local choices.
+
+        Never have two game masters outstanding. Leave room for ordinary hero
+        decisions and chats even if a kingdom submits many plans in one tick.
+        """
+        reply = Future()
+        with self._work_available:
+            if (
+                not config.KINGDOM_STORIES or not self.running or self._uses_serial_worker()
+                or self._story_failures[director] >= 2
+                or len(self._stories) >= max(1, self.max_workers // 2)
+                or (director and any(self._stories.values()))
+            ):
+                self._stats["story_skipped"] += 1
+                reply.set_result("")
+                return reply
+            self._stories[reply] = director
+            self._stats["story_requests"] += 1
+            self._queue.append(("story", reply, (system_prompt, briefing, director)))
+            self._stats["max_queue_depth"] = max(self._stats["max_queue_depth"], len(self._queue))
+            self._work_available.notify()
+        return reply
+
+    def _process_story(self, reply: Future, system_prompt: str, briefing: str, director: bool):
+        with self.response_lock:
+            if reply.cancelled() or reply not in self._stories:
+                self._stories.pop(reply, None)
+                return
+            provider = self._director_provider if director else self.provider
+        try:
+            result = provider.complete(system_prompt=system_prompt, user_prompt=briefing, timeout=LLM_TIMEOUT)
+            text = result if isinstance(result, str) and result.strip() else ""
+        except Exception:
+            text = ""
+
+        with self.response_lock:
+            if reply not in self._stories:
+                return  # stop() already retired this request
+            del self._stories[reply]
+            if text:
+                self._story_failures[director] = 0
+            else:
+                self._stats["story_failures"] += 1
+                if director and provider is not self.provider:
+                    self._director_provider = self.provider
+                    print("[Kingdom] Director model unavailable. Future stories will use the hero model.")
+                else:
+                    self._story_failures[director] += 1
+                    if self._story_failures[director] == 2:
+                        mode = "director" if director else "hero planning"
+                        print(f"[Kingdom] Using local {mode} choices after repeated model failures.")
+        # The caller can abandon an expired plan even after the network request
+        # started. Claim the delivery here so cancellation cannot race set_result.
+        if reply.set_running_or_notify_cancel():
+            reply.set_result(text)
+
     def _next_request(self, generation: int):
         """Take the next request for a worker, or None (timeout / shutdown)."""
         with self._work_available:
@@ -284,7 +369,7 @@ class LLMBrain:
                         break
             entry = self._queue[index]
             del self._queue[index]
-            if entry[0] in ("conversation", "commander"):
+            if entry[0] in ("conversation", "commander", "story"):
                 self._in_flight += 1
                 return entry[0], entry[1], entry[2], 0
             hero_key = entry[1]
@@ -312,7 +397,9 @@ class LLMBrain:
                 continue
             mode, hero_key, context, seq = item
             try:
-                if mode == "commander":
+                if mode == "story":
+                    self._process_story(hero_key, *context)
+                elif mode == "commander":
                     reply = hero_key
                     if self.enemy_commander_enabled and reply.set_running_or_notify_cancel():
                         try:
@@ -356,7 +443,7 @@ class LLMBrain:
         aut = context.get("wk50_autonomous")
         if isinstance(aut, dict):
             return self._process_autonomous_decision_request(hero_key, context, aut)
-        return get_fallback_decision(context)
+        return _fallback(context)
 
     def _process_autonomous_decision_request(
         self, hero_key: str, context: dict, aut: dict
@@ -364,7 +451,7 @@ class LLMBrain:
         """WK50 Phase 2A: autonomous moment prompt + per-moment action validation."""
         moment = decision_moment_from_prompt_dict(aut.get("moment") or {})
         if moment is None:
-            return get_fallback_decision(context)
+            return _fallback(context)
         try:
             user_prompt = build_autonomous_user_prompt(aut)
             if self._event_bus and GameEventType is not None:
@@ -395,11 +482,13 @@ class LLMBrain:
             if parsed:
                 validated = validate_autonomous_decision(parsed, moment)
                 if validated:
+                    if self.provider_fallback:
+                        validated["decision_source"] = "fallback"
                     return validated
-            return get_fallback_decision(context)
+            return _fallback(context)
         except Exception as e:
             print(f"LLM autonomous request failed for {hero_key}: {e}")
-            return get_fallback_decision(context)
+            return _fallback(context)
 
     def _parse_response(self, response_text: str) -> Optional[dict]:
         """Parse the LLM response into a decision dict (WK18: includes obey_defy and tool_action)."""
@@ -447,6 +536,9 @@ class LLMBrain:
                     "reasoning": reasoning if isinstance(reasoning, str) else "",
                     "obey_defy": obey_defy,
                     "tool_action": tool_action if tool_action in TOOL_ACTIONS else action,
+                    "memory_used": decision.get("memory_used"),
+                    "personality_influence": decision.get("personality_influence"),
+                    "confidence": decision.get("confidence"),
                 }
                 return out
             return None

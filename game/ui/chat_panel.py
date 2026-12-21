@@ -32,6 +32,7 @@ _COLOR_MUTED = (180, 180, 180)
 _COLOR_THINKING = (160, 160, 160)
 _COLOR_DIRECT_HINT = (150, 175, 155)
 _COLOR_DIRECT_WARN = (200, 175, 130)
+PETITION_HINT = "Reply with yes, no or wait."
 
 # Human-readable refusal labels (validator slugs); keep short for chat rail.
 _REFUSAL_HINT_LABELS: dict[str, str] = {
@@ -235,6 +236,14 @@ class ChatPanel:
     def is_active(self) -> bool:
         return self.hero_target is not None
 
+    def _display_history(self, hero, history):
+        # A live petition can expire. Never append it to the player's chat
+        # log or pass it back to the model as something the hero already said.
+        petition = getattr(hero, "petition", "")
+        if not petition or (hero is self.hero_target and self.waiting_for_response):
+            return history
+        return (*history, {"role": "hero", "text": petition, "direct_hint": PETITION_HINT})
+
     def _thinking_text(self, dots: str) -> str:
         """WK136: named pending indicator — reasoning models (gpt-5 family) can
         take many seconds, so the wait must read as the hero thinking, not a hang."""
@@ -321,6 +330,7 @@ class ChatPanel:
             history = getattr(pinned, "conversation_history", None) or []
         else:
             history = []
+        history = self._display_history(pinned, history)
         waiting = convo_here and self.waiting_for_response
 
         pygame.draw.rect(surface, _COLOR_MSG_BG, msg_rect)
@@ -328,7 +338,8 @@ class ChatPanel:
 
         font = self.theme.font_small
         line_h = font.get_height() + 3
-        max_text_w = max(8, msg_rect.width - 2 * pad_lr)
+        # Keep the first line of a pending request clear of the close button.
+        max_text_w = max(8, msg_rect.width - 2 * pad_lr - 10)
 
         def _stripe_empty_history() -> None:
             stripe = (
@@ -468,10 +479,12 @@ class ChatPanel:
         if not self.is_active() or target_rect.width <= 0 or target_rect.height <= 0:
             return
         rx, ry, w, h = target_rect.x, target_rect.y, target_rect.width, target_rect.height
-        pad = 10
-        header_h = 48
-        input_h = 32
-        end_btn_h = 28
+        # Preserve space for a multi-line request on a short split rail.
+        compact = h < 230
+        pad = 5 if compact else 10
+        header_h = 26 if compact else 48
+        input_h = 26 if compact else 32
+        end_btn_h = 24 if compact else 28
         margin_bottom = pad + end_btn_h + pad
         msg_top = ry + header_h + pad
         msg_h = max(20, h - (header_h + pad * 2 + input_h + margin_bottom))
@@ -484,14 +497,16 @@ class ChatPanel:
         self._header_rect = header_rect
         pygame.draw.rect(surface, _COLOR_HEADER_BG, header_rect)
         pygame.draw.rect(surface, self._frame_outer, header_rect, 1)
-        portrait_center = (rx + 24, ry + header_h // 2)
-        pygame.draw.circle(surface, self._hero_class_color(), portrait_center, 16)
-        pygame.draw.circle(surface, _COLOR_TEXT, portrait_center, 16, 1)
+        radius = 8 if compact else 16
+        portrait_center = (rx + radius + 8, ry + header_h // 2)
+        pygame.draw.circle(surface, self._hero_class_color(), portrait_center, radius)
+        pygame.draw.circle(surface, _COLOR_TEXT, portrait_center, radius, 1)
         name = getattr(self.hero_target, "name", "Hero")
-        cls = (getattr(self.hero_target, "hero_class", "warrior") or "warrior").capitalize()
-        level = getattr(self.hero_target, "level", 1)
-        TextLabel.render(surface, self.theme.font_body, name, (rx + 50, ry + 6), _COLOR_TEXT)
-        TextLabel.render(surface, self.theme.font_small, f"{cls} \u00b7 Lv{level}", (rx + 50, ry + 26), _COLOR_MUTED)
+        TextLabel.render(surface, self.theme.font_body, name, (rx + 2 * radius + 18, ry + 6), _COLOR_TEXT)
+        if not compact:
+            cls = (getattr(self.hero_target, "hero_class", "warrior") or "warrior").capitalize()
+            level = getattr(self.hero_target, "level", 1)
+            TextLabel.render(surface, self.theme.font_small, f"{cls} \u00b7 Lv{level}", (rx + 50, ry + 26), _COLOR_MUTED)
 
         # Message area
         msg_rect = self._message_area_rect
@@ -504,7 +519,8 @@ class ChatPanel:
 
         # Measure total content height first (for auto-scroll)
         total_lines = 0
-        for entry in self.conversation_history:
+        history = self._display_history(self.hero_target, self.conversation_history)
+        for entry in history:
             wrapped = _wrap_text(font, entry.get("text", ""), max_text_w)
             block_lines = max(1, len(wrapped))
             dh = entry.get("direct_hint")
@@ -525,7 +541,7 @@ class ChatPanel:
         clip_prev = surface.get_clip()
         surface.set_clip(msg_rect)
         content_y = msg_rect.y + pad - self._scroll_offset
-        for entry in self.conversation_history:
+        for entry in history:
             role = entry.get("role", "hero")
             text = entry.get("text", "")
             color = self._accent if role == "player" else _COLOR_TEXT

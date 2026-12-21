@@ -549,6 +549,8 @@ def _priority_commitment(hero: Any, view: Any, now_ms: int) -> str:
 
 def _free_for_hunt(ai: Any, reg: _Registry, hero: Any, view: Any, now_ms: int, *, min_hp_pct: float) -> bool:
     """A martial, healthy, uncommitted, idle-or-patrolling hero with a safe base."""
+    if getattr(hero, "_personal_plan", None) is not None:
+        return False
     if class_affinity(hero) <= 0.0 or not getattr(hero, "is_alive", False):
         return False
     if getattr(hero, "is_inside_building", False) or getattr(hero, "pending_llm_decision", False):
@@ -745,7 +747,10 @@ def plan_hunt(ai: Any, reg: _Registry, leader: Any, view: Any, now_ms: int) -> d
     ]
     def _strength(h: Any) -> float:
         h_dps, _h_def, h_pool = hero_combat_stats(h)
-        return h_dps * h_pool
+        # A slight preference for trusted companions when choosing recruits.
+        # The subsequent survival assessment uses the real combat numbers.
+        ties = getattr(getattr(leader, "life", None), "ties", {})
+        return h_dps * h_pool * (1 + 0.02 * ties.get(_hero_id(h), 0))
 
     recruits.sort(key=lambda h: (-_strength(h), _hero_id(h)))
     cap = party_cap(view)

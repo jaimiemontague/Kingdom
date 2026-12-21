@@ -1139,6 +1139,12 @@ class GameEngine:
         llm = getattr(self.ai_controller, "llm_brain", None)
         if not llm:
             return
+        from ai.story_dialogue import response
+
+        reply = response(getattr(self.sim, "stories", None), hero, text)
+        if reply:
+            chat_panel.receive_response(reply)
+            return
         now_ms = pygame.time.get_ticks()
         if now_ms - self._last_conversation_request_ms < CONVERSATION_COOLDOWN_MS:
             return
@@ -1198,6 +1204,10 @@ class GameEngine:
                 "safety_assessment": response_dict.get("safety_assessment"),
                 "physical_committed": physical_committed,
             }
+            from ai.story_dialogue import response
+
+            spoken = response(getattr(self.sim, "stories", None), hero_target, getattr(chat_panel, "last_question", ""),
+                              spoken or "I'm thinking...", committed=physical_committed)
             chat_panel.receive_response(spoken, direct_feedback=direct_feedback)
 
     def _prepare_sim_and_camera(self, dt: float) -> bool:

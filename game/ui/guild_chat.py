@@ -48,12 +48,15 @@ class GuildChat:
     def _transcript(self, font, width):
         panel = self.panel
         history = panel.conversation_history
-        key = (font, width, len(history), id(history[-1]) if history else None, panel.waiting_for_response)
+        petition = getattr(panel.hero_target, "petition", "") if self.available else ""
+        key = (font, width, len(history), id(history[-1]) if history else None, panel.waiting_for_response, petition)
         if self._history_key == key:
             return
         self._history_key = key
         self._offset = 0
         lines = []
+        if petition:
+            history = panel._display_history(panel.hero_target, history)
         for entry in history:
             player = entry.get("role") == "player"
             for line in _wrap_text(font, entry.get("text", ""), width):

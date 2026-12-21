@@ -8,6 +8,7 @@ Sections (tabs):
 - Active    — accepted quest chains + accepted simple quests
 - Offered   — offered chains + open Herald's Post quests
 - Chronicle — recently resolved chains (completed / failed / abandoned)
+- Herald    - the realm's founding account and reports from the simulation
 
 Per entry: name + phase timeline, assigned hero (clickable -> select+center),
 live objective text, per-phase elapsed sim-time, stall banner with reason,
@@ -35,17 +36,19 @@ from typing import Any
 import pygame
 
 from game.sim.timebase import now_ms as sim_now_ms
+from game.ui.chat_panel import _wrap_text
 from game.ui.quest_view_panel import QuestViewPanel, quest_target_label
 from game.ui.theme import UITheme
-from game.ui.widgets import ModalPanel, NineSlice
+from game.ui.widgets import ModalPanel, NineSlice, TextLabel
 
 
-SECTION_ORDER: tuple[str, ...] = ("active", "offered", "chronicle")
+SECTION_ORDER: tuple[str, ...] = ("active", "offered", "chronicle", "herald")
 
 SECTION_LABELS = {
     "active": "Active",
     "offered": "Offered",
     "chronicle": "Chronicle",
+    "herald": "Herald",
 }
 
 _EMPTY_COPY = {
@@ -529,6 +532,8 @@ class QuestJournalPanel:
         self._viewport: pygame.Rect | None = None
         self._mouse_pos: tuple[int, int] = (0, 0)
         self.feedback: str = ""
+        self._herald_key = None
+        self._herald_rows = ()
 
     # ------------------------------------------------------------------
     # Open / close / resize
@@ -763,15 +768,22 @@ class QuestJournalPanel:
         self._pill(surface, close_rect, "X")
         self.close_rect = pygame.Rect(close_rect)
 
-        data = collect_journal_data(game_state or {})
+        game_state = game_state or {}
+        data = collect_journal_data(game_state)
+        news = game_state.get("kingdom_news") or ()
 
         # Tabs.
         self.tab_rects = {}
         tabs_y = header_rect.bottom + 8
-        tab_w = (panel_rect.width - pad * 2 - 12) // 3
-        for i, key in enumerate(SECTION_ORDER):
+        sections = SECTION_ORDER if news or game_state.get("kingdom_history") else SECTION_ORDER[:-1]
+        if self.section not in sections:
+            self.section = "active"
+            self.scroll_px = 0
+        tab_w = (panel_rect.width - pad * 2 - 6 * (len(sections) - 1)) // len(sections)
+        for i, key in enumerate(sections):
             rect = pygame.Rect(panel_rect.x + pad + i * (tab_w + 6), tabs_y, tab_w, 28)
-            label = f"{SECTION_LABELS[key]} ({len(data[key])})"
+            count = len(news) if key == "herald" else len(data[key])
+            label = f"{SECTION_LABELS[key]} ({count})"
             self._pill(surface, rect, label, selected=(key == self.section))
             self.tab_rects[key] = rect
             lines.append(label)
@@ -795,7 +807,9 @@ class QuestJournalPanel:
         surface.set_clip(viewport)
         try:
             y = viewport.y + 8 - int(self.scroll_px)
-            if not entries:
+            if self.section == "herald":
+                y = self._render_herald(surface, viewport, y, game_state, lines)
+            elif not entries:
                 msg = _EMPTY_COPY.get(self.section, "Nothing here yet.")
                 empty = self._font_body.render(msg, True, (165, 170, 185))
                 surface.blit(empty, (viewport.x + 10, viewport.y + 12))
@@ -818,12 +832,76 @@ class QuestJournalPanel:
             pygame.draw.rect(surface, (120, 125, 150), pygame.Rect(track.x, knob_y, 4, knob_h))
 
         # Footer: feedback / hint.
-        footer_text = self.feedback or "Click a hero to select & center - wheel scrolls"
+        hint = "Click a hero to select & center - wheel scrolls"
+        if self.section == "herald":
+            hint = "Reports appear newest first." + (" Scroll for earlier news." if max_scroll else "")
+        footer_text = self.feedback or hint
         footer_color = (230, 150, 120) if self.feedback else (150, 155, 170)
-        footer = self._font_small.render(footer_text, True, footer_color)
-        surface.blit(footer, (panel_rect.x + pad, panel_rect.bottom - pad - footer.get_height()))
+        pos = (panel_rect.x + pad, panel_rect.bottom - pad - self._font_small.get_height())
+        TextLabel.render(surface, self._font_small, footer_text, pos, footer_color, shadow_color=(36, 32, 25))
         lines.append(footer_text)
         return lines
+
+    def _render_herald(self, surface, viewport, y, state, lines):
+        """Display verified reports separately from the quest archive and its controls."""
+        name = str(state.get("kingdom_name") or "Kingdom").strip()
+        history = str(state.get("kingdom_history") or "").strip()
+        news = tuple(state.get("kingdom_news") or ())
+        width = viewport.width - 60
+        key = (width, name, history, news)
+        if self._herald_key != key:
+            self._herald_key = key
+            rows = [(history, "", _wrap_text(self._font_body, history, width))]
+            for report in news:
+                stamp, gap, text = report.partition("   ")
+                if not gap or ":" not in stamp:
+                    stamp, text = "", report
+                space = 56 if stamp else 0
+                rows.append((report, stamp, _wrap_text(self._font_body, text, width - space)))
+            self._herald_rows = rows
+
+        gold = (238, 198, 125)
+        rule = (127, 105, 78)
+        ink = (229, 230, 224)
+        x = viewport.left + 30
+        title = self._truncate(f"The {name} Herald", width, self._font_header)
+        title_w = self._font_header.size(title)[0]
+        tx = viewport.centerx - title_w // 2
+        y += 7
+        TextLabel.render(surface, self._font_header, title, (tx, y), gold)
+        lines.append(title)
+        middle = y + self._font_header.get_height() // 2
+        if tx - x > 12:
+            pygame.draw.line(surface, rule, (x, middle), (tx - 10, middle))
+            pygame.draw.line(surface, rule, (tx + title_w + 10, middle), (x + width, middle))
+        y += self._font_header.get_height() + 13
+        for index, (text, stamp, wrapped) in enumerate(self._herald_rows):
+            if not text:
+                continue
+            if index <= 1:
+                heading = "FOUNDING RECORD" if index == 0 else "REPORTS FROM THE REALM"
+                TextLabel.render(surface, self._font_small, heading, (x, y), gold)
+                lines.append(heading)
+                y += self._font_small.get_height() + 6
+            if stamp:
+                TextLabel.render(surface, self._font_small, stamp, (x, y), (138, 210, 194))
+            elif index:
+                pygame.draw.circle(surface, (114, 195, 181), (x - 12, y + 7), 3)
+            for row in wrapped:
+                if y + self._font_body.get_height() >= viewport.top and y < viewport.bottom:
+                    TextLabel.render(surface, self._font_body, row, (x + 56 if stamp else x, y), ink)
+                y += self._font_body.get_height() + 4
+            lines.append(text)
+            y += 6
+            if index < len(self._herald_rows) - 1:
+                pygame.draw.line(surface, (60, 66, 82) if index else rule, (x, y), (x + width, y))
+            y += 10
+        if not news:
+            empty = "No reports have reached the Herald yet."
+            TextLabel.render(surface, self._font_body, empty, (x, y), (174, 182, 195))
+            lines.append(empty)
+            y += self._font_body.get_height() + 12
+        return y
 
     def _render_entry(self, surface: pygame.Surface, viewport: pygame.Rect,
                       y: int, entry: JournalEntry, lines: list[str]) -> int:

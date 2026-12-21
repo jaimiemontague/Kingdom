@@ -762,6 +762,9 @@ class LairSystem(GameSystem):
             # WK174 L3: hero-hit ramp (1.0 when the knob is off -> no effect).
             raider.raid_hero_hit_mult = raid_hero_hit_mult(self.difficulty, elapsed_sec)
             raider.raid_lair_type = _type_str(lair.building_type)
+            # A witnessed party is evidence for its own camp only, never a
+            # replacement lair of the same type or a scripted wave.
+            raider.raid_source_id = str(getattr(lair, "entity_id", "") or "")
             raider._raid_objective = objective
             raider._raid_hp_seen = int(raider.hp)
             raider._raid_reengage_ms = 0

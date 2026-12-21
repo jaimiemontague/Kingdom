@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ai import lair_hunting
 from ai.behaviors import bounty_pursuit, daily_life, movement, quest_offer, recovery, tactics
+from ai.behaviors.llm_bridge import release_lost_destination
 from ai.behaviors.targeting import release_cross_layer_target
 from ai.behaviors.view_compat import as_ai_view, view_to_legacy_context
 from ai.context_builder import ContextBuilder
@@ -410,7 +411,9 @@ def _deliver_pending_llm_reply(ai, hero, view) -> None:
     decision = ai.llm_brain.get_decision(hero.name)
     if decision:
         context = ContextBuilder.build_hero_context(hero, view_to_legacy_context(view))
-        src = "mock" if getattr(ai.llm_brain, "provider_name", None) == "mock" else "llm"
+        src = decision.get("decision_source") or (
+            "mock" if getattr(ai.llm_brain, "provider_name", None) == "mock" else "llm"
+        )
         ai.llm_bridge_behavior.apply_llm_decision(
             ai, hero, decision, view, source=src, context=context
         )
@@ -421,11 +424,24 @@ def _deliver_pending_llm_reply(ai, hero, view) -> None:
         last = int(getattr(hero, "last_llm_decision_time", 0) or 0)
         if sim_now_ms() - last > PENDING_LLM_DECISION_TIMEOUT_MS:
             hero.pending_llm_decision = False
+            hero._llm_request_stamp = None
             ai._debug_log(
                 f"{hero.name} -> abandoned stale LLM request (> "
                 f"{PENDING_LLM_DECISION_TIMEOUT_MS}ms, provider slow/hung)",
                 throttle_key=f"{hero.name}_llm_pending_timeout",
             )
+
+
+def _routine_patrol(hero) -> bool:
+    """Only a provisional outing can give way to a pending choice."""
+    task = hero.target
+    if not isinstance(task, dict) or task.get("type") not in ("patrol", "explore_frontier"):
+        return False
+    # These primitives also carry Herald expeditions and protected journeys.
+    accepted = getattr(hero, "_accepted_quest_trip", None)
+    if accepted and task is accepted[1]:
+        return False
+    return len(task) == 1 and hero.intent != "returning_to_safety"
 
 
 def update_hero(ai, hero, dt: float, view) -> None:
@@ -434,6 +450,7 @@ def update_hero(ai, hero, dt: float, view) -> None:
     # may still pass the legacy game_state dict; normalize to the view surface.
     view = as_ai_view(view)
     movement.release_invalid_ambient_defense_target(hero, view)
+    release_lost_destination(hero, view)
     # Defense can return before state dispatch, so invalidate impossible live
     # pursuits before any priority/commitment gate or intent derivation.
     if not getattr(hero, "is_captured", False) and hero.state != HeroState.CAPTURED:
@@ -584,6 +601,11 @@ def update_hero(ai, hero, dt: float, view) -> None:
     if lair_hunting.tick(ai, hero, view, int(sim_now_ms())):
         return
 
+    from ai.hero_plans import pursue_plan
+
+    if pursue_plan(ai, hero, view, int(sim_now_ms())):
+        return
+
     # Check if hero should go home to rest (priority check, only if home is safe).
     # WK161: a far-afield chain assignee above 50% HP does not walk home for a scratch.
     if (
@@ -611,7 +633,9 @@ def update_hero(ai, hero, dt: float, view) -> None:
                 ai.send_home_to_rest(hero, view)
                 return
 
-    # WK17: Intent conviction — do not consult or apply LLM when hero is committed to a destination.
+    # Do not start another consult while walking. The ordinary idle handler
+    # starts a patrol on the very tick we ask, so keep collecting that reply
+    # during routine travel without making the hero stand still.
     if not ai._is_committed_destination(hero):
         # Check if we need an LLM decision.
         if ai.llm_bridge_behavior.should_consult_llm(ai, hero, view):
@@ -640,10 +664,12 @@ def update_hero(ai, hero, dt: float, view) -> None:
 
         # Handle LLM decision response.
         _deliver_pending_llm_reply(ai, hero, view)
-    else:
-        # Committed to destination: do not apply a stale pending decision when we later become IDLE.
-        if hero.pending_llm_decision:
+    elif hero.pending_llm_decision:
+        if _routine_patrol(hero):
+            _deliver_pending_llm_reply(ai, hero, view)
+        else:
             hero.pending_llm_decision = False
+            hero._llm_request_stamp = None
 
     # State machine behavior.
     if hero.state == HeroState.IDLE:

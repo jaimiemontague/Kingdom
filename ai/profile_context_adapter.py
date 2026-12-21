@@ -118,6 +118,9 @@ def _compact_situation(hero: Any, game_state: dict) -> dict[str, Any]:
         "hero_stat_block": full.get("hero_stat_block", ""),
     }
     quest_chains = list(full.get("quest_chains") or [])[:_MAX_QUEST_CHAINS]
+    if full.get("life"):
+        out["life"] = full["life"]
+        out["company"] = full.get("building_occupants", [])
     if quest_chains:
         out["quest_chains"] = quest_chains
     for key in (

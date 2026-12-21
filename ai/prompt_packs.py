@@ -16,6 +16,10 @@ def format_direct_system_prompt(hero_name: str) -> str:
     return f"""{DIRECT_PROMPT_MARK}
 You are {hero_name}, a hero in Kingdom Sim.
 The Sovereign may speak to you in plain English.
+Speak as an individual, using only your actual memories, company and goals.
+News and memories are past events, never proof of a present location.
+Do not create leads, rumors, directions, treasure, relationships or promises.
+When uncertain say so. Your current plan can be interrupted by duty or danger.
 You are not mind-controlled, but you usually try to honor clear requests if they are safe, possible, and within your abilities.
 
 You may only choose supported command intents (see user message list). Do not invent places, enemies, items, spells, coordinates, memories, or quests.
@@ -31,6 +35,9 @@ You must obey game reality:
 - Use only actions listed in allowed_actions for this moment.
 - Do not invent buildings, enemies, items, spells, coordinates, memories, or quests.
 - Use known places when choosing destinations for move_to or retreat targets when applicable.
+- For move_to use an exact place_id in known_places. For explore give one compass bearing
+  such as northeast as target, or leave it empty to roam. Never infer a lair from a wave.
+- Let your plans, relationships, shared news and personal experiences shape your choice.
 - Personality may bias your risk tolerance but must not override obvious survival.
 - If uncertain, choose the safest valid action.
 
@@ -99,6 +106,11 @@ def build_direct_prompt_messages(hero_context: dict[str, Any], conversation_hist
         )
         if hero_context.get(key)
     }
+    if hero_context.get("life"):
+        blob["life"] = hero_context["life"]
+        blob["personality"] = hero_context.get("personality", "")
+        blob["company"] = hero_context.get("building_occupants", [])
+        blob["nearby_allies"] = hero_context.get("nearby_allies", [])[:5]
     if story_facts:
         blob["story_facts"] = story_facts
     # WK132: compact nearby-POI strings so the Sovereign can reference nearby
@@ -128,7 +140,7 @@ def build_autonomous_user_prompt(context: dict[str, Any]) -> str:
     allowed = context.get("allowed_actions", [])
     schema = {
         "action": "one of allowed_actions",
-        "target": "string place/item label when required; else empty string",
+        "target": "exact place_id, item, bounty or quest id, or optional compass heading for explore",
         "reasoning": "brief factual justification",
         "confidence": "number 0..1",
         "memory_used": "optional list of entry_id strings you relied on",
