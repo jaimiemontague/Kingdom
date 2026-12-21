@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from game.sim.tax_collection import collectors_for
 
 
 def mark_motion_transfer(entity) -> None:
@@ -65,9 +66,9 @@ def _roster(sim):
             if key not in seen and getattr(entity, "is_alive", True):
                 seen.add(key)
                 yield kind, entity
-    entity = getattr(sim, "tax_collector", None)
-    if entity is not None and id(entity) not in seen and getattr(entity, "is_alive", True):
-        yield "tax_collector", entity
+    for entity in collectors_for(sim):
+        if id(entity) not in seen and getattr(entity, "is_alive", True):
+            yield "tax_collector", entity
 
 
 @dataclass(frozen=True)

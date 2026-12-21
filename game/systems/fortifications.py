@@ -208,7 +208,7 @@ class Fortifications:
             staff_work(self)
             self._staff_at = self.time + 1
         self._positions.clear()
-        self._collector = None
+        self._collectors = []
         near, hostile, occupied = set(), set(), set()
         for key, unit in unit_roster(self.sim):
             if not exposed_surface(unit):
@@ -218,8 +218,8 @@ class Fortifications:
                 continue
             enemy = key.startswith("enemy:")
             entry = (unit, tile, unit.x, unit.y, enemy)
-            if unit is self.sim.tax_collector:
-                self._collector = entry
+            if key.startswith("tax_collector"):
+                self._collectors.append(entry)
             else:
                 self._positions.append(entry)
             occupied.add(tile)
@@ -244,8 +244,8 @@ class Fortifications:
                     self._changed(gate)
 
     def check_collector(self):
-        if self._collector:
-            self.check_crossings((self._collector,))
+        if self._collectors:
+            self.check_crossings(self._collectors)
 
     def check_crossings(self, entries=None):
         """Enforce the physical grille on direct, cached and separation steps.

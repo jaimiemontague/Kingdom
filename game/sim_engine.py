@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # type-only; avoids a runtime import cycle with game.entities
 from game.world import Visibility, World
 from game.events import EventBus, GameEventType
 from game.sim.determinism import clone_rng, get_rng, set_sim_seed
+from game.sim.tax_collection import update_tax_collectors
 from game.sim.timebase import set_time_multiplier
 from game.sim.timebase import set_sim_now_ms, get_time_multiplier
 
@@ -238,8 +239,9 @@ class SimEngine:
         self.ai_controller = None
         self.stories = None
 
-        # Tax collector (created after castle is placed)
-        self.tax_collector = None
+        # The first collector arrives with the castle. IDs survive staffing changes.
+        self.tax_collectors: list[TaxCollector] = []
+        self._next_collector_id = 2
 
         # Fog-of-war dirty check state (Ursina consumes via snapshot.fog_revision)
         self._fog_revision = 0
@@ -657,6 +659,15 @@ class SimEngine:
             from game.systems.realm_stories import RealmStories
             self.stories = RealmStories(self)
 
+    @property
+    def tax_collector(self):
+        """Primary collector for single-worker scenarios and legacy callers."""
+        return self.tax_collectors[0] if self.tax_collectors else None
+
+    @tax_collector.setter
+    def tax_collector(self, collector):
+        self.tax_collectors = [] if collector is None else [collector]
+
     def _build_system_context(self) -> SystemContext:
         castle = next(
             (b for b in self.buildings if getattr(b, "building_type", None) == "castle"),
@@ -678,6 +689,7 @@ class SimEngine:
             castle=castle,
             quest_givers=self.quest_givers,
             tax_collector=self.tax_collector,
+            tax_collectors=self.tax_collectors,
         )
 
     def get_game_state(
@@ -744,7 +756,7 @@ class SimEngine:
         # credits already in the treasury). Pending = gold en route: building
         # tax stashes, the collector's carried gold, heroes' reserved taxed_gold.
         _pending_buildings = sum(int(getattr(b, "stored_tax_gold", 0) or 0) for b in self.buildings)
-        _pending_collector = int(getattr(self.tax_collector, "carried_gold", 0) or 0)
+        _pending_collector = sum(tc.carried_gold for tc in self.tax_collectors)
         _pending_heroes = sum(
             int(getattr(h, "taxed_gold", 0) or 0)
             for h in self.heroes
@@ -1881,7 +1893,6 @@ class SimEngine:
         _world = self.world
         _world_vis = getattr(_world, "is_tile_visible_at", None)
         _bounties = self.bounty_system.get_unclaimed_bounties()
-        _tax = getattr(self, "tax_collector", None)
         _captured_views = self._active_captured_hero_views()
         _rescue_views = self._active_rescue_opportunity_views()
         _boss_kill_memory_views = self._active_boss_kill_memory_views()
@@ -1921,9 +1932,7 @@ class SimEngine:
             enemy_dtos=tuple(project_unit(e, "enemy") for e in self.enemies),
             peasant_dtos=tuple(project_unit(p, "peasant") for p in self.peasants if getattr(p, "is_alive", True)),
             guard_dtos=tuple(project_unit(g, "guard") for g in self.guards if getattr(g, "is_alive", True)),
-            tax_collector_dto=(
-                project_unit(_tax, "tax_collector") if _tax is not None else None
-            ),
+            tax_collector_dtos=tuple(project_unit(tc, "tax_collector") for tc in self.tax_collectors),
             building_dtos=tuple(
                 building_dto_from(
                     b,
@@ -2433,29 +2442,9 @@ class SimEngine:
             dt, self.buildings, self.heroes, self.peasants, castle,
             placement_context=self,
         )
-        if self.tax_collector:
-            # WK159 item 6: tax-delivery legibility. The collector deposits
-            # directly into economy.player_gold/total_tax_collected inside its
-            # update (tax_collector.py:~243); there was NO per-delivery event.
-            # Detect the deposit by total_tax_collected delta (that counter is
-            # ONLY incremented at the deposit site) and emit one event per
-            # delivery with the amount + the collector's position for the
-            # castle "+N" toast. Read-only instrumentation: no tx-log append
-            # (the WK67 digest hashes the log LENGTH), no RNG, no state writes
-            # beyond the UI-only income ledger.
-            _tax_before = int(getattr(self.economy, "total_tax_collected", 0) or 0)
-            self.tax_collector.update(dt, self.buildings, self.economy, world=self.world)
-            if walls and walls.rings:
-                walls.check_collector()
-            _tax_delta = int(getattr(self.economy, "total_tax_collected", 0) or 0) - _tax_before
-            if _tax_delta > 0:
-                self.economy.note_income(self._sim_now_ms, "tax", _tax_delta)
-                self.event_bus.emit({
-                    "type": "tax_delivered",
-                    "amount": int(_tax_delta),
-                    "x": float(getattr(self.tax_collector, "x", 0.0)),
-                    "y": float(getattr(self.tax_collector, "y", 0.0)),
-                })
+        update_tax_collectors(self, dt)
+        if walls and walls.rings:
+            walls.check_collector()
 
         # Buildings
         self._update_buildings(dt)

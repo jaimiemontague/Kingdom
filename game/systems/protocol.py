@@ -29,6 +29,7 @@ class SystemContext:
     castle: object | None = None
     quest_givers: list = field(default_factory=list)
     tax_collector: object | None = None
+    tax_collectors: list = field(default_factory=list)
 
 
 class GameSystem(Protocol):

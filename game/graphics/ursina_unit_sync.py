@@ -42,6 +42,7 @@ Leaf deps only.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
+from game.sim.snapshot import collector_dtos
 
 import config
 from ursina import color
@@ -466,8 +467,7 @@ def sync_snapshot_tax_collector(r: "UrsinaRenderer", snapshot: "SimStateSnapshot
     # Tax Collector — atlas UV billboards (WK59 perf: single shared texture)
     # WK68 R2 (Agent 09): frozen UnitDTO (tax_collector_dto) keyed on the stable
     # dto.entity_id (not id(tc)).
-    tc = getattr(snapshot, "tax_collector_dto", None)
-    if tc is not None:
+    for tc in collector_dtos(snapshot):
         tc_id = tc.entity_id
         if not getattr(tc, "is_alive", True):
             pass

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pygame
 
 from config import COLOR_BLACK, MAX_ALIVE_ENEMIES
+from game.sim.snapshot import collector_dtos
 from game.graphics.font_cache import get_font
 from game.presentation.frame_context import FrameContext
 from game.sim.timebase import get_time_multiplier, now_ms as sim_now_ms
@@ -331,8 +332,8 @@ class EngineRenderCoordinator:
                 e.renderer_registry.render_guard(mini_surf, g, camera_offset)
             for p in snapshot.peasant_dtos:
                 e.renderer_registry.render_peasant(mini_surf, p, camera_offset)
-            if snapshot.tax_collector_dto is not None:
-                e.renderer_registry.render_tax_collector(mini_surf, snapshot.tax_collector_dto, camera_offset)
+            for collector in collector_dtos(snapshot):
+                e.renderer_registry.render_tax_collector(mini_surf, collector, camera_offset)
             wtr.render_fog(w, mini_surf, camera_offset)
 
         pygame.draw.rect(mini_surf, (100, 100, 100), mini_surf.get_rect(), 2)

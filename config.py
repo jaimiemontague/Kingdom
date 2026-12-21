@@ -23,6 +23,7 @@ STARTING_BUILDINGS = [
 
 # WK60: Guild Hero Cap (Feature 3 Ã¢â‚¬â€ Make It Fun)
 GUILD_MAX_HEROES = 8
+HEROES_PER_TAX_COLLECTOR = 6  # One collector from the start, then round up.
 
 # WK60: Guardhouse Arrow Config (Feature 5 Ã¢â‚¬â€ Make It Fun)
 GUARDHOUSE_ARROW_RANGE_TILES = 8.0

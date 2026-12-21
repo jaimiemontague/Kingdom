@@ -477,6 +477,7 @@ def pick_unit_at_screen(
     peasants=(),
     guards=(),
     tax_collector=None,
+    tax_collectors=(),
     virtual_w: int = 1920,
     virtual_h: int = 1080,
     pick_radius_px: float = 42.0,
@@ -513,7 +514,9 @@ def pick_unit_at_screen(
     for g in guards:
         _register("guard", g)
     if tax_collector is not None:
-        _register("tax_collector", tax_collector)
+        tax_collectors = (tax_collector,)
+    for worker in tax_collectors:
+        _register("tax_collector", worker)
 
     # ---- preferred path: displayed poses + actual lens ---------------------
     def _resolve(kind: str, stable_id: str):
@@ -613,7 +616,7 @@ def pick_unit_at_screen(
         _consider("peasant", p, float(getattr(p, "x", 0.0)), float(getattr(p, "y", 0.0)))
     for g in guards:
         _consider("guard", g, float(getattr(g, "x", 0.0)), float(getattr(g, "y", 0.0)))
-    if tax_collector is not None:
+    for tax_collector in tax_collectors:
         _consider(
             "tax_collector",
             tax_collector,

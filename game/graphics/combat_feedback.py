@@ -10,6 +10,7 @@ import math
 import os
 
 from config import TILE_SIZE
+from game.sim.snapshot import collector_dtos
 from game.world import Visibility
 
 MAX_PARTICLES = 2048
@@ -294,8 +295,7 @@ class CombatFeedback:
         for field in ("hero_dtos", "enemy_dtos", "peasant_dtos", "guard_dtos"):
             for dto in getattr(snapshot, field, ()):
                 self._observe_unit(dto, world, active_layer)
-        tax = getattr(snapshot, "tax_collector_dto", None)
-        if tax is not None:
+        for tax in collector_dtos(snapshot):
             self._observe_unit(tax, world, active_layer)
         for table in (self._hp, self._hurt_seq):
             self._stale.clear()

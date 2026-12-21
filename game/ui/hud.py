@@ -1128,9 +1128,8 @@ class HUD:
             difficulty = str(getattr(tier, "value", "Kingdom")).title()
             chrome.status(surface, recall, self.theme, difficulty, f"{seconds//60:02d}:{seconds%60:02d}")
         if self.memorial_btn_rect is None:
-            collector = getattr(sim, "tax_collector", None)
-            if collector is not None:
-                carried = int(getattr(collector, "carried_gold", 0))
+            carried = game_state.get("pending_tax_breakdown", {}).get("collector")
+            if carried is not None:
                 chrome.status(surface, memorial, self.theme, "In transit", f"${carried}", chrome.BRASS)
 
 

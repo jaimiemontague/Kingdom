@@ -55,6 +55,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from game.sim.tax_collection import collectors_for
 
 if TYPE_CHECKING:  # type-only; avoids a runtime import cycle with game.sim_engine
     from game.sim_engine import SimEngine
@@ -195,8 +196,7 @@ def apply_entity_separation(sim: "SimEngine", dt: float) -> None:
     alive = []
     for lst in (sim.heroes, sim.enemies, sim.peasants, sim.guards):
         alive.extend(e for e in lst if getattr(e, "is_alive", True))
-    if sim.tax_collector and getattr(sim.tax_collector, "is_alive", True):
-        alive.append(sim.tax_collector)
+    alive.extend(tc for tc in collectors_for(sim) if getattr(tc, "is_alive", True))
     if len(alive) < 2:
         return
 
@@ -428,9 +428,10 @@ def _apply_enemy_present_phase2(sim, dt: float) -> None:
             if getattr(ent, "is_alive", True):
                 alive.append(ent)
                 kinds.append(kind)
-    if sim.tax_collector and getattr(sim.tax_collector, "is_alive", True):
-        alive.append(sim.tax_collector)
-        kinds.append("tax_collector")
+    for collector in collectors_for(sim):
+        if getattr(collector, "is_alive", True):
+            alive.append(collector)
+            kinds.append("tax_collector")
 
     # 1) Entry checkpoints BEFORE recovery: one qualified own interval per
     #    actor is (current separation entry) - (previous separation return),

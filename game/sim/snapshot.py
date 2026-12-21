@@ -96,7 +96,8 @@ class RenderSnapshot:
     enemy_dtos: tuple = ()
     peasant_dtos: tuple = ()
     guard_dtos: tuple = ()
-    tax_collector_dto: Any = None
+    tax_collector_dtos: tuple = ()
+
     building_dtos: tuple = ()
     bounty_dtos: tuple = ()
     # WK138 (adventure ledger foundation): read-only quest-chain snapshot tuples
@@ -116,6 +117,20 @@ class RenderSnapshot:
     boss_encounters: tuple = ()
     elite_enemies: tuple = ()
     elite_encounters: tuple = ()
+
+    @property
+    def tax_collector_dto(self):
+        """First collector for existing single-worker snapshot consumers."""
+        return self.tax_collector_dtos[0] if self.tax_collector_dtos else None
+
+
+def collector_dtos(snapshot) -> tuple:
+    """Read the roster, accepting older single-worker capture snapshots."""
+    roster = getattr(snapshot, "tax_collector_dtos", None)
+    if roster is not None:
+        return roster
+    first = getattr(snapshot, "tax_collector_dto", None)
+    return (first,) if first is not None else ()
 
 
 @dataclass(frozen=True)

@@ -855,9 +855,9 @@ class GameEngine:
             self.selection.clear_hero()  # stale / dead reference
             return None
         if kind == "tax_collector":
-            tc = self.sim.tax_collector
-            if tc is not None:
-                return tc
+            for tc in self.sim.tax_collectors:
+                if tc.entity_id == self.selection.selected_hero_id:
+                    return tc
             self.selection.clear_hero()
             return None
         # kind == 'hero' (or None): existing behavior, byte-identical.
@@ -877,7 +877,7 @@ class GameEngine:
         elif isinstance(v, Guard):
             self.selection.select_hero(v.entity_id, kind="guard")
         elif isinstance(v, TaxCollector):
-            self.selection.select_hero(None, kind="tax_collector")
+            self.selection.select_hero(v.entity_id, kind="tax_collector")
         else:
             self.selection.select_hero(v.hero_id, kind="hero")
 
@@ -939,6 +939,10 @@ class GameEngine:
     @ai_controller.setter
     def ai_controller(self, v):
         self.sim.ai_controller = v
+
+    @property
+    def tax_collectors(self):
+        return self.sim.tax_collectors
 
     @property
     def tax_collector(self):
@@ -1272,7 +1276,7 @@ class GameEngine:
                 heroes=self.heroes,
                 enemies=self.enemies,
                 peasants=self.peasants,
-                tax_collector=self.tax_collector,
+                tax_collectors=self.tax_collectors,
             )
 
         # Update VFX (after simulation state is updated).

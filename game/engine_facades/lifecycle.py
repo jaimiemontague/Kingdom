@@ -114,7 +114,7 @@ def _update_render_animations(engine: "GameEngine", dt: float):
         heroes=engine.heroes,
         enemies=engine.enemies,
         peasants=engine.peasants,
-        tax_collector=engine.tax_collector,
+        tax_collectors=engine.tax_collectors,
         guards=engine.guards,
     )
 

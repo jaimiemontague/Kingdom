@@ -84,8 +84,10 @@ class RendererRegistry:
         heroes: list[object],
         enemies: list[object],
         peasants: list[object],
-        tax_collector: object | None,
+        tax_collector: object | None = None,
         guards: list[object] | None = None,
+        *,
+        tax_collectors=(),
     ) -> None:
         """Advance all animated renderers once per tick."""
         for hero in heroes:
@@ -94,9 +96,9 @@ class RendererRegistry:
             self._enemy_renderer_for(enemy).update_animation(getattr(enemy, "render_state", enemy), dt)
         for peasant in peasants:
             self._peasant_renderer_for(peasant).update_animation(getattr(peasant, "render_state", peasant), dt)
-        if tax_collector is not None:
-            self._collector_renderer_for(tax_collector).update_animation(
-                getattr(tax_collector, "render_state", tax_collector),
+        for collector in (tax_collector,) if tax_collector is not None else tax_collectors:
+            self._collector_renderer_for(collector).update_animation(
+                getattr(collector, "render_state", collector),
                 dt,
             )
         for guard in guards or []:
@@ -190,13 +192,17 @@ class RendererRegistry:
         heroes: list[object],
         enemies: list[object],
         peasants: list[object],
-        tax_collector: object | None,
+        tax_collector: object | None = None,
+        *,
+        tax_collectors=(),
     ) -> None:
         """Drop renderer instances for entities no longer alive/referenced."""
         live_heroes = {self._key(hero) for hero in heroes}
         live_enemies = {self._key(enemy) for enemy in enemies}
         live_peasants = {self._key(peasant) for peasant in peasants}
-        live_collectors = {self._key(tax_collector)} if tax_collector is not None else set()
+        if tax_collector is not None:
+            tax_collectors = (tax_collector,)
+        live_collectors = {self._key(tc) for tc in tax_collectors}
 
         self._hero_renderers = {key: renderer for key, renderer in self._hero_renderers.items() if key in live_heroes}
         self._enemy_renderers = {key: renderer for key, renderer in self._enemy_renderers.items() if key in live_enemies}

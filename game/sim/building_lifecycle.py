@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from config import TILE_SIZE
 from game.events import GameEventType
+from game.sim.tax_collection import collectors_for
 from game.systems.pathfinding import invalidate_blocked_cache
 
 if TYPE_CHECKING:  # type-only; avoids a runtime import cycle with game.sim_engine
@@ -78,8 +79,9 @@ def cleanup_destroyed_buildings(sim: "SimEngine") -> None:
         for peasant in sim.peasants:
             if getattr(peasant, "target_building", None) is building:
                 peasant.target_building = None
-        if sim.tax_collector and getattr(sim.tax_collector, "target_guild", None) is building:
-            sim.tax_collector.target_guild = None
+        for collector in collectors_for(sim):
+            if getattr(collector, "target_guild", None) is building:
+                collector.target_guild = None
         for guard in sim.guards:
             if getattr(guard, "target", None) is building:
                 guard.target = None

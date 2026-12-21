@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from config import TILE_SIZE
 from game.sim.placement import repair_perimeter_point
+from game.sim.tax_collection import collectors_for
 
 
 def exposed_surface(entity) -> bool:
@@ -28,9 +29,9 @@ def unit_roster(sim):
             key = (getattr(entity, "hero_id", None) or getattr(entity, "entity_id", None)
                    or getattr(entity, "giver_id", None) or f"roster_{index}")
             yield f"{kind}:{key}", entity
-    collector = getattr(sim, "tax_collector", None)
-    if collector is not None:
-        yield "tax_collector", collector
+    for index, collector in enumerate(collectors_for(sim)):
+        key = "tax_collector" if index == 0 else f"tax_collector:{collector.entity_id}"
+        yield key, collector
 
 
 def relocate_entity(entity, point) -> bool:

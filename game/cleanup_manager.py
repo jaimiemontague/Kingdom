@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from config import COLOR_RED, TILE_SIZE
 from game.events import GameEventType
+from game.sim.tax_collection import collectors_for
 from game.entities.rubble import RubbleRecord, make_rubble_id
 from game.sim.timebase import now_ms as sim_now_ms
 
@@ -92,9 +93,9 @@ class CleanupManager:
                 if getattr(peasant, "target_building", None) is building:
                     peasant.target_building = None
 
-            if engine.tax_collector:
-                if getattr(engine.tax_collector, "target_guild", None) is building:
-                    engine.tax_collector.target_guild = None
+            for collector in collectors_for(engine):
+                if getattr(collector, "target_guild", None) is building:
+                    collector.target_guild = None
 
             for guard in engine.guards:
                 if getattr(guard, "target", None) is building:

@@ -37,6 +37,7 @@ from game.graphics.unit_ground_anchor import anchored_center, depth_foot_fractio
 import os
 import struct
 from typing import TYPE_CHECKING, Sequence
+from game.sim.snapshot import collector_dtos
 
 from panda3d.core import Geom
 from panda3d.core import GeomEnums, GeomNode, GeomTriangles, GeomVertexData
@@ -968,8 +969,11 @@ class InstancedUnitRenderer:
                 add_label_source("guard", g, (vx, vy, vz))
                 active_ids.add(oid)
 
-            tc = getattr(snapshot, "tax_collector_dto", None)
-            if tc is not None and tc.is_alive and count_outside < MAX_INSTANCES:
+            for tc in collector_dtos(snapshot):
+                if count_outside >= MAX_INSTANCES:
+                    break
+                if not tc.is_alive:
+                    continue
                 clips_tc = WorkerSpriteLibrary.clips_for("tax_collector", size=FRAME_SIZE)
                 oid = tc.entity_id
                 clip_name, frame_idx = self._resolve_unit_anim_clip_frame(

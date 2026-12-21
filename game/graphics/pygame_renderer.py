@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import pygame
 
 from config import COLOR_BLACK
+from game.sim.snapshot import collector_dtos
 from game.graphics.render_context import set_render_zoom
 from game.graphics.world_terrain_renderer import WorldTerrainRenderer
 from game.logging import get_logger
@@ -139,8 +140,8 @@ class PygameRenderer:
         for peasant in snapshot.peasant_dtos:
             ctx.renderer_registry.render_peasant(target, peasant, camera_offset)
 
-        if snapshot.tax_collector_dto is not None:
-            ctx.renderer_registry.render_tax_collector(target, snapshot.tax_collector_dto, camera_offset)
+        for collector in collector_dtos(snapshot):
+            ctx.renderer_registry.render_tax_collector(target, collector, camera_offset)
 
         # WK126 T8 (Agent 09): quest-giver NPCs + yellow "!" offer marker.
         # ``quest_giver_dtos`` is tolerated-absent on the snapshot (the wave-1 sim

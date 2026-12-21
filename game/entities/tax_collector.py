@@ -23,7 +23,8 @@ class CollectorState(Enum):
 class TaxCollector:
     """Visit funded buildings and return the proceeds to the treasury."""
     
-    def __init__(self, castle):
+    def __init__(self, castle, serial: int = 1):
+        self.entity_id = f"tax_collector_{serial}"
         self.castle = castle
         self.x = castle.center_x
         self.y = castle.center_y
@@ -84,7 +85,7 @@ class TaxCollector:
         self.y += (dy / dist) * move_dist
         return False
 
-    def _sorted_tax_targets(self, buildings: list) -> tuple[list, list]:
+    def _sorted_tax_targets(self, buildings: list, reserved=None) -> tuple[list, list]:
         """
         Return (rich_targets, all_tax_targets) sorted by distance from collector.
         rich_targets have stored_tax_gold > 0.
@@ -99,6 +100,8 @@ class TaxCollector:
             if not hasattr(b, "collect_taxes"):
                 continue
             if getattr(b, "hp", 1) <= 0:
+                continue
+            if reserved and (b.grid_x, b.grid_y) in reserved:
                 continue
             if self._retry_stops and (b.grid_x, b.grid_y) in self._retry_stops:
                 continue
@@ -211,7 +214,23 @@ class TaxCollector:
             return True
         return False
 
-    def update(self, dt: float, buildings: list, economy, world=None):
+    def recall(self) -> bool:
+        """Release stops and head home before retiring. Return True if already home."""
+        if self.state == CollectorState.RETURNING:
+            return False
+        if not self.carried_gold and (
+            self._needs_departure_repair or self.state == CollectorState.RESTING_AT_CASTLE
+        ):
+            return True
+        self.guilds_to_visit.clear()
+        self.target_guild = None
+        self.path = []
+        self._path_goal = None
+        self._next_replan_ms = 0
+        self.state = CollectorState.RETURNING
+        return False
+
+    def update(self, dt: float, buildings: list, economy, world=None, *, reserved=None, waiting=1):
         """Run one collection step, crediting the treasury only at the castle."""
         if self.state == CollectorState.RESTING_AT_CASTLE:
             self.rest_timer += dt
@@ -221,25 +240,23 @@ class TaxCollector:
             return
 
         if self.state == CollectorState.WAITING:
-            # Prefer buildings that currently have tax gold.
-            rich_targets, all_targets = self._sorted_tax_targets(buildings)
-            if rich_targets:
-                self.guilds_to_visit = rich_targets
-                self.target_guild = self.guilds_to_visit.pop(0)
-                self.state = CollectorState.MOVING_TO_GUILD
-                self.time_since_last_collection = 0.0
-            elif all_targets:
-                # Keep collector active by patrolling tax-capable buildings even when they are empty.
-                # This avoids long idle periods at the castle.
+            rich_targets, all_targets = self._sorted_tax_targets(buildings, reserved)
+            if not rich_targets:
                 self.time_since_last_collection += dt
-                patrol_interval = min(self.collection_interval, 8.0)
-                if self.time_since_last_collection >= patrol_interval:
-                    self.time_since_last_collection = 0.0
-                    self.guilds_to_visit = all_targets
-                    self.target_guild = self.guilds_to_visit.pop(0)
-                    self.state = CollectorState.MOVING_TO_GUILD
-            else:
-                self.time_since_last_collection += dt
+                # Patrol empty buildings between payments.
+                if not all_targets or self.time_since_last_collection < min(self.collection_interval, 8.0):
+                    return
+            # Split unclaimed stops between idle collectors in roster order.
+            # Keep the full building list for navigation and obstacle checks.
+            route = rich_targets or all_targets
+            if waiting > 1:
+                route = route[:(len(route) + waiting - 1) // waiting]
+            if reserved is not None:
+                reserved.update((b.grid_x, b.grid_y) for b in route)
+            self.guilds_to_visit = route
+            self.target_guild = self.guilds_to_visit.pop(0)
+            self.state = CollectorState.MOVING_TO_GUILD
+            self.time_since_last_collection = 0.0
 
         elif self.state == CollectorState.MOVING_TO_GUILD:
             if not self._is_live_tax_target(self.target_guild, buildings):

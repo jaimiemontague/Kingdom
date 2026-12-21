@@ -32,8 +32,7 @@ class SelectionState:
     def select_hero(self, hero_id: Optional[str], kind: str = "hero") -> None:
         """Select a hero (or guard / tax_collector). Clears enemy and peasant selection.
 
-        ``kind`` records which sim collection ``hero_id`` resolves against. For the
-        tax_collector (a singleton with no id) pass ``hero_id=None, kind='tax_collector'``.
+        ``kind`` selects the sim roster. Guards and collectors use their entity_id.
         """
         self.selected_hero_id = hero_id
         self.selected_hero_kind = kind

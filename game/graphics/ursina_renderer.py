@@ -34,6 +34,7 @@ import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
+from game.sim.snapshot import collector_dtos
 
 import pygame
 import config
@@ -774,7 +775,7 @@ class UrsinaRenderer:
     def _sync_unit_overlay_depth(self, snapshot) -> None:
         groups = (getattr(snapshot, "hero_dtos", ()), getattr(snapshot, "enemy_dtos", ()),
                   getattr(snapshot, "peasant_dtos", ()), getattr(snapshot, "guard_dtos", ()),
-                  (getattr(snapshot, "tax_collector_dto", None),))
+                  collector_dtos(snapshot))
         for group in groups:
             for dto in group:
                 if dto is None: continue

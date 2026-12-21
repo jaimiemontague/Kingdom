@@ -23,7 +23,7 @@ MAX_TRACE_BYTES = 128 * 1024 * 1024
 REQUIRED = ('actors','buildings','world','economy','systems','ai','rng',
             'navigation_budget_cache','pending_events','delivered_events')
 ROSTERS = ('heroes','enemies','peasants','guards','buildings','pois','bounties',
-           'trees','log_stacks','quest_givers','rubble_records')
+           'trees','log_stacks','quest_givers','rubble_records','tax_collectors')
 SYSTEMS = ('nature_system','difficulty_system','combat_system','economy','spawner',
            'lair_system','wave_event_system','neutral_building_system','buff_system',
            'cleric_heal_system','building_factory','bounty_system','poi_interaction_system',
@@ -51,7 +51,7 @@ ENGINE_CONTROLS = ('paused','running','headless','_sim_accumulator','_sim_tick_c
                    '_FIXED_SIM_DT','_last_frame_sim_ticks','_castle_loss_handled')
 CONFIG_FIELDS = ('SIM_SEED','DETERMINISTIC_SIM','TILE_SIZE','MAP_WIDTH','MAP_HEIGHT',
                  'MONSTER_DAMAGE_SCALE_NUMERATOR','MONSTER_DAMAGE_SCALE_DENOMINATOR',
-                 'GOBLIN_HP','GOBLIN_ATTACK','GOBLIN_SPEED')
+                 'GOBLIN_HP','GOBLIN_ATTACK','GOBLIN_SPEED','HEROES_PER_TAX_COLLECTOR')
 
 def canonical(value):
     return json.dumps(value,ensure_ascii=True,separators=(',',':'),sort_keys=True).encode('ascii')
@@ -256,7 +256,6 @@ class IndependentM2Trace:
                 live[stem]=obj
             if name in ('trees','log_stacks','rubble_records'):
                 rosters[name]={'count':len(roster),'exact_order_sha256':digest(rosters[name])}
-        rosters['tax_collector']=self.register(sim.tax_collector,'tax_collector')
         controls={n:self.encode(getattr(engine,n,None),'engine.'+n) for n in ENGINE_CONTROLS}
         controls['pause_menu_visible']=bool(getattr(engine.pause_menu,'visible',False))
         config=sys.modules.get('config')

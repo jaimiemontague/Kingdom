@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from config import TILE_SIZE
+from game.sim.tax_collection import collectors_for
 
 if TYPE_CHECKING:
     from game.engine import GameEngine
@@ -78,11 +79,9 @@ def try_select_hero_at_world(engine: "GameEngine", wx: float, wy: float, radius:
 
 def try_select_tax_collector(engine: "GameEngine", screen_pos: tuple) -> bool:
     """Try to select the tax collector at the given screen position. Returns True if selected. (wk16)"""
-    if engine.tax_collector is None:
-        return False
     world_x, world_y = engine.pointer_world_xy(screen_pos)
-    tc = engine.tax_collector
-    if tc.distance_to(world_x, world_y) < tc.size:
+    tc = min(collectors_for(engine), key=lambda worker: worker.distance_to(world_x, world_y), default=None)
+    if tc is not None and tc.distance_to(world_x, world_y) < tc.size:
         engine.selected_hero = tc  # unified selection state for left panel
         engine.selected_building = None
         engine.selected_peasant = None
@@ -166,7 +165,7 @@ def try_ursina_select_unit_at_screen(engine: "GameEngine", screen_pos: tuple) ->
         enemies=engine.enemies,
         peasants=engine.peasants,
         guards=engine.guards,
-        tax_collector=engine.tax_collector,
+        tax_collectors=collectors_for(engine),
         virtual_w=int(getattr(engine, "window_width", 1920) or 1920),
         virtual_h=int(getattr(engine, "window_height", 1080) or 1080),
     )

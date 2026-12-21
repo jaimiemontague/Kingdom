@@ -256,13 +256,13 @@ def test_actual_full_engine_m2_projection_matches_passive_four_steps(engine):
             prior={id(e):(sim._sim_now_ms,e.x,e.y) for e in roster(sim).values()}
             observer.step(lambda:engine.update(.05))
             snap=engine.build_snapshot()
-            dtos={d.entity_id:d for d in (*snap.hero_dtos,*snap.enemy_dtos,*snap.peasant_dtos,*snap.guard_dtos)}
+            dtos={d.entity_id:d for d in (*snap.hero_dtos,*snap.enemy_dtos,*snap.peasant_dtos,*snap.guard_dtos,*snap.tax_collector_dtos)}
             for kind_entity,entity in roster(sim).items():
                 rows=[r for r in observer.rows if r['time_ms']==sim._sim_now_ms and r['incarnation']==observer.identity(entity)]
                 if not rows or rows[-1].get('own_delta_provisional') is None:continue
                 row=rows[-1]
                 kind=kind_entity.split(':')[0]
-                dto=snap.tax_collector_dto if kind=='tax_collector' else dtos[unit_dto_from(entity,kind).entity_id]
+                dto=dtos[unit_dto_from(entity,kind).entity_id]
                 if row['before']['inside'] or row['after']['inside']:continue
                 assert dto.own_motion_samples[-1]==pytest.approx((sim._sim_now_ms,*row['own_delta_provisional']),abs=1e-6)
                 if tick and dto.previous_ground_sample is not None:
