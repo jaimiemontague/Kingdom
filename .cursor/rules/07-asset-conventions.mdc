@@ -19,12 +19,13 @@ Use a **flat file-per-kind** layout: one model file per logical id, not per-anim
 ```
 assets/
 ├── models/
-│   ├── environment/          # Static props: terrain tiles, rocks, trees (see manifest `environment.types`)
-│   │   # e.g. grass.glb, path.glb, rock.glb, tree_pine.glb
+│   ├── environment/          # Trees, plants, rocks, rubble, flags. `*_hearthwood.glb` are built by tools/world_forge
+│   ├── walls/                # Town wall, tower and gate pieces, built by tools/world_forge
 │   ├── characters/           # Animated: every hero, townsperson and monster, one file per type
 │   │   # e.g. warrior.glb, peasant.glb, dragon.glb. Built by tools/character_forge (see its README)
 │   │   # surfaces.png: weave, grain, scratches and grime tiles the character shader draws on all of them
-│   └── buildings/            # Static or animated per building type (often static .obj/.glb)
+│   └── buildings/            # Buildings, building sites, lairs (lair_*) and places (poi_*), built by tools/world_forge (see its README)
+├── textures/world/           # Wood, stone, leaf and ground tiles that the world shaders draw on all of them
 ├── audio/
 │   ├── sfx/
 │   └── ambient/
@@ -41,7 +42,7 @@ Authoritative lists of **which** `kind` names exist per category are in **`tools
 | Content | Allowed formats | Notes |
 |--------|-----------------|--------|
 | **Animated entities** (heroes, workers, enemies) | **`.glb` or `.gltf`** | Must include **embedded rigging** and animation clips. Prefer **`.glb`** for single-file deployment. |
-| **Static environment** (ground, rocks, trees) | **`.obj` or `.glb` / `.gltf`** | No rig required; optimize for low-poly, flat-shaded look. |
+| **Static environment** (ground, rocks, trees) | **`.obj` or `.glb` / `.gltf`** | No rig required. New ones come from `tools/world_forge`. |
 | **Static buildings** (non-animated meshes) | **`.obj` or `.glb` / `.gltf`** | Match building type keys to simulation data; no footprint change without gameplay sign-off. |
 
 **Forbidden for v1.5 world/entity art:** PNG/JPEG **sprite strips**, per-state folders, and `frame_000.png`-style sequences for units, buildings, or terrain.
@@ -59,7 +60,7 @@ Authoritative lists of **which** `kind` names exist per category are in **`tools
 
 ## Scale and look (replaces legacy “32×32 sprite” rules)
 
-- Target a **low-poly, flat-shaded** look (Ursina basic lighting; avoid heavy PBR stacks unless explicitly approved).
+- **Rugged and real, never a cartoon** (Jaimie, wk205/wk206): weathered timber, chipped stone, dull colours, moss, mud and repairs. No clean primitives, no flat colours. `tools/character_forge/README.md` and `tools/world_forge/README.md` describe the look and how to build it.
 - **One standard engine grid unit ≈ one logical mesh unit** in authored assets unless Tech/Gameplay specifies otherwise—keep scales consistent so grid placement and renderer loading stay aligned.
 - **No** nearest-neighbor rules for textures on 3D meshes in the sense of pixel sprites; use **readable** UVs and materials that stay clean at runtime resolution.
 

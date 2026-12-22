@@ -164,7 +164,6 @@ def instanced_units_env_enabled() -> bool:
     Mythos S6 (``inst-default-flip``): default is "1" (instancing ON) — C7 fixed
     the backface-cull invisibility (set_two_sided) and S6 shipped full overlay/
     correctness parity. Set "0" explicitly for the legacy per-Entity fallback.
-    Mirrors ``instanced_nature_renderer.instanced_trees_env_enabled``.
     """
     raw = os.environ.get("KINGDOM_URSINA_INSTANCING", "1")
     return str(raw).strip().lower() not in ("0", "false", "no", "off")

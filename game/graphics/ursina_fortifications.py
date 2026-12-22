@@ -1,337 +1,267 @@
-"""Hearthwood fortifications. Bake painted masonry into the existing chunk meshes."""
+"""The town wall, put together from World Forge pieces (tools/world_forge/roster/walls.py), one per tile.
+
+Pieces of an 8 x 8 tile block are merged into one mesh, rebuilt only when something in the block is
+built, broken, mended or locked. Straight pieces lean with the ground, so the wall runs on without
+steps or gaps. The portcullis moves, so each gate has a node of its own for it.
+"""
 
 from __future__ import annotations
 
 from collections import defaultdict
-from functools import lru_cache
-from math import cos, pi, sin
+
+import numpy as np
 
 from game.graphics.terrain_height import get_terrain_height
+from game.graphics.world_model_asset import LEAF
 
-# Vertex paints from castle.glb and guardhouse.glb. The buildings have
-# directional lighting, so bake similar shaded sides and bright tops here.
-STONE = (204, 179, 153)
-ASHLAR = ((199, 176, 155), STONE, (226, 203, 172), (185, 163, 143), (214, 190, 165))
-CAP = (251, 228, 191)
-TRIM = (229, 200, 163)
-BASE = (89, 76, 89)
-SLATE = (112, 98, 114)
-MORTAR = (146, 123, 117)
-WOOD = (107, 62, 42)
-OAK = (182, 95, 47)
-IRON = (61, 71, 91)
-GOLD = (255, 190, 71)
-MINT = (98, 236, 198)
-RED = (184, 41, 41)
-BLUE = (42, 120, 164)
-CLAY = ((197, 74, 43), (229, 100, 51), (181, 58, 40), (211, 85, 43))
-# Twelve faces with a flat front. Sample once for all turret bands.
-RIM = tuple((sin((i-.5)*pi/6), cos((i-.5)*pi/6)) for i in range(12))
+GOLD = (1.0, .745, .278, 1.0)
+MINT = (.384, .925, .776, 1.0)
+CHUNK = 8               # tiles
+PIER_EVERY = 5          # tiles
+ARCH_TOP = 1.55         # where the raised portcullis disappears into the gatehouse
 
 
-@lru_cache(maxsize=256)
-def _tint(color, light):
-    return tuple(min(1., c * light / 255) for c in color) + (1.,)
+def _pick(tile, choices):
+    """The same choice for the same tile every time."""
+    x, y = tile
+    return choices[((x * 73856093) ^ (y * 19349663)) % 65521 % len(choices)]
 
 
-class Blocks:
+def turned(vertices, out):
+    """World Forge vertices turned so that their front looks towards ``out`` = (x, z), one of the four directions."""
+    ox, oz = out
+    v = vertices.copy()
+    for part in ("vertex", "normal"):
+        x, z = vertices[part][:, 0], vertices[part][:, 2]
+        v[part][:, 0], v[part][:, 2] = -oz * x - ox * z, ox * x - oz * z
+    if ox:      # wood grain that ran along X now runs along Z; see ``along`` in world_model_shader
+        kind = v["surface"][:, 0]
+        grain = (kind & LEAF) == 0
+        kind[grain] ^= 48
+    return v
+
+
+def _joined(boundary, tile):
+    x, y = tile
+    return ((x - 1, y) in boundary or (x + 1, y) in boundary), ((x, y - 1) in boundary or (x, y + 1) in boundary)
+
+
+def wall_piece(tile, section, ring) -> tuple[str, tuple[int, int]] | None:
+    """Which model stands on this tile, and the direction (world x, z) its outside faces. A gate has its own."""
+    x, y = tile
+    across, along = _joined(ring.boundary, tile)
+    if section.gate:
+        return None
+    if across and along:
+        name = ("wall_stakes_corner" if not section.built else _pick(tile, ("wall_ruin_a", "wall_ruin_b")) if not section.hp
+                else "wall_corner_broken" if section.hp * 2 < section.max_hp else "wall_corner")
+        # The corner's two arms are its right-hand side and its front.
+        arms = {(dx, -dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if (x + dx, y + dy) in ring.boundary}
+        out = next((o for o in ((0, -1), (1, 0), (0, 1), (-1, 0)) if {o, (-o[1], o[0])} <= arms), (0, -1))
+        return name, out
+    sides = ((0, 1), (0, -1)) if across or not along else ((1, 0), (-1, 0))
+    dx, dy = next((d for d in sides if (x + d[0], y + d[1]) not in ring.interior), sides[0])
+    if not section.built:
+        name = "wall_stakes"
+    elif not section.hp:
+        name = _pick(tile, ("wall_ruin_a", "wall_ruin_b"))
+    elif section.hp * 2 < section.max_hp:
+        name = _pick(tile, ("wall_broken_a", "wall_broken_b"))
+    elif (x if dy else y) % PIER_EVERY == 0:
+        name = "wall_pier"
+    else:
+        name = _pick(tile, ("wall_a", "wall_a", "wall_b", "wall_a", "wall_a", "wall_c", "wall_a"))
+    return name, (dx, -dy)
+
+
+def gate_place(section, ring):
+    """Middle of the gateway (x, z) and the direction its outside faces."""
+    (tx, ty), (u, v) = section.tiles
+    sides = ((1, 0), (-1, 0)) if tx == u else ((0, 1), (0, -1))
+    dx, dy = next((d for d in sides if (tx + d[0], ty + d[1]) not in ring.interior), sides[0])
+    return (tx + u + 1) / 2, -(ty + v + 1) / 2, (dx, -dy)
+
+
+class _Mesh:
+    """Pieces joined into one."""
+
     def __init__(self):
-        self.vertices, self.colors, self.indices = [], [], []
+        self.vertices, self.indices, self.count = [], [], 0
 
-    def quad(self, a, b, c, d, color, light):
-        i = len(self.vertices)
-        self.vertices.extend((a, b, c, d))
-        self.colors.extend((_tint(color, light),) * 4)
-        self.indices.extend((i, i+1, i+2, i, i+2, i+3))
+    def add(self, name, x, z, out, *, lean=True):
+        from game.graphics.world_model_node import world_model
 
-    def box(self, x, y, z, width, height, depth, color):
-        l, r = x - width/2, x + width/2
-        b, t = y, y + height
-        f, a = z - depth/2, z + depth/2
-        self.quad((l,b,f), (r,b,f), (r,t,f), (l,t,f), color, .63)
-        self.quad((l,b,a), (r,b,a), (r,t,a), (l,t,a), color, .57)
-        self.quad((l,b,f), (l,b,a), (l,t,a), (l,t,f), color, .52)
-        self.quad((r,b,f), (r,b,a), (r,t,a), (r,t,f), color, .68)
-        self.quad((l,t,f), (r,t,f), (r,t,a), (l,t,a), color, 1.02)
-        self.quad((l,b,f), (r,b,f), (r,b,a), (l,b,a), color, .45)
+        model = world_model(f"assets/models/walls/{name}.glb")
+        v = turned(model.vertices, out)
+        spot = v["vertex"]
+        if lean:            # the wall runs at right angles to ``out``
+            run = spot[:, 0] * -out[1] + spot[:, 2] * out[0]
+            a, b = (get_terrain_height(x - out[1] * s, z + out[0] * s) for s in (-.5, .5))
+            spot[:, 1] += (a + b) / 2 + run * (b - a)
+        else:
+            spot[:, 1] += get_terrain_height(x, z)
+        spot[:, 0] += x
+        spot[:, 2] += z
+        self.vertices.append(v)
+        self.indices.append(model.indices.astype(np.uint32) + self.count)
+        self.count += len(v)
 
-    def entity(self, *, overlay=False):
-        from ursina import Entity, Mesh, color
-        from ursina.shaders import unlit_shader
-        mesh = Mesh(vertices=self.vertices, triangles=self.indices, colors=self.colors)
-        node = Entity(model=mesh, shader=unlit_shader, color=color.white, texture="white_cube",
-                      double_sided=True, collision=False, add_to_scene_entities=False)
-        # Sample the neutral center of white_cube, not its gray outline.
-        if not overlay:
-            node.texture_offset = (.5, .5)
-        node.hide(0b0001)
-        if overlay:
-            node.set_depth_test(False)
-            node.set_depth_write(False)
-            node.set_bin("fixed", 7)
+    def node(self, parent):
+        from panda3d.core import GeomNode, LVecBase3f, NodePath
+
+        from game.graphics.sun_shadow import cast_shadow
+        from game.graphics.world_model_node import dress, make_geom, world_model
+
+        holder = GeomNode("town wall")
+        if self.count:
+            holder.add_geom(make_geom(np.concatenate(self.vertices), np.concatenate(self.indices), "town wall"))
+        node = dress(NodePath(holder))
+        node.set_shader_input("lampLevel", 1.0)         # the gate's lanterns always burn
+        node.set_shader_input("lampColor", LVecBase3f(*world_model("assets/models/walls/gate.glb").glow))
+        cast_shadow(node)
+        node.reparent_to(parent)
         return node
 
-    def turret(self, x, y, z, radius, height):
-        """Faceted drums, recessed slate walk and pale crenels like the keep."""
-        def band(bottom, top, scale, paint, lid=False):
-            r = radius * scale
-            for i, (u, v) in enumerate(RIM):
-                a, b = RIM[i-1]
-                light = round(.61 + .04*(a+u) - .015*(v+b), 2)
-                self.quad((x+a*r, y+bottom, z+b*r), (x+u*r, y+bottom, z+v*r),
-                          (x+u*r, y+top, z+v*r), (x+a*r, y+top, z+b*r), paint, light)
-            if lid:
-                # A fan of quads spans the dodecagon.
-                for i in range(1, 11, 2):
-                    self.quad(*((x+RIM[k][0]*r, y+top, z+RIM[k][1]*r)
-                                for k in (0, i, i+1, i+2)), paint, 1.02)
 
-        band(-.28, .20, 1.09, BASE, True)
-        band(.19, .24, 1.06, TRIM, True)
-        band(.23, height, 1., STONE)
-        band(height-.19, height-.11, 1.04, BASE)
-        band(height-.11, height-.045, 1.10, TRIM)
-        band(height-.045, height, 1.10, SLATE, True)
-        for i in range(8):
-            u, v = sin(i*pi/4), cos(i*pi/4)
-            def point(a, b, h):
-                return (x + radius*(a*v+b*u), y+h, z + radius*(b*v-a*u))
-            floor = [point(a,b,height) for a,b in ((-.22,.61), (.22,.61), (.22,1.08), (-.22,1.08))]
-            top = [(px, py+.19, pz) for px,py,pz in floor]
-            for j in range(4):
-                self.quad(floor[j-1], floor[j], top[j], top[j-1], CAP, .53 if j%2 else .62)
-            self.quad(*top, CAP, 1.02)
+def _portcullis(x, y, z, out, parent):
+    from math import atan2, degrees
 
-    def span(self, tile, section, boundary):
-        tx, ty = tile
-        x, z = tx + .5, -ty - .5
-        y = get_terrain_height(x, z)
-        across = (tx-1, ty) in boundary or (tx+1, ty) in boundary
-        along = (tx, ty-1) in boundary or (tx, ty+1) in boundary
-        if not section.built:
-            self.box(x, y+.055, z, .89 if across else .19, .075, .89 if along else .19,
-                     GOLD if section.gate else MINT)
-            return
-        if not section.hp:
-            self.box(x, y-.05, z, .85, .14, .65, BASE)
-            for i, paint in enumerate((STONE, SLATE, TRIM, MORTAR)):
-                self.box(x+(i-1.5)*.2, y+.04, z+(-1)**i*.16, .25, .11+.055*(i%3), .24, paint)
-            return
-        if section.gate:
-            return
-        damaged = section.hp * 2 < section.max_hp
-        if across and along and not damaged:
-            self.turret(x, y, z, .55, 1.02)
-            return
+    from panda3d.core import GeomNode, NodePath
 
-        def block(offset, h, width, height, depth, paint):
-            if across:
-                self.box(x+offset, y+h, z, width, height, depth, paint)
-            else:
-                self.box(x, y+h, z+offset, depth, height, width, paint)
+    from game.graphics.world_model_node import dress, world_model_geom
 
-        # Split the visible faces at the joints. A second coplanar layer
-        # would shimmer when the camera moves or zooms out.
-        block(0, -.25, 1., .43, .55, BASE)
-        block(0, .18, 1., .038, .51, TRIM)
-        mortar = BASE if damaged else MORTAR
+    holder = GeomNode("portcullis")
+    holder.add_geom(world_model_geom("assets/models/walls/gate_portcullis.glb"))
+    node = dress(NodePath(holder))
+    node.reparent_to(parent)
+    node.set_pos(x, y, z)
+    node.set_hpr(-degrees(atan2(out[0], -out[1])), 0, 0)
+    return node
 
-        def face(a, b, bottom, top, paint):
-            low, high = y+bottom, y+top
-            for side in (-1, 1):
-                if across:
-                    p = z + side*.234
-                    self.quad((x+a,low,p), (x+b,low,p), (x+b,high,p), (x+a,high,p),
-                              paint, .63 if side < 0 else .57)
-                else:
-                    p = x + side*.234
-                    self.quad((p,low,z+a), (p,low,z+b), (p,high,z+b), (p,high,z+a),
-                              paint, .52 if side < 0 else .68)
 
-        # Close the ends, including exposed sides at a breach or a slope.
-        for side in (-.5, .5):
-            if across:
-                p = x + side
-                ends = (p, y+.218, z-.234), (p, y+.218, z+.234)
-            else:
-                p = z + side
-                ends = (x-.234, y+.218, p), (x+.234, y+.218, p)
-            a, b = ends
-            self.quad(a, b, (b[0],y+.63,b[2]), (a[0],y+.63,a[2]), mortar, .55)
+def raise_portcullis(node, ground, lift):
+    """Slide it up; what would stick out of the gatehouse roof is squeezed in under it."""
+    height = 1.17
+    node.set_y(ground + lift)
+    node.set_sy(min(1.0, max(.05, (ARCH_TOP - lift) / height)))
 
-        seed = tx * 17 + ty * 29
-        face(-.5, .5, .418, .43, mortar)
-        for row, joints in enumerate(((-.5, 0., .5), (-.5, -.25, .25, .5))):
-            bottom = .218 + row*.212
-            for j, (a,b) in enumerate(zip(joints, joints[1:])):
-                tone = (seed + row*3 + j*2) % len(ASHLAR)
-                paint = (MORTAR if tone % 2 else SLATE) if damaged else ASHLAR[tone]
-                face(a, a+.012, bottom, bottom+.2, mortar)
-                face(a+.012, b, bottom, bottom+.2, paint)
-        block(0, .63, 1., .055, .506, BASE)
-        if damaged:
-            block(0, .685, .94, .055, .52, MORTAR)
-            if across and along:
-                self.box(x, y-.22, z, .98, .89, .98, MORTAR)
-            return
-        block(0, .685, .997, .075, .55, TRIM)
-        if (tx if across else ty) % 5 == 0:
-            block(0, -.23, .57, .46, .71, BASE)
-            block(0, .23, .49, .66, .64, STONE)
-            block(0, .86, .54, .08, .69, BASE)
-            block(0, .94, .58, .085, .73, CAP)
-            block(0, 1.025, .33, .13, .42, TRIM)
-            block(0, .42, .064, .28, .66, BASE)
-        else:
-            for offset in (-.25, .25):
-                block(offset, .76, .255, .21, .31, CAP)
 
-    def gate(self, s):
-        (tx, ty), (u, v) = s.tiles
-        x, z = (tx+u+1)/2, -(ty+v+1)/2
-        y = get_terrain_height(x, z)
-        grille = Blocks()
+def _plan_lines(plan):
+    """Where the wall would go, before the player says yes: bars seen through everything."""
+    from ursina import Entity, Mesh, color
+    from ursina.shaders import unlit_shader
 
-        def beam(batch, offset, h, w, height, d, color):
-            base = 0 if batch is grille else y
-            if tx == u:
-                batch.box(x, base+h, z+offset, d, height, w, color)
-            else:
-                batch.box(x+offset, base+h, z, w, height, d, color)
-
-        # Work in gate-local coordinates. Both faces use the same decoration,
-        # so the crest and gate state read from town and from the road.
-        def point(p, h, d):
-            return (x+d, y+h, z+p) if tx == u else (x+p, y+h, z+d)
-
-        def panel(points, depth, paint, light=.64):
-            for side in (-depth, depth):
-                self.quad(*(point(p, h, side) for p, h in points), paint, light)
-
-        for p in (-1.26, 1.26):
-            self.turret(*point(p, 0, 0), .425, 1.55)
-            banner = RED if s.locked else BLUE
-            beam(self, p, 1.28, .53, .048, .91, GOLD)
-            # Pointed standards with the keep's gold crown.
-            panel(((p-.19,1.28), (p+.19,1.28), (p+.19,.68), (p-.19,.68)), .429, banner)
-            panel(((p-.19,.68), (p+.19,.68), (p+.002,.58), (p-.002,.58)), .429, banner)
-            panel(((p-.10,.86), (p+.10,.86), (p+.10,.94), (p-.10,.94)), .456, GOLD)
-            for i in (-1,0,1):
-                a = p + .068*i
-                tip = p + .12*i
-                panel(((a-.033,.94), (a+.033,.94), (tip+.003,1.07), (tip-.003,1.07)), .456, GOLD)
-
-        # Shallow stone arch with individually painted voussoirs and a keystone.
-        for i in range(9):
-            a, b = (i-4.5)*pi/9, (i-3.5)*pi/9
-            left, right = .91*sin(a), .91*sin(b)
-            low, high = .74+.36*cos(a), .74+.36*cos(b)
-            beam_top = 1.30
-            panel(((left,low), (right,high), (right,beam_top), (left,beam_top)), .24, MORTAR)
-            self.quad(point(left,low,-.24), point(right,high,-.24),
-                      point(right,high,.24), point(left,low,.24), BASE, .5)
-            panel(((left,low), (right,high), (right*1.15,high+.16*cos(b)),
-                   (left*1.15,low+.16*cos(a))), .26, CAP if i%2 == 0 else STONE)
-        beam(self, 0, 1.06, .22, .24, .55, TRIM)
-        beam(self, 0, 1.3, 1.94, .087, .65, WOOD)
-        # Short courses of fired clay echo the roof above the castle door.
-        for side in (-1, 1):
-            for row in range(3):
-                eave = side*(.37-row*.12)
-                h = 1.375 + row*.064
-                for j in range(12):
-                    a = -.96 + .16*j
-                    self.quad(point(a,h,eave), point(a+.16,h,eave),
-                              point(a+.16,h+.064,eave-side*.12), point(a,h+.064,eave-side*.12),
-                              CLAY[(j*3 + row + j//4) % len(CLAY)], .82 if side < 0 else .71)
-        beam(self, 0, 1.56, 1.9, .045, .09, CLAY[1])
-        for i in range(-4, 5):
-            beam(grille, i*.205, -.02, .068, 1.14, .097, IRON)
-        for h in (.17, .71):
-            beam(grille, 0, h, 1.82, .076, .14, WOOD)
-            beam(grille, 0, h+.076, 1.82, .024, .14, OAK)
-            for p in (-.62, 0, .62):
-                beam(grille, p, h+.022, .043, .043, .20, GOLD)
-        beam(grille, 0, .38, .239, .22, .18, RED if s.locked else GOLD)
-        beam(grille, 0, .435, .057, .102, .255, IRON)
-        bars = grille.entity()
-        bars.base_height = y
-        bars.y = y
-        bars.last_lift = 0.
-        return bars
+    corners = [(a, b, c) for a in (-.5, .5) for b in (0, 1) for c in (-.5, .5)]
+    sides = ((0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5))
+    light = (.52, .68, .45, 1.02, .63, .57)
+    points, paints, order = [], [], []
+    gates = {t for pair in plan.gates for t in pair}
+    for tile in sorted(plan.boundary):
+        across, along = _joined(plan.boundary, tile)
+        x, z, thin = tile[0] + .5, -tile[1] - .5, .56 if tile in gates else .23
+        w, d, y = .92 if across else thin, .92 if along else thin, get_terrain_height(x, z) + .1
+        for side, k in zip(sides, light):
+            i = len(points)
+            points += [(x + corners[c][0] * w, y + corners[c][1] * .12, z + corners[c][2] * d) for c in side]
+            paints += [tuple(min(1.0, v * k) for v in (GOLD if tile in gates else MINT)[:3]) + (1.0,)] * 4
+            order += [i, i + 1, i + 2, i, i + 2, i + 3]
+    node = Entity(model=Mesh(vertices=points, triangles=order, colors=paints), shader=unlit_shader, color=color.white,
+                  texture="white_cube", double_sided=True, collision=False, add_to_scene_entities=False)
+    node.hide(0b0001)
+    node.set_depth_test(False)
+    node.set_depth_write(False)
+    node.set_bin("fixed", 7)
+    return node
 
 
 class FortificationView:
     def __init__(self):
         self.world = None
         self.revision = -1
-        self.chunks = {}
-        self.bars = {}
+        self.chunks = {}        # block -> (what stood in it when it was built, node)
+        self.bars = {}          # gate -> [node, ground height, lift shown]
         self.preview = None
         self.ghost = None
 
-    def sync(self, world, town, fog_revision, layer):
+    def _clear(self):
         from ursina import destroy
+
+        for _, node in self.chunks.values():
+            node.remove_node()
+        for node, *_ in self.bars.values():
+            node.remove_node()
+        if self.ghost is not None:
+            destroy(self.ghost)
+        if self.chunks:
+            from game.graphics.sun_shadow import shadows_changed
+
+            shadows_changed()
+        self.__init__()
+
+    def sync(self, world, town, fog_revision, layer):
         if world is not self.world or layer:
-            for _, node in self.chunks.values():
-                destroy(node)
-            for node in self.bars.values():
-                destroy(node)
-            if self.ghost is not None:
-                destroy(self.ghost)
-            self.__init__()
+            self._clear()
             self.world = world
         if not town or layer:
             return
         if self.preview is not town.preview:
+            from ursina import destroy
+
             if self.ghost is not None:
                 destroy(self.ghost)
                 self.ghost = None
             self.preview = town.preview
             if self.preview:
-                lines = Blocks()
-                gates = {t for pair in self.preview.gates for t in pair}
-                for i, j in sorted(self.preview.boundary):
-                    x, z = i+.5, -j-.5
-                    along = (i, j+1) in self.preview.boundary or (i, j-1) in self.preview.boundary
-                    across = (i+1, j) in self.preview.boundary or (i-1, j) in self.preview.boundary
-                    size = .56 if (i,j) in gates else .23
-                    lines.box(x, get_terrain_height(x, z)+.1, z, .92 if across else size,
-                              .12, .92 if along else size, GOLD if (i,j) in gates else MINT)
-                self.ghost = lines.entity(overlay=True)
+                self.ghost = _plan_lines(self.preview)
         if town.revision != self.revision:
-            self._rebuild(town, destroy)
+            self._rebuild(town)
             self.revision = town.revision
         for gate, bars in self.bars.items():
-            if gate.lift != bars.last_lift:
-                bars.last_lift = gate.lift
-                bars.y = bars.base_height + gate.lift
-                bars.enabled = gate.lift < 1
+            if gate.lift != bars[2]:
+                bars[2] = gate.lift
+                raise_portcullis(bars[0], bars[1], gate.lift)
 
-    def _rebuild(self, town, destroy):
+    def _rebuild(self, town):
+        from ursina import scene
+
+        from game.graphics.sun_shadow import shadows_changed
+
         groups = defaultdict(list)
         for (x, y), s in town.by_tile.items():
-            groups[x // 8, y // 8].append(((x,y), s.built, s.hp > 0, s.hp * 2 < s.max_hp, s.locked))
+            groups[x // CHUNK, y // CHUNK].append(((x, y), s.built, s.hp > 0, s.hp * 2 < s.max_hp, s.locked))
         if town.quarry:
-            groups.setdefault(tuple(i // 8 for i in town.quarry), [])
+            groups.setdefault(tuple(i // CHUNK for i in town.quarry), [])
         for key, signature in groups.items():
             old = self.chunks.get(key)
             if old and old[0] == signature:
                 continue
             if old:
-                destroy(old[1])
-            batch = Blocks()
+                old[1].remove_node()
+            mesh = _Mesh()
             for tile, *_ in signature:
                 section = town.by_tile[tile]
-                batch.span(tile, section, town.rings[section.ring - 1].boundary)
-                if section.gate and tile == section.tiles[0]:
-                    if section in self.bars:
-                        destroy(self.bars.pop(section))
-                    if section.hp:
-                        self.bars[section] = batch.gate(section)
-            if town.quarry and tuple(i // 8 for i in town.quarry) == key:
-                x, z = town.quarry[0]+.5, -town.quarry[1]-.5
-                h = get_terrain_height(x, z)
-                for i in range(3):
-                    batch.box(x-.25+i*.2, h, z+.18-i*.15, .32, .23+i*.1, .34, CAP)
-            self.chunks[key] = signature, batch.entity()
+                ring = town.rings[section.ring - 1]
+                piece = wall_piece(tile, section, ring)
+                if piece:
+                    name, out = piece
+                    mesh.add(name, tile[0] + .5, -tile[1] - .5, out, lean="corner" not in name)
+                elif tile == section.tiles[0]:
+                    self._gate(mesh, section, ring, scene)
+            if town.quarry and tuple(i // CHUNK for i in town.quarry) == key:
+                mesh.add("quarry", town.quarry[0] + .5, -town.quarry[1] - .5, (0, -1), lean=False)
+            self.chunks[key] = signature, mesh.node(scene)
+            shadows_changed()
+
+    def _gate(self, mesh, section, ring, scene):
+        if section in self.bars:
+            self.bars.pop(section)[0].remove_node()
+        x, z, out = gate_place(section, ring)
+        if not section.built or not section.hp:
+            mesh.add("gate_ruin" if section.built else "gate_stakes", x, z, out, lean=False)
+            return
+        mesh.add("gate", x, z, out, lean=False)
+        mesh.add("gate_banners_locked" if section.locked else "gate_banners_open", x, z, out, lean=False)
+        ground = get_terrain_height(x, z)
+        bars = _portcullis(x, ground, z, out, scene)
+        raise_portcullis(bars, ground, section.lift)
+        self.bars[section] = [bars, ground, section.lift]

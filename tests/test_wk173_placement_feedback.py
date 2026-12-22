@@ -469,6 +469,7 @@ def bounty_env(monkeypatch):
     destroyed: list = []
     monkeypatch.setattr(mp, "Entity", _Part)
     monkeypatch.setattr(mp, "Text", _Part)
+    monkeypatch.setattr(mp, "_plant_flag", lambda root, model: setattr(root, "flag", model))
     monkeypatch.setattr(mp, "mark_scene_ignore", lambda e: None)
     monkeypatch.setattr(mp, "_terrain_height_ok", lambda: False)
     monkeypatch.setattr(uo, "configure_ks_overlay", lambda e: None)
@@ -488,12 +489,18 @@ def bounty_env(monkeypatch):
 
 class TestBountyMarkerLifecycle:
     def test_marker_sizes_are_visible_at_default_zoom(self):
+        from pathlib import Path
+
         from game.graphics import ursina_misc_props_sync as mp
         from game.graphics.ursina_renderer import UrsinaRenderer as R
+        from game.graphics.world_model_asset import read_world_model
 
         # Regression guard for p1 frame_0019: 0.6 pole / 0.18 pennant / 0.15 text.
         assert R._BOUNTY_POLE_HEIGHT >= 1.2
-        assert R._BOUNTY_FLAG_SCALE[0] >= 0.5
+        for flag in (mp._BOUNTY_FLAG, mp._GOTO_FLAG):
+            points = read_world_model(Path(__file__).resolve().parents[1] / flag).vertices["vertex"]
+            assert points[:, 0].max() >= 0.5
+            assert R._BOUNTY_POLE_HEIGHT <= points[:, 1].max() < R._BOUNTY_POLE_HEIGHT + R._BOUNTY_TEXT_OFFSET_Y
         assert mp._BOUNTY_TEXT_SCALE >= 10.0  # hero name labels are ~9.3
 
     def test_create_once_gate_writes_and_destroy_on_claim(self, bounty_env):
@@ -502,7 +509,7 @@ class TestBountyMarkerLifecycle:
         mp.sync_snapshot_bounties(r, snap, set())
         created_after_first = _Part.created
         assert set(r._bounty_entities) == {1, 2}
-        assert all(len(parts) == 6 for parts in r._bounty_entities.values())
+        assert all(len(parts) == 3 for parts in r._bounty_entities.values())
         root1 = r._bounty_entities[1][0]
         assert root1.writes == {"position": 1, "scale": 1}
 
@@ -516,7 +523,7 @@ class TestBountyMarkerLifecycle:
         assert root1.writes["scale"] == 2
 
         parts1 = list(r._bounty_entities[1])
-        plate = parts1[5]._ks_label_plate
+        plate = parts1[2]._ks_label_plate
         claimed = SimpleNamespace(bounty_dtos=(_bounty(1, claimed=True), _bounty(2, x=640.0)))
         mp.sync_snapshot_bounties(r, claimed, set())
         assert set(r._bounty_entities) == {2}
@@ -527,7 +534,7 @@ class TestBountyMarkerLifecycle:
     def test_reward_label_and_cancel(self, bounty_env):
         mp, r, destroyed, _k = bounty_env
         mp.sync_snapshot_bounties(r, SimpleNamespace(bounty_dtos=(_bounty(7, reward=150),)), set())
-        text = r._bounty_entities[7][5]
+        text = r._bounty_entities[7][2]
         assert text.text == "$150"
         mp.sync_snapshot_bounties(r, SimpleNamespace(bounty_dtos=()), set())  # cancelled/expired
         assert r._bounty_entities == {}

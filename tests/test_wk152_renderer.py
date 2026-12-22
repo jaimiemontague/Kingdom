@@ -168,9 +168,8 @@ def test_arrow_sprite_tip_points_right_before_directional_mirroring(monkeypatch)
 
     monkeypatch.setattr(vfx, "_PROJ_BILLBOARD_CACHE", None)
     surface = vfx.get_projectile_billboard_surface()
-    assert surface.get_at((28, 16)).a == 255
-    assert surface.get_at((28, 8)).a == 0
-    assert surface.get_at((18, 8)).a == 255
+    height = [sum(surface.get_at((x, y)).a > 0 for y in range(32)) for x in range(32)]
+    assert 0 < height[30] < height[24] > height[15] > 0, "a head that narrows to the right, wider than the shaft"
 
 
 class _Node:

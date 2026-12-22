@@ -10,8 +10,11 @@ cleared by ``clear_heightmap()`` on map change.
 
 from __future__ import annotations
 
+import numpy as np
+
 # Module-level heightmap state --------------------------------------------------
 _heightmap: list[list[float]] | None = None
+_grid: np.ndarray | None = None  # the same heights, made when first asked for a range
 _grid_w: int = 0
 _grid_h: int = 0
 _world_w: float = 0.0  # total world extent in Ursina X units
@@ -44,9 +47,10 @@ def init_heightmap(
         rows_toward_negative_z: Surface sim rows increase toward negative Z;
             generic callers retain the historical increasing-Z default.
     """
-    global _heightmap, _grid_w, _grid_h, _world_w, _world_h
+    global _heightmap, _grid, _grid_w, _grid_h, _world_w, _world_h
     global _world_origin_x, _world_origin_z, _rows_toward_negative_z
     _heightmap = heightmap
+    _grid = None
     _grid_w = int(grid_w)
     _grid_h = int(grid_h)
     _world_w = float(world_w)
@@ -56,10 +60,41 @@ def init_heightmap(
     _rows_toward_negative_z = bool(rows_toward_negative_z)
 
 
+def height_range(tile_x0: int, tile_y0: int, tile_x1: int, tile_y1: int) -> tuple[float, float]:
+    """Lowest and highest land on a rectangle of surface tiles (0, 0 without a heightmap)."""
+    global _grid
+    if _heightmap is None or _grid_w < 2 or _grid_h < 2:
+        return 0.0, 0.0
+    if _grid is None:
+        _grid = np.asarray(_heightmap, dtype=np.float32)
+    per_x, per_y = (_grid_w - 1) / max(_world_w, 1e-6), (_grid_h - 1) / max(_world_h, 1e-6)
+    x0, y0 = max(0, int(tile_x0 * per_x)), max(0, int(tile_y0 * per_y))
+    part = _grid[y0:max(y0 + 1, int(tile_y1 * per_y) + 2), x0:max(x0 + 1, int(tile_x1 * per_x) + 2)]
+    return (float(part.min()), float(part.max())) if part.size else (0.0, 0.0)
+
+
+def raw_heights(world_x: np.ndarray, world_z: np.ndarray) -> np.ndarray:
+    """``get_raw_terrain_height`` for many surface points at once."""
+    global _grid
+    if _heightmap is None or _grid_w < 2 or _grid_h < 2:
+        return np.zeros(len(world_x), np.float32)
+    if _grid is None:
+        _grid = np.asarray(_heightmap, dtype=np.float32)
+    row = (world_z - _world_origin_z) * (-1.0 if _rows_toward_negative_z else 1.0)
+    gx = np.clip((world_x - _world_origin_x) / _world_w * (_grid_w - 1), 0, _grid_w - 1)
+    gz = np.clip(row / _world_h * (_grid_h - 1), 0, _grid_h - 1)
+    x0, z0 = np.minimum(gx.astype(int), _grid_w - 2), np.minimum(gz.astype(int), _grid_h - 2)
+    fx, fz = gx - x0, gz - z0
+    top = _grid[z0, x0] * (1 - fx) + _grid[z0, x0 + 1] * fx
+    bottom = _grid[z0 + 1, x0] * (1 - fx) + _grid[z0 + 1, x0 + 1] * fx
+    return (top * (1 - fz) + bottom * fz).astype(np.float32)
+
+
 def clear_heightmap() -> None:
     """Release the heightmap reference (e.g. on map change)."""
-    global _heightmap, _grid_w, _grid_h, _world_w, _world_h, _shore_carve
+    global _heightmap, _grid, _grid_w, _grid_h, _world_w, _world_h, _shore_carve
     _heightmap = None
+    _grid = None
     _grid_w = _grid_h = 0
     _world_w = _world_h = 0.0
     _shore_carve = None

@@ -1,27 +1,11 @@
-"""WK158 W6 — per-tile terrain surface splat + zone tint (numpy, event-driven).
+"""What kind of ground lies where: textures of one texel per tile for the terrain shader.
 
-Builds two 1px-per-tile RGBA textures consumed by ``terrain_fog_shader``
-(KINGDOM_ENV_SPLAT — see game/graphics/env_grade.py):
+* ``surface_splat``: R road, G shingle along the shore, B how close the water is, A forest litter
+* ``surface_rough``: R trodden earth (round buildings, dusty land), G bare rock (mountains)
+* ``surface_tint``:  colour the land is multiplied with, stored halved (127 = unchanged)
 
-* ``surface_splat``  — R: dirt weight (roads along PATH tiles + worn ground
-  around building footprints), G: sand weight (shoreline ring around WATER),
-  B/A: reserved (255 alpha).
-* ``surface_tint``   — RGB: ground tint **multiplier stored as value/2**
-  (127 == neutral 1.0, so the 8-bit texture can carry >1.0 warm tints),
-  from the zone palette (env_grade.ZONE_GROUND_TINT) blended by zone depth,
-  broken up by a deterministic macro-noise field. A: 255.
-
-Upload pattern mirrors the proven fog overlay exactly (numpy fill -> pygame
-surface -> TerrainTextureBridge.refresh_surface_texture; rows pre-reversed so
-native texture row zero is authored north, like the ground mesh's row-zero
-UV). Composition runs once at terrain build and again ONLY when the building
-set changes (placement/destruction — a cheap O(buildings) signature check per
-frame; the ~0.2 ms numpy recompose + ~250 KB upload happen on those rare
-events, never per frame — rule 11).
-
-Determinism: pure functions of the world grid + building footprints. The
-macro noise is the same graphics-local xor-mult hash family the scatter code
-uses (NO sim RNG, NO wall clock).
+Pure functions of the map, the zones and the building footprints. Painted once when the land is
+built and again only when a building appears or goes (``maybe_refresh_buildings``).
 """
 from __future__ import annotations
 
@@ -33,6 +17,7 @@ import numpy as np
 from game.graphics import env_grade
 
 SPLAT_TEX_BRIDGE_KEY = "kingdom_ursina_surface_splat"
+ROUGH_TEX_BRIDGE_KEY = "kingdom_ursina_surface_rough"
 TINT_TEX_BRIDGE_KEY = "kingdom_ursina_surface_tint"
 
 # Dirt/sand weights (0..1) — documented here, not scattered in code.
@@ -44,10 +29,15 @@ SHORE_SAND_NEAR = 0.85         # 1 tile from water
 SHORE_SAND_FAR = 0.40          # 2 tiles from water
 MACRO_NOISE_AMPLITUDE = 0.08   # +-8% brightness breakup
 MACRO_NOISE_BLUR_PASSES = 3    # smooths per-tile hash into ~5-tile blotches
-# WK158 round 2: the shipped grass albedo leans teal (#395645 family, hue
-# ~150-160 at low sat) — a gentle global warm bias in the tint layer pulls
-# the open ground under hue 150 so it reads green-grass, not grey-teal.
-GROUND_WARM_BIAS = (1.04, 1.00, 0.93)
+LITTER_CORE = 0.92             # under a tree; a wood of many trees is covered with it
+LITTER_BLUR_PASSES = 2
+# How much of a zone lies bare, on average: (earth, rock, litter). Patches, never a even mix.
+ZONE_BARE = {
+    "darkwood": (0.10, 0.00, 0.55),
+    "mountains": (0.15, 0.55, 0.05),
+    "canyon_land": (0.62, 0.22, 0.00),
+    "castle_town": (0.12, 0.00, 0.00),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -157,8 +147,8 @@ def compose_splat_arrays(
     zone_idx: np.ndarray,
     zone_blend: np.ndarray,
     zone_ids: list[str],
-) -> tuple[np.ndarray, np.ndarray]:
-    """Compose (splat_rgba, tint_rgba) uint8 arrays, shape [th, tw, 4].
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compose (splat, rough, tint) RGBA uint8 arrays, shape [th, tw, 4].
 
     Pure numpy; rows are in AUTHORED order (row 0 = north). Callers flip
     rows before upload, matching ``write_fog_rgba``.
@@ -191,7 +181,18 @@ def compose_splat_arrays(
         fx0, fx1 = max(0, gx), min(tw, gx + sw)
         fy0, fy1 = max(0, gy), min(th, gy + sh)
         wear[fy0:fy1, fx0:fx1] = BUILDING_WEAR_CORE
-    dirt = np.maximum(dirt, wear)
+    wear = _box_blur(wear, 1)
+
+    # --- forest floor, and the bare patches each zone is known for -------
+    trees = (tiles == int(TileType.TREE)).astype(np.float32)
+    litter = np.maximum(trees, np.minimum(1.0, _box_blur(trees, LITTER_BLUR_PASSES) * 2.2)) * LITTER_CORE
+    rock = np.zeros((th, tw), dtype=np.float32)
+    patches = [_box_blur(_hash_grid(tw, th, salt), 3) for salt in (61, 62, 63)]
+    patches = [np.argsort(np.argsort(p.ravel())).reshape(p.shape) / p.size for p in patches]     # evenly spread 0..1
+    for i, zid in enumerate(zone_ids):
+        here = (zone_idx == i) * zone_blend
+        for field, patch, share in zip((wear, rock, litter), patches, ZONE_BARE.get(zid, (0, 0, 0))):
+            np.maximum(field, here * np.clip((share - patch) * 4.0 + 0.5, 0.0, 1.0) * (share > 0), out=field)
 
     # --- sand: shoreline ring -------------------------------------------
     near = np.zeros((th, tw), dtype=bool)
@@ -232,7 +233,11 @@ def compose_splat_arrays(
     if shore_on:
         coverage = _shoreline.compute_coverage(tiles)
         splat[..., 2] = np.clip(np.rint(coverage * 255.0), 0, 255).astype(np.uint8)
-    splat[..., 3] = 255
+    splat[..., 3] = np.clip(litter * (1.0 - sand) * 255.0, 0, 255).astype(np.uint8)
+    rough = np.zeros((th, tw, 4), dtype=np.uint8)
+    rough[..., 0] = np.clip(wear * 255.0, 0, 255).astype(np.uint8)
+    rough[..., 1] = np.clip(rock * 255.0, 0, 255).astype(np.uint8)
+    rough[..., 3] = 255
 
     # --- tint: zone palette x macro noise --------------------------------
     tint = np.ones((th, tw, 3), dtype=np.float32)
@@ -249,13 +254,12 @@ def compose_splat_arrays(
     noise = _box_blur(_hash_grid(tw, th, salt=158), MACRO_NOISE_BLUR_PASSES)
     noise = (noise - noise.mean()) / max(1e-6, (noise.max() - noise.min()))
     tint *= (1.0 + noise[..., None] * 2.0 * MACRO_NOISE_AMPLITUDE)
-    tint *= np.asarray(GROUND_WARM_BIAS, dtype=np.float32)[None, None, :]
 
     tint_rgba = np.zeros((th, tw, 4), dtype=np.uint8)
     # multiplier stored as value/2: 1.0 -> 127 (neutral); clamp at 2.0.
     tint_rgba[..., :3] = np.clip(tint * 127.5, 0, 255).astype(np.uint8)
     tint_rgba[..., 3] = 255
-    return splat, tint_rgba
+    return splat, rough, tint_rgba
 
 
 # ---------------------------------------------------------------------------
@@ -281,26 +285,24 @@ def _upload_rgba(arr: np.ndarray, cache_key: str):
     return tex
 
 
-def _load_ground_detail_texture(name: str):
-    """Load one of the shipped Kenney ground PNGs as a tileable albedo."""
-    from pathlib import Path
+def ground_texture():
+    """The painted kinds of ground, one layer each (``terrain_fog_shader.TURF`` ...). Shared with the water."""
+    global _ground
+    if _ground is None:
+        from game.graphics.world_model_asset import TEXTURE_DIR
+        from game.graphics.world_model_node import tile_array
 
-    from PIL import Image
-    from ursina import Texture
+        _ground = tile_array(TEXTURE_DIR / "ground.png", "ground")
+    return _ground
 
-    from game.graphics.ursina_environment import PROJECT_ROOT
 
-    p = Path(PROJECT_ROOT) / "assets" / "models" / "Models" / "Textures" / name
-    if not p.is_file():
-        return None
-    img = Image.open(p).convert("RGBA")
-    return Texture(img, filtering=None)
+_ground = None
 
 
 class _SplatState:
     """Module-level cache (one terrain per process)."""
 
-    __slots__ = ("zone_idx", "zone_blend", "zone_ids", "tiles", "building_sig", "bound")
+    __slots__ = ("zone_idx", "zone_blend", "zone_ids", "tiles", "building_sig", "bound", "grassy")
 
     def __init__(self) -> None:
         self.zone_idx = None
@@ -309,6 +311,7 @@ class _SplatState:
         self.tiles = None
         self.building_sig = None
         self.bound = False
+        self.grassy = None
 
 
 _state = _SplatState()
@@ -342,71 +345,31 @@ def get_zone_grids(world, buildings):
     return _state.zone_idx, _state.zone_blend, _state.zone_ids
 
 
-def _bind_neutral(ground) -> None:
-    """Bind 1x1 neutral splat textures (zero weights, neutral tint) so a
-    splat-enabled shader never draws with unbound samplers."""
-    try:
-        from PIL import Image
-        from ursina import Texture
-
-        zero = Texture(Image.new("RGBA", (1, 1), (0, 0, 0, 255)))
-        neutral = Texture(Image.new("RGBA", (1, 1), (127, 127, 127, 255)))
-        ground.set_shader_input("surface_splat", zero)
-        ground.set_shader_input("surface_tint", neutral)
-        ground.set_shader_input("dirt_texture", neutral)
-        ground.set_shader_input("sand_texture", neutral)
-    except Exception:
-        pass
+def _paint(tiles, buildings):
+    layers = compose_splat_arrays(tiles, buildings, _state.zone_idx, _state.zone_blend, _state.zone_ids)
+    splat, rough = (layer.astype(np.float32) / 255 for layer in layers[:2])
+    _state.grassy = 1 - np.max([splat[..., 0], splat[..., 1], .72 * splat[..., 3], rough[..., 0], rough[..., 1]], axis=0)
+    keys = (SPLAT_TEX_BRIDGE_KEY, ROUGH_TEX_BRIDGE_KEY, TINT_TEX_BRIDGE_KEY)
+    return [_upload_rgba(layer, key) for layer, key in zip(layers, keys)]
 
 
 def build_and_bind(owner, world, buildings) -> None:
-    """Compose + upload both splat textures and bind them on the ground entity.
-
-    Called once from ``build_3d_terrain`` right after the ground mesh exists.
-    No-op when KINGDOM_ENV_SPLAT is off (the shader then declares no splat
-    samplers, so nothing must be bound). Any composition/load failure falls
-    back to neutral 1x1 bindings (legacy look, never unbound samplers).
-    """
-    if not env_grade.ENV_SPLAT_ON:
-        return
+    """Paint the map's ground textures and give them to the ground mesh. Called once, right after it is made."""
     ground = getattr(owner._r, "_terrain_ground_entity", None)
     if ground is None:
         return
-    try:
-        zone_idx, zone_blend, zone_ids = get_zone_grids(world, buildings)
-        _state.tiles = np.asarray(world.tiles, dtype=np.int16)
-        splat, tint = compose_splat_arrays(_state.tiles, buildings, zone_idx, zone_blend, zone_ids)
-        splat_tex = _upload_rgba(splat, SPLAT_TEX_BRIDGE_KEY)
-        tint_tex = _upload_rgba(tint, TINT_TEX_BRIDGE_KEY)
-        dirt_tex = _load_ground_detail_texture("floor_ground_dirt.png")
-        sand_tex = _load_ground_detail_texture("floor_ground_sand.png")
-        if None in (splat_tex, tint_tex, dirt_tex, sand_tex):
-            _bind_neutral(ground)
-            return
-        ground.set_shader_input("surface_splat", splat_tex)
-        ground.set_shader_input("surface_tint", tint_tex)
-        ground.set_shader_input("dirt_texture", dirt_tex)
-        ground.set_shader_input("sand_texture", sand_tex)
-        # WK58 W8 4.C parity: the dormant GeoMipTerrain path installs its own
-        # per-block RenderStates — mirror the inputs on its root NP like the
-        # fog overlay does (no-op on the default custom-Mesh path).
-        gmt = getattr(owner._r, "_geomip_terrain_handle", None)
-        if gmt is not None:
-            try:
-                root_np = gmt.terrain.get_root()
-                for name, tex in (
-                    ("surface_splat", splat_tex),
-                    ("surface_tint", tint_tex),
-                    ("dirt_texture", dirt_tex),
-                    ("sand_texture", sand_tex),
-                ):
-                    root_np.set_shader_input(name, tex)
-            except Exception:
-                pass
-        _state.building_sig = building_footprint_signature(buildings)
-        _state.bound = True
-    except Exception:
-        _bind_neutral(ground)
+    get_zone_grids(world, buildings)
+    _state.tiles = np.asarray(world.tiles, dtype=np.int16)
+    for name, tex in zip(("surface_splat", "surface_rough", "surface_tint"), _paint(_state.tiles, buildings)):
+        ground.set_shader_input(name, tex)
+    ground.set_shader_input("ground", ground_texture())
+    _state.building_sig = building_footprint_signature(buildings)
+    _state.bound = True
+
+
+def grassiness():
+    """How much of each tile [row, column] is turf, 0 to 1. None until the ground has been painted."""
+    return _state.grassy
 
 
 def maybe_refresh_buildings(owner, buildings) -> None:
@@ -415,17 +378,12 @@ def maybe_refresh_buildings(owner, buildings) -> None:
     Called every frame from ``build_3d_terrain``'s early-return path; the
     per-frame cost is the O(buildings) integer signature only.
     """
-    if not env_grade.ENV_SPLAT_ON or not _state.bound or _state.tiles is None:
+    if not _state.bound:
         return
     sig = building_footprint_signature(buildings)
     if sig == _state.building_sig:
         return
     _state.building_sig = sig
-    try:
-        splat, tint = compose_splat_arrays(
-            _state.tiles, buildings, _state.zone_idx, _state.zone_blend, _state.zone_ids
-        )
-        _upload_rgba(splat, SPLAT_TEX_BRIDGE_KEY)
-        _upload_rgba(tint, TINT_TEX_BRIDGE_KEY)
-    except Exception:
-        pass
+    _paint(_state.tiles, buildings)      # the bridge refreshes the same textures in place
+    owner.scatter.mow({(x, y) for b in buildings for x in range(b.grid_x, b.grid_x + b.size[0])
+                       for y in range(b.grid_y, b.grid_y + b.size[1])})

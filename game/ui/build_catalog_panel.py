@@ -251,12 +251,11 @@ class BuildCatalogPanel:
             border_color = (120, 130, 160) if (is_hovered and available) else self.theme.panel_border
             pygame.draw.rect(surface, border_color, rect, 2 if is_hovered else 1)
             
-            # Thumbnail (prefer building sprite; fallback to color swatch)
+            # Its picture (tools/world_forge/preview.py --view icon), or a plain colour
             thumb_x = rect.x + 8
             thumb_y = rect.y + (rect.height - self.thumbnail_size) // 2
             thumb_rect = pygame.Rect(thumb_x, thumb_y, self.thumbnail_size, self.thumbnail_size)
-            sprite_path = f"assets/sprites/buildings/{building_type}/built/frame_000.png"
-            sprite = load_image_cached(sprite_path, (self.thumbnail_size, self.thumbnail_size))
+            sprite = load_image_cached(f"assets/ui/buildings/{building_type}.png", (self.thumbnail_size, self.thumbnail_size))
             if sprite is not None:
                 if not available:
                     sprite = sprite.copy()

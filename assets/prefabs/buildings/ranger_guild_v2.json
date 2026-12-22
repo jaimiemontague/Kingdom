@@ -8,8 +8,7 @@
   "ground_anchor_y": 0.0,
   "rotation_steps": 90,
   "attribution": [
-    "Kingdom Hearthwood",
-    "kenney_retro-fantasy-kit"
+    "Kingdom Hearthwood"
   ],
   "pieces": [
     {
@@ -28,42 +27,6 @@
         0.427,
         0.427,
         0.427
-      ]
-    },
-    {
-      "model": "Models/GLB format/campfire-pit.glb",
-      "pos": [
-        -0.619,
-        0,
-        -0.656
-      ],
-      "rot": [
-        0,
-        0,
-        0
-      ],
-      "scale": [
-        0.68,
-        0.68,
-        0.68
-      ]
-    },
-    {
-      "model": "environment/bush_fern_hearthwood.glb",
-      "pos": [
-        0.619,
-        0,
-        0.656
-      ],
-      "rot": [
-        0,
-        0,
-        0
-      ],
-      "scale": [
-        1.207,
-        1.207,
-        1.207
       ]
     }
   ],

@@ -20,18 +20,6 @@ def test_fire_models_map_campfires_and_braziers():
     assert fire_kind_for_model("Models/GLB format/barrel.glb") is None
 
 
-def test_shipped_prefabs_carry_ambient_fire_pieces():
-    from game.graphics.ursina_fire_vfx import fire_kind_for_model
-
-    found = set()
-    for path in (ROOT / "assets" / "prefabs" / "buildings").glob("*.json"):
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        for piece in raw.get("pieces") or []:
-            if fire_kind_for_model(str(piece.get("model", ""))):
-                found.add(path.name)
-    assert "ranger_guild_v2.json" in found and "poi_dragon_cave_v1.json" in found
-
-
 def test_campfire_layout_is_deterministic_and_complete():
     from game.graphics import ursina_fire_vfx as fx
 
@@ -169,3 +157,38 @@ def test_combat_fire_bursts_are_small_buoyant_sparks():
         p = struct.unpack_from("16f", renderer._particle_data.data, i * PARTICLE_STRIDE)
         size, kind, gravity = p[11], p[12], p[14]
         assert size < 0.12 and kind == 2.0 and gravity > 0.0
+
+
+def test_buildings_say_where_their_fires_burn():
+    from game.graphics.ursina_fire_vfx import FORGED_FIRE_SIZE
+    from game.graphics.world_model_asset import read_world_model
+
+    burning = set()
+    for path in (ROOT / "assets" / "prefabs" / "buildings").glob("*.json"):
+        for piece in json.loads(path.read_text(encoding="utf-8"))["pieces"]:
+            model = ROOT / "assets" / "models" / piece["model"]
+            if piece["model"].startswith("buildings/"):
+                for spot, kind in read_world_model(model).fires:
+                    assert kind in FORGED_FIRE_SIZE, (path.name, kind)
+                    burning.add(path.name)
+    assert {"ranger_guild_v2.json", "poi_dragon_cave_v1.json", "lair_goblin_camp_v1.json"} <= burning
+
+
+def test_flames_of_a_burning_house_stand_on_its_roof():
+    import numpy as np
+
+    from game.graphics import ursina_fire_vfx as fx
+    from game.graphics.world_model_asset import read_world_model
+
+    path = "assets/models/buildings/house.glb"
+    spots = fx.roof_spots(path)
+    assert 2 < len(spots) <= fx.ROOF_SPOTS and len(set(spots)) == len(spots)
+    points = read_world_model(ROOT / path).vertices["vertex"]
+    low, high = points.min(0), points.max(0)
+    for spot in spots:
+        assert (low < spot).all() and (spot < high).all() and spot[1] > .4 * high[1]
+    flames = [[i for i in fx.burning_instances(0, 0, 0, 2, 2, ratio, "h", spots=spots) if i[6] == fx.KIND_FLAME]
+              for ratio in (.24, .02)]
+    assert len(flames[0]) < len(flames[1]) and np.mean([f[3] for f in flames[0]]) < np.mean([f[3] for f in flames[1]])
+    for f in flames[1]:
+        assert min(np.hypot(f[0] - x, f[2] - z) for x, _, z in spots) < .4

@@ -40,7 +40,7 @@ def test_model_aabb_known_retro_wall(vpb):
 def test_lair_v1_analysis_clean(vpb):
     rep, findings = vpb.analyze_prefab(vpb.PREFAB_DIR / "lair_v1.json")
     assert rep.footprint == (2.0, 2.0)
-    assert rep.piece_count == 2
+    assert rep.piece_count == 1
     assert not [f for f in findings if f.severity == "error"]
     # Composed bounds exist and are sane (crypt fits its 2x2 footprint).
     assert rep.bounds_tiles["x_max"] > rep.bounds_tiles["x_min"]

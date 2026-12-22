@@ -5,13 +5,11 @@ Perspective view: floor plane is X/Z (Y up). Simulation pixels (x, y) map to
 (world_x, world_z) with world_z = -px_y / SCALE so screen-north stays intuitive
 (PM WK19 decision).
 
-v1.5 Sprint 1.2 (Agent 03): Terrain is built from discrete 3D meshes under
-``assets/models/environment/`` (grass/path_stone road tiles + water tint + tree/rock props), parented
-under one root Entity — no TileSpriteLibrary bake or terrain atlas.
+The ground is one mesh painted by ``terrain_fog_shader``; trees, grass, rocks and flowers are drawn
+in bulk by ``world_scatter``; buildings, lairs and places are models made by ``tools/world_forge``
+and drawn with ``world_model_shader``; people and monsters are models made by ``tools/character_forge``.
 
-Most buildings use BuildingSpriteLibrary on a single billboard quad; **castle**, **house**,
-and **lair** (if no ``lair_v1.json`` prefab) use static 3D meshes from ``assets/models/environment/`` (v1.5 Sprint 2.1). When ``lair_v1.json`` exists, lairs use the prefab path (Graveyard kitbash).
-WK30 (Agent 03): for any building whose ``building_type`` resolves to an existing
+For any building whose ``building_type`` resolves to an existing
 ``assets/prefabs/buildings/<file>.json`` (see ``_PREFAB_BUILDING_TYPE_TO_FILE`` + the
 ``<building_type>_v1.json`` convention fallback), the prefab path loads **by default**
 via multi-piece instantiation, overriding the static mesh / billboard path. Explicit
@@ -20,8 +18,6 @@ buildings (any other value or unset = prefabs on). Piece clusters are **auto-cen
 on the sim footprint-center and **fit-scaled** so their visible extent stays inside the
 sim footprint (schema v0.2). Optional debug: set ``KINGDOM_URSINA_GRID_DEBUG=1`` to draw
 tile gridlines on the terrain.
-Units use pixel-art billboards (Hero/Enemy/Worker sprite libraries).
-
 v1.5 Sprint 1.2 (Agent 09): Scene lighting (AmbientLight + shadow-casting
 DirectionalLight) is created in ``UrsinaRenderer.__init__`` so untextured 3D
 terrain/props read with simple flat-shaded dimensionality.
@@ -222,8 +218,6 @@ from game.graphics.ursina_environment import (
     _environment_tree_model_list,
     _scatter_model_index,
     _building_occupied_tiles,
-    _apply_kenney_scatter_mesh_shading_only,
-    _finalize_kenney_scatter_entity,
     _set_static_prop_fog_tint,
     _visibility_signature,
 )
@@ -291,12 +285,6 @@ class UrsinaRenderer:
         self._terrain_entity: Entity | None = None
         # WK53 R3: the heightmap-displaced ground mesh — fog shader updates target this.
         self._terrain_ground_entity: Entity | None = None
-        # WK58 W8 (4.C): handle for Panda3D GeoMipTerrain when
-        # KINGDOM_URSINA_GEOMIPTERRAIN=1. None when the custom Mesh path is
-        # active. Renderer.update() calls handle.update_lod() once per frame
-        # to refresh LOD blocks against the camera focal point.
-        self._geomip_terrain_handle: object | None = None
-
         # WK30 debug: tile-gridline overlay entity (populated once when env flag is set).
         self._grid_debug_entity: Entity | None = None
 
@@ -393,7 +381,7 @@ class UrsinaRenderer:
                 color=ucolor.rgba(0.98, 0.95, 0.88, 1.0),
             )
             # Downward angled sun toward map center (same framing as prior UrsinaApp setup).
-            dl.position = Vec3(cx + 55.0, 95.0, cz + 40.0)
+            dl.position = Vec3(cx + 58.0, 95.0, cz - 35.0)     # env_grade.SUN_DIR_WORLD
             dl.look_at(Vec3(cx, 0.0, cz))
             self._directional_light = dl
         except Exception:
@@ -630,12 +618,6 @@ class UrsinaRenderer:
         # WK68 R2 (Agent 09): feed the one-time terrain build the frozen BuildingDTOs.
         # _building_occupied_tiles reads b.grid_x/grid_y/size — now carried by the DTO.
         self._terrain_fog.build_3d_terrain(world, getattr(snapshot, "building_dtos", ()))
-        # WK58 W8 (4.C): per-frame LOD refresh for the GeoMipTerrain display
-        # path (env-flag gated; handle is None when the custom Mesh path is
-        # active, so this is a cheap attribute read in the default case).
-        _gmt = getattr(self, "_geomip_terrain_handle", None)
-        if _gmt is not None:
-            _gmt.update_lod()
         if _stage_profile: _rec("03_build_3d_terrain", _t0); _t0 = time.perf_counter()
         self._terrain_fog.sync_dynamic_trees(world, getattr(snapshot, "trees", ()) or ())
         if _stage_profile: _rec("04_sync_dynamic_trees", _t0); _t0 = time.perf_counter()
@@ -647,6 +629,9 @@ class UrsinaRenderer:
         if _stage_profile: _rec("07_sync_visibility_gated_terrain", _t0); _t0 = time.perf_counter()
         self._terrain_fog.cull_terrain_chunks(self._frame_visible_rect, world)
         if _stage_profile: _rec("08_cull_terrain_chunks", _t0); _t0 = time.perf_counter()
+        from game.graphics.ursina_sun_sync import sync_sun
+        sync_sun(self, world, self._frame_visible_rect, fog_revision)
+        if _stage_profile: _rec("08b_sync_sun", _t0); _t0 = time.perf_counter()
         # WK68 R2 (Agent 09): grid-debug overlay reads b.building_type=="castle" — DTO ok.
         self._terrain_fog.ensure_grid_debug_overlay(world, getattr(snapshot, "building_dtos", ()))
         if _stage_profile: _rec("09_ensure_grid_debug_overlay", _t0); _t0 = time.perf_counter()
@@ -965,16 +950,11 @@ class UrsinaRenderer:
     # ------------------------------------------------------------------
     # Constants for bounty flag visual elements (read by
     # ursina_misc_props_sync.sync_snapshot_bounties via ``r._BOUNTY_*``).
-    # wk173 G2: sized for the DEFAULT zoom (world units at marker scale 1.0; the
-    # marker root is screen-steady scaled by placement_feedback_math.marker_screen_scale).
-    # Pre-wk173 values (0.6 pole / 0.18x0.12 pennant / 0.15 world-scale text) drew a
-    # ~2 px dot with an invisible "$reward" at the default zoom.
+    # World units at the DEFAULT zoom; the marker is kept steady on screen by
+    # placement_feedback_math.marker_screen_scale. The flag itself is forged
+    # (tools/world_forge/roster/flags.py) to this pole height.
     _BOUNTY_POLE_HEIGHT = 1.5
-    _BOUNTY_POLE_RADIUS = 0.05
-    _BOUNTY_FLAG_SCALE = (0.75, 0.48, 0.01)
-    _BOUNTY_FLAG_OFFSET_Y = 0.02  # pennant top sits just below the pole top
     _BOUNTY_TEXT_OFFSET_Y = 0.42  # reward label centre above the pole top (head-local)
-    _BOUNTY_RING_DIAMETER = 0.9   # ground disc marking the exact bounty spot
 
     def _sync_snapshot_bounties(self, snapshot: "SimStateSnapshot", active_ids: set) -> None:
         # WK90 (Agent 09): pure-moved to ursina_misc_props_sync.sync_snapshot_bounties.

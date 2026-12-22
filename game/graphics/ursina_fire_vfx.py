@@ -33,16 +33,19 @@ to hang at the sim footprint centre above the entity's highest vertex.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import math
 import os
 import struct
 import zlib
 
+import numpy as np
+
 FIRE_VFX_ON: bool = str(os.environ.get("KINGDOM_FIRE_VFX", "1")).strip().lower() not in (
     "0", "false", "no", "off",
 )
 
-MAX_FIRE_INSTANCES = 768
+MAX_FIRE_INSTANCES = 1536
 FIRE_TEXELS = 2
 BURN_HP_RATIO = 0.25  # matches combat_feedback's existing fire threshold
 
@@ -108,10 +111,62 @@ def campfire_instances(x, y, z, size, key, kind="campfire", *, ground_y=None):
     return out
 
 
+ROOF_SPOTS = 9      # most places one building burns at once
+
+
+@lru_cache(maxsize=None)
+def roof_spots(path: str) -> tuple:
+    """Well spread points on the upper surfaces of a World Forge building, in its own metres."""
+    from game.graphics.world_model_asset import LEAF, read_world_model
+    from game.paths import PROJECT_ROOT
+
+    model = read_world_model(PROJECT_ROOT / path)
+    faces = model.indices.reshape(-1, 3)
+    faces = faces[(model.vertices["surface"][faces[:, 0], 0] & LEAF) == 0]
+    corners = model.vertices["vertex"][faces].astype(float)
+    across = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    area = np.linalg.norm(across, axis=1)
+    middle = corners.mean(1)
+    lying = np.abs(across[:, 1]) > .45 * area
+    roof = middle[lying & (area > .02) & (middle[:, 1] > .42 * corners[..., 1].max())]
+    if not len(roof):
+        return ()
+    low, high = roof[:, [0, 2]].min(0), roof[:, [0, 2]].max(0)
+    inside = np.abs(roof[:, [0, 2]] - (low + high) / 2) <= .36 * (high - low)       # not out on the eaves
+    roof = roof[inside.all(1)] if inside.all(1).any() else roof
+    chosen = [roof[np.argmax(roof[:, 1] - .3 * np.hypot(roof[:, 0], roof[:, 2]))]]
+    reach = np.linalg.norm(roof - chosen[0], axis=1)
+    while len(chosen) < ROOF_SPOTS and reach.max() > .5:       # always the point furthest from the fires so far
+        chosen.append(roof[np.argmax(reach)])
+        reach = np.minimum(reach, np.linalg.norm(roof - chosen[-1], axis=1))
+    return tuple(map(tuple, chosen))
+
+
+def _roof_fire(spots, width, depth, hp_ratio, key):
+    severity = max(0.0, min(1.0, (BURN_HP_RATIO - float(hp_ratio)) / BURN_HP_RATIO))
+    s = _seed(key)
+    count = max(2, round(len(spots) * (.45 + .55 * severity)))
+    size = (.62 + .40 * severity) * min(1.25, max(.75, min(width, depth) / 2.2))
+    out = []
+    middle = [sum(p[i] for p in spots) / len(spots) for i in range(3)]
+    for i, (x, y, z) in enumerate(spots[:count]):
+        own = (s + i * .381) % 1.0
+        tall = size * (.6 + .75 * own)
+        out.append((x, y - .10 * tall, z, tall, own, 1.0, KIND_FLAME, 1.05))
+        out.append((x + .16 * tall, y - .10 * tall, z - .05, tall * .66, (own + .47) % 1.0, .95, KIND_FLAME, 1.15))
+        out.append((x, y + .3 * tall, z, tall * 2.1, own, .55, KIND_GLOW, 1.0))
+        out.append((x, y + .1, z, tall, own, 1.0, KIND_EMBER, 1.0))
+        out.append((x, y + .1, z, tall, (own + .5) % 1.0, 1.0, KIND_EMBER, 1.0))
+        out.append((x, y + .55 * tall, z, size * .95, (own + .29) % 1.0, 1.0, KIND_SMOKE, 1.0))
+    for i in range(3):
+        out.append((middle[0], middle[1] + .5 * size, middle[2], size * 1.35, (s + .33 * i) % 1.0, 1.0, KIND_SMOKE, 1.0))
+    return out
+
+
 FLAME_WIDTH = 0.62  # flame tongue width / height ratio for burning buildings
 
 
-def burning_instances(cx, cz, roof_y, width_w, depth_w, hp_ratio, key, *, pull=0.0):
+def burning_instances(cx, cz, roof_y, width_w, depth_w, hp_ratio, key, *, pull=0.0, spots=()):
     """Instances for a burning building: flames spread over its roof by damage.
 
     ``(cx, cz)`` / ``width_w`` x ``depth_w`` describe the burning body (WK171:
@@ -125,7 +180,12 @@ def burning_instances(cx, cz, roof_y, width_w, depth_w, hp_ratio, key, *, pull=0
     so the building's own walls/roof do not swallow its flames. It travels in
     the last instance float as ``-pull`` (that slot is the flame width ratio,
     always > 0, and unused by embers/smoke); ``pull == 0`` is the legacy layout.
+
+    ``spots`` are points on the building's own roof (``roof_spots``). With them the fire
+    burns there, more of them as the damage grows, and nothing has to be pulled forward.
     """
+    if spots:
+        return _roof_fire(spots, width_w, depth_w, hp_ratio, key)
     sev = max(0.0, min(1.0, (BURN_HP_RATIO - float(hp_ratio)) / BURN_HP_RATIO))
     s = _seed(key)
     span_x, span_z = max(0.6, float(width_w)), max(0.6, float(depth_w))
@@ -334,6 +394,9 @@ float vnoise(vec2 p) {
     float d = hash21(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+float fbm(vec2 p) {
+    return vnoise(p) * 0.54 + vnoise(p * 2.03 + 3.7) * 0.29 + vnoise(p * 4.1 + 9.2) * 0.17;
+}
 void main() {
     float seed = vParams.x;
     float inten = vParams.y;
@@ -342,28 +405,25 @@ void main() {
     float t = fireTime;
     float r = length(vec2(vUV.x * 0.5, vUV.y - 0.5)) * 2.0;
     if (kind < 0.5) {
-        vec2 p = vUV;
-        float n1 = vnoise(vec2(p.x * 2.2 + seed * 17.0, p.y * 3.0 - t * 2.6 + seed * 5.0));
-        float n2 = vnoise(vec2(p.x * 5.0 - seed * 9.0, p.y * 6.5 - t * 4.3));
-        float n = n1 * 0.65 + n2 * 0.35;
-        float sway = (n - 0.5) * 0.85 * p.y + sin(t * 3.1 + seed * 11.0) * 0.10 * p.y;
-        float x = abs(p.x + sway);
-        // Rounded foot (narrow, fading in from the fuel) -> widest low -> tapering tip.
-        float width = 0.92 * pow(max(1.0 - p.y, 0.0), 0.62) * (0.80 + 0.40 * n)
-                    * (0.55 + 0.45 * smoothstep(0.0, 0.28, p.y));
-        float body = 1.0 - smoothstep(width * 0.30, width, x);
-        float tip = 1.0 - smoothstep(0.42 + 0.42 * n, 1.0, p.y);
-        float foot = smoothstep(0.0, 0.24, p.y + (n - 0.5) * 0.10);
-        // Licking tongues: the upper flame tears into separate wisps.
-        float tongues = smoothstep(0.18, 0.58, n2 * 0.75 + (1.0 - p.y) * 0.80);
-        float f = body * tip * foot * tongues;
-        if (f < 0.015) discard;
-        float heat = f * (1.18 - p.y * 0.75);
-        vec3 col = mix(vec3(0.62, 0.07, 0.02), vec3(1.0, 0.42, 0.05), smoothstep(0.06, 0.42, heat));
-        col = mix(col, vec3(1.0, 0.80, 0.36), smoothstep(0.50, 0.86, heat));
-        col = mix(col, vec3(1.0, 0.97, 0.82), smoothstep(0.86, 1.06, heat));
-        float a = smoothstep(0.015, 0.22, f) * inten;
-        fragColor = vec4(col * a * 1.2, a * 0.6);
+        // Fire is hot gas torn upwards: drawn-out noise rising through a body that narrows, with holes and loose
+        // tatters near the top. The bed glows yellow, the ragged edges dull red.
+        float y = vUV.y;
+        vec2 q = vec2(vUV.x * 1.5 + seed * 17.0, y * 1.25 - t * 1.35 + seed * 5.0);
+        q.x += (vnoise(vec2(q.x * 1.3, q.y * 1.1 + 7.0)) - 0.5) * 1.1 * y;
+        float n = fbm(q * vec2(2.0, 1.45));
+        float fine = fbm(q * vec2(5.5, 3.2) + 11.0);
+        float x = vUV.x + (vnoise(vec2(seed * 31.0, y * 1.3 - t * 1.1)) - 0.5) * 0.9 * y;
+        float half_width = 0.78 * (1.0 - 0.72 * y) * smoothstep(-0.10, 0.14, y);
+        float body = 1.0 - abs(x) / max(half_width, 0.02);
+        float f = body * 0.85 + (n - 0.5) * (0.9 + 1.7 * y) + (fine - 0.5) * 0.45 - y * 0.55 + 0.06;
+        f *= smoothstep(1.0, 0.72, y) * smoothstep(0.0, 0.07, y) * smoothstep(1.0, 0.82, abs(vUV.x));
+        if (f < 0.02) discard;
+        float heat = f * (1.35 - 0.75 * y);
+        vec3 col = mix(vec3(0.30, 0.035, 0.008), vec3(0.86, 0.22, 0.025), smoothstep(0.03, 0.26, heat));
+        col = mix(col, vec3(1.0, 0.52, 0.10), smoothstep(0.24, 0.52, heat));
+        col = mix(col, vec3(1.0, 0.82, 0.42), smoothstep(0.52, 0.95, heat));
+        float a = smoothstep(0.02, 0.30, f) * inten;
+        fragColor = vec4(col * a, a * 0.55);
     } else if (kind < 1.5) {
         if (r > 1.0) discard;
         float g = pow(1.0 - r, 2.0);
@@ -378,9 +438,10 @@ void main() {
         fragColor = vec4(col * e * 1.8, e * 0.05);
     } else if (kind < 3.5) {
         if (r > 1.0) discard;
-        float s = pow(1.0 - r, 1.4);
-        float a = s * smoothstep(0.0, 0.18, phase) * (1.0 - phase) * 0.55 * inten;
-        fragColor = vec4(vec3(0.24, 0.22, 0.21) * a, a);
+        float curl = fbm(vUV * vec2(1.6, 3.2) + vec2(seed * 23.0, seed * 7.0 - t * 0.25));
+        float s = smoothstep(0.30, 1.05, (1.0 - r) + curl * 0.75);
+        float a = s * min(1.0, 3.0 * (1.0 - r)) * smoothstep(0.0, 0.18, phase) * (1.0 - phase) * 0.62 * inten;
+        fragColor = vec4(mix(vec3(0.10, 0.09, 0.085), vec3(0.27, 0.25, 0.24), curl) * a, a);
     } else {
         if (r > 1.0) discard;
         float g = pow(1.0 - r, 1.5);
@@ -395,6 +456,9 @@ void main() {
 # ---------------------------------------------------------------------------
 # Renderer
 # ---------------------------------------------------------------------------
+
+
+FORGED_FIRE_SIZE = {"campfire": 0.85, "basket": 0.75}       # metres across
 
 
 class FireVFXRenderer:
@@ -438,10 +502,17 @@ class FireVFXRenderer:
         cached = self._anchor_cache.get(id(ent))
         if cached and cached[0] is ent and cached[1] == transform:
             return cached[2]
+        from panda3d.core import Point3
         from ursina import scene
 
         anchors = []
-        for index, (child, kind) in enumerate(pieces):
+        for index, (child, kind, *spot) in enumerate(pieces):
+            if spot:        # a World Forge model says where its fire burns
+                x, y, z = scene.get_relative_point(child, Point3(*spot[0]))
+                size = FORGED_FIRE_SIZE[kind] * child.get_scale(scene).get_y()
+                anchors.append((x, y, z, size, f"{getattr(ent, '_ks_prefab_source', '')}:{index}:{transform[0]}",
+                                "brazier" if kind == "basket" else kind, y + 0.02))
+                continue
             try:
                 bounds = child.get_tight_bounds(scene)
             except Exception:
@@ -519,9 +590,22 @@ class FireVFXRenderer:
         cached = self._burn_anchor_cache.get(eid)
         if cached and cached[0] is ent and cached[1] == key:
             return cached[2]
-        anchor = structure_fire_anchor(entity_piece_bounds(ent))
+        anchor = structure_fire_anchor(entity_piece_bounds(ent)), self._roof(ent)
         self._burn_anchor_cache[eid] = (ent, key, anchor)
         return anchor
+
+    @staticmethod
+    def _roof(ent) -> tuple:
+        """The entity's ``roof_spots`` in the world; nothing for a building that is not one World Forge model."""
+        for child in getattr(ent, "children", None) or ():
+            path = getattr(child, "_ks_world_model", None)
+            if path:
+                from panda3d.core import Point3
+                from ursina import scene
+
+                spots = (scene.get_relative_point(child, Point3(*spot)) for spot in roof_spots(path))
+                return tuple((round(p.x, 3), round(p.y, 3), round(p.z, 3)) for p in spots)
+        return ()
 
     def _burning_sources(self, snapshot, sources, roof_fn, building_entities=None) -> None:
         from game.graphics.combat_feedback import visible_at
@@ -543,7 +627,7 @@ class FireVFXRenderer:
                 continue
             eid = str(dto.entity_id)
             ent = ents.get(eid)
-            anchor = self._burn_anchor(eid, ent) if ent is not None else None
+            anchor, spots = self._burn_anchor(eid, ent) if ent is not None else (None, ())
             if ent is not None:
                 burning.add(eid)
             pull = 0.0
@@ -564,7 +648,7 @@ class FireVFXRenderer:
             # not on every hit (buildings under siege take damage every tick).
             sources.append(("burn", round(wx, 3), round(float(roof), 3), round(wz, 3),
                             round(float(w_w), 3), round(float(d_w), 3),
-                            round(math.floor(ratio * 20.0) / 20.0, 2), eid, round(pull, 3)))
+                            round(math.floor(ratio * 20.0) / 20.0, 2), eid, round(pull, 3), spots))
         if len(self._burn_anchor_cache) > len(burning):
             for key in tuple(self._burn_anchor_cache):
                 if key not in burning:
@@ -577,8 +661,8 @@ class FireVFXRenderer:
                 _, x, y, z, size, key, kind, ground_y = src
                 instances.extend(campfire_instances(x, y, z, size, key, kind, ground_y=ground_y))
             else:
-                _, x, roof, z, w, d, ratio, eid, pull = src
-                instances.extend(burning_instances(x, z, roof, w, d, ratio, eid, pull=pull))
+                _, x, roof, z, w, d, ratio, eid, pull, spots = src
+                instances.extend(burning_instances(x, z, roof, w, d, ratio, eid, pull=pull, spots=spots))
         instances = instances[:MAX_FIRE_INSTANCES]
         if instances:
             buf = memoryview(self._data.modify_ram_image())

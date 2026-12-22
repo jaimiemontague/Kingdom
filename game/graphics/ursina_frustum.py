@@ -20,6 +20,32 @@ if TYPE_CHECKING:
     from game.graphics.ursina_renderer import UrsinaRenderer
 
 
+def _ground_rect(rays, map_w: int, map_h: int, margin: int = 6) -> tuple[int, int, int, int] | None:
+    """Tiles between the four corner rays, wherever the land lies between its lowest and highest there.
+
+    Each ray is (start, step that sinks one unit); the fifth goes through the middle of the picture.
+    """
+    from game.graphics.terrain_height import get_terrain_height, height_range, is_initialized
+
+    def hits(h):
+        return [start + step * (start.y - h) for start, step in rays[:4]]
+
+    def rect(spots, edge):
+        xs, ys = [p.x for p in spots], [-p.z for p in spots]        # world z = -tile y
+        return (max(0, int(min(xs)) - edge), max(0, int(min(ys)) - edge),
+                min(map_w - 1, int(max(xs)) + edge), min(map_h - 1, int(max(ys)) + edge))
+
+    low = high = 0.0
+    if is_initialized():
+        start, step = rays[4]
+        for _ in range(3):
+            spot = start + step * (start.y - low)
+            low = float(get_terrain_height(spot.x, spot.z))
+        low, high = height_range(*rect(hits(low), margin))
+    x0, y0, x1, y1 = rect(hits(low) + hits(high), margin)
+    return (x0, y0, x1, y1) if x1 >= x0 and y1 >= y0 else None
+
+
 def get_visible_tile_rect(r: "UrsinaRenderer") -> tuple[int, int, int, int]:
     """Return (min_tx, min_ty, max_tx, max_ty) of tiles visible to the camera.
 
@@ -28,8 +54,9 @@ def get_visible_tile_rect(r: "UrsinaRenderer") -> tuple[int, int, int, int]:
 
     1.  Try Panda3D ``base.camLens.extrude(corner)`` for the four NDC corners
         (-1,-1), (1,-1), (-1,1), (1,1).  Transform near/far points to world
-        space and intersect each ray with the y=0 ground plane.  Use the
-        bounding box of the four hits, plus a small safety margin.
+        space and intersect each ray with the land between its lowest and
+        highest point in view.  Use the bounding box of the hits, plus a
+        small safety margin.
     2.  If any corner ray fails to hit the ground plane (e.g. shallow
         pitch, no ``base`` in headless tests, lens API mismatch), fall
         back to an FOV-based heuristic: pitch + ``camera.fov`` give the
@@ -76,40 +103,15 @@ def get_visible_tile_rect(r: "UrsinaRenderer") -> tuple[int, int, int, int]:
         cam_node = getattr(_base, "cam", None) if _base is not None else None
         if lens is not None and cam_node is not None and _base is not None:
             cam_to_world = cam_node.get_mat(_base.render)
-            xs: list[float] = []
-            zs: list[float] = []
-            lens_ok = True
-            for sx, sy in ((-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)):
-                np_near = Point3()
-                np_far = Point3()
-                if not lens.extrude(Point2(sx, sy), np_near, np_far):
-                    lens_ok = False
-                    break
-                wn = cam_to_world.xform_point(np_near)
-                wf = cam_to_world.xform_point(np_far)
-                ry = float(wf.y) - float(wn.y)
-                if abs(ry) < 1e-6:
-                    lens_ok = False
-                    break
-                t = -float(wn.y) / ry
-                if not _math.isfinite(t) or t <= 0:
-                    # Ray points away from ground (e.g. corner aimed above
-                    # horizon).  Fall back rather than guess.
-                    lens_ok = False
-                    break
-                hx = float(wn.x) + t * (float(wf.x) - float(wn.x))
-                hz = float(wn.z) + t * (float(wf.z) - float(wn.z))
-                xs.append(hx)
-                zs.append(hz)
-            if lens_ok and xs and zs:
-                margin = 6  # tiles
-                min_tx = max(0, int(min(xs)) - margin)
-                max_tx = min(map_w - 1, int(max(xs)) + margin)
-                # world_z = -sim_y / SCALE = -tile_y (TILE_SIZE == SCALE).
-                min_ty = max(0, int(-max(zs)) - margin)
-                max_ty = min(map_h - 1, int(-min(zs)) + margin)
-                if max_tx >= min_tx and max_ty >= min_ty:
-                    lens_rect = (min_tx, min_ty, max_tx, max_ty)
+            rays = []
+            for sx, sy in ((-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 0.0)):
+                near, far = Point3(), Point3()
+                if lens.extrude(Point2(sx, sy), near, far):
+                    near, far = cam_to_world.xform_point(near), cam_to_world.xform_point(far)
+                    if far.y < near.y - 1e-6:       # a corner above the horizon never meets the ground
+                        rays.append((near, (far - near) / (near.y - far.y)))
+            if len(rays) == 5:
+                lens_rect = _ground_rect(rays, map_w, map_h)
     except Exception as _exc:
         lens_rect = None
         if not getattr(r, "_visible_rect_lens_warned", False):

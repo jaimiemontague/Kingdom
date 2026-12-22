@@ -380,7 +380,10 @@ Original sculpts, rigs, vertex colours, surface textures and animation by the Ki
 
 ## Kingdom Hearthwood
 
-Original models made in Blender for Kingdom with no third-party source meshes. The ranger campfire and temple base retain their existing Kenney credits.
+Original work for Kingdom, no third-party sources. Buildings, building sites, lairs, places, town walls, flags,
+trees, plants and rocks are sculpted in Blender by `tools/world_forge` (`roster/`). The textures under
+`assets/textures/world/` are painted by `tools/world_forge/surfaces.py`, `foliage.py` and `ground.py`. The build menu
+pictures under `assets/ui/buildings/` are photographs of the models (`tools/world_forge/preview.py --view icon`).
 
 - `assets/models/buildings/blacksmith.glb`
 - `assets/models/buildings/castle.glb`
@@ -392,7 +395,35 @@ Original models made in Blender for Kingdom with no third-party source meshes. T
 - `assets/models/buildings/house_b.glb`
 - `assets/models/buildings/house_c.glb`
 - `assets/models/buildings/inn.glb`
+- `assets/models/buildings/lair_bandit_camp.glb`
+- `assets/models/buildings/lair_goblin_camp.glb`
+- `assets/models/buildings/lair_graveyard.glb`
+- `assets/models/buildings/lair_skeleton_crypt.glb`
+- `assets/models/buildings/lair_spider_nest.glb`
+- `assets/models/buildings/lair_wolf_den.glb`
 - `assets/models/buildings/marketplace.glb`
+- `assets/models/buildings/plot_1x1.glb`
+- `assets/models/buildings/plot_2x2.glb`
+- `assets/models/buildings/plot_3x2.glb`
+- `assets/models/buildings/plot_3x3.glb`
+- `assets/models/buildings/plot_3x4.glb`
+- `assets/models/buildings/poi_abandoned_camp.glb`
+- `assets/models/buildings/poi_ancient_ruins.glb`
+- `assets/models/buildings/poi_bandit_fortress.glb`
+- `assets/models/buildings/poi_cave_entrance.glb`
+- `assets/models/buildings/poi_demon_portal.glb`
+- `assets/models/buildings/poi_dragon_cave.glb`
+- `assets/models/buildings/poi_druid_grove.glb`
+- `assets/models/buildings/poi_gravestone.glb`
+- `assets/models/buildings/poi_graveyard.glb`
+- `assets/models/buildings/poi_hermit_hut.glb`
+- `assets/models/buildings/poi_mine_entrance.glb`
+- `assets/models/buildings/poi_mysterious_well.glb`
+- `assets/models/buildings/poi_ruined_outpost.glb`
+- `assets/models/buildings/poi_shrine.glb`
+- `assets/models/buildings/poi_treasure_cache.glb`
+- `assets/models/buildings/poi_windmill_ruin.glb`
+- `assets/models/buildings/poi_wizard_tower.glb`
 - `assets/models/buildings/ranger_guild.glb`
 - `assets/models/buildings/rogue_guild.glb`
 - `assets/models/buildings/temple.glb`
@@ -411,20 +442,33 @@ Original models made in Blender for Kingdom with no third-party source meshes. T
 - `assets/models/buildings/worksite_stall_50.glb`
 - `assets/models/buildings/worksite_stone_20.glb`
 - `assets/models/buildings/worksite_stone_50.glb`
+- `assets/models/environment/bounty_flag_hearthwood.glb`
 - `assets/models/environment/bush_bloom_hearthwood.glb`
 - `assets/models/environment/bush_fern_hearthwood.glb`
 - `assets/models/environment/bush_rock_hearthwood.glb`
+- `assets/models/environment/campfire_hearthwood.glb`
+- `assets/models/environment/fire_basket_hearthwood.glb`
 - `assets/models/environment/flower_patch_0_hearthwood.glb`
 - `assets/models/environment/flower_patch_1_hearthwood.glb`
 - `assets/models/environment/flower_wild_hearthwood.glb`
+- `assets/models/environment/goto_flag_hearthwood.glb`
 - `assets/models/environment/grass_tuft_0_hearthwood.glb`
 - `assets/models/environment/grass_tuft_1_hearthwood.glb`
 - `assets/models/environment/grass_tuft_2_hearthwood.glb`
 - `assets/models/environment/grass_tuft_3_hearthwood.glb`
 - `assets/models/environment/log_moss_hearthwood.glb`
+- `assets/models/environment/log_stack_hearthwood.glb`
 - `assets/models/environment/mushroom_hearthwood.glb`
+- `assets/models/environment/path_stone_hearthwood.glb`
+- `assets/models/environment/rock_hearthwood.glb`
 - `assets/models/environment/rock_small_hearthwood.glb`
 - `assets/models/environment/rock_tall_hearthwood.glb`
+- `assets/models/environment/rubble_0_hearthwood.glb`
+- `assets/models/environment/rubble_1_hearthwood.glb`
+- `assets/models/environment/rubble_2_hearthwood.glb`
+- `assets/models/environment/rubble_3_hearthwood.glb`
+- `assets/models/environment/rubble_4_hearthwood.glb`
+- `assets/models/environment/rubble_5_hearthwood.glb`
 - `assets/models/environment/stone_small_hearthwood.glb`
 - `assets/models/environment/tree_default_hearthwood.glb`
 - `assets/models/environment/tree_meadow_hearthwood.glb`
@@ -433,3 +477,36 @@ Original models made in Blender for Kingdom with no third-party source meshes. T
 - `assets/models/environment/tree_pinesmall_hearthwood.glb`
 - `assets/models/environment/tree_pinetall_hearthwood.glb`
 - `assets/models/environment/tree_simple_hearthwood.glb`
+- `assets/models/walls/gate.glb`
+- `assets/models/walls/gate_banners_locked.glb`
+- `assets/models/walls/gate_banners_open.glb`
+- `assets/models/walls/gate_portcullis.glb`
+- `assets/models/walls/gate_ruin.glb`
+- `assets/models/walls/gate_stakes.glb`
+- `assets/models/walls/quarry.glb`
+- `assets/models/walls/wall_a.glb`
+- `assets/models/walls/wall_b.glb`
+- `assets/models/walls/wall_broken_a.glb`
+- `assets/models/walls/wall_broken_b.glb`
+- `assets/models/walls/wall_c.glb`
+- `assets/models/walls/wall_corner.glb`
+- `assets/models/walls/wall_corner_broken.glb`
+- `assets/models/walls/wall_pier.glb`
+- `assets/models/walls/wall_ruin_a.glb`
+- `assets/models/walls/wall_ruin_b.glb`
+- `assets/models/walls/wall_stakes.glb`
+- `assets/models/walls/wall_stakes_corner.glb`
+- `assets/textures/world/foliage.png`
+- `assets/textures/world/ground.png`
+- `assets/textures/world/surfaces.png`
+- `assets/ui/buildings/blacksmith.png`
+- `assets/ui/buildings/guardhouse.png`
+- `assets/ui/buildings/herald_post.png`
+- `assets/ui/buildings/inn.png`
+- `assets/ui/buildings/marketplace.png`
+- `assets/ui/buildings/ranger_guild.png`
+- `assets/ui/buildings/rogue_guild.png`
+- `assets/ui/buildings/temple.png`
+- `assets/ui/buildings/trading_post.png`
+- `assets/ui/buildings/warrior_guild.png`
+- `assets/ui/buildings/wizard_guild.png`

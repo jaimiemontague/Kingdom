@@ -23,7 +23,7 @@ loadPrcFileData("", "window-type offscreen\ncoordinate-system y-up-left\naudio-l
 
 import numpy as np  # noqa: E402
 from direct.showbase.ShowBase import ShowBase  # noqa: E402
-from panda3d.core import AntialiasAttrib, CardMaker, Filename, PerspectiveLens, PNMImage, StringStream  # noqa: E402
+from panda3d.core import AntialiasAttrib, CardMaker, LVecBase3f, PerspectiveLens, PNMImage, StringStream  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
 from game.graphics.unit_model_asset import load_model  # noqa: E402
@@ -201,10 +201,12 @@ def main():
 
 def _building(s):
     """A real house with the real building shader, for scale and lighting."""
-    from game.graphics.kenney_material import _apply_gltf_color_and_shading
-    house = s.base.loader.loadModel(Filename.fromOsSpecific(str(ROOT / "assets/models/buildings/house.glb")), noCache=True)
+    from game.graphics import env_grade
+    from game.graphics.world_model_node import prepare_world, world_model_node
+    prepare_world(s.render)
+    s.render.setShaderInput("u_horizonColor", LVecBase3f(*env_grade.display_horizon_rgb(*env_grade.LEGACY_SKY_RGB)))
+    house = world_model_node("assets/models/buildings/house.glb", shadow=False)
     house.reparentTo(s.render)
-    _apply_gltf_color_and_shading(house)
     house.setScale(.316)
     house.setPos(.9, .07, .6)
     return house

@@ -59,42 +59,19 @@ def test_door_threshold_tracks_scaled_building(monkeypatch):
     assert InsideBuildingPresentation._door_position(hall, None) == pytest.approx((2.5, 5, 2.5))
 
 
-def test_scatter_uses_authored_palette_with_legacy_fallback(monkeypatch):
+def test_only_forged_plants_and_stones_are_scattered(monkeypatch):
     from game.graphics import ursina_environment as env
+    from game.graphics.world_model_asset import read_world_model
 
     monkeypatch.setattr(env, "_ENV_TREE_MODELS", None)
     monkeypatch.setattr(env, "_ENV_SCATTER_MODELS", None)
     trees = env._environment_tree_model_list()
     grass, props = env._environment_grass_and_doodad_model_lists()
     assert trees and grass and props
-    assert {Path(p).name for p in trees + grass + props} == {
-        p.name for p in (MODELS / "environment").glob("*_hearthwood.glb")
-    }
+    names = {Path(p).stem for p in trees + grass + props}
+    assert all(n.endswith("_hearthwood") for n in names)
+    assert not names & {"campfire_hearthwood", "log_stack_hearthwood", "rubble_0_hearthwood", "path_stone_hearthwood"}
+    for path in trees + grass + props:
+        read_world_model(MODELS.parents[1] / path)
     legacy = ["tree_pine.glb", "tree_oak.obj"]
     assert env._hearthwood_palette(legacy) == legacy
-
-
-def test_instancing_preserves_bark_and_leaf_colors(monkeypatch):
-    import gltf
-    from panda3d.core import GeomVertexReader, InternalName, NodePath
-    from game.graphics import env_grade
-    from game.graphics.instanced_nature_renderer import _bake_per_geom_material_to_vertex_colors
-
-    def palette(node):
-        data = node.get_geom(0).get_vertex_data()
-        reader = GeomVertexReader(data, InternalName.get_color())
-        return {tuple(reader.get_data4f()) for _ in range(data.get_num_rows())}
-
-    path = MODELS / "environment" / "tree_oak_hearthwood.glb"
-    mesh = NodePath(gltf.load_model(path.as_posix())).find("**/+GeomNode").node()
-    original = palette(mesh)
-    batch = mesh.make_copy()
-    monkeypatch.setattr(env_grade, "ENV_GRADE_ON", False)
-    monkeypatch.setattr(env_grade, "nature_value_multiplier", lambda: 0.6)
-    _bake_per_geom_material_to_vertex_colors(batch)
-    assert palette(mesh) == original
-    tinted = palette(batch)
-    assert len(tinted) == len(original) > 1
-    for r, g, b, a in original:
-        expected = pytest.approx((r * 0.6, g * 0.6, b * 0.6, a), abs=1 / 255)
-        assert any(c == expected for c in tinted)

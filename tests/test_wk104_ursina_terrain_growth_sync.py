@@ -1,60 +1,6 @@
-"""WK104 Round B-21 seam test (Agent 11 / QA): the dynamic-growth sync cluster
-was moved VERBATIM from ``game/graphics/ursina_terrain_fog_collab.py`` into the new
-``game/graphics/ursina_terrain_growth_sync.py`` using the WK87-92 owner-arg pattern:
+"""The growing of trees and log piles lives in ``ursina_terrain_growth_sync``; the fog collab only forwards to it.
 
-* ``sync_dynamic_trees(owner, world, snapshot_trees)``
-  (was ``UrsinaTerrainFogCollab.sync_dynamic_trees``)
-* ``sync_log_stacks(owner, world, snapshot_log_stacks)``
-  (was ``UrsinaTerrainFogCollab.sync_log_stacks``)
-* ``class _InstancedTreeStub`` (standalone DTO; moved byte-identical, no
-  ``self.``->``owner.`` rewrite — it keeps its own ``self`` because it is a class)
-
-``UrsinaTerrainFogCollab`` keeps 1-line delegating wrappers (same names + signatures)
-that forward to the module functions with the collab instance as the first argument,
-so ``ursina_renderer.py:580/582`` (``self._terrain_fog.sync_dynamic_trees(...)`` /
-``sync_log_stacks(...)``) is UNCHANGED. The owner state the functions read/write
-(``owner._tree_sync_tick_counter``, ``owner._last_growth_by_tile``,
-``owner._terrain_chunks``, ``owner._chunks_built``, ``owner._instanced_trees_on``,
-``owner._instanced_nature_renderer``, ``owner._tree_instance_ids``, plus the renderer
-collab state via ``owner._r._tree_entities`` / ``owner._r._terrain_entity`` /
-``owner._r._log_stack_entities``) and the FOG/A helper methods they cross-call
-(``owner.track_visibility_gated_terrain``, ``owner.untrack_visibility_gated_terrain``,
-``owner.sync_terrain_prop_tile_visibility``, ``owner._ensure_instanced_nature_renderer``)
-STAY on ``UrsinaTerrainFogCollab``; the functions reach them via ``owner``.
-
-THE BACK-IMPORT (critical — invisible to import smoke): ``_InstancedTreeStub`` moved
-OUT of ``ursina_terrain_fog_collab.py``. The code that constructs it (``build_3d_terrain``)
-and ``isinstance``-checks it (``cull_terrain_chunks`` / ``_build_terrain_chunks``) later
-migrated out of fog_collab too: into ``ursina_terrain_build`` (build_3d_terrain, WK108) and
-``ursina_terrain_fog_visibility`` (cull/_build_terrain_chunks, WK106). Each of those consumer
-modules MUST keep a top-level
-``from game.graphics.ursina_terrain_growth_sync import _InstancedTreeStub`` (a one-way
-edge -> growth_sync; growth_sync never imports them at runtime, so acyclic). fog_collab no
-longer references the stub, so it correctly no longer carries the import. WITHOUT this line
-those consumer methods raise ``NameError`` at call time — which NO headless test catches at
-runtime, so test (5) statically asserts the line in each consumer module.
-
-This guards the refactor SEAM, not the rendering behaviour itself. ursina render code
-is NOT covered by the WK67 digest, ``determinism_guard`` (which excludes
-``game/graphics/**``), or the pygame screenshot tool — render fidelity is verified by
-Jaimie's DEFERRED before/after live Ursina captures (need a real GPU/window the
-headless agents lack). What this test proves:
-
-* each moved function lives on ``ursina_terrain_growth_sync`` and is callable, with an
-  ``owner``-first signature; ``_InstancedTreeStub`` exists in the new module AND the
-  back-import from ``ursina_terrain_fog_collab`` resolves to the SAME class object;
-* each ``UrsinaTerrainFogCollab`` wrapper DELEGATES — it calls the module function with
-  the collab instance (``self``) as the first arg, forwards the remaining args, and
-  returns its result (proved by spy+monkeypatch of the module functions, and pinned by
-  an AST check of the wrapper bodies);
-* AST guard: ``ursina_terrain_growth_sync.py`` has NO module-top runtime import of
-  ``ursina_terrain_fog_collab`` (the dependency points one way; a ``TYPE_CHECKING``-only
-  import of ``UrsinaTerrainFogCollab`` is allowed and is NOT a runtime import);
-* a fresh interpreter can import both modules in EITHER order (no module-load cycle);
-* the back-import line is present in each stub-consumer module source
-  (``ursina_terrain_fog_visibility`` / ``ursina_terrain_build``);
-* ``TERRAIN_CHUNK_SIZE`` is mirrored locally (== 16) and is NOT back-imported from
-  ``ursina_terrain_fog_collab`` (no back-edge).
+Checks the wrappers and that neither module imports the other at load time.
 """
 from __future__ import annotations
 
@@ -108,39 +54,6 @@ def test_moved_function_is_owner_first(name: str) -> None:
     assert params, f"{name} has no parameters; expected an owner-first signature"
     assert params[0] == "owner", (
         f"{name} first param is {params[0]!r}; expected 'owner' (owner-arg pure-move)"
-    )
-
-
-def test_instanced_tree_stub_exists_in_new_module() -> None:
-    """``_InstancedTreeStub`` lives in the new module and is a class."""
-    assert hasattr(growth_sync, "_InstancedTreeStub"), (
-        "_InstancedTreeStub missing from ursina_terrain_growth_sync"
-    )
-    assert isinstance(growth_sync._InstancedTreeStub, type), (
-        "_InstancedTreeStub must be a class"
-    )
-
-
-def test_instanced_tree_stub_back_import_is_same_object() -> None:
-    """The relocated ``_InstancedTreeStub`` is a SINGLE shared class object, not a copy.
-    Its consumers migrated OUT of ursina_terrain_fog_collab: cull_terrain_chunks /
-    _build_terrain_chunks -> ursina_terrain_fog_visibility (WK106); build_3d_terrain ->
-    ursina_terrain_build (WK108). Each back-imports the stub from ursina_terrain_growth_sync
-    and must resolve to the same object (no duplicate class)."""
-    from game.graphics.ursina_terrain_fog_visibility import (
-        _InstancedTreeStub as vis_stub,
-    )
-    from game.graphics.ursina_terrain_build import (
-        _InstancedTreeStub as build_stub,
-    )
-
-    assert vis_stub is growth_sync._InstancedTreeStub, (
-        "_InstancedTreeStub imported from ursina_terrain_fog_visibility is NOT the same "
-        "object as ursina_terrain_growth_sync._InstancedTreeStub (back-import broken)"
-    )
-    assert build_stub is growth_sync._InstancedTreeStub, (
-        "_InstancedTreeStub imported from ursina_terrain_build is NOT the same object "
-        "as ursina_terrain_growth_sync._InstancedTreeStub (back-import broken)"
     )
 
 
@@ -297,66 +210,3 @@ def test_fresh_subprocess_imports_both_orders(first: str, second: str) -> None:
         f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     )
     assert "OK" in proc.stdout, f"missing OK marker. STDOUT:\n{proc.stdout}"
-
-
-# ---------------------------------------------------------------------------
-# (5) BACK-IMPORT SOURCE GUARD — the silent-NameError back-edge no runtime test catches
-# ---------------------------------------------------------------------------
-def test_back_import_line_present_in_stub_consumers() -> None:
-    """Static-source guard: every module that constructs / ``isinstance``-checks
-    ``_InstancedTreeStub`` MUST contain the line
-    ``from game.graphics.ursina_terrain_growth_sync import _InstancedTreeStub``.
-    Without it those methods raise ``NameError`` at CALL time — a path no headless
-    import-smoke or seam test exercises, so we pin it in the source text. The consumers
-    migrated out of ursina_terrain_fog_collab in WK106/WK108: _build_terrain_chunks /
-    cull_terrain_chunks (ursina_terrain_fog_visibility) and build_3d_terrain
-    (ursina_terrain_build). fog_collab no longer references the stub, so it correctly
-    no longer carries the import."""
-    import game.graphics.ursina_terrain_fog_visibility as vis_mod
-    import game.graphics.ursina_terrain_build as build_mod
-
-    needle = (
-        "from game.graphics.ursina_terrain_growth_sync import _InstancedTreeStub"
-    )
-    for mod in (vis_mod, build_mod):
-        src = Path(mod.__file__).read_text(encoding="utf-8-sig")
-        assert needle in src, (
-            f"{mod.__name__} is missing the _InstancedTreeStub back-import line "
-            f"({needle!r}); its stub consumer would NameError at call time"
-        )
-
-
-# ---------------------------------------------------------------------------
-# (6) TERRAIN_CHUNK_SIZE MIRROR — local constant == 16, NOT back-imported
-# ---------------------------------------------------------------------------
-def test_terrain_chunk_size_mirrored_value() -> None:
-    """The new module mirrors ``TERRAIN_CHUNK_SIZE == 16`` locally (it is referenced
-    bare inside ``sync_dynamic_trees`` for chunk registration)."""
-    assert hasattr(growth_sync, "TERRAIN_CHUNK_SIZE"), (
-        "ursina_terrain_growth_sync is missing TERRAIN_CHUNK_SIZE"
-    )
-    assert growth_sync.TERRAIN_CHUNK_SIZE == 16, (
-        f"TERRAIN_CHUNK_SIZE mirror is {growth_sync.TERRAIN_CHUNK_SIZE}; expected 16 "
-        "(must stay in sync with ursina_terrain_fog_collab.TERRAIN_CHUNK_SIZE)"
-    )
-
-
-def test_terrain_chunk_size_not_back_imported_from_fog_collab() -> None:
-    """AST guard: ``TERRAIN_CHUNK_SIZE`` is a local mirror, NOT imported from
-    ``ursina_terrain_fog_collab`` (importing it would create the very back-edge cycle
-    the mirror exists to avoid). Assert no ``from ...ursina_terrain_fog_collab import
-    TERRAIN_CHUNK_SIZE`` anywhere in the module (top-level or guarded)."""
-    src_path = Path(growth_sync.__file__)
-    tree = ast.parse(src_path.read_text(encoding="utf-8-sig"), filename=str(src_path))
-    offenders: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            mod = node.module or ""
-            if mod.endswith("ursina_terrain_fog_collab"):
-                for alias in node.names:
-                    if alias.name == "TERRAIN_CHUNK_SIZE":
-                        offenders.append(f"from {mod} import TERRAIN_CHUNK_SIZE")
-    assert not offenders, (
-        "ursina_terrain_growth_sync back-imports TERRAIN_CHUNK_SIZE from "
-        f"ursina_terrain_fog_collab (back-edge): {offenders}"
-    )

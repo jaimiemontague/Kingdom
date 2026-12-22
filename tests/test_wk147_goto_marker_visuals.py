@@ -54,27 +54,10 @@ def test_pygame_goto_bounty_marker_uses_cyan_split_tail(pygame_surface) -> None:
 
 
 def test_ursina_goto_bounty_style_is_distinct_from_normal() -> None:
-    base_scale = (0.18, 0.12, 0.01)
-
-    normal = ursina_misc_props_sync._bounty_marker_style(
-        _bounty(bounty_id=3, bounty_type="explore"),
-        75,
-        base_scale,
-    )
-    goto = ursina_misc_props_sync._bounty_marker_style(
-        _bounty(bounty_id=4, bounty_type="goto"),
-        GOTO_FLAG_COST,
-        base_scale,
-    )
-
-    assert normal[0] == ("normal", 75)
-    assert normal[1] == "$75"
-    assert normal[4] == base_scale
-    # wk173 G2: text scale is now a local Ursina Text.scale (was world_scale 0.15,
-    # which rendered the "$reward" label ~1/60 the size of a hero name - invisible).
-    assert normal[6] == ursina_misc_props_sync._BOUNTY_TEXT_SCALE
-    assert normal[6] >= 10.0
-    assert goto[0] == ("goto",)
-    assert goto[1] == "GO"
-    assert goto[4] != base_scale
-    assert goto[6] > normal[6]
+    style = ursina_misc_props_sync._bounty_marker_style
+    flag, label, colour, size = style(_bounty(bounty_id=3, bounty_type="explore"), 75)
+    goto_flag, goto_label, goto_colour, goto_size = style(_bounty(bounty_id=4, bounty_type="goto"), GOTO_FLAG_COST)
+    assert (label, goto_label) == ("$75", "GO")
+    assert flag != goto_flag and colour != goto_colour
+    # wk173 G2: Ursina Text.scale; hero names are ~9.3. Anything much smaller cannot be read.
+    assert goto_size > size >= 10.0

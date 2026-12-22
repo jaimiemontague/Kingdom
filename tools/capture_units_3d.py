@@ -154,21 +154,24 @@ def _focus(engine, cx, cy, *, pick="hidden"):
     return pin
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("scene", choices=("parade", "battle", "travel", "falls", "work", "focus"))
-    ap.add_argument("--span", type=float, default=0.0)
-    ap.add_argument("--elev", type=float, default=0.8)
+def add_camera_options(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--span", type=float, default=0.0, help="tiles across the frame")
+    ap.add_argument("--elev", type=float, default=0.8, help="camera height per tile of distance")
     ap.add_argument("--yaw", type=float, default=0.0)
     ap.add_argument("--shots", type=int, default=1)
     ap.add_argument("--every", type=float, default=0.25)
     ap.add_argument("--wait", type=float, default=2.5, help="seconds of play before the first shot")
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--msaa", type=int, default=None, help="edge smoothing samples per pixel (default: the game's)")
-    ap.add_argument("--pick", choices=("hidden", "open"), default="hidden", help="focus: the hero to select")
     ap.add_argument("--hud", action="store_true", help="keep the HUD in the picture")
-    ap.add_argument("--out", default=str(ROOT / "docs" / "screenshots" / "units_3d"))
-    args = ap.parse_args()
+
+
+def play(name: str, stage, args) -> None:
+    """Run the real game with a staged scene, take the shots and quit.
+
+    ``stage(engine, castle)`` sets the scene and returns (pin, x, y, tiles across):
+    ``pin`` runs round every sim tick, x and y are sim pixels to look at.
+    """
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -198,13 +201,8 @@ def main() -> None:
         castle = next(b for b in engine.buildings if str(getattr(b.building_type, "value", b.building_type)) == "castle")
         engine.peasants, engine.guards, engine.heroes, engine.enemies = [], [], [], []
         engine.sim.spawner.spawn_interval = 1e9
-        cx, cy = (castle.grid_x + 2) * T, (castle.grid_y + 8.5) * T
-        scenes = {      # build, tiles across, tiles below the castle gate to aim at
-            "parade": (_parade, 13.0, 1.6), "battle": (_battle, 11.0, 1.6), "travel": (_travel, 13.0, 0.0),
-            "falls": (_falls, 13.0, 1.6), "work": (_work, 8.0, 1.0),
-            "focus": (partial(_focus, pick=args.pick), 10.0, -1.0)}
-        build, span, lift = scenes[args.scene]
-        pin, span, lift = build(engine, cx, cy), args.span or span, lift * T
+        pin, cx, cy, span = stage(engine, castle)
+        span = args.span or span
         engine.screenshot_hide_ui = not args.hud
         pin()
         tick = engine.tick_simulation
@@ -219,22 +217,24 @@ def main() -> None:
         if args.speed != 1.0:
             from game.sim.timebase import set_time_multiplier
             set_time_multiplier(args.speed)
-        clock = {"t": 0.0, "shot": 0}
+        clock = {"t": 0.0, "shot": 0, "frame": 0}
 
         def frame():
             from game.graphics.terrain_height import get_terrain_height
             from ursina import time
 
-            x, z = sim_px_to_world_xz(cx, cy + lift)
+            x, z = sim_px_to_world_xz(cx, cy)
             y = get_terrain_height(x, z) + .4
             d = span * .5 / math.tan(math.radians(camera.fov) * .5)
             a = math.radians(args.yaw)
             camera.world_position = Vec3(x + d * math.sin(a), y + d * args.elev, z - d * math.cos(a))
             camera.look_at(Vec3(x, y, z))
-            clock["t"] += time.dt
+            clock["frame"] += 1
+            if clock["frame"] > 30:         # the first frames load for seconds and are not complete yet
+                clock["t"] += time.dt
             engine.capture_started = clock["t"] >= args.wait
             if clock["t"] >= args.wait + clock["shot"] * args.every:
-                path = out / f"{args.scene}_{clock['shot']:02d}.png"
+                path = out / f"{name}_{clock['shot']:02d}.png"
                 _save_window_screenshot_sync(application.base, str(path))
                 print("wrote", path, flush=True)
                 clock["shot"] += 1
@@ -247,6 +247,26 @@ def main() -> None:
     import main as game_main
 
     game_main.main()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("scene", choices=("parade", "battle", "travel", "falls", "work", "focus"))
+    add_camera_options(ap)
+    ap.add_argument("--pick", choices=("hidden", "open"), default="hidden", help="focus: the hero to select")
+    ap.add_argument("--out", default=str(ROOT / "docs" / "screenshots" / "units_3d"))
+    args = ap.parse_args()
+
+    def stage(engine, castle):
+        cx, cy = (castle.grid_x + 2) * T, (castle.grid_y + 8.5) * T
+        scenes = {      # build, tiles across, tiles below the castle gate to aim at
+            "parade": (_parade, 13.0, 1.6), "battle": (_battle, 11.0, 1.6), "travel": (_travel, 13.0, 0.0),
+            "falls": (_falls, 13.0, 1.6), "work": (_work, 8.0, 1.0),
+            "focus": (partial(_focus, pick=args.pick), 10.0, -1.0)}
+        build, span, lift = scenes[args.scene]
+        return build(engine, cx, cy), cx, cy + lift * T, span
+
+    play(args.scene, stage, args)
 
 
 if __name__ == "__main__":

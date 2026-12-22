@@ -365,34 +365,6 @@ def test_malformed_event_positions_fail_closed_and_consume_sequence(payload, vis
     assert not state.ghosts
 
 
-def test_type_aware_rubble_keeps_three_fragments_reuses_and_expires(monkeypatch):
-    import ursina
-    from game.graphics import ursina_misc_props_sync as props
-    created, destroyed = [], []
-
-    def entity(**kwargs):
-        result = NS(**kwargs)
-        created.append(result)
-        return result
-
-    monkeypatch.setattr(props, "Entity", entity)
-    monkeypatch.setattr(props, "mark_scene_ignore", lambda entity: None)
-    monkeypatch.setattr(props, "_environment_model_path", lambda name: name)
-    monkeypatch.setattr(props, "_terrain_height_ok", lambda: False)
-    monkeypatch.setattr(ursina, "destroy", destroyed.append)
-    records = tuple(NS(record_id=index, grid_x=index * 3, grid_y=0, width_tiles=2,
-                       height_tiles=2, building_type=kind) for index, kind in enumerate(("house", "temple")))
-    renderer = NS(_rubble_entities={})
-    props.sync_snapshot_rubble(renderer, NS(rubble_records=records))
-    assert len(created) == 6 and all(len(parts) == 3 for parts in renderer._rubble_entities.values())
-    assert created[0].color != created[3].color
-    assert all(part.model.startswith("rock_small") for part in created)
-    props.sync_snapshot_rubble(renderer, NS(rubble_records=records))
-    assert len(created) == 6
-    props.sync_snapshot_rubble(renderer, NS(rubble_records=()))
-    assert len(destroyed) == 6 and not renderer._rubble_entities
-
-
 @pytest.mark.parametrize("enemy_type", ["dragon", "bandit_lord", "demon_overlord"])
 @pytest.mark.parametrize("action", ["idle", "hurt", "dead"])
 def test_procedural_enemy_tints_preserve_original_alpha_silhouette(monkeypatch, enemy_type, action):

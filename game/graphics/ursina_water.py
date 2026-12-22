@@ -1,168 +1,136 @@
-"""WK158 W6 stretch — merged lake water pass (KINGDOM_ENV_WATER, default on).
+"""The lake: murky, wind-ruffled water over a stony bed.
 
-Replaces the per-tile flat unlit water quads with ONE merged mesh per map
-(the worldgen carves a single lake; any number of disjoint WATER tiles still
-lands in the same mesh/draw) and a small water shader:
+One mesh over all WATER tiles plus a ring of the land beside them. The shader cuts the shore along a
+smooth curve (ursina_shoreline.py) and never blends with what is behind: it draws the lake bed itself,
+bent by the ripples, and lets it sink into the dark with depth. The sky lies on the flat parts, the
+sun glitters on the slopes, trees and walls throw their shadow, and a thin line of foam laps the stones.
 
-* scrolling two-layer ripple from the shipped-but-unreferenced
-  ``floor_ground_water.png`` (albedo modulation only — **no transparency /
-  blend states**, so none of the WK128-class alpha pitfalls apply);
-* depth tint from the heightmap delta below ``TERRAIN_WATER_LEVEL``
-  (baked per-vertex at build — zero per-frame CPU);
-* shore foam from a per-vertex shore mask (vertex adjacent to land), pulsed
-  on the ripple clock;
-* fog-of-war conformance by sampling the SAME fog texture the terrain
-  shader uses (the bridge reuses one Texture object across revisions, so a
-  single lazy bind tracks every fog update);
-* exponential distance fog toward the shared ``u_horizonColor``.
-
-WK170d (KINGDOM_ENV_SHORELINE, default on — see ``ursina_shoreline``): the
-mesh gains a one-tile land ring, the surface lifts 0.015, and the fragment
-discards outside a smooth per-fragment shore-coverage curve (still no blend
-state) with coverage-driven shallows + lapping foam replacing the per-vertex
-foam stripes. Knob off -> the WK158 shader text exactly.
-
-The ripple clock is the shared presentation clock
-(``ursina_units_anim.anim_clock_seconds`` — deterministic under captures,
-freezes on pause/speed-0, never advances the sim). Per-frame cost: ONE float
-``set_shader_input`` on one entity + the clock read (~microseconds); the
-draw replaces N per-tile quads with 1 draw call (net win).
-
-Zero worldgen change: reads ``world.tiles`` / heightmap ONLY. Legacy
-per-tile quads return with KINGDOM_ENV_WATER=0.
-
-Sampler names are custom (``water_texture``, ``fog_texture``) — never
-``p3d_*`` (rule 11).
+``u_time`` is the shared presentation clock: ripples stop when the game is paused.
 """
 from __future__ import annotations
 
 import os
 
 from game.graphics import env_grade
+from game.graphics.env_grade import SUN_DIR_WORLD
+from game.graphics.sun_shadow import SUNLIT_GLSL
 
 WATER_ENV_ON: bool = str(os.environ.get("KINGDOM_ENV_WATER", "1")).strip().lower() in (
     "1", "true", "yes", "on",
 )
 
-# Palette + motion constants (documented here; PM A/B via the knob).
-WATER_DEEP_RGB = (0.13, 0.26, 0.48)
-WATER_SHALLOW_RGB = (0.30, 0.54, 0.80)
-WATER_FOAM_RGB = (0.85, 0.92, 0.96)
+WATER_DEEP_RGB = (0.045, 0.085, 0.088)
+WATER_MURK_RGB = (0.120, 0.165, 0.130)      # what the light has to get through
+WATER_FOAM_RGB = (0.60, 0.63, 0.60)
 WATER_DEPTH_NORM = 2.0          # world units below surface that read as "deep"
-WATER_UV_TILES_PER_REPEAT = 2.0  # match the ground albedo tiling density
-WATER_SCROLL_A = (0.030, 0.021)  # uv/sec layer 1
-WATER_SCROLL_B = (-0.017, 0.026)  # uv/sec layer 2
-WATER_FOAM_PULSE_HZ = 0.35
 
 _water_shader = None
 
+_VERTEX = """#version 330
+uniform mat4 p3d_ModelViewProjectionMatrix;
+in vec4 p3d_Vertex;
+in vec2 p3d_MultiTexCoord0;     // tiles from the north-west corner
+in vec4 p3d_Color;              // shore mask, depth
+out vec3 at;
+out vec2 tile;
+out vec4 v_attr;
 
-def _shore_frag_parts() -> tuple[str, str]:
-    """WK170d (KINGDOM_ENV_SHORELINE): smooth-coast cut-out + foam/shallows.
-
-    Returns ``(declarations, body)``; the body replaces the legacy per-vertex
-    foam. Empty strings when the shoreline pass is off (legacy shader text).
-    """
-    from game.graphics import ursina_shoreline as shore
-
-    if not shore.shoreline_enabled():
-        return "", ""
-    cut = shore.SHORE_CUT
-    band = shore.FOAM_BAND
-    decl = "uniform sampler2D shore_field;\n"
-    body = f"""
-    // WK170d: one smooth coverage field (blurred WATER mask, bilinear) shapes the
-    // coast: discard outside the curve (no blend state), lighter shallows and a
-    // lapping foam line inside it. Replaces the per-vertex foam stripes.
-    float cov = texture(shore_field, v_fog_uv).r;
-    if (cov < {cut:.3f}) discard;
-    float edge = 1.0 - smoothstep({cut:.3f}, {cut + band:.3f}, cov);
-    col = mix(col, shallow * 1.16 + vec3(0.02, 0.05, 0.04), edge * 0.50);
-    float lap = 0.5 + 0.5 * sin(6.2832 * ({WATER_FOAM_PULSE_HZ:.3f} * u_time) - cov * 38.0);
-    float grain = 0.5 * (w1.r + w2.g);
-    float line = smoothstep(0.55, 0.92, edge);
-    float foam = clamp(line * (0.60 + 0.40 * lap) + edge * lap * smoothstep(0.45, 0.70, grain) * 0.45, 0.0, 1.0) * 0.72;
-    col = mix(col, vec3({WATER_FOAM_RGB[0]:.3f}, {WATER_FOAM_RGB[1]:.3f}, {WATER_FOAM_RGB[2]:.3f}), foam);
+void main() {
+    gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
+    at = p3d_Vertex.xyz;
+    tile = p3d_MultiTexCoord0;
+    v_attr = p3d_Color;
+}
 """
-    return decl, body
+
+
+def _fragment() -> str:
+    from game.graphics import ursina_shoreline as shore
+    from game.graphics.terrain_fog_shader import HAZE_GLSL, SHINGLE, TILES_PER_REPEAT, TURF
+
+    smooth = shore.shoreline_enabled()
+    cut = shore.SHORE_CUT
+    return f"""#version 330
+uniform sampler2DArray ground;
+uniform sampler2DArray surfaces;
+uniform sampler2D shore_field;
+uniform sampler2D sightMap;
+uniform vec2 sightScale;
+uniform mat4 p3d_ViewMatrixInverse;
+uniform vec3 u_horizonColor;
+uniform float u_time;
+in vec3 at;
+in vec2 tile;
+in vec4 v_attr;
+out vec4 fragColor;
+{SUNLIT_GLSL}{HAZE_GLSL}
+const vec3 SUN = vec3{SUN_DIR_WORLD};
+
+float hash(vec2 c) {{ return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }}
+
+// Smooth noise: its slope along x and z.
+vec2 ripple(vec2 p) {{
+    vec2 c = floor(p), f = p - c;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float a = hash(c), b = hash(c + vec2(1.0, 0.0)), d = hash(c + vec2(0.0, 1.0)), e = hash(c + 1.0);
+    return du * vec2(mix(b - a, e - d, u.y), mix(d - a, e - b, u.x));
+}}
+
+void main() {{
+    vec2 map = at.xz * sightScale;
+    float cov = {"texture(shore_field, map).r" if smooth else "1.0 - 0.5 * v_attr.r"};
+    if (cov < {cut:.3f}) discard;
+    float offshore = clamp((cov - {cut:.3f}) / {1 - cut:.3f}, 0.0, 1.0);
+    float depth = offshore * (0.35 + 0.65 * clamp(v_attr.g, 0.0, 1.0));
+
+    vec2 w = at.xz + 0.35 * ripple(at.xz * 0.7 + u_time * 0.11);        // bends the crests
+    vec2 wave = ripple(w * vec2(0.55, 1.0) * 1.1 + vec2(0.32, 0.45) * u_time) * 0.42
+              + ripple(w * vec2(1.0, 0.6) * 2.7 + vec2(-0.55, 0.62) * u_time) * 0.34
+              + ripple(w * 6.3 + vec2(0.9, -1.1) * u_time) * 0.24
+              + ripple(w * 13.0 + vec2(-1.7, -1.2) * u_time) * 0.12;
+    wave *= 0.55 + 0.9 * smoothstep(-0.2, 0.5, ripple(at.xz * 0.09 + u_time * 0.03).x);        // gusts and calm
+    wave *= 0.35 + 0.65 * smoothstep(0.0, 0.35, offshore);
+    vec3 N = normalize(vec3(-wave.x * 0.26, 1.0, -wave.y * 0.26));
+    vec3 eye = p3d_ViewMatrixInverse[3].xyz;
+    vec3 V = normalize(eye - at);
+    float lit = 0.45 + 0.55 * sunlit(at, 1.0);
+
+    // The bed, seen through the water.
+    vec2 b = (at.xz + wave * 0.16 - V.xz * depth * 0.5) / {TILES_PER_REPEAT:.1f};
+    vec3 bed = texture(ground, vec3(b, {float(SHINGLE)})).rgb;
+    float weed = smoothstep(0.55, 0.72, texture(ground, vec3(b * 0.21, {float(TURF)})).a) * smoothstep(0.10, 0.45, offshore);
+    bed = mix(bed, vec3(0.105, 0.135, 0.060), weed * 0.75) * 0.72;
+    vec3 through = exp(-depth * vec3(5.6, 4.0, 4.4));
+    vec3 body = mix(vec3{WATER_MURK_RGB}, vec3{WATER_DEEP_RGB}, smoothstep(0.1, 0.8, depth));
+    vec3 col = mix(body, bed, through) * lit;
+
+    // Sky on top.
+    vec3 R = reflect(-V, N);
+    float fresnel = 0.025 + 0.975 * pow(1.0 - max(dot(V, N), 0.0), 5.0);
+    vec3 sky = mix(vec3(0.74, 0.77, 0.76), vec3(0.42, 0.51, 0.58), smoothstep(0.1, 0.9, R.y));
+    col = mix(col, sky, clamp(fresnel * 1.2 + 0.04, 0.0, 1.0) * (0.6 + 0.4 * lit));
+    col += vec3(1.0, 0.94, 0.80) * pow(max(dot(R, SUN), 0.0), 90.0) * 0.45 * smoothstep(0.7, 1.0, lit);
+
+    // Foam laps the stones.
+    float froth = texture(surfaces, vec3(at.xz * 0.9 + wave * 0.05, 7.0)).z;
+    float lap = 0.5 + 0.5 * sin(u_time * 1.3 - offshore * 26.0 + froth * 2.5);
+    float foam = smoothstep(0.17, 0.0, offshore) * smoothstep(0.40, 0.72, froth * 0.65 + lap * 0.45);
+    col = mix(col, vec3{WATER_FOAM_RGB} * lit, foam * 0.62);
+    col *= 0.62 + 0.38 * smoothstep(0.0, 0.05, offshore);
+
+    vec4 mist = texture(sightMap, map);
+    col = mix(col, mist.rgb, mist.a);
+    fragColor = vec4(haze(col, at, map, eye), 1.0);
+}}
+"""
 
 
 def _get_water_shader():
     global _water_shader
-    if _water_shader is not None:
-        return _water_shader
-    from ursina.shader import Shader
+    if _water_shader is None:
+        from ursina.shader import Shader
 
-    shore_decl, shore_body = _shore_frag_parts()
-    if shore_body:
-        foam_body = shore_body
-    else:
-        foam_body = f"""
-    float pulse = 0.55 + 0.45 * sin(6.2832 * ({WATER_FOAM_PULSE_HZ:.3f} * u_time) + (v_tile_uv.x + v_tile_uv.y) * 6.2832);
-    float foam = clamp(v_attr.r * pulse, 0.0, 1.0) * 0.5;
-    col = mix(col, vec3({WATER_FOAM_RGB[0]:.3f}, {WATER_FOAM_RGB[1]:.3f}, {WATER_FOAM_RGB[2]:.3f}), foam);
-"""
-
-    fog_on = env_grade.ENV_FOG_ON
-    fog_vert = (
-        f"""
-    vec3 viewPos = (p3d_ModelViewMatrix * p3d_Vertex).xyz;
-    float fog_d = max(0.0, length(viewPos) - {env_grade.ENV_FOG_START:.2f});
-    v_fog_factor = 1.0 - exp(-{env_grade.ENV_FOG_DENSITY:.6f} * fog_d);
-"""
-        if fog_on
-        else ""
-    )
-    fog_vert_decl = "uniform mat4 p3d_ModelViewMatrix;\nout float v_fog_factor;\n" if fog_on else ""
-    fog_frag_decl = "in float v_fog_factor;\nuniform vec3 u_horizonColor;\n" if fog_on else ""
-    fog_frag_body = "    col = mix(col, u_horizonColor, v_fog_factor);\n" if fog_on else ""
-
-    _water_shader = Shader(
-        name="kingdom_water_shader",
-        language=Shader.GLSL,
-        vertex=f"""#version 140
-uniform mat4 p3d_ModelViewProjectionMatrix;
-in vec4 p3d_Vertex;
-in vec2 p3d_MultiTexCoord0;   /* tile-space coords (tx, ty incl. corner frac) */
-in vec4 p3d_Color;            /* r = shore mask, g = depth factor */
-uniform vec2 u_mapTiles;
-out vec2 v_tile_uv;
-out vec2 v_fog_uv;
-out vec4 v_attr;
-{fog_vert_decl}
-void main() {{
-    gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex;
-    v_tile_uv = p3d_MultiTexCoord0;
-    v_fog_uv = vec2(p3d_MultiTexCoord0.x / u_mapTiles.x, p3d_MultiTexCoord0.y / u_mapTiles.y);
-    v_attr = p3d_Color;
-{fog_vert}}}
-""",
-        fragment=f"""#version 140
-uniform sampler2D water_texture;
-uniform sampler2D fog_texture;
-uniform float u_time;
-in vec2 v_tile_uv;
-in vec2 v_fog_uv;
-in vec4 v_attr;
-out vec4 fragColor;
-{fog_frag_decl}{shore_decl}
-void main() {{
-    vec2 base_uv = v_tile_uv / {WATER_UV_TILES_PER_REPEAT:.3f};
-    vec3 w1 = texture(water_texture, base_uv + vec2({WATER_SCROLL_A[0]:.4f}, {WATER_SCROLL_A[1]:.4f}) * u_time).rgb;
-    vec3 w2 = texture(water_texture, base_uv * 1.7 + vec2({WATER_SCROLL_B[0]:.4f}, {WATER_SCROLL_B[1]:.4f}) * u_time).rgb;
-    float ripple = 0.5 * (w1.b + w2.b);
-
-    float depthf = clamp(v_attr.g, 0.0, 1.0);
-    vec3 shallow = vec3({WATER_SHALLOW_RGB[0]:.3f}, {WATER_SHALLOW_RGB[1]:.3f}, {WATER_SHALLOW_RGB[2]:.3f});
-    vec3 deep = vec3({WATER_DEEP_RGB[0]:.3f}, {WATER_DEEP_RGB[1]:.3f}, {WATER_DEEP_RGB[2]:.3f});
-    vec3 col = mix(shallow, deep, depthf) * (0.80 + 0.40 * ripple);
-{foam_body}
-    vec4 fow = texture(fog_texture, v_fog_uv);
-    col = mix(col, fow.rgb, fow.a);
-{fog_frag_body}    fragColor = vec4(col, 1.0);
-}}
-""",
-    )
+        _water_shader = Shader(name="kingdom_water_shader", language=Shader.GLSL, vertex=_VERTEX, fragment=_fragment())
     return _water_shader
 
 
@@ -280,7 +248,8 @@ def build_water(owner, world, water_y: float):
     if data is None:
         return None
     try:
-        from ursina import Entity, Mesh, Vec2, color
+        from panda3d.core import TransparencyAttrib
+        from ursina import Entity, Mesh, color
 
         from game.graphics.ursina_scene_ignore import mark_scene_ignore
 
@@ -297,38 +266,16 @@ def build_water(owner, world, water_y: float):
             shader=_get_water_shader(),
             add_to_scene_entities=False,
         )
+        ent.model.set_transparency(TransparencyAttrib.M_none, 1)
         mark_scene_ignore(ent)
-        ent.set_shader_input("u_mapTiles", Vec2(float(world.width), float(world.height)))
+        from game.graphics.ursina_terrain_splat import ground_texture
+        from game.graphics.world_model_node import surface_texture
+
         ent.set_shader_input("u_time", 0.0)
-        # water albedo: the shipped Kenney texture, finally referenced
-        from game.graphics.ursina_terrain_splat import _load_ground_detail_texture
-
-        wtex = _load_ground_detail_texture("floor_ground_water.png")
-        if wtex is None:
-            from PIL import Image
-            from ursina import Texture
-
-            wtex = Texture(Image.new("RGBA", (2, 2), (70, 120, 190, 255)))
-        ent.set_shader_input("water_texture", wtex)
-        # fog texture: bind a fully-revealed placeholder now; the real bridge
-        # texture object binds lazily on the first update after the overlay
-        # exists (the bridge mutates ONE Texture in place thereafter).
-        from PIL import Image
-        from ursina import Texture
-
-        ent.set_shader_input("fog_texture", Texture(Image.new("RGBA", (2, 2), (0, 0, 0, 0))))
-        ent._ks_water_fog_bound = False
-        if _shore.shoreline_enabled():
-            # The shader declares shore_field whenever the knob is on: always bind
-            # something (full coverage == legacy footprint) so it never samples unbound.
-            stex = _shore.upload_field_texture(shore_field) if shore_field is not None else None
-            if stex is None:
-                stex = Texture(Image.new("RGBA", (2, 2), (255, 0, 0, 255)))
-            ent.set_shader_input("shore_field", stex)
-        try:
-            env_grade.apply_global_shader_inputs()
-        except Exception:
-            pass
+        ent.set_shader_input("ground", ground_texture())
+        ent.set_shader_input("surfaces", surface_texture())
+        if shore_field is not None:
+            ent.set_shader_input("shore_field", _shore.upload_field_texture(shore_field))
         owner._r._water_entity = ent
         return ent
     except Exception:
@@ -336,11 +283,7 @@ def build_water(owner, world, water_y: float):
 
 
 def update_water(renderer) -> None:
-    """Per-frame: advance the ripple clock + lazily bind the live fog texture.
-
-    Cost: one clock read + one scalar shader input. Pause-consistent via the
-    shared presentation clock.
-    """
+    """Per frame: advance the ripple clock (stops when the game is paused)."""
     ent = getattr(renderer, "_water_entity", None)
     if ent is None:
         return
@@ -352,13 +295,5 @@ def update_water(renderer) -> None:
             paused=bool(getattr(renderer, "_frame_paused", False)),
         )
         ent.set_shader_input("u_time", float(t % 3600.0))
-        if not getattr(ent, "_ks_water_fog_bound", False):
-            from game.graphics.terrain_texture_bridge import TerrainTextureBridge
-            from game.graphics.ursina_fog_overlay import FOG_TEX_BRIDGE_KEY
-
-            ftex = TerrainTextureBridge._cache.get(FOG_TEX_BRIDGE_KEY)
-            if ftex is not None:
-                ent.set_shader_input("fog_texture", ftex)
-                ent._ks_water_fog_bound = True
     except Exception:
         pass

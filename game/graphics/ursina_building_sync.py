@@ -72,6 +72,12 @@ COLOR_LAIR = color.brown
 _debug_show_pois = os.environ.get("KINGDOM_DEBUG_SHOW_ALL_POIS", "").strip().lower() in ("1", "true", "yes")
 
 
+def building_state(b) -> str:
+    if not getattr(b, "is_constructed", True):
+        return "construction"       # few hit points here only mean there is work left
+    return "damaged" if getattr(b, "hp", 200) < getattr(b, "max_hp", 200) * 0.4 else "built"
+
+
 def sync_snapshot_buildings(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", world, active_ids: set) -> None:
     # Buildings — billboard quads, except castle / house / lair (v1.5 Sprint 2.1: lit 3D meshes).
     # WK68 R2 (Agent 09): consume frozen BuildingDTOs and key r._entities on the
@@ -189,9 +195,7 @@ def sync_snapshot_buildings(r: "UrsinaRenderer", snapshot: "SimStateSnapshot", w
         fz = b.height / SCALE
         hy = _building_height_y(tw, th, bt_raw, is_lair, is_castle)
 
-        state = "construction" if not getattr(b, "is_constructed", True) else "built"
-        if getattr(b, "hp", 200) < getattr(b, "max_hp", 200) * 0.4:
-            state = "damaged"
+        state = building_state(b)
 
         wx, wz = sim_px_to_world_xz(b_cx, b_cy)
         # WK53 Wave 2: sample terrain height at building footprint center

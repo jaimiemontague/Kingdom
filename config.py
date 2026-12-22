@@ -553,16 +553,6 @@ if _ts_env.isdigit():
     URSINA_TERRAIN_SCATTER_STRIDE = max(1, min(8, int(_ts_env)))
 
 # --- WK33 terrain readability tuning (Ursina renderer) ---
-# Lift environment scatter (trees/grass/rocks) after the WK32 "dark pass".
-URSINA_ENV_SCATTER_BRIGHTNESS = 1.2
-try:
-    _sb_env = float(os.environ.get("KINGDOM_URSINA_ENV_SCATTER_BRIGHTNESS", "").strip() or "0")
-except Exception:
-    _sb_env = 0.0
-if _sb_env > 0:
-    # Clamp to avoid blowing out white materials.
-    URSINA_ENV_SCATTER_BRIGHTNESS = max(0.5, min(2.0, _sb_env))
-
 # Explored (SEEN) fog tuning knobs.
 URSINA_FOG_SEEN_ALPHA = 0x80  # WK53: ~0.5 alpha (was 0xAA); darker grey mist over explored tiles
 _seen_a_env = os.environ.get("KINGDOM_URSINA_FOG_SEEN_ALPHA", "").strip()

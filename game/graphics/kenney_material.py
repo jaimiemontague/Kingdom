@@ -173,60 +173,12 @@ def _get_factor_lit_shader() -> Any:
     return s
 
 
-def _grade_vertex_colors_in_place(geom_node: Any, geom_index: int, *, model_label: str = "") -> None:
-    """WK158 W6: run baked per-vertex colors through the nature grade.
-
-    Covers the legacy ``vertex`` branch (ursina-imported OBJ nature models
-    bake MTL Kd into vertex colors, which the flat-branch grade never saw —
-    the pale/teal escapees from capture round 1). Qualification is the same
-    pure function as everywhere else (env_grade.grade_nature_color: band +
-    pale-neutral guard + name denylist via ``model_label``), applied per
-    DISTINCT color (memoized — Kenney meshes carry a handful of flat colors
-    across hundreds of vertices). Idempotent: graded greens land outside the
-    qualification band, so re-running on shared geometry is a no-op. Gated by
-    the caller on ``nature_grade=True`` (scatter only, never prefab pieces)
-    and internally on KINGDOM_ENV_GRADE via ``maybe_grade_nature_color``.
-    """
-    from panda3d.core import GeomVertexReader, GeomVertexWriter, InternalName
-
-    from game.graphics import env_grade as _eg
-
-    if not _eg.ENV_GRADE_ON or _eg.grade_name_denied(model_label):
-        return
-    geom = geom_node.modify_geom(geom_index)
-    vdata = geom.modify_vertex_data()
-    if not vdata.has_column(InternalName.get_color()):
-        return
-    # Explicit row addressing + write ONLY rows the grade changed: packed
-    # uint8 color columns TRUNCATE on write, so unconditionally rewriting
-    # pass-through colors would ratchet them down a byte per application.
-    # Skipping unchanged rows keeps bark/stone byte-identical and makes the
-    # pass exactly idempotent (graded greens re-read outside the band).
-    reader = GeomVertexReader(vdata, InternalName.get_color())
-    writer: GeomVertexWriter | None = None
-    memo: dict[tuple[float, float, float, float], tuple[float, float, float, float]] = {}
-    for row in range(vdata.get_num_rows()):
-        reader.set_row(row)
-        c = reader.get_data4f()
-        key = (float(c[0]), float(c[1]), float(c[2]), float(c[3]))
-        out = memo.get(key)
-        if out is None:
-            out = _eg.maybe_grade_nature_color(key, model_label)
-            memo[key] = out
-        if out != key:
-            if writer is None:
-                writer = GeomVertexWriter(vdata, InternalName.get_color())
-            writer.set_row(row)
-            writer.set_data4f(out[0], out[1], out[2], out[3])
-
-
 def _apply_gltf_color_and_shading(
     root: Any,
     *,
     debug_materials: bool = False,
     model_label: str = "",
     aggregate_stats: MaterialDebugStats | None = None,
-    nature_grade: bool = False,
 ) -> bool:
     """Classify each geom and select the correct shading path.
 
@@ -236,12 +188,6 @@ def _apply_gltf_color_and_shading(
     a lightweight custom lit shader that reads ``p3d_Color`` (from ``ColorAttrib``)
     and applies key+fill Lambert lighting via vertex normals.  This avoids both the
     flat-unlit look **and** the ``setShaderAuto`` black-silhouette regression.
-
-    WK158 W6: ``nature_grade=True`` (passed ONLY by the environment scatter
-    path — never by prefab buildings) routes flat material colors through the
-    documented teal→green nature grade (env_grade.maybe_grade_nature_color,
-    gated on KINGDOM_ENV_GRADE). Vertex-color geoms are left ungraded — the
-    shipped Kenney env models carry no COLOR_0, so the flat branch covers them.
 
     Returns True if any geom was factor-only (i.e. lit shading was enabled).
     """
@@ -332,31 +278,8 @@ def _apply_gltf_color_and_shading(
                             # Idempotent (graded greens fall outside the
                             # qualification band), so shared/cached geometry
                             # and repeated Entity creation are safe.
-                            if nature_grade:
-                                try:
-                                    _grade_vertex_colors_in_place(
-                                        node, gi, model_label=model_label
-                                    )
-                                except Exception:
-                                    pass
                         else:
                             bc = material_base_color(mat)
-                            if nature_grade:
-                                try:
-                                    from game.graphics import env_grade as _eg
-
-                                    _mat_name = ""
-                                    try:
-                                        _mat_name = str(mat.get_name() or "") if mat is not None else ""
-                                    except Exception:
-                                        _mat_name = ""
-                                    gr = _eg.maybe_grade_nature_color(
-                                        (bc[0], bc[1], bc[2], bc[3] if len(bc) > 3 else 1.0),
-                                        f"{_mat_name} {model_label}",
-                                    )
-                                    bc = LColor(gr[0], gr[1], gr[2], gr[3])
-                                except Exception:
-                                    pass
                             new_state = state.set_attrib(ColorAttrib.make_flat(bc))
                             branch = "flat"
                             local["flat"] += 1

@@ -1,30 +1,15 @@
-"""Visibility-gating + frustum chunk-culling + instanced-tree fog for the Ursina terrain renderer (WK106 slice of ursina_terrain_fog_collab.py).
+"""Which bits of the land are drawn: hidden where nobody has been, skipped outside the view.
 
-Extracted VERBATIM from game/graphics/ursina_terrain_fog_collab.py: the 9-method
-visibility/cull/instanced-fog cluster (_apply_prop_visibility_state,
-track_visibility_gated_terrain, untrack_visibility_gated_terrain,
-sync_terrain_prop_tile_visibility, sync_visibility_gated_terrain,
-_build_terrain_chunks, cull_terrain_chunks, _ensure_instanced_nature_renderer,
-_sync_instanced_trees_fog) as owner-arg module functions. The owner is
-UrsinaTerrainFogCollab, reached via owner.* (own slots) / owner._r.* (parent
-UrsinaRenderer). UrsinaTerrainFogCollab keeps 1-line delegating wrappers (same
-names + signatures) so build_3d_terrain / ursina_renderer.py / growth_sync /
-test_terrain_perf call sites are unchanged.
-
-Acyclic: imports only leaf graphics/config/world modules + ursina_environment
-(_set_static_prop_fog_tint) + ursina_terrain_growth_sync (_InstancedTreeStub,
-one-way edge); imports UrsinaTerrainFogCollab ONLY under TYPE_CHECKING.
-ursina_terrain_fog_collab.py imports THIS module LAZILY inside the wrapper
-bodies (one-way edge: fog_collab -> fog_visibility at call time only).
+Plants, rocks and paths are instances (``owner.scatter``): the view rectangle picks which are sent to
+the graphics card and the shader hides those on unseen ground. The per-Entity machinery below serves
+the few props that are still scene nodes (``track_visibility_gated_terrain``).
 """
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 import config
 from game.graphics.ursina_environment import _set_static_prop_fog_tint
-from game.graphics.ursina_terrain_growth_sync import _InstancedTreeStub
 from game.world import Visibility
 
 if TYPE_CHECKING:
@@ -118,10 +103,6 @@ def sync_visibility_gated_terrain(owner, world, fog_revision: int) -> None:
     """Hide tall terrain props only in UNSEEN fog so they cannot protrude into unknown territory."""
     engine_rev = int(fog_revision)
     if owner._r._terrain_visibility_revision_seen == engine_rev:
-        # WK58 Phase 4: instanced trees keep their own fog-revision counter so
-        # we still need to give them a chance to refresh if the engine bumped
-        # the revision since our last instanced sync. Cheap when up-to-date.
-        _sync_instanced_trees_fog(owner, world, fog_revision)
         return
 
     if getattr(world, 'fog_disabled', False):
@@ -138,8 +119,6 @@ def sync_visibility_gated_terrain(owner, world, fog_revision: int) -> None:
             _set_static_prop_fog_tint(ent, 1.0)
         owner._r._terrain_visible_tiles_seen = None
         owner._r._terrain_visibility_revision_seen = engine_rev
-        # WK58 Phase 4: same /revealmap pulse for instanced trees.
-        _sync_instanced_trees_fog(owner, world, fog_revision)
         return
 
     current_visible = set(getattr(world, "_currently_visible", set()) or set())
@@ -164,8 +143,6 @@ def sync_visibility_gated_terrain(owner, world, fog_revision: int) -> None:
                 sync_terrain_prop_tile_visibility(owner, ent, vis)
     owner._r._terrain_visible_tiles_seen = current_visible
     owner._r._terrain_visibility_revision_seen = engine_rev
-    # WK58 Phase 4: instanced trees fog pass after the regular gated-prop loop.
-    _sync_instanced_trees_fog(owner, world, fog_revision)
 
 
 def reset_world_fog_state(owner) -> None:
@@ -180,7 +157,7 @@ def reset_world_fog_state(owner) -> None:
     revisited and stayed shown. Resetting the caches to their construction
     values makes the next frame behave like a fresh launch: one full prop pass
     against the new world's grid, a fog texture re-upload, a full chunk-cull
-    pass, a full instanced-tree fog pass and one tree-growth rescale pass.
+    pass and one tree-growth rescale pass.
 
     Called only when the snapshot's ``World`` object changes (not per frame).
     """
@@ -188,7 +165,6 @@ def reset_world_fog_state(owner) -> None:
     owner._r._terrain_visible_tiles_seen = None
     owner._r._fog_revision_seen = -1
     owner._last_cull_fog_revision = -1
-    owner._instanced_trees_last_fog_rev = -1
     owner._last_growth_by_tile = None
 
 
@@ -203,22 +179,6 @@ def _build_terrain_chunks(owner) -> None:
         if key not in chunks:
             chunks[key] = []
         chunks[key].append(entry)
-    # Also include dynamic tree entities — but ONLY legacy Entity-backed
-    # trees. WK58 Phase 4 ``_InstancedTreeStub`` instances are managed by
-    # the instanced renderer's own fog/transform pipeline and would only
-    # waste cycles in the per-frame chunk cull (their ``enabled`` attribute
-    # is a plain field with no Panda3D side-effect).
-    for (tx, ty), ent in owner._r._tree_entities.items():
-        if isinstance(ent, _InstancedTreeStub):
-            continue
-        cx = tx // TERRAIN_CHUNK_SIZE
-        cy = ty // TERRAIN_CHUNK_SIZE
-        key = (cx, cy)
-        if key not in chunks:
-            chunks[key] = []
-        # Avoid duplicates — trees are already in _visibility_gated_terrain
-        if not any(e is ent for e, _, _ in chunks[key]):
-            chunks[key].append((ent, tx, ty))
     owner._terrain_chunks = chunks
     owner._visible_chunks = set(chunks.keys())  # All visible initially
     owner._chunks_built = True
@@ -290,93 +250,4 @@ def cull_terrain_chunks(owner, visible_rect: tuple[int, int, int, int], world) -
 
     owner._visible_chunks = new_visible
 
-    # WK58 Phase 4: re-pack the instanced tree buffer once per frame so
-    # registration/growth/fog flips applied earlier in the frame are visible
-    # on the GPU. ``update_buffer`` skips work for models whose ``dirty`` bit
-    # isn't set, so the steady-state cost is just a dict-walk.
-    if owner._instanced_trees_on and owner._instanced_nature_renderer is not None:
-        # Push the freshly-computed camera-frustum chunk set into the
-        # renderer BEFORE flushing the buffer so the instance count drops
-        # from "every fog-visible tree on the map" (~2,083 post-/revealmap)
-        # to "trees in the ~48 visible chunks" (~300-500). Hardware
-        # instancing draws every instance unconditionally — the GPU has no
-        # chunk-cull of its own. Filtering on the CPU before pack is the
-        # only handle.
-        try:
-            owner._instanced_nature_renderer.set_visible_chunks(
-                new_visible, chunk_size=TERRAIN_CHUNK_SIZE
-            )
-        except Exception:
-            pass
-        try:
-            owner._instanced_nature_renderer.update_buffer()
-        except Exception:
-            pass
-        # WK58 Wave 7 diagnostic: dump renderer state on each fog rev change
-        # so we can see post-reveal active_count + per-model state.
-        if os.environ.get("KINGDOM_DIAG_INSTANCED_TREES", "").strip() == "1":
-            rev = int(getattr(owner._r, "_terrain_visibility_revision_seen", -1))
-            last_dump = int(getattr(owner, "_instanced_trees_last_fog_rev", -1))
-            try:
-                owner._instanced_nature_renderer.diagnostic_dump(
-                    f"fog_rev={rev} last_synced_fog_rev={last_dump}"
-                )
-            except Exception:
-                pass
-
-
-def _ensure_instanced_nature_renderer(owner):
-    """WK58 Phase 4: lazy-init the hardware-instanced tree renderer.
-
-    Returns the renderer instance, or ``None`` if construction failed
-    (e.g. Panda3D unavailable, shader compile error). Caller MUST fall
-    back to legacy Entity path if this returns ``None``.
-    """
-    if owner._instanced_nature_renderer is not None:
-        return owner._instanced_nature_renderer
-    try:
-        from game.graphics.instanced_nature_renderer import (
-            InstancedNatureRenderer,
-        )
-        owner._instanced_nature_renderer = InstancedNatureRenderer()
-    except Exception:
-        owner._instanced_nature_renderer = None
-    return owner._instanced_nature_renderer
-
-
-def _sync_instanced_trees_fog(owner, world, fog_revision: int) -> None:
-    """WK58 Phase 4: propagate fog visibility into the instanced tree buffer.
-
-    Skipped when the legacy individual-Entity path is active. Called once per
-    frame from ``sync_visibility_gated_terrain`` after the regular gated-prop
-    loop so the instanced trees inherit the same fog-revealed-by-tile state
-    as the rest of the terrain. The renderer is responsible for the actual
-    re-pack via ``update_buffer`` (see ``cull_terrain_chunks``).
-    """
-    if not owner._instanced_trees_on:
-        return
-    inst_renderer = owner._instanced_nature_renderer
-    if inst_renderer is None:
-        return
-    engine_rev = int(fog_revision)
-    if owner._instanced_trees_last_fog_rev == engine_rev:
-        return
-
-    if getattr(world, 'fog_disabled', False):
-        # /revealmap: every registered tile becomes fog-visible. Calling the
-        # helper avoids iterating world.width * world.height tiles.
-        inst_renderer.set_all_fog_visible()
-        owner._instanced_trees_last_fog_rev = engine_rev
-        return
-
-    # Standard fog pass: walk only the tiles that actually have trees
-    # registered. With ~2,083 trees on the full map this is two orders of
-    # magnitude cheaper than scanning every tile.
-    for tkey in list(owner._tree_instance_ids.keys()):
-        tx, ty = tkey
-        if 0 <= ty < world.height and 0 <= tx < world.width:
-            vis = world.visibility[ty][tx]
-        else:
-            vis = Visibility.UNSEEN
-        inst_renderer.set_fog_visibility(tkey, vis != Visibility.UNSEEN)
-    owner._instanced_trees_last_fog_rev = engine_rev
+    owner.scatter.show(*(r for r in (visible_rect, getattr(owner._r, "_watch_visible_rect", None)) if r is not None))

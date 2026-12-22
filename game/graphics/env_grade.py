@@ -5,33 +5,6 @@ wave introduces, plus the env knobs that gate them. Pure logic lives at the
 top (unit-testable headlessly, no ursina import); the only ursina/panda3d
 touch-point is :func:`apply_global_shader_inputs`, which is import-lazy.
 
-Why this module exists (root-cause record, WK158 cyan-conifer audit)
---------------------------------------------------------------------
-The "cyan conifers" are **authored, not a color-space bug**:
-
-* The Kenney Nature Kit foliage materials are literally teal in the source
-  GLB ``baseColorFactor``s — ``leafsDark`` = #2AA6AA (hue 182°),
-  ``leafsGreen``/``grass`` = #29C8AB/#2BD8B8 (hue 169°). Kenney's own
-  official isometric renders of the same models (``kenney_nature-kit/
-  Isometric/tree_pineTallA_NE.png``) show the lit foliage at #2EB1B5 —
-  the pack is teal by design.
-* Our instanced nature path renders those factors near-faithfully: the
-  2026-10-24 live capture's lit tree faces sample at ~#219185 (hue ~174°),
-  i.e. authored factor × the shader's lambert term. No sRGB mishandling is
-  in play for these flat-factor materials.
-* The historical 0.65 (tree) / 0.75 (nature pack) / 1.2 (scatter
-  brightness) multipliers were brightness patches stacked on top of a hue
-  that was never green — they darkened the teal without fixing it, and the
-  instanced tree path never applied them at all (legacy/instanced
-  inconsistency).
-
-The honest fix is therefore a **deliberate, documented hue grade**: remap the
-saturated teal band (hue 150–200°, sat > 0.4) into Majesty forest greens
-(95–135°), preserve value, slightly desaturate, and collapse the brightness
-patches into ONE value constant applied identically on both tree paths.
-Bark / stone / flower materials sit far outside the band (hue < 35° or
-sat < 0.25) and are untouched.
-
 The one sun
 -----------
 ``SUN_DIR_WORLD`` is the world-space surface-to-sun direction derived from
@@ -41,8 +14,8 @@ models consume it when ``KINGDOM_ENV_LIGHTING`` is on:
 
 * terrain lambert (``terrain_fog_shader``) — vertex-stage, normalized so
   flat ground (ny=1) keeps today's brightness exactly;
-* instanced nature (``instanced_nature_shader``) — replaces the old
-  ad-hoc (0.35, 0.85, 0.40);
+* buildings, places and nature (``world_model_shader``), with real shadows
+  from ``sun_shadow``;
 * factor-lit (``kenney_material``) — world-space normals replace the
   VIEW-space key light (building shading no longer swims as the camera
   orbits).
@@ -62,12 +35,6 @@ KINGDOM_ENV_EDGE_FADE  default 1  terrain fades into the horizon color over
                                   the outer map tiles (kills the hard edge).
 KINGDOM_ENV_FOW_TINT   default 1  fog-of-war charcoal (51,51,58) -> blue
                                   slate harmonized with the horizon.
-KINGDOM_ENV_GRADE      default 1  the teal->green nature grade + ONE value
-                                  constant replacing the 0.65/0.75/1.2 stack
-                                  (0 restores the legacy multipliers bit-for-
-                                  bit, including the instanced/legacy tint
-                                  inconsistency).
-KINGDOM_ENV_GRADE_VALUE default 0.85  the single nature value multiplier.
 KINGDOM_ENV_SPLAT      default 1  per-tile surface splat (dirt roads, worn
                                   ground, shoreline sand, zone tint).
 KINGDOM_ENV_ROADS      default 1  PATH tiles render as dirt road + sparse
@@ -81,17 +48,12 @@ KINGDOM_ENV_GROUND_MIPS default 1  ground albedo gets a mip chain
 KINGDOM_ENV_PREFAB_VARIANTS default 1  Agent 15's lair/guild/house prefab
                                   mapping flip (0 = legacy lair_v1 and _v1
                                   guild/house mapping).
-KINGDOM_ENV_TREE_COLOR_MULT    (existing knob, kept) legacy tree multiplier;
-                                  only active with KINGDOM_ENV_GRADE=0.
-KINGDOM_URSINA_ENV_SCATTER_BRIGHTNESS (existing knob, kept) legacy scatter
-                                  brightness; only active with GRADE=0.
 
 Determinism: nothing here touches sim state, RNG streams, or the heightmap.
 All hashing is graphics-local (same xor-mult family the scatter code uses).
 """
 from __future__ import annotations
 
-import colorsys
 import os
 
 # ---------------------------------------------------------------------------
@@ -117,7 +79,6 @@ ENV_FOG_ON: bool = _flag("KINGDOM_ENV_FOG")
 ENV_SKY_ON: bool = _flag("KINGDOM_ENV_SKY")
 ENV_EDGE_FADE_ON: bool = _flag("KINGDOM_ENV_EDGE_FADE")
 ENV_FOW_TINT_ON: bool = _flag("KINGDOM_ENV_FOW_TINT")
-ENV_GRADE_ON: bool = _flag("KINGDOM_ENV_GRADE")
 ENV_SPLAT_ON: bool = _flag("KINGDOM_ENV_SPLAT")
 ENV_ROADS_ON: bool = _flag("KINGDOM_ENV_ROADS") and ENV_SPLAT_ON
 ENV_ZONE_SCATTER_ON: bool = _flag("KINGDOM_ENV_ZONE_SCATTER")
@@ -125,23 +86,16 @@ ENV_GROUND_MIPS_ON: bool = _flag("KINGDOM_ENV_GROUND_MIPS")
 ENV_PREFAB_VARIANTS_ON: bool = _flag("KINGDOM_ENV_PREFAB_VARIANTS")
 
 # WK158 capture round 2 finding (GPU-loop verified): the fog mix toward the
-# saturated cyan-blue zone horizon ROTATES graded forest green through
-# mint/cyan hues long before it fades — mid-distance forests read pastel
-# mint even though the grade ran (pixel-diff proved 23.9k of 27.3k "mint"
-# pixels changed with the grade; the remainder is ground texture + ponds).
-# Three levers fix the perceptual wash, all documented here:
+# saturated cyan-blue zone horizon ROTATES forest green through
+# mint/cyan hues long before it fades — mid-distance forests read pastel mint.
+# Two levers fix the perceptual wash, all documented here:
 #   * ENV_FOG_DENSITY default trimmed 0.0038 -> 0.0030;
 #   * ENV_HORIZON_DESAT (new): the DISPLAY horizon (fog target + clear color
 #     + sky-card bottom, one consistent pipeline) is the zone color eased
 #     toward its own luminance — real haze is unsaturated, and a greyer
-#     target halves the hue rotation of fogged greens;
-#   * NATURE_FOG_EXPONENT: foliage fog factor is squared in the instanced
-#     nature shader (terrain stays linear) — distant trees keep their hue
-#     until they are genuinely at the horizon.
+#     target halves the hue rotation of fogged greens.
 ENV_FOG_DENSITY: float = _flt("KINGDOM_ENV_FOG_DENSITY", 0.0030, 0.0, 0.05)
-ENV_GRADE_VALUE: float = _flt("KINGDOM_ENV_GRADE_VALUE", 0.85, 0.3, 1.2)
 ENV_HORIZON_DESAT: float = _flt("KINGDOM_ENV_HORIZON_DESAT", 0.35, 0.0, 1.0)
-NATURE_FOG_EXPONENT: float = 2.0  # implemented as ff*ff in the nature shader
 # Round 2 live-loop finding #2: without a start offset, exp fog at the
 # default gameplay camera distance (~55 wu) applies a flat ~0.15 haze over
 # the WHOLE top-down view — a pale veil, not atmosphere. Fog now begins
@@ -151,15 +105,16 @@ ENV_FOG_START: float = _flt("KINGDOM_ENV_FOG_START", 60.0, 0.0, 500.0)
 
 # ---------------------------------------------------------------------------
 # The one sun (world space, surface -> sun), from the DirectionalLight offset
-# (+55, +95, +40): normalize((55, 95, 40)).
+# (+58, +95, -35): normalize((58, 95, -35)). It stands to the front right, so
+# the sides of things that face the default camera catch light (wk206).
 # ---------------------------------------------------------------------------
-SUN_DIR_WORLD: tuple[float, float, float] = (0.4707, 0.8131, 0.3424)
+SUN_DIR_WORLD: tuple[float, float, float] = (0.4971, 0.8142, -0.3000)
 # Secondary fill for the factor-lit shader (cool bounce opposite the sun,
 # kept low so silhouettes stay readable). Normalized.
 FILL_DIR_WORLD: tuple[float, float, float] = (-0.6689, 0.4304, -0.6062)
 
 # Terrain lambert response: shade = TERRAIN_AMBIENT + TERRAIN_DIFFUSE*ndotl.
-# TERRAIN_DIFFUSE is chosen so FLAT ground (ndotl = sun.y = 0.8131) lands at
+# TERRAIN_DIFFUSE is chosen so FLAT ground (ndotl = sun.y) lands at
 # exactly 1.0 — flat areas keep today's albedo; only slopes gain form.
 TERRAIN_AMBIENT: float = 0.62
 TERRAIN_DIFFUSE: float = (1.0 - TERRAIN_AMBIENT) / SUN_DIR_WORLD[1]
@@ -188,102 +143,6 @@ FOW_SEEN_SLATE: tuple[int, int, int] = (46, 54, 70)
 # World-edge fade width in fog-UV units (map fraction): ~6 tiles on a 250
 # tile map.
 EDGE_FADE_UV: float = 0.025
-
-# ---------------------------------------------------------------------------
-# The nature grade (teal band -> Majesty green)
-# ---------------------------------------------------------------------------
-# WK158 capture round 1 (PM): the first band (hue 150-200, sat >= 0.40)
-# caught the saturated teals but let a PALE mint/aqua foliage family escape
-# (pastel sats ~0.15-0.40 — e.g. the vertex-colored OBJ meadow trees and any
-# lighting-lifted pale faces), visibly splitting the foliage population.
-# Band v2 widens qualification and replaces the blunt saturation floor with
-# two explicit protections:
-#   * a NAME denylist for things that are teal/blue BY DESIGN (water, ponds,
-#     ice, snow) and the pale blue-grey Kenney stone family — names are
-#     checked wherever a material/model name is available;
-#   * a PALE-NEUTRAL guard (val >= 0.88 AND sat <= 0.30) that protects
-#     unnamed near-white/blue-grey colors (stone #B8E2E7 is v0.91/s0.21)
-#     while keeping genuine pastel-mint foliage (v <= ~0.85) gradable.
-# The remap itself is unchanged: value-preserving, idempotent (graded greens
-# land at hue 95-135, outside the 140-205 qualification band, so re-grading
-# is a no-op — safe on shared/cached geometry).
-# NOTE: the merged lake surface (ursina_water.py) never passes through this
-# grade at all — its teal is an explicit authored palette (WATER_*_RGB).
-GRADE_TEAL_HUE_LO: float = 140.0
-GRADE_TEAL_HUE_HI: float = 205.0
-GRADE_TEAL_SAT_MIN: float = 0.15
-GRADE_PALE_GUARD_VAL: float = 0.88
-GRADE_PALE_GUARD_SAT: float = 0.30
-# Material/model-name tokens that must NEVER be hue-graded (substring match,
-# case-insensitive). "stone" covers Kenney's stone/stoneDark path-stone
-# materials (#B8E2E7 family).
-GRADE_DENY_NAME_TOKENS: tuple[str, ...] = (
-    "water", "pond", "lake", "river", "ice", "snow", "stone",
-)
-# Target mapping: hue' = 110 + (hue - 168.8) * 1.5, clamped to [95, 135].
-# grass/leafsGreen (168.8°) -> 110° meadow green; leafsDark (181.9°) ->
-# 129.7° cool conifer green. Saturation eases 15% toward the muted ground.
-GRADE_HUE_PIVOT_SRC: float = 168.8
-GRADE_HUE_PIVOT_DST: float = 110.0
-GRADE_HUE_SLOPE: float = 1.5
-GRADE_HUE_MIN: float = 95.0
-GRADE_HUE_MAX: float = 135.0
-GRADE_SAT_MULT: float = 0.85
-
-
-def grade_name_denied(name: str | None) -> bool:
-    """True when a material/model name marks the color as teal-by-design."""
-    if not name:
-        return False
-    low = str(name).lower()
-    return any(tok in low for tok in GRADE_DENY_NAME_TOKENS)
-
-
-def grade_nature_color(
-    r: float, g: float, b: float, name: str | None = None
-) -> tuple[float, float, float]:
-    """Hue-remap one linear-float RGB color if it qualifies as teal foliage.
-
-    Pure function (graphics-local, deterministic, idempotent). Colors outside
-    the band, name-denied colors (water/ice/snow/stone families) and pale
-    neutrals are returned unchanged. Value (brightness) is preserved exactly;
-    the overall nature brightness is governed separately by
-    :func:`nature_value_multiplier`.
-    """
-    if grade_name_denied(name):
-        return (r, g, b)
-    h, s, v = colorsys.rgb_to_hsv(max(0.0, r), max(0.0, g), max(0.0, b))
-    hue_deg = h * 360.0
-    if not (GRADE_TEAL_HUE_LO <= hue_deg <= GRADE_TEAL_HUE_HI and s >= GRADE_TEAL_SAT_MIN):
-        return (r, g, b)
-    if v >= GRADE_PALE_GUARD_VAL and s <= GRADE_PALE_GUARD_SAT:
-        return (r, g, b)  # pale neutral (stone/snow-class), not foliage
-    new_hue = GRADE_HUE_PIVOT_DST + (hue_deg - GRADE_HUE_PIVOT_SRC) * GRADE_HUE_SLOPE
-    new_hue = max(GRADE_HUE_MIN, min(GRADE_HUE_MAX, new_hue))
-    nr, ng, nb = colorsys.hsv_to_rgb(new_hue / 360.0, s * GRADE_SAT_MULT, v)
-    return (nr, ng, nb)
-
-
-def maybe_grade_nature_color(rgba, name: str | None = None) -> tuple[float, float, float, float]:
-    """Apply the grade to an (r, g, b, a) tuple when KINGDOM_ENV_GRADE is on."""
-    r, g, b = float(rgba[0]), float(rgba[1]), float(rgba[2])
-    a = float(rgba[3]) if len(rgba) > 3 else 1.0
-    if not ENV_GRADE_ON:
-        return (r, g, b, a)
-    nr, ng, nb = grade_nature_color(r, g, b, name)
-    return (nr, ng, nb, a)
-
-
-def nature_value_multiplier() -> float | None:
-    """The ONE documented nature value constant when the grade is on.
-
-    Replaces the legacy stack: 0.65 (env tree) / 0.75 (nature pack) x 1.2
-    (scatter brightness) — and, on the instanced tree path, replaces "no
-    multiplier at all" so both tree paths finally match. Returns ``None``
-    when the grade is off (callers keep the legacy stack untouched).
-    """
-    return ENV_GRADE_VALUE if ENV_GRADE_ON else None
-
 
 # ---------------------------------------------------------------------------
 # Fog-of-war colors
@@ -381,7 +240,7 @@ def apply_global_shader_inputs(force: bool = False) -> bool:
     if _globals_applied and not force:
         return False
     try:
-        from ursina import scene  # noqa: F401  (ensures ursina is booted)
+        from ursina import scene
         from direct.showbase.ShowBaseGlobal import base as _base
 
         render = getattr(_base, "render", None)
@@ -392,6 +251,9 @@ def apply_global_shader_inputs(force: bool = False) -> bool:
         render.set_shader_input(
             "u_horizonColor", LVecBase3f(*display_horizon_rgb(*LEGACY_SKY_RGB))
         )
+        from game.graphics.world_model_node import prepare_world
+
+        prepare_world(scene)
         _globals_applied = True
         return True
     except Exception:

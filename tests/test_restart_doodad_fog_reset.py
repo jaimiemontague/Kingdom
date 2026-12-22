@@ -48,6 +48,11 @@ FOG_BATCH = 8  # production static props are batched per 8x8 fog cell, anchored 
 def headless_env(monkeypatch):
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    # The sun and the scene's shader inputs need a window.
+    from game.graphics import ursina_sun_sync, world_model_node
+
+    monkeypatch.setattr(ursina_sun_sync, "sync_sun", lambda *a: None)
+    monkeypatch.setattr(world_model_node, "set_sight", lambda *a: None)
     # Tint writes need a real ursina color; only enabled-state matters here.
     monkeypatch.setattr(tfv, "_set_static_prop_fog_tint", lambda *a, **k: None)
     # Frustum = whole map, so prop.enabled == fog bit.
@@ -263,7 +268,6 @@ def test_reset_world_fog_state_restores_construction_values():
     r._fog_revision_seen = 41
     collab = UrsinaTerrainFogCollab(r)
     collab._last_cull_fog_revision = 41
-    collab._instanced_trees_last_fog_rev = 41
     collab._last_growth_by_tile = {(2, 2): 1.0}
 
     collab.reset_world_fog_state()
@@ -272,5 +276,4 @@ def test_reset_world_fog_state_restores_construction_values():
     assert r._terrain_visible_tiles_seen is None
     assert r._fog_revision_seen == -1
     assert collab._last_cull_fog_revision == -1
-    assert collab._instanced_trees_last_fog_rev == -1
     assert collab._last_growth_by_tile is None

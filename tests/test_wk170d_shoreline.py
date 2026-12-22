@@ -123,21 +123,6 @@ def test_water_mesh_shore_ring_is_opt_in_and_appended(shore):
     assert ring[0][: len(base[0])] == base[0]
 
 
-def test_water_shader_shoreline_variant_and_legacy_text(shore, monkeypatch):
-    from game.graphics import ursina_water as wmod
-
-    monkeypatch.setattr(wmod, "_water_shader", None)
-    frag = wmod._get_water_shader().fragment
-    assert "uniform sampler2D shore_field" in frag and "discard" in frag
-    assert "v_attr.r * pulse" not in frag, "per-vertex foam stripes replaced"
-    monkeypatch.setattr(wmod, "_water_shader", None)
-    monkeypatch.setattr(shore, "SHORELINE_ON", False)
-    legacy = wmod._get_water_shader().fragment
-    assert "shore_field" not in legacy and "discard" not in legacy
-    assert "v_attr.r * pulse" in legacy
-    monkeypatch.setattr(wmod, "_water_shader", None)
-
-
 def test_splat_carries_coverage_in_blue_and_beach_on_water_edge_tiles(shore, monkeypatch):
     from game.graphics import env_grade, ursina_terrain_splat as mod
 
@@ -146,7 +131,7 @@ def test_splat_carries_coverage_in_blue_and_beach_on_water_edge_tiles(shore, mon
     mod.reset_state()
     tiles = _tiles(32, 32, (10, 10, 16, 16))
     zone_idx, zone_blend, zone_ids = mod.build_zone_grids(32, 32, 16, 16)
-    splat, _ = mod.compose_splat_arrays(tiles, (), zone_idx, zone_blend, zone_ids)
+    splat, *_ = mod.compose_splat_arrays(tiles, (), zone_idx, zone_blend, zone_ids)
     blue = splat[..., 2].astype(np.float32) / 255.0
     assert blue[12, 12] > 0.9 and blue[2, 2] == 0.0
     sand = splat[..., 1].astype(np.float32) / 255.0

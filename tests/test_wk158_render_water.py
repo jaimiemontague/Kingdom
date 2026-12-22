@@ -65,24 +65,14 @@ def test_water_fog_uv_convention_matches_ground_shader():
     assert uvs[2] == (3, 4), "SE corner of the tile"
 
 
-def test_water_shader_contract_custom_samplers_time_and_fog():
-    import re
-
-    from game.graphics import env_grade, ursina_water as wmod
-
-    sh = wmod._get_water_shader()
-    frag, vert = sh.fragment, sh.vertex
-    assert "uniform float u_time" in frag
-    for m in re.finditer(r"uniform\s+sampler2D\s+(\w+)", frag):
-        assert not m.group(1).startswith("p3d_"), "rule 11: no custom p3d_* samplers"
-    assert "water_texture" in frag and "fog_texture" in frag
-    if env_grade.ENV_FOG_ON:
-        assert "u_horizonColor" in frag and "v_fog_factor" in vert
-    # ripple clock must be a uniform (presentation clock), never wall time in GLSL
-    assert "u_time" in vert or "u_time" in frag
-
-
 def test_update_water_is_noop_without_entity():
     from game.graphics import ursina_water as wmod
 
     wmod.update_water(SimpleNamespace())  # no _water_entity attr: must not raise
+
+
+def test_ripples_run_on_the_clock_they_are_given():
+    from game.graphics import ursina_water as wmod
+
+    assert "uniform float u_time" in wmod._fragment()
+    assert "discard" in wmod._fragment(), "the shore field cuts the water off at the bank"

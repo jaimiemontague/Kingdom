@@ -135,7 +135,7 @@ def _is_grass_scatter_stem(name: str) -> bool:
 
 def _is_doodad_scatter_stem(name: str) -> bool:
     """Rocks, logs, stumps, mushrooms, bushes — includes Kenney ``plant_bush*`` and ``stone*``."""
-    return (
+    return name not in ("rock_hearthwood", "log_stack_hearthwood") and (    # these have places of their own
         name.startswith("bush")
         or name.startswith("plant_bush")
         or name.startswith("log")
@@ -236,74 +236,6 @@ def _building_occupied_tiles(buildings) -> set[tuple[int, int]]:
             for dy in range(sh):
                 occ.add((gx + dx, gy + dy))
     return occ
-
-
-def _apply_kenney_scatter_mesh_shading_only(ent: Entity, model_rel: str) -> None:
-    """Fix factor-only / flat materials on env meshes without changing ``entity.color``.
-
-    WK158 W6: scatter (and ONLY scatter — prefab buildings never pass through
-    here) routes flat material colors through the documented teal→green
-    nature grade (``nature_grade=True``; gated on KINGDOM_ENV_GRADE inside
-    env_grade).
-    """
-    try:
-        from game.graphics.kenney_material import _apply_gltf_color_and_shading
-
-        if getattr(ent, "model", None) is None:
-            return
-        label = model_rel.replace("\\", "/")
-        _apply_gltf_color_and_shading(
-            ent.model, debug_materials=False, model_label=label, nature_grade=True
-        )
-        _apply_gltf_color_and_shading(
-            ent, debug_materials=False, model_label=label, nature_grade=True
-        )
-    except Exception:
-        pass
-
-
-def _finalize_kenney_scatter_entity(
-    ent: Entity, model_rel: str, *, apply_pack_tint: bool = True
-) -> None:
-    """Grass/rock/tree/doodad scatter: same material path as path_stone + optional pack tint.
-
-    WK158 W6 (KINGDOM_ENV_GRADE, default on): the legacy multiplier stack —
-    pack tint 0.65 (env trees) / 0.75 (nature pack) × URSINA_ENV_SCATTER_
-    BRIGHTNESS 1.2 — collapses into the ONE documented value constant
-    ``env_grade.nature_value_multiplier()`` (default 0.85, knob
-    KINGDOM_ENV_GRADE_VALUE). KINGDOM_ENV_GRADE=0 restores the legacy stack
-    exactly (including the old knobs) for the PM's comparison captures.
-    """
-    try:
-        from game.graphics.kenney_material import apply_kenney_pack_color_tint_to_entity
-        from game.graphics import env_grade as _env_grade
-
-        _apply_kenney_scatter_mesh_shading_only(ent, model_rel)
-        _vmul = _env_grade.nature_value_multiplier()
-        if _vmul is not None:
-            v = max(0.0, min(1.0, float(_vmul)))
-            ent.color = color.rgba(v, v, v, float(ent.color.a))
-            ent._ks_base_color = ent.color
-            return
-        if apply_pack_tint:
-            apply_kenney_pack_color_tint_to_entity(ent, model_rel.replace("\\", "/"))
-        try:
-            m = float(getattr(config, "URSINA_ENV_SCATTER_BRIGHTNESS", 1.0))
-        except Exception:
-            m = 1.0
-        if m > 1.0001:
-            try:
-                ent.color = color.rgba(
-                    min(1.0, float(ent.color.r) * m),
-                    min(1.0, float(ent.color.g) * m),
-                    min(1.0, float(ent.color.b) * m),
-                    float(ent.color.a),
-                )
-            except Exception:
-                pass
-        ent._ks_base_color = ent.color
-    except Exception:
-        pass
 
 
 def _set_static_prop_fog_tint(ent: Entity, fog_mult: float) -> None:

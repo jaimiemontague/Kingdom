@@ -1,59 +1,6 @@
-"""WK107 Round B seam test (Agent 11 / QA): the 3-method ground-surface cluster
-was moved VERBATIM from ``game/graphics/ursina_terrain_fog_collab.py`` into the
-new ``game/graphics/ursina_terrain_ground_mesh.py`` using the owner-arg
-pure-move pattern (WK87-106). Each method became a module-level
-``def fn(owner, ...)`` function; ``UrsinaTerrainFogCollab`` keeps a 1-line
-lazy-delegating wrapper with the EXACT original name + signature so every caller
-(``build_3d_terrain``'s ``self._build_terrain_ground_mesh(...)`` and any external
-``update_cave_entrance_shader`` caller) is unchanged. ``build_3d_terrain`` and
-``_batch_static_terrain_for_chunks`` STAY in the class this sprint (they become
-WK108), so ``tests/test_terrain_perf.py`` needs NO change — its
-``patch.object(UrsinaTerrainFogCollab, "_build_terrain_ground_mesh", ...)``
-patches the new wrapper, and the wrapper is what ``build_3d_terrain`` calls.
+"""The ground mesh lives in ``ursina_terrain_ground_mesh``; the fog collab only forwards to it.
 
-The 3 moved functions::
-
-* ``_build_terrain_ground_mesh(owner, root, world, tw, th, ts, w_world, d_world, has_heightmap)``
-* ``update_cave_entrance_shader(owner, pois, map_width, map_height)``
-* ``_apply_grass_texture(owner, ground_ent, tw, th, use_texture_scale=True)``
-
-THE ACYCLIC EDGE (invisible to import smoke): fog_collab -> ground_mesh is a
-LAZY edge — fog_collab imports the new module ONLY inside the wrapper bodies
-(``from game.graphics import ursina_terrain_ground_mesh``), never at module top.
-ground_mesh imports ``UrsinaTerrainFogCollab`` ONLY under ``if TYPE_CHECKING:``
-(a string-lazy annotation, never a runtime import). Neither direction creates a
-load cycle.
-
-FEATURE-GATE / OPTIONAL-DEPENDENCY FALLBACKS (the function-local imports): the
-faithful move preserved ``from ursina import Mesh`` (inside the displaced-mesh
-``try/except ImportError: return``), ``from PIL import Image`` (inside the grass
-texture ``try``), and ``from config import UNDERGROUND_HOLE_RADIUS_TILES``
-(inside ``update_cave_entrance_shader`` after its feature-gate ``return``) as
-FUNCTION-LOCAL imports — hoisting them would change behavior, so the test
-asserts they are present in source AND are NOT module-top-level nodes.
-
-This guards the refactor SEAM, not the rendering behaviour itself. ursina render
-code is NOT covered by the WK67 digest, ``determinism_guard`` (which excludes
-``game/graphics/**``), or the pygame screenshot tool — render fidelity is
-verified by Jaimie's DEFERRED before/after live Ursina captures (need a real
-GPU/window the headless agents lack). What this test proves:
-
-* each of the 3 names is a module-level function with an ``owner``-first
-  signature;
-* each ``UrsinaTerrainFogCollab`` wrapper DELEGATES — it forwards ``self`` as the
-  ``owner`` arg and returns the module function's result (runtime spy), including
-  the ``use_texture_scale=`` keyword form of ``_apply_grass_texture``;
-* AST guard: ``ursina_terrain_ground_mesh.py`` contains NO ``self`` reference
-  anywhere (every ``self.`` was rewritten to ``owner.``);
-* AST guard: ``ursina_terrain_fog_collab.py`` has NO module-top import of
-  ``ursina_terrain_ground_mesh`` (the edge is lazy, inside wrapper bodies); and
-  ``ursina_terrain_ground_mesh.py`` imports ``UrsinaTerrainFogCollab`` ONLY under
-  ``if TYPE_CHECKING:``;
-* function-local-import guard: ``from ursina import Mesh`` / ``from PIL import
-  Image`` / ``from config import UNDERGROUND_HOLE_RADIUS_TILES`` are present in
-  source yet are NOT module-top-level nodes (the optional-dependency / feature
-  fallbacks were preserved);
-* a fresh interpreter can import both modules in EITHER order (no load cycle).
+Checks the wrapper and that neither module imports the other at load time.
 """
 from __future__ import annotations
 
@@ -80,8 +27,6 @@ from game.graphics.ursina_terrain_fog_collab import UrsinaTerrainFogCollab
 # order. Wrapper names are identical to the module function names.
 MOVED_FUNCTIONS = (
     "_build_terrain_ground_mesh",
-    "update_cave_entrance_shader",
-    "_apply_grass_texture",
 )
 
 
@@ -136,10 +81,6 @@ _DUMMY_ARGS: dict[str, tuple[tuple, dict]] = {
         (object(), object(), 1, 1, 1, 1.0, 1.0, False),
         {},
     ),
-    # update_cave_entrance_shader(self, pois, map_width, map_height)
-    "update_cave_entrance_shader": (([], 10, 10), {}),
-    # _apply_grass_texture(self, ground_ent, tw, th, use_texture_scale=True)
-    "_apply_grass_texture": ((object(), 1, 1), {}),
 }
 
 
@@ -173,49 +114,6 @@ def test_wrapper_delegates(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     assert rec_args[0] is inst, (
         f"wrapper {name} must forward the collab instance (self) as the first "
         f"positional arg (owner); got {rec_args[0]!r}"
-    )
-
-
-def test_apply_grass_texture_wrapper_forwards_keyword(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The ``_apply_grass_texture`` wrapper forwards both its positional args AND
-    the ``use_texture_scale=`` keyword. Exercise BOTH the positional-default form
-    (``inst._apply_grass_texture(object(), 1, 1)``) and the explicit-keyword form
-    (``..., use_texture_scale=False``); assert the keyword is forwarded to the
-    module function (it is passed through as a keyword by the wrapper)."""
-    inst = _bare_collab()
-    calls: list[tuple] = []
-    sentinel = object()
-
-    def recording_stub(*args, **kwargs):  # noqa: ANN002, ANN003 - test spy
-        calls.append((args, kwargs))
-        return sentinel
-
-    monkeypatch.setattr(tgm, "_apply_grass_texture", recording_stub)
-
-    # Positional form: the wrapper supplies the default use_texture_scale=True.
-    ge1 = object()
-    result1 = inst._apply_grass_texture(ge1, 1, 1)
-    assert result1 is sentinel
-    assert len(calls) == 1
-    args1, kwargs1 = calls[0]
-    assert args1[0] is inst, "owner (self) must be forwarded as first positional"
-    assert args1[1] is ge1, "ground_ent must be forwarded"
-    assert kwargs1.get("use_texture_scale") is True, (
-        "wrapper must forward the default use_texture_scale=True as a keyword"
-    )
-
-    # Explicit-keyword form: use_texture_scale=False must be forwarded verbatim.
-    ge2 = object()
-    result2 = inst._apply_grass_texture(ge2, 1, 1, use_texture_scale=False)
-    assert result2 is sentinel
-    assert len(calls) == 2
-    args2, kwargs2 = calls[1]
-    assert args2[0] is inst
-    assert args2[1] is ge2
-    assert kwargs2.get("use_texture_scale") is False, (
-        "wrapper must forward use_texture_scale=False to the module function"
     )
 
 
@@ -339,49 +237,6 @@ _FUNCTION_LOCAL_IMPORT_NEEDLES = (
     "from PIL import Image",
     "from config import UNDERGROUND_HOLE_RADIUS_TILES",
 )
-
-
-def test_ground_mesh_function_local_imports_preserved() -> None:
-    """The faithful move preserved the optional-dependency / feature-gate
-    fallbacks as FUNCTION-LOCAL imports. Assert each needle is present in source
-    (it was carried) AND that NONE of these imports is a module-top-level node in
-    ``tree.body`` (they must be nested inside functions — hoisting them would
-    change behavior)."""
-    src_path = Path(tgm.__file__)
-    src = src_path.read_text(encoding="utf-8-sig")
-    tree = ast.parse(src, filename=str(src_path))
-
-    # (a) each needle is present in source (the import was carried over).
-    for needle in _FUNCTION_LOCAL_IMPORT_NEEDLES:
-        assert needle in src, (
-            f"ursina_terrain_ground_mesh.py is missing the function-local import "
-            f"{needle!r}; the optional-dependency / feature-gate fallback was not "
-            "carried over (faithful move must preserve it)."
-        )
-
-    # (b) NONE of these imports appears as a module-top-level node — they must be
-    # nested inside function bodies.
-    def _matches_needle(node: ast.AST) -> str | None:
-        if isinstance(node, ast.ImportFrom):
-            mod = node.module or ""
-            names = {a.name for a in node.names}
-            if mod == "ursina" and "Mesh" in names:
-                return "from ursina import Mesh"
-            if mod == "PIL" and "Image" in names:
-                return "from PIL import Image"
-            if mod == "config" and "UNDERGROUND_HOLE_RADIUS_TILES" in names:
-                return "from config import UNDERGROUND_HOLE_RADIUS_TILES"
-        return None
-
-    top_offenders = [
-        match for node in tree.body if (match := _matches_needle(node)) is not None
-    ]
-    assert not top_offenders, (
-        "ursina_terrain_ground_mesh.py hoisted a function-local fallback import to "
-        f"module top: {top_offenders}. These guard optional-dependency / "
-        "feature-gate fallbacks and MUST stay nested inside their functions "
-        "(hoisting them changes behavior)."
-    )
 
 
 # ---------------------------------------------------------------------------

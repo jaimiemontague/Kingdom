@@ -1081,37 +1081,37 @@ _PROJ_BILLBOARD_CACHE: pygame.Surface | None = None
 
 
 def get_projectile_billboard_surface() -> pygame.Surface:
-    """RGBA sprite matching 2D ranged VFX (SaddleBrown shaft + near-white tip)."""
+    """An arrow flying to the right."""
     global _PROJ_BILLBOARD_CACHE
     if _PROJ_BILLBOARD_CACHE is not None:
         return _PROJ_BILLBOARD_CACHE
-    s = 32
-    surf = pygame.Surface((s, s), pygame.SRCALPHA)
-    brown = (139, 69, 19, 255)
-    tip = (245, 245, 245, 255)
-    cy = s // 2
-    pygame.draw.line(surf, brown, (4, cy), (18, cy), 4)
-    pygame.draw.polygon(surf, tip, [(18, cy - 8), (28, cy), (18, cy + 8)])
-    pygame.draw.polygon(surf, brown, [(16, cy - 5), (22, cy), (16, cy + 5)])
+    surf = pygame.Surface((32, 32), pygame.SRCALPHA)
+    pygame.draw.line(surf, (74, 54, 36, 255), (2, 16), (25, 16), 2)         # ash shaft, dark under
+    pygame.draw.line(surf, (128, 100, 68, 255), (3, 15), (24, 15), 1)
+    for x in (2, 4, 6):                                                     # goose feathers
+        pygame.draw.line(surf, (196, 188, 170, 255), (x, 12), (x + 3, 15), 1)
+        pygame.draw.line(surf, (150, 142, 126, 255), (x, 19), (x + 3, 16), 1)
+    pygame.draw.polygon(surf, (92, 96, 100, 255), [(23, 12), (31, 16), (23, 19)])      # broad iron head
+    pygame.draw.line(surf, (190, 194, 196, 255), (24, 13), (30, 15), 1)
     _PROJ_BILLBOARD_CACHE = surf
     return surf
 
 
 def _make_orb_surface(core_rgb: Tuple[int, int, int], halo_rgb: Tuple[int, int, int]) -> pygame.Surface:
-    """Build a glowing 32×32 RGBA orb: soft translucent halo → solid core →
-    bright highlight. Used for the wizard-spell and cleric-heal billboards.
-    Generated once per palette and cached by the public getters (no per-frame alloc)."""
-    s = 32
-    surf = pygame.Surface((s, s), pygame.SRCALPHA)
-    cx = cy = s // 2
-    # Outer halo rings (large→small), increasing alpha for a soft glow falloff.
-    for radius, alpha in ((14, 40), (11, 80), (8, 140)):
-        pygame.draw.circle(surf, (halo_rgb[0], halo_rgb[1], halo_rgb[2], alpha), (cx, cy), radius)
-    # Solid core orb.
-    pygame.draw.circle(surf, (core_rgb[0], core_rgb[1], core_rgb[2], 255), (cx, cy), 6)
-    # Bright off-center highlight for an energetic, readable read.
-    hi = (min(255, core_rgb[0] + 70), min(255, core_rgb[1] + 70), min(255, core_rgb[2] + 70), 255)
-    pygame.draw.circle(surf, hi, (cx - 2, cy - 2), 2)
+    """A spell in flight, 32×32 RGBA: white-hot in the middle, its colour round that, torn wisps at the rim."""
+    import numpy as np
+
+    y, x = np.mgrid[0:32, 0:32] / 15.5 - 1.0
+    r, a = np.hypot(x, y), np.arctan2(y, x)
+    r = r * (1.0 + 0.16 * np.sin(3 * a + 5 * r) + 0.10 * np.sin(7 * a - 9 * r))
+    heat = np.clip(1.0 - r / 0.42, 0, 1)[..., None]
+    rim = np.clip((r - 0.35) / 0.5, 0, 1)[..., None]
+    rgb = np.array(core_rgb) * (1 - rim) + np.array(halo_rgb) * 0.8 * rim
+    rgb = rgb * (1 - heat) + np.array((255, 250, 240)) * heat
+    alpha = np.clip(1.15 - r / 0.88, 0, 1) ** 1.6
+    surf = pygame.Surface((32, 32), pygame.SRCALPHA)
+    pygame.surfarray.pixels3d(surf)[:] = np.clip(rgb, 0, 255).astype(np.uint8).swapaxes(0, 1)
+    pygame.surfarray.pixels_alpha(surf)[:] = (np.clip(alpha, 0, 1) * 255).astype(np.uint8).T
     return surf
 
 

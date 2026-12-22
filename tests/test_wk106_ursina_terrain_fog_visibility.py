@@ -1,55 +1,6 @@
-"""WK106 Round B seam test (Agent 11 / QA): the 9-method visibility-gating +
-frustum chunk-culling + instanced-tree-fog cluster was moved VERBATIM from
-``game/graphics/ursina_terrain_fog_collab.py`` into the new
-``game/graphics/ursina_terrain_fog_visibility.py`` using the owner-arg pure-move
-pattern (WK87-105). Each method became a module-level ``def fn(owner, ...)``
-function; ``UrsinaTerrainFogCollab`` keeps a 1-line lazy-delegating wrapper with
-the EXACT original name + signature so every external caller (build_3d_terrain,
-ursina_renderer.py, growth_sync, test_terrain_perf) is unchanged.
+"""Terrain visibility lives in ``ursina_terrain_fog_visibility``; the fog collab only forwards to it.
 
-The 9 moved functions::
-
-* ``_apply_prop_visibility_state(owner, ent, *, fog_visible=None, chunk_visible=None)``
-* ``track_visibility_gated_terrain(owner, ent, tx, ty)``
-* ``untrack_visibility_gated_terrain(owner, ent)``
-* ``sync_terrain_prop_tile_visibility(owner, ent, vis)``
-* ``sync_visibility_gated_terrain(owner, world, fog_revision)``
-* ``_build_terrain_chunks(owner)``
-* ``cull_terrain_chunks(owner, visible_rect, world)``
-* ``_ensure_instanced_nature_renderer(owner)``
-* ``_sync_instanced_trees_fog(owner, world, fog_revision)``
-
-THE TWO ACYCLIC EDGES (invisible to import smoke):
-
-1. fog_collab -> fog_visibility is a LAZY edge: fog_collab imports the new module
-   ONLY inside the wrapper bodies (``from game.graphics import
-   ursina_terrain_fog_visibility``), never at module top. fog_visibility imports
-   ``UrsinaTerrainFogCollab`` ONLY under ``if TYPE_CHECKING:`` (a string-lazy
-   annotation, never a runtime import). Neither direction creates a load cycle.
-2. fog_visibility back-imports ``_InstancedTreeStub`` from
-   ``ursina_terrain_growth_sync`` (the WK104 single source of that DTO); it does
-   NOT define its own copy.
-
-This guards the refactor SEAM, not the rendering behaviour itself. ursina render
-code is NOT covered by the WK67 digest, ``determinism_guard`` (which excludes
-``game/graphics/**``), or the pygame screenshot tool — render fidelity is
-verified by Jaimie's DEFERRED before/after live Ursina captures (need a real
-GPU/window the headless agents lack). What this test proves:
-
-* each of the 9 names is a module-level function with an ``owner``-first
-  signature;
-* each ``UrsinaTerrainFogCollab`` wrapper DELEGATES — it forwards ``self`` as the
-  ``owner`` arg and returns the module function's result (runtime spy);
-* AST guard: ``ursina_terrain_fog_visibility.py`` contains NO ``self`` reference
-  anywhere (every ``self.`` was rewritten to ``owner.``);
-* AST guard: ``ursina_terrain_fog_collab.py`` has NO module-top import of
-  ``ursina_terrain_fog_visibility`` (the edge is lazy, inside wrapper bodies);
-  and ``ursina_terrain_fog_visibility.py`` imports ``UrsinaTerrainFogCollab``
-  ONLY under ``if TYPE_CHECKING:``;
-* back-import source guard: ``ursina_terrain_fog_visibility.py`` back-imports
-  ``_InstancedTreeStub`` and does NOT define its own copy;
-* ``TERRAIN_CHUNK_SIZE`` is mirrored (== 16) and equal across both modules;
-* a fresh interpreter can import both modules in EITHER order (no load cycle).
+Checks the wrappers and that neither module imports the other at load time.
 """
 from __future__ import annotations
 
@@ -82,8 +33,6 @@ MOVED_FUNCTIONS = (
     "sync_visibility_gated_terrain",
     "_build_terrain_chunks",
     "cull_terrain_chunks",
-    "_ensure_instanced_nature_renderer",
-    "_sync_instanced_trees_fog",
 )
 
 
@@ -141,8 +90,6 @@ _DUMMY_ARGS: dict[str, tuple[tuple, dict]] = {
     "sync_visibility_gated_terrain": ((object(), 11), {}),
     "_build_terrain_chunks": ((), {}),
     "cull_terrain_chunks": (((0, 0, 1, 1), object()), {}),
-    "_ensure_instanced_nature_renderer": ((), {}),
-    "_sync_instanced_trees_fog": ((object(), 5), {}),
 }
 
 
@@ -285,32 +232,6 @@ def test_fog_visibility_imports_collab_only_under_type_checking() -> None:
     assert found_under_type_checking, (
         "ursina_terrain_fog_visibility.py must import UrsinaTerrainFogCollab "
         "under an 'if TYPE_CHECKING:' block (the type-only, no-runtime form)."
-    )
-
-
-# ---------------------------------------------------------------------------
-# (6) BACK-IMPORT SOURCE GUARD — single source for _InstancedTreeStub
-# ---------------------------------------------------------------------------
-def test_fog_visibility_back_imports_stub_and_does_not_redefine_it() -> None:
-    """Static-source guard: ``ursina_terrain_fog_visibility.py`` MUST back-import
-    ``_InstancedTreeStub`` from ``ursina_terrain_growth_sync`` (the WK104 single
-    source of the DTO) and MUST NOT define its own ``class _InstancedTreeStub``
-    (a copy would silently diverge and break the ``isinstance`` check in
-    ``_build_terrain_chunks``)."""
-    src_path = Path(tfv.__file__)
-    src = src_path.read_text(encoding="utf-8-sig")
-    needle = (
-        "from game.graphics.ursina_terrain_growth_sync import _InstancedTreeStub"
-    )
-    assert needle in src, (
-        "ursina_terrain_fog_visibility.py is missing the _InstancedTreeStub "
-        f"back-import line ({needle!r}); _build_terrain_chunks would NameError "
-        "or use a stale copy"
-    )
-    assert "class _InstancedTreeStub" not in src, (
-        "ursina_terrain_fog_visibility.py must NOT define its own "
-        "class _InstancedTreeStub — it must back-import the single source from "
-        "ursina_terrain_growth_sync (WK104)."
     )
 
 

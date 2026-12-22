@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import os
 import re
+from itertools import count
 from pathlib import Path
 
 import config
+from panda3d.core import TransparencyAttrib
 from ursina import Entity, Vec3
 
 from game.graphics.ursina_environment import PROJECT_ROOT
@@ -367,7 +369,8 @@ def _terrain_triangle_height_range(x0, x1, z0, z1):
             b = (gx+1, gz, hmap[gz][gx+1])
             c = (gx, gz+1, hmap[gz+1][gx])
             d = (gx+1, gz+1, hmap[gz+1][gx+1])
-            for triangle in ([a, b, c], [b, d, c]):
+            folded = abs(a[2] - d[2]) < abs(b[2] - c[2])        # as in ursina_terrain_ground_mesh
+            for triangle in ([a, b, d], [a, d, c]) if folded else ([a, b, c], [b, d, c]):
                 for axis, boundary, greater in ((0, ax, True), (0, bx, False), (1, az, True), (1, bz, False)):
                     if not triangle:
                         break
@@ -376,57 +379,25 @@ def _terrain_triangle_height_range(x0, x1, z0, z1):
     return (min(values), max(values)) if values else (0.0, 0.0)
 
 
-def _sync_temple_slope_support(ent, wx, wz, terrain_y):
-    """Seat only the temple family's existing per-instance support geometry."""
+def slope_lift(ent, wx: float, wz: float, wide: float, deep: float, ground: float) -> float:
+    """How far to raise a building that stands on a slope: half-way from ``ground`` to the highest land on its lot.
+
+    So neither its uphill side is buried nor its downhill side up in the air; the footings reach down
+    far enough to meet the low side (``world_model_node.FOOTING``). Worked out again only when it moves.
+    """
     from game.graphics import terrain_height as heights
 
-    pieces = getattr(ent, "_ks_temple_support_pieces", ())
-    if not pieces or not heights.is_initialized():
+    if not heights.is_initialized():
         return 0.0
-    sx, sy, sz = (float(v) for v in ent.scale)
-    key = (wx, wz, terrain_y, sx, sy, sz, id(heights._heightmap),
-           heights._world_origin_x, heights._world_origin_z,
-           heights._world_w, heights._world_h, heights._rows_toward_negative_z)
-    if getattr(ent, "_ks_temple_support_key", None) == key:
-        return ent._ks_temple_support_lift
-    ranges = []
-    lift = 0.0
-    for piece in pieces:
-        lo, hi = piece["bounds"]
-        low, high = _terrain_triangle_height_range(wx+lo[0]*sx, wx+hi[0]*sx,
-                                                   wz+lo[2]*sz, wz+hi[2]*sz)
-        ranges.append((low, high))
-        if piece["role"] in ("foundation", "road", "door"):
-            # Preserve the authored flat embedding of the door trim. The
-            # service threshold is the doorway wall's bottom, not its decal.
-            datum = lo[1] if piece["role"] == "door" else hi[1]
-            lift = max(lift, high - terrain_y - datum*sy)
-    if lift < 1e-5:
-        lift = 0.0
-    for piece, (low, high) in zip(pieces, ranges):
-        child = piece["entity"]
-        py, original_sy = piece["y"], piece["scale_y"]
-        lo, hi = piece["bounds"]
-        new_y, new_sy = py, original_sy
-        if piece["role"] in ("foundation", "road"):
-            bottom = min(lo[1], (low - terrain_y - lift) / sy)
-            old_height = hi[1] - lo[1]
-            if old_height > 1e-6 and bottom < lo[1] - 1e-5:
-                ratio = (hi[1] - bottom) / old_height
-                new_sy = original_sy * ratio
-                new_y = hi[1] - (hi[1] - py) * ratio
-        elif piece["role"] == "statue" and lift > 0:
-            # These freestanding props are outside the plinth and road. Seat
-            # them with their original small embed; keep their silhouette.
-            new_y = py + (high - terrain_y - lift) / sy
-        if abs(float(child.y) - new_y) > 1e-6:
-            child.y = new_y
-        if abs(float(child.scale_y) - new_sy) > 1e-6:
-            child.scale_y = new_sy
-    ent._ks_temple_support_key = key
-    ent._ks_temple_support_lift = lift
-    ent._ks_temple_support_state = {"lift": lift, "piece_count": len(pieces)}
-    return lift
+    key = (wx, wz, wide, deep, ground, id(heights._heightmap))
+    if getattr(ent, "_ks_slope_key", None) != key:
+        _, high = _terrain_triangle_height_range(wx - wide / 2, wx + wide / 2, wz - deep / 2, wz + deep / 2)
+        ent._ks_slope_key = key
+        ent._ks_slope_lift = max(0.0, high - ground) / 2
+    return ent._ks_slope_lift
+
+
+_serials = count()
 
 
 def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
@@ -441,7 +412,8 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
         pack_extent_multiplier_for_rel,
     )
     from game.graphics.ursina_fire_vfx import fire_kind_for_model
-    from game.graphics.ursina_window_light import prepare_windows
+    from game.graphics.world_model_asset import is_world_model
+    from game.graphics.world_model_node import world_model, world_model_node
 
     raw = json.loads(prefab_path.read_text(encoding="utf-8"))
     pieces = raw.get("pieces") or []
@@ -474,6 +446,9 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
     from game.graphics.ursina_scene_ignore import mark_scene_ignore as _mark_scene_ignore
     _mark_scene_ignore(root)
     root._ks_prefab_container = True
+    root._ks_serial = next(_serials)    # the sun map notices which buildings stand (ursina_sun_sync)
+    root._ks_has_lamps = False
+    root._ks_window_level = root._ks_window_fade = None
     root._ks_ground_anchor_y = ga
     root._ks_prefab_source = str(prefab_path)
     root._ks_prefab_authored_ft = (authored_w, authored_d)
@@ -484,11 +459,6 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
     entry = raw.get("entry_xz")
     if entry is not None:
         root._ks_entry_xz = (float(entry[0]), float(entry[1]))
-    temple_support = prefab_path.name in {
-        "temple_v1.json", "temple_build_20_v1.json", "temple_build_50_v1.json",
-    }
-    support_pieces = []
-
     models_root = PROJECT_ROOT / "assets" / "models"
 
     for piece in pieces:
@@ -505,6 +475,23 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
         pf = pack_extent_multiplier_for_rel(rel)
         cpos_x = float(ppos[0]) - centroid_x
         cpos_z = float(ppos[2]) - centroid_z
+        if is_world_model(abs_model):
+            child = Entity(
+                parent=root,
+                model=world_model_node(abs_model),
+                position=(cpos_x, float(ppos[1]), cpos_z),
+                rotation=tuple(float(v) for v in prot),
+                scale=tuple(float(v) for v in psc),
+                collider=None,
+            )
+            child.model.set_transparency(TransparencyAttrib.M_none, 1)      # Ursina had made it see-through
+            _mark_scene_ignore(child)
+            child._ks_world_model = model_str
+            made = world_model(abs_model)
+            root._ks_has_lamps |= made.has_lamps
+            for spot, kind in made.fires:
+                root._ks_fire_pieces = getattr(root, "_ks_fire_pieces", []) + [(child, kind, spot)]
+            continue
         child = Entity(
             parent=root,
             model=model_str,
@@ -554,26 +541,6 @@ def _load_prefab_instance(prefab_path: Path, world_pos: Vec3) -> Entity:
             )
         except Exception:
             pass
-
-        if entry is not None and rel.startswith("buildings/") and child.model is not None:
-            prepare_windows(root, child, rel)
-        if temple_support:
-            role = {
-                "wall-block-half-fantasy-town.glb": "foundation",
-                "road-fantasy-town.glb": "road",
-                "wall-doorway-round-fantasy-town.glb": "door",
-                "statue_obelisk.glb": "statue",
-            }.get(Path(rel).name)
-            if role:
-                bounds = child.get_tight_bounds(root)
-                if bounds:
-                    # Local Entity transforms only; never alter cached model
-                    # vertices or copy a previously extended stage/template.
-                    support_pieces.append({"entity": child, "role": role,
-                        "bounds": tuple(tuple(float(v) for v in point) for point in bounds),
-                        "y": float(child.y), "scale_y": float(child.scale_y)})
-    if support_pieces:
-        root._ks_temple_support_pieces = tuple(support_pieces)
     return root
 
 
@@ -623,14 +590,17 @@ def prewarm_building_prefab_models() -> int:
     Returns the count of models successfully warmed (for logging).
     """
     from ursina import load_model
-    from game.graphics.ursina_window_light import window_field
+
+    from game.graphics.world_model_asset import is_world_model
+    from game.graphics.world_model_node import world_model_geom
 
     warmed = 0
     for model_str in _collect_prefab_building_model_strings():
         try:
-            model = load_model(model_str, use_deepcopy=False)
-            if model is not None and model_str.startswith("assets/models/buildings/"):
-                window_field(model, model_str.removeprefix("assets/models/"))
+            if is_world_model(PROJECT_ROOT / model_str):
+                world_model_geom(PROJECT_ROOT / model_str)
+            else:
+                load_model(model_str, use_deepcopy=False)
             warmed += 1
         except Exception:
             # Skip any model that fails to load (missing GL context, bad mesh, etc.).

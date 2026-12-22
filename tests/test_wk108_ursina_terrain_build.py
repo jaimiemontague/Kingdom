@@ -1,61 +1,6 @@
-"""WK108 Round B seam test (Agent 11 / QA): the 2-method terrain-construction
-cluster was moved VERBATIM from ``game/graphics/ursina_terrain_fog_collab.py``
-into the new ``game/graphics/ursina_terrain_build.py`` using the owner-arg
-pure-move pattern (WK87-107). Each method became a module-level
-``def fn(owner, ...)`` function; ``UrsinaTerrainFogCollab`` keeps a 1-line
-lazy-delegating wrapper with the EXACT original name + signature so every caller
-(``ursina_renderer.py:572``'s ``self._terrain_fog.build_3d_terrain(world, ...)``
-and ``tests/test_terrain_perf.py``) is unchanged.
+"""Building the land lives in ``ursina_terrain_build``; the fog collab only forwards to it.
 
-The 2 moved functions::
-
-* ``_batch_static_terrain_for_chunks(owner, root, tw, th)``
-* ``build_3d_terrain(owner, world, buildings)``
-
-INTRA-SLICE COUPLING (the one allowed call rewrite): ``build_3d_terrain`` calls
-``_batch_static_terrain_for_chunks`` as a DIRECT co-resident module function
-(``_batch_static_terrain_for_chunks(owner, root, tw, th)``) rather than through
-the class wrapper. Both functions live in the new module, so no wrapper
-round-trip is needed. The WK106/WK107 wrappers it also calls
-(``track_visibility_gated_terrain``, ``_ensure_instanced_nature_renderer``,
-``_build_terrain_chunks``, ``_build_terrain_ground_mesh``) stay on the class and
-are reached via ``owner.<wrapper>(...)``.
-
-THE ACYCLIC EDGE (invisible to import smoke): fog_collab -> ursina_terrain_build
-is a LAZY edge — fog_collab imports the new module ONLY inside the wrapper bodies
-(``from game.graphics import ursina_terrain_build``), never at module top.
-ursina_terrain_build imports ``UrsinaTerrainFogCollab`` ONLY under
-``if TYPE_CHECKING:`` (a string-lazy annotation, never a runtime import). Neither
-direction creates a load cycle.
-
-FUNCTION-LOCAL IMPORT (the lazy ``terrain_height`` dependency): the faithful move
-preserved ``from game.graphics.terrain_height import get_terrain_height,
-init_heightmap, is_initialized`` as a FUNCTION-LOCAL import inside
-``build_3d_terrain`` (its original L639 position) — hoisting it would change the
-import timing, so the test asserts it is present in source AND is NOT a
-module-top-level node.
-
-This guards the refactor SEAM, not the rendering behaviour itself. ursina render
-code is NOT covered by the WK67 digest, ``determinism_guard`` (which excludes
-``game/graphics/**``), or the pygame screenshot tool — render fidelity is
-verified by Jaimie's DEFERRED before/after live Ursina captures (need a real
-GPU/window the headless agents lack). What this test proves:
-
-* each of the 2 names is a module-level function with an ``owner``-first
-  signature;
-* each ``UrsinaTerrainFogCollab`` wrapper DELEGATES — it forwards ``self`` as the
-  ``owner`` arg and returns the module function's result (runtime spy);
-* AST guard: ``ursina_terrain_build.py`` contains NO ``self`` reference anywhere
-  (every ``self.`` was rewritten to ``owner.`` during the owner-arg move);
-* AST guard: ``ursina_terrain_fog_collab.py`` has NO module-top import of
-  ``ursina_terrain_build`` (the edge is lazy, inside wrapper bodies); and
-  ``ursina_terrain_build.py`` imports ``UrsinaTerrainFogCollab`` ONLY under
-  ``if TYPE_CHECKING:``;
-* function-local-import guard: ``from game.graphics.terrain_height import
-  get_terrain_height`` is present in source yet is NOT a module-top-level node
-  (the lazy terrain_height dependency was preserved nested in
-  ``build_3d_terrain``);
-* a fresh interpreter can import both modules in EITHER order (no load cycle).
+Checks the wrapper and that neither module imports the other at load time.
 """
 from __future__ import annotations
 
@@ -81,7 +26,6 @@ from game.graphics.ursina_terrain_fog_collab import UrsinaTerrainFogCollab
 # The 2 functions WK108 moved into ursina_terrain_build.py, in source order.
 # Wrapper names are identical to the module function names.
 MOVED_FUNCTIONS = (
-    "_batch_static_terrain_for_chunks",
     "build_3d_terrain",
 )
 
@@ -132,8 +76,6 @@ def _bare_collab() -> UrsinaTerrainFogCollab:
 # wrapper-name -> the args the wrapper is invoked with on the bare instance.
 # Mirror each ORIGINAL method signature (minus self).
 _DUMMY_ARGS: dict[str, tuple[tuple, dict]] = {
-    # _batch_static_terrain_for_chunks(self, root, tw, th)
-    "_batch_static_terrain_for_chunks": ((object(), 4, 4), {}),
     # build_3d_terrain(self, world, buildings)
     "build_3d_terrain": ((object(), []), {}),
 }
