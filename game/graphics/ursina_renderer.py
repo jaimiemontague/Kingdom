@@ -665,6 +665,9 @@ class UrsinaRenderer:
             choice = getattr(self, "_combat_numbers_enabled", None)
             if choice is not None:
                 self._combat_vfx.set_options(numbers=choice)
+        # Built after this call, so numbers use the previous frame's heights.
+        self._combat_vfx.head_lifts = getattr(
+            getattr(self, "_instanced_unit_renderer", None), "head_lifts", None) or {}
         self._combat_vfx.update(snapshot, frame, active_layer=self._camera_active_layer,
                                 building_entities=self._entities)
         # WK170d: procedural animated fire (prefab campfires/braziers + burning
@@ -882,6 +885,7 @@ class UrsinaRenderer:
         # the bounded overhead motive-bark layer inside the label pool.
         pool.sync(
             sources,
+            head_lifts=getattr(iur, "head_lifts", None) or {},
             zoom_ratio=zoom / default_zoom,
             selected_id=selected_id,
             hovered_id=getattr(self, "_hovered_unit_id", None),

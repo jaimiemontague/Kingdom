@@ -171,6 +171,7 @@ def _read_texels(tex, index: int, n_texels: int = 1):
 def test_instanced_update_packs_hp_bars_and_parity(ursina_app, monkeypatch):
     # W0 compact bars are covered separately; retain the original all-bar parity fixture.
     monkeypatch.setenv("KINGDOM_SHOW_FULL_HEALTH_BARS", "1")
+    monkeypatch.setenv("KINGDOM_UNIT_MODELS", "0")      # this fixture covers the billboard fallback
     from ursina import scene
 
     from game.graphics import instanced_unit_renderer as iur_mod
@@ -308,7 +309,8 @@ def test_instanced_update_packs_hp_bars_and_parity(ursina_app, monkeypatch):
 # ---------------------------------------------------------------------------
 # inst-linear-interp
 # ---------------------------------------------------------------------------
-def test_instanced_positions_blend_linearly_between_ticks(ursina_app):
+def test_instanced_positions_blend_linearly_between_ticks(ursina_app, monkeypatch):
+    monkeypatch.setenv("KINGDOM_UNIT_MODELS", "0")      # reads the billboard buffer; wk204 covers the 3D body
     from game.graphics.instanced_unit_renderer import InstancedUnitRenderer
 
     r = InstancedUnitRenderer()

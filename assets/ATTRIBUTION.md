@@ -351,6 +351,32 @@ Original geometry, vertex colours, rigs and animation by the Kingdom project. Ge
 - `assets/models/enemies/spider.glb`
 - `assets/models/enemies/dragon.glb`
 
+## Kingdom 3D characters
+
+Original sculpts, rigs, vertex colours and animation by the Kingdom project, built in Blender by the scripts in `tools/character_forge/`. No third-party meshes, textures or motion.
+
+- `assets/models/characters/bandit.glb`
+- `assets/models/characters/bandit_lord.glb`
+- `assets/models/characters/cleric.glb`
+- `assets/models/characters/demon_overlord.glb`
+- `assets/models/characters/dragon.glb`
+- `assets/models/characters/goblin.glb`
+- `assets/models/characters/goblin_warchief.glb`
+- `assets/models/characters/guard.glb`
+- `assets/models/characters/herald.glb`
+- `assets/models/characters/peasant.glb`
+- `assets/models/characters/peasant_builder.glb`
+- `assets/models/characters/ranger.glb`
+- `assets/models/characters/rogue.glb`
+- `assets/models/characters/skeleton.glb`
+- `assets/models/characters/skeleton_archer.glb`
+- `assets/models/characters/spider.glb`
+- `assets/models/characters/tax_collector.glb`
+- `assets/models/characters/warrior.glb`
+- `assets/models/characters/wizard.glb`
+- `assets/models/characters/wolf.glb`
+- `assets/models/characters/zombie.glb`
+
 ## Kingdom Hearthwood
 
 Original models made in Blender for Kingdom with no third-party source meshes. The ranger campfire and temple base retain their existing Kenney credits.

@@ -606,6 +606,9 @@ def sync_snapshot_quest_givers(r: "UrsinaRenderer", snapshot: "SimStateSnapshot"
     # that shows only while the giver has an open offer (giver.is_open). Keyed
     # on the stable giver_id (the owning post's entity_id) — never id() of a
     # per-frame state object.
+    from game.graphics.instanced_unit_renderer import solid_model
+
+    herald = solid_model("herald") if r._instancing_enabled() else None
     for qg in snapshot_quest_giver_states(snapshot):
         gid = str(getattr(qg, "giver_id", "") or getattr(qg, "entity_id", "") or "")
         if not gid or not getattr(qg, "is_alive", True):
@@ -636,6 +639,9 @@ def sync_snapshot_quest_givers(r: "UrsinaRenderer", snapshot: "SimStateSnapshot"
             ent.enabled = True
         wx, wz = sim_px_to_world_xz(float(getattr(qg, "x", 0.0)), float(getattr(qg, "y", 0.0)))
         terrain_y = get_terrain_height(wx, wz) if _terrain_height_ok() else 0.0
+        lift = sy * 0.5
+        if herald is not None:      # the name hangs half a sprite up: clear the 3D hat
+            lift = max(lift, herald.top * herald.world_scale + 0.13 - lift)
         # Atlas-UV billboard — identical call shape to the tax collector. The
         # QuestGiverRenderState carries no state/anim fields, so
         # base_clip_from_dto resolves to the looping "idle" clip; the giver is
@@ -643,8 +649,10 @@ def sync_snapshot_quest_givers(r: "UrsinaRenderer", snapshot: "SimStateSnapshot"
         # attribute-compare-only work (FPS guardrails).
         r._sync_unit_atlas_billboard(
             ent, obj_id, qg, "worker", "herald", None,
-            color.white, (sx, sy, 1), (wx, terrain_y + sy * 0.5, wz), sprite_unlit_shader,
+            color.white, (sx, sy, 1), (wx, terrain_y + lift, wz), sprite_unlit_shader,
         )
+        if herald is not None and ent.model is not None:
+            ent.model.hide()    # the 3D herald stands here; keep only the name and "!"
 
         _ensure_ks_name_label(
             ent, "_ks_name_label", "Herald",

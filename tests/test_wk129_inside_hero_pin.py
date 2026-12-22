@@ -122,7 +122,8 @@ def test_inside_hero_hidden_without_facade_sweep(ursina_app,center):
     r.destroy()
 
 
-def test_exit_resnaps_cleanly_to_outside_position(ursina_app):
+def test_exit_resnaps_cleanly_to_outside_position(ursina_app, monkeypatch):
+    monkeypatch.setenv("KINGDOM_UNIT_MODELS", "0")      # reads the billboard buffer; wk204 covers the 3D body
     from game.graphics.instanced_unit_renderer import InstancedUnitRenderer
 
     r = InstancedUnitRenderer()

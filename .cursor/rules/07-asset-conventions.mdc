@@ -21,11 +21,9 @@ assets/
 ├── models/
 │   ├── environment/          # Static props: terrain tiles, rocks, trees (see manifest `environment.types`)
 │   │   # e.g. grass.glb, path.glb, rock.glb, tree_pine.glb
-│   ├── heroes/               # Animated: one file per class
-│   │   # e.g. warrior.glb, ranger.glb, rogue.glb, wizard.glb
-│   ├── enemies/              # Animated: one file per enemy type
-│   ├── buildings/            # Static or animated per building type (often static .obj/.glb)
-│   └── workers/              # Animated: e.g. peasant.glb, tax_collector.glb
+│   ├── characters/           # Animated: every hero, townsperson and monster, one file per type
+│   │   # e.g. warrior.glb, peasant.glb, dragon.glb. Built by tools/character_forge (see its README)
+│   └── buildings/            # Static or animated per building type (often static .obj/.glb)
 ├── audio/
 │   ├── sfx/
 │   └── ambient/
@@ -52,7 +50,7 @@ Authoritative lists of **which** `kind` names exist per category are in **`tools
 ## Naming rules
 
 - **Lowercase** with **underscores** for spaces: `warrior_guild`, `skeleton_archer`, `tree_pine`.
-- **Model basename** matches the manifest key: `heroes/warrior.glb`, not nested `warrior/idle/...`.
+- **Model basename** matches the manifest key: `characters/warrior.glb`, not nested `warrior/idle/...`.
 - **Building types** match `config.py` `BUILDING_COSTS` keys exactly.
 - **Only** use extensions: **`.glb`**, **`.gltf`**, **`.obj`** (plus sidecars like `.mtl` only when required by a chosen `.obj`).
 

@@ -33,7 +33,8 @@ Budget / safety contract (graphics lane):
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, Sequence
+from types import MappingProxyType
+from typing import Any, Callable, Mapping, Sequence
 
 BARK_EVENT_TYPE = "motive_changed"
 _TABLE_CAP = 64
@@ -204,6 +205,7 @@ class HeroBarkLayer:
         up: tuple[float, float, float] = (0.0, 1.0, 0.0),
         reserve: Callable[..., bool] | None = None,
         hero_spec: Any = None,
+        head_lifts: Mapping[str, float] = MappingProxyType({}),
     ) -> None:
         """Place barks for this frame over the nearest-first label sources."""
         now = float(render_time_ms)
@@ -241,7 +243,7 @@ class HeroBarkLayer:
                 text, born, _seq, social = entry
                 emphasis = min(2.5, max(1.15, 1.0 / max(0.3, float(zoom_ratio)))) if selected else 1.0
                 scale = _BARK_SCALE * scale_y * emphasis
-                y_off = (label_y + _BARK_Y_ABOVE_NAME) * scale_y + (0.24 if selected else 0.0)
+                y_off = (label_y + _BARK_Y_ABOVE_NAME) * scale_y + (0.24 if selected else 0.0) + head_lifts.get(hid, 0.0)
                 if not selected and reserve is not None and not reserve(text, scale, pos, y_off, up):
                     continue
                 fading = (self._ttl - (now - born)) <= _FADE_MS

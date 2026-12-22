@@ -51,6 +51,7 @@ Kingdom/
 ├── tools/
 │   ├── qa_smoke.py                  # Gate: python tools/qa_smoke.py --quick
 │   ├── validate_assets.py          # python tools/validate_assets.py --report
+│   ├── character_forge/            # Sculpts and animates the 3D characters in Blender (README inside)
 │   ├── determinism_guard.py
 │   ├── observe_sync.py
 │   ├── capture_screenshots.py

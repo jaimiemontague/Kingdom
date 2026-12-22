@@ -55,6 +55,9 @@ def _flip_surface_bytes_vertical(raw_rgba: bytes, width: int, height: int) -> by
     return b"".join(mv[i * row_stride : (i + 1) * row_stride] for i in range(height - 1, -1, -1))
 
 
+MSAA_SAMPLES = 4     # edge smoothing; no measurable cost in the wk204 swarm test
+
+
 class UrsinaApp:
     def __init__(self, ai_controller_factory):
         # Pygame hidden — engine may expect SDL/font/audio
@@ -99,6 +102,19 @@ class UrsinaApp:
         except Exception as _e:
             print(f"[prewarm] ursina Text font-cache patch skipped: {_e}")
 
+        # wk204: smooth the stair-stepped edges of 3D characters and buildings. Like
+        # vsync, multisampling can only be requested before the window opens.
+        # ``KINGDOM_MSAA=0`` turns it off; other values are samples per pixel.
+        try:
+            _msaa = int(os.environ.get("KINGDOM_MSAA", "").strip() or MSAA_SAMPLES)
+        except ValueError:
+            _msaa = MSAA_SAMPLES
+        from panda3d.core import loadPrcFileData
+        # The see-through selected hero marks its own visible pixels (unit_model_batch).
+        loadPrcFileData("kingdom-stencil", "framebuffer-stencil 1")
+        if _msaa > 1:
+            loadPrcFileData("kingdom-msaa", f"framebuffer-multisample 1\nmultisamples {_msaa}")
+
         self.app = Ursina(
             title=config.GAME_TITLE,
             borderless=False,
@@ -115,6 +131,9 @@ class UrsinaApp:
         if not self._vsync_enabled:
             from panda3d.core import loadPrcFileData
             loadPrcFileData("kingdom-perf", "sync-video false")
+        if _msaa > 1:
+            from panda3d.core import AntialiasAttrib
+            self.app.render.set_antialias(AntialiasAttrib.M_multisample)
         # One-line boot state for soak logs (A/B forensics).
         try:
             from panda3d.core import ConfigVariableBool
@@ -126,7 +145,8 @@ class UrsinaApp:
             f"[mythos] vsync={'on' if _sv else 'off'} "
             f"(KINGDOM_VSYNC={os.environ.get('KINGDOM_VSYNC', '') or 'unset'}) "
             f"scene_ignore={'on' if scene_ignore_enabled() else 'off'} "
-            f"(KINGDOM_SCENE_IGNORE={os.environ.get('KINGDOM_SCENE_IGNORE', '') or 'unset'})",
+            f"(KINGDOM_SCENE_IGNORE={os.environ.get('KINGDOM_SCENE_IGNORE', '') or 'unset'}) "
+            f"msaa={self.app.win.get_fb_properties().get_multisamples() if self.app.win else 0}",
             flush=True,
         )
         window.exit_button.visible = False

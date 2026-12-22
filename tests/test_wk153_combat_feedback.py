@@ -5,7 +5,7 @@ from types import MappingProxyType, SimpleNamespace as NS
 import pytest
 
 from game.graphics.combat_feedback import (
-    CombatFeedback, MAX_GHOSTS, MAX_NUMBERS, MAX_PARTICLE_BIRTHS, MAX_DECALS, MAX_PARTICLES,
+    CombatFeedback, ENEMY_CORPSE_MS, MAX_GHOSTS, MAX_NUMBERS, MAX_PARTICLE_BIRTHS, MAX_DECALS, MAX_PARTICLES,
 )
 from game.graphics.projectile_presentation import projectile_pose, windup_frame
 from game.graphics.vfx import VFXSystem
@@ -89,9 +89,9 @@ def test_deadline_age_pause_and_late_delivery():
     for _ in range(50):
         tick(state, 1100, (death,))
     assert len(state.ghosts) == 1
-    tick(state, 1450, (death,))
+    tick(state, 1000 + ENEMY_CORPSE_MS, (death,))
     assert state.ghosts == []
-    tick(state, 1800, (event(2, "enemy_died", enemy_id="late", enemy_type="goblin"),))
+    tick(state, 1100 + ENEMY_CORPSE_MS, (event(2, "enemy_died", enemy_id="late", enemy_type="goblin"),))
     assert state.ghosts == []
 
 

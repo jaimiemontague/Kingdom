@@ -22,6 +22,7 @@ MAX_TRACKED_UNITS = 2048
 MAX_BUILDING_EMITTERS = 256
 HIT_FLASH_MS = 120.0
 NUMBER_LIFE_MS = 900.0
+ENEMY_CORPSE_MS = 1700.0    # long enough to see a 3D body fall and settle
 NUMBER_AGGREGATE_MS = 250
 ZOOM_OUT_INTENSITY = 0.6
 BOSS_TYPES = frozenset(("goblin_warchief", "bandit_lord", "demon_overlord", "dragon"))
@@ -220,7 +221,7 @@ class CombatFeedback:
         elif kind in ("enemy_died", "hero_died"):
             hero = kind == "hero_died"
             eid = str(p.get("hero_id" if hero else "enemy_id", ""))
-            life = 2500.0 if hero else 450.0
+            life = 2500.0 if hero else ENEMY_CORPSE_MS
             if not eid or p.get("is_inside_building", False) or self.now_ms - born >= life:
                 return
             if any(g.entity_id == eid for g in self.ghosts):

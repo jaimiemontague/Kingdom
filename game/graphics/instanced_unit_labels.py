@@ -46,7 +46,8 @@ from __future__ import annotations
 
 import os
 from itertools import islice
-from typing import Sequence
+from types import MappingProxyType
+from typing import Mapping, Sequence
 
 from panda3d.core import Point2, Point3
 from ursina import Text, Vec3, color, scene
@@ -252,6 +253,7 @@ class InstancedUnitLabelPool:
         presentation_events: Sequence = (),
         render_time_ms: float | None = None,
         presentation_session_id=None,
+        head_lifts: Mapping[str, float] = MappingProxyType({}),
     ) -> None:
         """Assign pooled labels to instanced units for this frame.
 
@@ -362,7 +364,7 @@ class InstancedUnitLabelPool:
                 if selected:
                     name_text = f"[ {name_text} ]"
                 name_scale = float(spec.label_scale) * spec.scale_y * emphasis
-                name_y = float(spec.label_y) * spec.scale_y + (0.12 if selected else 0.0)
+                name_y = float(spec.label_y) * spec.scale_y + (0.12 if selected else 0.0) + head_lifts.get(eid, 0.0)
                 reserved = self._reserve_label(name_text, name_scale, pos, name_y, up)
                 if not reserved and not (self._focus_only and focused):
                     continue
@@ -418,6 +420,7 @@ class InstancedUnitLabelPool:
                 up=up,
                 reserve=self._reserve_label,
                 hero_spec=HERO_SPEC,
+                head_lifts=head_lifts,
             )
 
         # Release labels whose key is no longer desired (disable ONCE, gated on

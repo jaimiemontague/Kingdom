@@ -220,6 +220,9 @@ def prewarm_unit_spawn_assets(renderer=None, base=None) -> dict:
                                 np_.prepare_scene(gsg)
                             except Exception:
                                 pass
+                if inst._models is not None:
+                    from game.graphics.unit_model_asset import WORLD_HEIGHT
+                    timings["unit_models"] = inst._models.batch.prewarm(WORLD_HEIGHT, gsg)
                 renderer._instanced_unit_renderer = inst
             timings["instanced_renderer_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
         except Exception:

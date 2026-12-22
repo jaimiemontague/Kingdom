@@ -272,6 +272,17 @@ class UnitMotionResolver:
                 del self._records[k]
 
     # ------------------------------------------------------------------
+    # Raw evidence for the 3D character presenter
+    # ------------------------------------------------------------------
+    def record(self, dto):
+        """This frame's motion record (``phase_px`` is own travel so far), or None."""
+        return self._update_unit(dto)
+
+    def landed(self, entity_id):
+        """``(attack_seq, sim_ms, target_x, target_y)`` of the latest landed blow, or None."""
+        return self._landed.get(entity_id)
+
+    # ------------------------------------------------------------------
     # Per-unit update (idempotent per frame)
     # ------------------------------------------------------------------
     def _update_unit(self, dto) -> _Record | None:

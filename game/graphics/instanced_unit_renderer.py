@@ -32,7 +32,7 @@ bottom-up texture_offset math on top of the quad's top-down texcoords); see
 """
 from __future__ import annotations
 
-from game.graphics.unit_ground_anchor import anchored_center, depth_foot_fraction
+from game.graphics.unit_ground_anchor import anchored_center, depth_foot_fraction, foot_fraction
 
 import os
 import struct
@@ -65,6 +65,7 @@ from game.graphics.ursina_units_anim import (
     _frame_index_for_clip,
 )
 from game.graphics.unit_health_bar_policy import UnitHealthBarPolicy
+from game.graphics.unit_model_asset import load_model, unit_models_env_enabled
 from game.graphics.visual_specs import (
     ENEMY_SPEC,
     GUARD_SPEC,
@@ -154,6 +155,9 @@ _HP_BAR_DIMS = {
 }
 
 
+_HEAD_GAP = 0.07        # clear air between a head and its health bar
+
+
 def instanced_units_env_enabled() -> bool:
     """Return True iff ``KINGDOM_URSINA_INSTANCING`` enables the instanced unit path.
 
@@ -164,6 +168,11 @@ def instanced_units_env_enabled() -> bool:
     """
     raw = os.environ.get("KINGDOM_URSINA_INSTANCING", "1")
     return str(raw).strip().lower() not in ("0", "false", "no", "off")
+
+
+def solid_model(name: str):
+    """The 3D model this session draws for a unit type, or None when it stays a billboard."""
+    return load_model(name) if instanced_units_env_enabled() and unit_models_env_enabled() else None
 
 
 def unit_shadows_env_enabled() -> bool:
@@ -290,6 +299,8 @@ class InstancedUnitRenderer:
         "_combat_feedback",
         "_render_time_ms",
         "_hp_bar_policy",
+        "_models",
+        "head_lifts",
         "label_sources",
         "selected_visual",
         "_overflow_logged",
@@ -312,6 +323,9 @@ class InstancedUnitRenderer:
         # rebuilt every update() from the SAME blended positions packed into the
         # instance buffer so labels never desync from sprites.
         self.label_sources: list = []
+        # How far a tall 3D body pushes its bar, name and numbers above the usual
+        # height, by entity id (along the camera's up axis). Only units that need it.
+        self.head_lifts: dict[str, float] = {}
         self.selected_visual = None
         self._overflow_logged = False
         # Mirror ``UrsinaRenderer._compute_anim_frame`` triggers + locomotion timing.
@@ -350,6 +364,11 @@ class InstancedUnitRenderer:
         self._combat_feedback = None
         self._render_time_ms = 0.0
         self._hp_bar_policy = UnitHealthBarPolicy()
+        # wk204: 3D characters. Any type without a usable model keeps its billboard.
+        self._models = None
+        if unit_models_env_enabled():
+            from game.graphics.unit_model_presenter import UnitModelPresenter
+            self._models = UnitModelPresenter()
 
     def _ensure_initialized(self) -> None:
         if self._initialized:
@@ -740,6 +759,13 @@ class InstancedUnitRenderer:
         # tuples reference frozen DTOs — no live sim objects retained past the frame).
         label_sources: list = []
         self.label_sources = label_sources
+        # A dead unit's last damage number still floats where its bar was.
+        before = getattr(self, "head_lifts", None) or {}
+        head_lifts = {g.entity_id: before[g.entity_id] for g in (getattr(feedback, "ghosts", None) or ())
+                      if g.entity_id in before}
+        self.head_lifts = head_lifts
+        from ursina import camera
+        up_y = float(camera.up.y)
 
         buf_out = memoryview(self._instance_buffer.modify_ram_image())
         buf_in = memoryview(self._instance_buffer_inside.modify_ram_image())
@@ -781,7 +807,16 @@ class InstancedUnitRenderer:
             )
             count_inside += 1
 
-        def pack_hp_bar(vx: float, vy: float, vz: float, dto, kind: str, lift: float, scale=1.0) -> None:
+        def head_lift(dto, kind: str, key: str, height: float, size: float) -> float:
+            """Extra height that keeps the bar clear of this body's head."""
+            bar = foot_fraction(kind, key) * height + _HP_BAR_DIMS[kind][2] * size
+            extra = models.head_height(key, size) * up_y + _HEAD_GAP - bar
+            if extra <= 0.0:
+                return 0.0
+            head_lifts[dto.entity_id] = extra
+            return extra
+
+        def pack_hp_bar(vx: float, vy: float, vz: float, dto, kind: str, lift: float, scale=1.0, extra=0.0) -> None:
             """Pack only the bars selected by the shared render-only policy."""
             nonlocal count_bars
             dims = _HP_BAR_DIMS.get(kind)
@@ -806,7 +841,7 @@ class InstancedUnitRenderer:
                 width = -width
             struct.pack_into(
                 "ffff", buf_bar, offset + BYTES_PER_TEXEL,
-                width, dims[1], dims[2] * scale, -1.0 if dto.entity_id == selected_id else lift,
+                width, dims[1], dims[2] * scale + extra, -1.0 if dto.entity_id == selected_id else lift,
             )
             count_bars += 1
 
@@ -824,6 +859,10 @@ class InstancedUnitRenderer:
         world = getattr(snapshot, "world", None)
         ts = float(config.TILE_SIZE)
         terrain_ok = _terrain_height_ok()
+        models = getattr(self, "_models", None)
+        if models is not None:
+            models.begin(resolver, render_ms=self._render_time_ms, clock_s=health_clock,
+                         sim_ms=float(getattr(snapshot, "sim_time_ms", 0) or 0))
 
         # --- Outside pass: surface heroes + enemies + workers (blend into main buffer). ---
         # WK68 R2: iterate the frozen *_dtos tuples; key all per-unit render state on
@@ -840,15 +879,9 @@ class InstancedUnitRenderer:
             if count_outside >= MAX_INSTANCES:
                 break
             hc_key = str(h.hero_class or "warrior").lower()
-            clips_h = HeroSpriteLibrary.clips_for(hc_key, size=FRAME_SIZE)
             obj_id = h.entity_id
-            clip_name, frame_idx = self._resolve_unit_anim_clip_frame(
-                h, clips_h, _hero_base_clip_dto
-            )
-            uv = self._atlas_builder.lookup_uv("hero", hc_key, clip_name, frame_idx)
-            facing = self._facing_for_dto(h)
-            if facing < 0:
-                uv = _flip_uv_horizontal(uv)
+            solid = models is not None and models.has(hc_key)
+            uv = None if solid else self._sprite_uv(h, "hero", hc_key, HeroSpriteLibrary, _hero_base_clip_dto)
             wx, wz = sim_px_to_world_xz(h.x, h.y)
             # Mythos S6 (`inst-parity-gap-fixes`): terrain-Y like legacy — without
             # it TERRAIN_HEIGHT_SCALE=5.0 buries units into hills.
@@ -865,12 +898,18 @@ class InstancedUnitRenderer:
                 vx, vy, vz = wx, wy, wz
             else:
                 vx, vy, vz = self._interp_visual_position(obj_id, wx, wy, wz, tick, blend, int(getattr(h, "relocation_seq", 0)))
+            flash = feedback.flash(obj_id) if feedback else 0.0
+            if solid:
+                models.draw(h, hc_key, vx, vy - HERO_SCALE * 0.5, vz, _hero_base_clip_dto(h),
+                            flash=flash, selected=obj_id == selected_id)
             vx, vy, vz = anchored_center((vx, vy, vz), HERO_SCALE, "hero", hc_key)
             lift = max(0.0, HERO_SCALE * depth_foot_fraction("hero", hc_key))
-            pack_outside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE, feedback.flash(obj_id) if feedback else 0.0, lift)
-            if obj_id == selected_id:
+            if not solid:
+                pack_outside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE, flash, lift)
+            if obj_id == selected_id and not solid:
                 self.selected_visual = ((vx, vy, vz), HERO_SCALE, uv)
-            pack_hp_bar(vx, vy, vz, h, "hero", lift)
+            pack_hp_bar(vx, vy, vz, h, "hero", lift, 1.0,
+                        head_lift(h, "hero", hc_key, HERO_SCALE, 1.0) if solid else 0.0)
             add_label_source("hero", h, (vx, vy, vz))
             active_ids.add(obj_id)
 
@@ -888,15 +927,9 @@ class InstancedUnitRenderer:
             if count_outside >= MAX_INSTANCES:
                 break
             et_key = str(e.enemy_type or "goblin").lower()
-            clips_e = EnemySpriteLibrary.clips_for(et_key, size=FRAME_SIZE)
             obj_id = e.entity_id
-            clip_name, frame_idx = self._resolve_unit_anim_clip_frame(
-                e, clips_e, _enemy_base_clip_dto
-            )
-            uv = self._atlas_builder.lookup_uv("enemy", et_key, clip_name, frame_idx)
-            facing_e = self._facing_for_dto(e)
-            if facing_e < 0:
-                uv = _flip_uv_horizontal(uv)
+            solid = models is not None and models.has(et_key)
+            uv = None if solid else self._sprite_uv(e, "enemy", et_key, EnemySpriteLibrary, _enemy_base_clip_dto)
             wx, wz = sim_px_to_world_xz(e.x, e.y)
             terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
             # WK137: honor per-enemy `size` so bosses render larger (one mul/div,
@@ -904,10 +937,16 @@ class InstancedUnitRenderer:
             e_scale = enemy_billboard_scale(e.size)
             wy = terrain_y + e_scale * 0.5
             vx, vy, vz = self._interp_visual_position(obj_id, wx, wy, wz, tick, blend, int(getattr(e, "relocation_seq", 0)))
+            flash = feedback.flash(obj_id) if feedback else 0.0
+            if solid:
+                models.draw(e, et_key, vx, vy - e_scale * 0.5, vz, _enemy_base_clip_dto(e),
+                            size=e_scale / ENEMY_SCALE, flash=flash)
             vx, vy, vz = anchored_center((vx, vy, vz), e_scale, "enemy", et_key)
             lift = max(0.0, e_scale * depth_foot_fraction("enemy", et_key))
-            pack_outside(vx, vy, vz, e_scale, uv, e_scale, feedback.flash(obj_id) if feedback else 0.0, lift)
-            pack_hp_bar(vx, vy, vz, e, "enemy", lift, e_scale/ENEMY_SCALE)
+            if not solid:
+                pack_outside(vx, vy, vz, e_scale, uv, e_scale, flash, lift)
+            pack_hp_bar(vx, vy, vz, e, "enemy", lift, e_scale/ENEMY_SCALE,
+                        head_lift(e, "enemy", et_key, e_scale, e_scale / ENEMY_SCALE) if solid else 0.0)
             add_label_source("enemy", e, (vx, vy, vz))
             active_ids.add(obj_id)
 
@@ -923,22 +962,21 @@ class InstancedUnitRenderer:
                 if count_outside >= MAX_INSTANCES:
                     break
                 wk = str(p.render_worker_type or "peasant")
-                clips_p = WorkerSpriteLibrary.clips_for(wk, size=FRAME_SIZE)
                 oid = p.entity_id
-                clip_name, frame_idx = self._resolve_unit_anim_clip_frame(
-                    p, clips_p, _peasant_base_clip_dto
-                )
-                uv = self._atlas_builder.lookup_uv("worker", wk, clip_name, frame_idx)
-                if self._facing_for_dto(p) < 0:
-                    uv = _flip_uv_horizontal(uv)
+                solid = models is not None and models.has(wk)
+                uv = None if solid else self._sprite_uv(p, "worker", wk, WorkerSpriteLibrary, _peasant_base_clip_dto)
                 wx, wz = sim_px_to_world_xz(p.x, p.y)
                 terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
                 wy = terrain_y + PEASANT_SCALE_Y * 0.5
                 vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend, int(getattr(p, "relocation_seq", 0)))
                 # Legacy non-uniform peasant scale (0.42 x 0.231 pre-_US).
+                flash = feedback.flash(oid) if feedback else 0.0
+                if solid:
+                    models.draw(p, wk, vx, vy - PEASANT_SCALE_Y * 0.5, vz, _peasant_base_clip_dto(p), flash=flash)
                 vx, vy, vz = anchored_center((vx, vy, vz), PEASANT_SCALE_Y, "worker", wk)
                 lift = max(0.0, PEASANT_SCALE_Y * depth_foot_fraction("worker", wk))
-                pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y, feedback.flash(oid) if feedback else 0.0, lift)
+                if not solid:
+                    pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y, flash, lift)
                 pack_hp_bar(vx, vy, vz, p, "peasant", lift)
                 add_label_source("peasant", p, (vx, vy, vz))
                 active_ids.add(oid)
@@ -948,23 +986,22 @@ class InstancedUnitRenderer:
                     continue
                 if count_outside >= MAX_INSTANCES:
                     break
-                clips_g = WorkerSpriteLibrary.clips_for("guard", size=FRAME_SIZE)
                 oid = g.entity_id
-                clip_name, frame_idx = self._resolve_unit_anim_clip_frame(
-                    g, clips_g, _guard_base_clip_dto
-                )
-                uv = self._atlas_builder.lookup_uv("worker", "guard", clip_name, frame_idx)
-                if self._facing_for_dto(g) < 0:
-                    uv = _flip_uv_horizontal(uv)
+                solid = models is not None and models.has("guard")
+                uv = None if solid else self._sprite_uv(g, "worker", "guard", WorkerSpriteLibrary, _guard_base_clip_dto)
                 wx, wz = sim_px_to_world_xz(g.x, g.y)
                 terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
                 wy = terrain_y + GUARD_SCALE_Y * 0.5
                 vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend, int(getattr(g, "relocation_seq", 0)))
                 # Legacy non-uniform guard scale (0.5 x 0.7 pre-_US) — the old
                 # uniform 0.5 squashed guards short.
+                flash = feedback.flash(oid) if feedback else 0.0
+                if solid:
+                    models.draw(g, "guard", vx, vy - GUARD_SCALE_Y * 0.5, vz, _guard_base_clip_dto(g), flash=flash)
                 vx, vy, vz = anchored_center((vx, vy, vz), GUARD_SCALE_Y, "worker", "guard")
                 lift = max(0.0, GUARD_SCALE_Y * depth_foot_fraction("worker", "guard"))
-                pack_outside(vx, vy, vz, GUARD_SCALE_X, uv, GUARD_SCALE_Y, feedback.flash(oid) if feedback else 0.0, lift)
+                if not solid:
+                    pack_outside(vx, vy, vz, GUARD_SCALE_X, uv, GUARD_SCALE_Y, flash, lift)
                 pack_hp_bar(vx, vy, vz, g, "guard", lift)
                 add_label_source("guard", g, (vx, vy, vz))
                 active_ids.add(oid)
@@ -974,21 +1011,23 @@ class InstancedUnitRenderer:
                     break
                 if not tc.is_alive:
                     continue
-                clips_tc = WorkerSpriteLibrary.clips_for("tax_collector", size=FRAME_SIZE)
                 oid = tc.entity_id
-                clip_name, frame_idx = self._resolve_unit_anim_clip_frame(
-                    tc, clips_tc, _tax_collector_base_clip_dto
-                )
-                uv = self._atlas_builder.lookup_uv("worker", "tax_collector", clip_name, frame_idx)
-                if self._facing_for_dto(tc) < 0:
-                    uv = _flip_uv_horizontal(uv)
+                solid = models is not None and models.has("tax_collector")
+                uv = None if solid else self._sprite_uv(
+                    tc, "worker", "tax_collector", WorkerSpriteLibrary, _tax_collector_base_clip_dto)
                 wx, wz = sim_px_to_world_xz(tc.x, tc.y)
                 terrain_y = get_terrain_height(wx, wz) if terrain_ok else 0.0
                 wy = terrain_y + PEASANT_SCALE_Y * 0.5
                 vx, vy, vz = self._interp_visual_position(oid, wx, wy, wz, tick, blend, int(getattr(tc, "relocation_seq", 0)))
                 # No HP bar (TAX_COLLECTOR_SPEC.hp_bar_w == 0 — legacy parity).
+                flash = feedback.flash(oid) if feedback else 0.0
+                if solid:
+                    models.draw(tc, "tax_collector", vx, vy - PEASANT_SCALE_Y * 0.5, vz,
+                                _tax_collector_base_clip_dto(tc), flash=flash)
                 vx, vy, vz = anchored_center((vx, vy, vz), PEASANT_SCALE_Y, "worker", "tax_collector")
-                pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y, feedback.flash(oid) if feedback else 0.0, max(0.0, PEASANT_SCALE_Y * depth_foot_fraction("worker", "tax_collector")))
+                if not solid:
+                    pack_outside(vx, vy, vz, PEASANT_SCALE_X, uv, PEASANT_SCALE_Y, flash,
+                                 max(0.0, PEASANT_SCALE_Y * depth_foot_fraction("worker", "tax_collector")))
                 add_label_source("tax_collector", tc, (vx, vy, vz))
                 active_ids.add(oid)
 
@@ -1036,15 +1075,9 @@ class InstancedUnitRenderer:
             if fade is None:
                 continue
             hc_key = str(h.hero_class or "warrior").lower()
-            clips_h = HeroSpriteLibrary.clips_for(hc_key, size=FRAME_SIZE)
             obj_id = h.entity_id
-            clip_name, frame_idx = self._resolve_unit_anim_clip_frame(
-                h, clips_h, _hero_base_clip_dto
-            )
-            uv = self._atlas_builder.lookup_uv("hero", hc_key, clip_name, frame_idx)
-            facing_in = self._facing_for_dto(h)
-            if facing_in < 0:
-                uv = _flip_uv_horizontal(uv)
+            solid = models is not None and models.has(hc_key)
+            uv = None if solid else self._sprite_uv(h, "hero", hc_key, HeroSpriteLibrary, _hero_base_clip_dto)
             # WK129 (inside-hero pin): legacy renders an inside hero as a
             # STATIONARY billboard pinned ON the building (the pygame legacy
             # path literally anchors at ``inside_building_center``; the sim also
@@ -1068,10 +1101,17 @@ class InstancedUnitRenderer:
             vx, vy, vz = wx, wy, wz
             self._interp_pos_by_id[obj_id] = [(vx, vy, vz), (vx, vy, vz), tick]
             self._inside_ids.add(obj_id)
+            if solid:
+                models.draw(h, hc_key, vx, vy - HERO_SCALE * 0.5, vz, "idle", opacity=fade.opacity)
+                continue
             vx, vy, vz = anchored_center((vx, vy, vz), HERO_SCALE, "hero", hc_key)
             pack_inside(vx, vy, vz, HERO_SCALE, uv, HERO_SCALE, fade.opacity if fade is not None else 1.0, max(0.0, HERO_SCALE * depth_foot_fraction("hero", hc_key)))
             if inside_presentation is not None:
                 continue
+
+        if models is not None:
+            self._draw_corpses_and_heralds(models, snapshot, feedback, active_layer, terrain_ok)
+            models.end()
 
         assert self._geom_node_outside is not None
         assert self._geom_node_inside is not None
@@ -1104,6 +1144,29 @@ class InstancedUnitRenderer:
         self._hp_bar_policy.prune(active_ids)
 
         return active_ids
+
+    @staticmethod
+    def _draw_corpses_and_heralds(models, snapshot, feedback, active_layer, terrain_ok) -> None:
+        world = getattr(snapshot, "world", None)
+        for ghost in getattr(feedback, "ghosts", ()) or ():
+            if models.has(ghost.sprite) and visible_at(world, ghost.x, ghost.y, ghost.layer, active_layer):
+                wx, wz = sim_px_to_world_xz(ghost.x, ghost.y)
+                size = 1.0 if ghost.kind == "hero" else enemy_billboard_scale(ghost.size) / ENEMY_SCALE
+                models.draw_corpse(ghost, wx, get_terrain_height(wx, wz) if terrain_ok else 0.0, wz, size=size)
+        if active_layer == 0 and models.has("herald"):
+            from game.graphics.ursina_unit_sync import snapshot_quest_giver_states
+            for giver in snapshot_quest_giver_states(snapshot):
+                gid = str(getattr(giver, "giver_id", "") or getattr(giver, "entity_id", "") or "")
+                if gid and getattr(giver, "is_alive", True):
+                    wx, wz = sim_px_to_world_xz(float(giver.x), float(giver.y))
+                    models.draw_still(f"herald:{gid}", "herald", wx,
+                                      get_terrain_height(wx, wz) if terrain_ok else 0.0, wz)
+
+    def _sprite_uv(self, dto, kind, key, library, base_clip_fn):
+        """Billboard fallback: this frame's atlas region, mirrored for a unit facing left."""
+        clips = library.clips_for(key, size=FRAME_SIZE)
+        uv = self._atlas_builder.lookup_uv(kind, key, *self._resolve_unit_anim_clip_frame(dto, clips, base_clip_fn))
+        return _flip_uv_horizontal(uv) if self._facing_for_dto(dto) < 0 else uv
 
     def _log_overflow_once(self) -> None:
         if not self._overflow_logged:
@@ -1181,6 +1244,8 @@ class InstancedUnitRenderer:
             resolver._landed.clear()
         self._hp_bar_policy.prune(set())
         self.label_sources = []
+        if getattr(self, "_models", None) is not None:
+            self._models.batch.destroy()
         if self._geom_node_outside is not None:
             self._geom_node_outside.remove_node()
             self._geom_node_outside = None

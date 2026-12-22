@@ -87,6 +87,7 @@ class InstancedVFXRenderer:
         self._session = None
         self._zoom_ratio = 1.0
         self._selected_id = None
+        self.head_lifts = {}        # shared by the unit renderer: extra height over tall 3D bodies
         self.particle_uploads = 0
         self.particle_overwrites = 0
         self._slot_ends = [0.0] * MAX_PARTICLES
@@ -280,10 +281,12 @@ class InstancedVFXRenderer:
         from game.graphics.hero_sprites import HeroSpriteLibrary
         from game.graphics.enemy_sprites import EnemySpriteLibrary
         from game.graphics.unit_atlas import FRAME_SIZE
-        from game.graphics.instanced_unit_renderer import HERO_SCALE, enemy_billboard_scale
+        from game.graphics.instanced_unit_renderer import HERO_SCALE, enemy_billboard_scale, solid_model
         count = 0
         buf = memoryview(self._ghost_data.modify_ram_image())
         for ghost in self.feedback.ghosts:
+            if solid_model(ghost.sprite):
+                continue        # the instanced unit renderer draws the 3D body
             if not visible_at(world, ghost.x, ghost.y, ghost.layer, active_layer):
                 continue
             lib = HeroSpriteLibrary if ghost.kind == "hero" else EnemySpriteLibrary
@@ -292,6 +295,8 @@ class InstancedVFXRenderer:
             if clip is None:
                 continue
             age = self.feedback.now_ms - ghost.born_ms
+            if ghost.kind != "hero" and age > 450.0:
+                continue        # only a 3D body lies there long enough to need the rest
             # Play all shipped dead frames within the first 450ms, then hold the hero corpse.
             index = min(len(clip.frames) - 1, int(age / min(450.0, ghost.life_ms) * len(clip.frames)))
             uv = self._atlas.lookup_uv(ghost.kind, ghost.sprite, "dead", index)
@@ -339,6 +344,7 @@ class InstancedVFXRenderer:
                     lift += .2 * (min(2.5, max(1.15, 1.0 / max(.3, self._zoom_ratio))) - 1.0)
             else:
                 lift = spec.hp_bar_y * unit_scale + .22
+            lift += self.head_lifts.get(number.entity_id, 0.0)
             if number.kind == "heal":
                 lift += .28
             for index, char in enumerate(label):

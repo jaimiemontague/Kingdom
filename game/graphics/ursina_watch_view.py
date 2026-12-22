@@ -29,13 +29,20 @@ class HeroWatchView:
         self._failed = False
 
     def _create_camera(self):
-        from panda3d.core import Camera, OrthographicLens
+        from panda3d.core import Camera, FrameBufferProperties, OrthographicLens, Texture as PandaTexture
         from ursina import Entity, Texture, camera
         from ursina.shaders import unlit_shader
 
         # One reusable 2x target. Resizing the sidebar changes the film and
         # quad, never allocates another buffer or copies pixels back to Python.
-        target = self._base.win.make_texture_buffer("hero-watch", 484, 320)
+        # Stencil and edge smoothing as in the main window, for the 3D characters.
+        window = self._base.win.get_fb_properties()
+        wanted = FrameBufferProperties()
+        wanted.set_rgba_bits(8, 8, 8, 8)
+        wanted.set_depth_bits(24)
+        wanted.set_stencil_bits(window.get_stencil_bits())
+        wanted.set_multisamples(window.get_multisamples())
+        target = self._base.win.make_texture_buffer("hero-watch", 484, 320, PandaTexture("hero-watch"), False, wanted)
         if target is None:
             raise RuntimeError("could not allocate the watch camera buffer")
         self._buffer = target
