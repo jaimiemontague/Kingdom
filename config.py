@@ -170,8 +170,8 @@ RESEARCH_DURATION_MS_PER_100_GOLD = 10_000  # e.g. 200 cost = 20s, 300 = 30s
 WINDOW_WIDTH = 1920
 WINDOW_HEIGHT = 1080
 FPS = 60
-PROTOTYPE_VERSION = "2.0.0"
-GAME_TITLE = f"Kingdom Sim (Prototype v{PROTOTYPE_VERSION}) - A Kingdom Reforged"
+PROTOTYPE_VERSION = "2.1.0"
+GAME_TITLE = f"Kingdom Sim (Prototype v{PROTOTYPE_VERSION}) - Game Studio Graphics Update"
 DEFAULT_BORDERLESS = True
 
 # Determinism / simulation settings (env-driven; read at import time)

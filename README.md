@@ -1,6 +1,6 @@
 # Kingdom Sim
 
-**v2.0.0 - A Kingdom Reforged** · [Release notes](CHANGELOG.md) · [Download the latest source](https://github.com/jaimiemontague/Kingdom/archive/refs/heads/main.zip)
+**v2.1.0 - Game Studio Graphics Update** · [Release notes](CHANGELOG.md) · [Download the latest source](https://github.com/jaimiemontague/Kingdom/archive/refs/heads/main.zip)
 
 A goblin warband is on the road. Your best ranger has found its camp, your warriors are out hunting, and the masons are still working on the south gate. Do you pay for a strike on the camp, call everyone home, or spend the last of your gold on another guild?
 

@@ -1,5 +1,37 @@
 # Changelog
 
+## Prototype v2.1.0 - Game Studio Graphics Update
+
+**December 22, 2026** · Changes since v2.0.0 (WK203–WK206)
+
+The whole world has been remodelled. Flat character sprites are gone, and everything from the castle to the last goblin now looks worn, weathered and lived in.
+
+### Characters in 3D
+
+- Every hero, townsperson, monster and boss is now a 3D character, 21 kinds in all, lit by the same sun as the buildings. They have real faces and proportions, dented armor, torn and patched cloth, mud, rust, scars and matted fur.
+- Characters walk with their feet on the ground, turn to face their target and land blows when the damage lands. The dead fall and fade.
+- A selected hero shows through whatever is hiding them. Health bars, names and damage numbers sit clear of tall bosses.
+
+### A rugged world
+
+- Remodelled every building, along with the castle, town walls, monster lairs and the landmarks heroes discover. Expect worn stone, split timber, patched roofs, moss and mud. Building sites and ruins match.
+- Replaced the trees, bushes, flowers, rocks and logs. The forests are as dense as before and the grass is thicker.
+- Repainted the grass, dirt, cobbled roads, cliffs and water with rough, realistic surfaces.
+- The sun now casts real shadows. Fires, torches, flags, arrows and spells match the new look.
+- Buildings on slopes stand on proper footings instead of floating.
+
+### Interface
+
+- Selecting a building draws a bright rectangle around it on the ground. Closing the building's panel clears the selection.
+- The build menu shows pictures of the new buildings.
+
+### Performance and settings
+
+- The game runs faster than before the world was remodelled. With 80 monsters at 2× speed, the test PC averages about 75–78 frames per second, up from about 47.
+- Edges are smoothed by default. Set `KINGDOM_MSAA=0` to turn smoothing off or `KINGDOM_SUN_SHADOWS=0` to turn sun shadows off. `KINGDOM_UNIT_MODELS=0` brings back the old character sprites.
+- The new art adds roughly 50 MB to the download.
+- Building interiors keep their painted 2D art. Game rules and balance are unchanged.
+
 ## Prototype v2.0.0 - A Kingdom Reforged
 
 **December 21, 2026** · Changes since v1.6.1 (WK137–WK202)
