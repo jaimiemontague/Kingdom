@@ -273,6 +273,10 @@ class PygameRenderer:
                 draw_fog=True,
                 bounty_pipeline=True,
             )
+            if frame.selected_building is not None:  # wk203
+                b = frame.selected_building.get_rect()
+                spot = (b.x - camera_offset[0] - 4, b.y - camera_offset[1] - 4, b.width + 8, b.height + 8)
+                pygame.draw.rect(view_surface, (184, 250, 255), spot, 2)
 
             if view_surface is not screen:
                 win_w = int(window_width)

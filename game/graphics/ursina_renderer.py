@@ -698,6 +698,7 @@ class UrsinaRenderer:
             active_ids: set[int] = set()
             self._sync_snapshot_buildings(snapshot, world, active_ids)
             self._sync_construction_site_outlines(snapshot)
+            self._sync_selected_building_outline(frame)
             self._sync_inside_building_presentation(snapshot, frame)
             # WK67 Wave 5: forward the sim tick so the instanced anim FSM uses the
             # SAME tick basis as the legacy path (deterministic captures under
@@ -745,6 +746,7 @@ class UrsinaRenderer:
         active_ids = set()
         self._sync_snapshot_buildings(snapshot, world, active_ids)
         self._sync_construction_site_outlines(snapshot)
+        self._sync_selected_building_outline(frame)
         self._sync_inside_building_presentation(snapshot, frame)
         if _stage_profile: _rec("10_sync_snapshot_buildings", _t0); _t0 = time.perf_counter()
         self._sync_snapshot_heroes(snapshot, active_ids, HeroClass)
@@ -910,6 +912,12 @@ class UrsinaRenderer:
         # as nothing at default zoom). Render-only; see ursina_site_outline.py.
         from game.graphics import ursina_site_outline
         return ursina_site_outline.sync_construction_site_outlines(self, snapshot)
+
+    def _sync_selected_building_outline(self, frame: "PresentationFrameState") -> None:
+        # wk203: bright ground rectangle around the selected building. Runs after the
+        # building sync, whose entities it measures. See ursina_selection_outline.py.
+        from game.graphics import ursina_selection_outline
+        return ursina_selection_outline.sync_selected_building_outline(self, frame.selected_building)
 
     def _sync_snapshot_heroes(self, snapshot: "SimStateSnapshot", active_ids: set, HeroClass) -> None:
         # WK92 (Agent 09): pure-moved to ursina_unit_sync.sync_snapshot_heroes.

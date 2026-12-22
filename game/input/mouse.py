@@ -352,6 +352,8 @@ def handle_mousedown(ih: "InputHandler", event):
         # Check if clicking on building panel
         if c.building_panel.visible:
             result = c.building_panel.handle_click(ui_pos, c.economy, c.get_game_state())
+            if not c.building_panel.visible:
+                c.selected_building = None  # the panel's X also drops the world selection
             if isinstance(result, dict) and result.get("type") == "wall_action":
                 c.building_panel.walls.activate(_eng, result["action"])
                 return
