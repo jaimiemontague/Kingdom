@@ -353,7 +353,7 @@ Original geometry, vertex colours, rigs and animation by the Kingdom project. Ge
 
 ## Kingdom 3D characters
 
-Original sculpts, rigs, vertex colours and animation by the Kingdom project, built in Blender by the scripts in `tools/character_forge/`. No third-party meshes, textures or motion.
+Original sculpts, rigs, vertex colours, surface textures and animation by the Kingdom project, built in Blender by the scripts in `tools/character_forge/`. No third-party meshes, textures or motion.
 
 - `assets/models/characters/bandit.glb`
 - `assets/models/characters/bandit_lord.glb`
@@ -371,6 +371,7 @@ Original sculpts, rigs, vertex colours and animation by the Kingdom project, bui
 - `assets/models/characters/skeleton.glb`
 - `assets/models/characters/skeleton_archer.glb`
 - `assets/models/characters/spider.glb`
+- `assets/models/characters/surfaces.png` (material tiles, painted by `tools/character_forge/surfaces.py`)
 - `assets/models/characters/tax_collector.glb`
 - `assets/models/characters/warrior.glb`
 - `assets/models/characters/wizard.glb`

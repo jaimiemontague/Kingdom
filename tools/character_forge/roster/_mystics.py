@@ -76,65 +76,6 @@ def cowl(s, color, lining, *, spread=(.250, .185), drop=.20, front=.08, back=.06
         studs(s, lambda u, v: cloth(2 * pi * u, v), spots, trim or color, bone or shoulder_cloth())
 
 
-def bell_sleeve(s, color, lining, trim, *, start=-.02, end=1.0, mouth=(.112, .080, .200), top=.066, slant=.060, sides=20, bone_drop="sleeve.L",
-                motifs=0, stiff=.35, folds=5):
-    """Wide sleeve on both forearms whose lower edge hangs and swings. mouth: half width, front, back (the back is the drooping side)."""
-    r = s.rig
-    n = r["hand.L"] - r["forearm.L"]
-    ln = n.length
-    for side, k in ((".L", 1), (".R", -1)):
-        pts = [r["forearm" + side] + (r["hand" + side] - r["forearm" + side]) * u + Vector((0, 0, z)) for u, z in ((.25, -.03), (end + .25, -mouth[2]))]
-        r.dangle("sleeve" + side, "forearm" + side, pts, stiff=stiff, drag=.5, limit=(-25, 48))
-
-    def weights(p):
-        d = Vector(p) - r["forearm.L"]
-        t = d.dot(r.arm_dir) / ln
-        return "forearm.L", bone_drop, smoothstep(.15, 1.0, t) * smoothstep(-.03, .11, -d.z)
-
-    def cuff(a, t, shrink=0.0):
-        c = cos(a)
-        grow = t ** 1.7
-        f = 1 + .05 * grow * cos(folds * a + .6)
-        rx = (top + (mouth[0] - top) * grow) * f - shrink
-        rz = (top * .95 + ((mouth[1] if c > 0 else mouth[2]) - top * .95) * grow) * f - shrink
-        return rx * sin(a), -ln * (start + (end - start) * t) - slant * grow * (1 - c) / 2, rz * c
-
-    def loop(t, shrink=0.0):
-        return around(sides, lambda a: cuff(a, t, shrink))
-    ts = [0, .18, .40, .62, .80, .90, 1.0]
-    rings = [loop(t) for t in ts] + [loop(.985, .010), loop(.70, .012), loop(.45, .014)]
-    pal = [color, trim, lining, tint(lining, .35)]
-
-    def pick(j, k):
-        return (0, 0, 0, 0, 0, 1, 2, 2, 3)[j]
-    with s.arm_space("forearm.L"):
-        hoops(s, rings, pal, weights, colors=pick, cap=(True, True), fade=(1.05, .90))
-        if motifs:
-            spots = [q for i in range(motifs) for q in ((((i + .125) / motifs), .73, .016, .075), ((i + .625) / motifs, .80, .010, .035))]
-            studs(s, lambda u, v: cuff(2 * pi * u, v), spots, trim, weights)
-
-
-def veil(s, color, lining, *, trim=None, width=.176, height=.190, front=.150, back=-.190, low=136, peak=0.0, over=0.0, tuck=.10, chin=1.3, slack=0.0, nu=14, nv=7,
-         thickness=.018):
-    """Cloth hood, open in front and closed behind. Returns its surface fn(u, v) in head space, u across and v from front to back.
-
-    low: how far round the sides reach in front (degrees). peak lifts the crown, over pulls it forward past the brow,
-    tuck pulls the front edge in at the chin, chin lengthens the sides, slack gathers them in soft folds.
-    """
-    def shell(u, v, grow=0.0):
-        a = radians(low + (180 - low) * smoothstep(.12, .62, v)) * (u - .5) * 2
-        k = max(0.0, 1 - v ** 2.6) ** .5
-        up = cos(a)
-        w = (width - grow) * (.94 + .06 * k) * k ** .8 * (1 + slack * sin(16 * v + 2 * up) * smoothstep(.9, -.4, up) * smoothstep(.1, .3, v))
-        y = .150 + ((height - grow) * k if up > 0 else height * chin * k ** .6) * up + peak * max(0, up) ** 6 * (1 - .5 * v) * k
-        return w * sin(a), y, front + (back + grow - front) * v - tuck * (1 - up) * (1 - v) * .5 + over * max(0, up) ** 3 * (1 - v)
-    with head_space(s):
-        rows = lambda v: v * .86 + .14 * v ** .5                      # noqa: E731
-        s.sheet(lambda u, v: shell(u, rows(v)), nu, nv, thickness, [color, trim or color], "head", colors=lambda u, v: int(v < 1 / nv and trim is not None), crease=70)
-        s.sheet(lambda u, v: shell(u, .03 + v * .55, .018), nu, 3, .006, lining, "head", crease=70)
-    return shell
-
-
 def coat(s, color, trim, *, gap=26, top=None, hem=.10, waist=(.162, .140), flare=(.285, .265), folds=9, depth=.05, edge=.03,
          columns=30, rows=6, thickness=.014, motifs=0):
     """Long coat skirt, open in front. gap: half the opening in degrees at the hem."""
@@ -201,44 +142,6 @@ def banner(s, fn, colors, bone, *, columns=5, rows=16, thickness=.012, motif=Non
     s.sheet(warp, columns, rows, thickness, colors, bone, colors=pick, **kw)
 
 
-OAK = [(.05, 0), (.20, -.15), (.13, -.28), (.33, -.45), (.19, -.60), (.25, -.78), (.0, -1.0)]
-
-
-def leaf(s, size, light, dark, bone, *, outline=OAK, ridge=.10, droop=.10, wide=1.0, **kw):
-    """Folded leaf in local space: stem at the origin, tip along -Y, face towards +Z."""
-    n = len(outline)
-    bend = lambda y: -droop * y * y                                        # noqa: E731
-    right = [(x * wide * size, y * size, bend(y) * size) for x, y in outline]
-    left = [(-x, y, z) for x, y, z in right[:-1]]
-    rib = [(0, y * size, (bend(y) + ridge * (1 - (2 * abs(y + .45)) ** 2 * .8)) * size) for _, y in outline[:-1]]
-    verts = right + left + rib
-    L, R = n, 2 * n - 1
-    faces, fc = [], []
-    for i in range(n - 1):
-        rib_a, rib_b = R + i, R + i + 1 if i + 1 < n - 1 else n - 1
-        left_b = L + i + 1 if i + 1 < n - 1 else n - 1
-        faces += [(i, i + 1, rib_b, rib_a) if rib_b != i + 1 else (i, i + 1, rib_a), (rib_a, rib_b, left_b, L + i) if rib_b != left_b else (rib_a, rib_b, L + i)]
-        fc += [0, 1]
-    faces.append(tuple(range(n)) + tuple(range(R - 1, L - 1, -1)))
-    fc.append(2)
-    s.solid(verts, faces, [light, dark, tint(dark, .7)], bone, face_colors=fc, **{"crease": 25, "edge": .6, **kw})
-
-
-def leaf_ring(s, *, y, radii, count, size, tilt, colors, bone, start=0.0, sag=0.0, side_lift=0.0, side_tilt=0.0, wide=1.0):
-    """A row of leaves around the body, tips outwards and down. tilt 0 hangs straight, 90 lies flat.
-
-    sag lowers the front, side_lift and side_tilt carry the row over the shoulders.
-    """
-    for i in range(count):
-        a = 2 * pi * (i + start) / count
-        flank = sin(a) ** 2
-        out = degrees(atan2(sin(a) / radii[0], cos(a) / radii[1]))
-        wob = sin(i * 2.4 + y * 30)
-        light, dark = colors[(i * 3 + int(y * 50)) % len(colors)]
-        with s.at((radii[0] * sin(a), y - sag * max(0, cos(a)) ** 2 + side_lift * flank, radii[1] * cos(a)), rot=(-tilt - side_tilt * flank + 3 * wob, out, 9 * wob)):
-            leaf(s, size * (1 + .10 * wob), light, dark, bone, wide=wide)
-
-
 def open_hand(s, color, which="L", *, size=1.0, curl=.35, spread=1.0):
     """An open, slightly curled hand. Fingers follow the arm, the palm faces the body, the thumb is in front."""
     with s.held(which), s.at(scale=size):
@@ -252,18 +155,6 @@ def open_hand(s, color, which="L", *, size=1.0, curl=.35, spread=1.0):
             s.limb(pts, color, "hand.L", sides=7, front=(0, 0, 1), crease=60)
         s.limb([((.002, .022, .036), .018), ((-.012, .000, .068), .0165), ((-.024, -.024, .088), .0140), ((-.032, -.050, .096), .008)],
                color, "hand.L", sides=7, crease=60)
-
-
-def flask(s, pos, liquid, *, glass="#cfe3ea", metal="#d9a23f", cork="#a8743f", size=1.0, bone=None, light=None, glow=.75, drop=.05):
-    """Round stoppered bottle hanging from the belt."""
-    bone = bone or skirt()
-    with s.at(pos, scale=size):
-        s.limb([((0, drop + .062, 0), .005), ((0, .058, .006), .005)], metal, bone, sides=5)
-        s.lathe([(.004, -.048), (.026, -.043), (.043, -.022), (.047, -.002)], liquid, bone, sides=12, glow=glow, ao=.2)
-        s.lathe([(.047, -.002), (.041, .018), (.024, .034), (.015, .042), (.015, .056)], [light or liquid, glass, glass, glass], bone, sides=12, glow=.25, ao=.3)
-        s.lathe([(.020, .046), (.021, .052), (.020, .058)], metal, bone, sides=10)
-        s.lathe([(.013, .056), (.016, .066), (.011, .076)], cork, bone, sides=8)
-        s.ball((.018, .008, .036), (.008, .012, .005), "#ffffff", bone, sides=6, rows=4, glow=1, ao=0)
 
 
 def motes(s, center, color, *, count=4, size=.019, long=1.5):

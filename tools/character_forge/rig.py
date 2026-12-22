@@ -165,7 +165,7 @@ def skirt(prefix="skirt"):
     def weights(p):
         a = np.degrees(np.arctan2(p[0], p[2])) % 360      # 0 front, 90 its left, 180 back
         names = [f"{prefix}.F", f"{prefix}.L", f"{prefix}.B", f"{prefix}.R"]
-        k = int(a // 90)
+        k = int(a // 90) % 4                              # a hair under 0 rounds up to 360
         return names[k], names[(k + 1) % 4], smoothstep(0, 1, (a % 90) / 90)
     return weights
 
@@ -203,7 +203,7 @@ class Humanoid(Rig):
         self.arm_dir = d
         self.leg_len = hip - .09
         self.arm_len = .5 * arm
-        self.height = up(1.355) + .06 * neck + .36
+        self.height = up(1.355) + .06 * neck + .275         # crown of the bare head
         self.stance = {}
         use(self)
 

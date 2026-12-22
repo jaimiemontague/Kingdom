@@ -5,7 +5,7 @@
 module turns one file into two arrays the GPU can use directly:
 
 * an interleaved vertex table (position, normal, colour, two joints, one weight,
-  glow), and
+  glow, and what the surface is made of), and
 * a table of skinning matrices, one row block per animation frame.
 
 Playing an animation is then just choosing two rows and a blend factor per unit,
@@ -29,6 +29,7 @@ import numpy as np
 from game.paths import PROJECT_ROOT
 
 MODEL_DIR = PROJECT_ROOT / "assets" / "models" / "characters"
+SURFACES = MODEL_DIR / "surfaces.png"       # one square tile per material, stacked (character_forge/surfaces.py)
 GENERATOR = "Kingdom Character Forge"
 _LOG = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ WORLD_HEIGHT = {
 }
 
 VERTEX_DTYPE = np.dtype([
-    ("vertex", "<f4", 3), ("normal", "<f4", 3), ("color", "u1", 4), ("skin", "<f4", 4),
+    ("vertex", "<f4", 3), ("normal", "<f4", 3), ("color", "u1", 4), ("skin", "<f4", 4), ("surface", "u1", 4),
 ])
 
 
@@ -140,6 +141,7 @@ def read_model(path) -> UnitModel:
     vertices["skin"][:, :2] = array(attrs["JOINTS_0"])[:, :2]
     vertices["skin"][:, 2] = array(attrs["WEIGHTS_0"])[:, 1] / 255.0
     vertices["skin"][:, 3] = array(attrs["_GLOW"])
+    vertices["surface"] = array(attrs["_SURFACE"])
     # No winding change: the left-handed view mirrors the mirrored mesh straight back.
     indices = array(prim["indices"])
 
@@ -193,14 +195,23 @@ def read_model(path) -> UnitModel:
     bones = np.concatenate(rows)
     rest_pose = bones[clips["idle"].first * len(rest):][:len(rest), 1]
     point = np.c_[vertices["vertex"], np.ones(len(vertices), np.float32)]
-    j0, j1, w0 = vertices["skin"][:, 0].astype(int), vertices["skin"][:, 1].astype(int), vertices["skin"][:, 2]
-    y = (rest_pose[j0] * point).sum(1) * w0 + (rest_pose[j1] * point).sum(1) * (1 - w0)
+    j0, j1, w1 = vertices["skin"][:, 0].astype(int), vertices["skin"][:, 1].astype(int), vertices["skin"][:, 2]
+    y = (rest_pose[j0] * point).sum(1) * (1 - w1) + (rest_pose[j1] * point).sum(1) * w1
     return UnitModel(
         name=path.stem, vertices=vertices, indices=indices,
         joints=tuple(doc["nodes"][n]["name"] for n in joint_nodes),
         bones=bones, clips=clips, top=float(np.percentile(y, 99)),
         height=float(extras["height"]), stride=float(extras["stride"]), radius=float(extras["radius"]),
     )
+
+
+def read_surfaces() -> tuple[int, np.ndarray]:
+    """(tile size, RGBA rows) of the shared material tiles; row 0 is the bottom of the first tile."""
+    import pygame
+
+    sheet = pygame.image.load(str(SURFACES))
+    size, height = sheet.get_size()
+    return size, np.frombuffer(pygame.image.tobytes(sheet, "RGBA"), np.uint8).reshape(height, size, 4)
 
 
 @lru_cache(maxsize=None)

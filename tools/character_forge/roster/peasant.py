@@ -1,185 +1,247 @@
-"""Peasant: a sunburnt young farmhand, wide straw hat, burlap hood worn down, ochre tunic, patched slate trousers, felling axe on the shoulder."""
-from math import cos, pi, radians, sin
+"""Peasant: a lean, sunburnt field hand late in the day. Broken straw hat, sweat-stained ochre jerkin over a coarse smock,
+wrapped shins, a sack on a cord and an old felling axe on the shoulder."""
+from math import cos, exp, pi, radians, sin
 
 from mathutils import Vector
 
-from body import arm, hand, head, head_space, leg, neck, robe, boot
-from kit import Sculpt, mix, tint, turn
-from rig import Humanoid, hurt, idle, keys, run
-from roster._commonfolk import (Surface, after, both_hands, calm, edged, eyelids, fall_back, hem, loop_points, noise, patch, place, ragged, ramp, rope,
-                                shin_wraps, slab, sleeve, strap, swing_free, trunk, two_faced)
+from body import ARM, LEG, along, arm, boot, hand, head, head_point, head_space, leg, neck, robe
+from kit import M, Sculpt, mix, ragged, rough, smoothstep, tint, turn
+from rig import Humanoid, chain, hurt, idle, keys, run
+from roster._commonfolk import (SKULL, Surface, after, both_hands, cut_away, edged, fall_back, hem, lining, loop_points, noise, over_shoulder, patch, place, ramp, rope, slab,
+                                sleeve, strap, swing_free, trunk, wisps)
 
-SKIN, HAIR, STRAW, STRAW_DARK, BAND = "#f0b184", "#6d3f1c", "#f2cd68", "#cf9c3c", "#a13b25"
-OCHRE, OCHRE_DARK, BURLAP, LINEN = "#e0902a", "#a9601a", "#875632", "#f0e4c8"
-TROUSERS, PATCH, ROPE, LEATHER = "#566378", "#8d9bb0", "#e3c68c", "#6f4322"
-IRON, EDGE, WOOD = "#6f7c88", "#ffffff", "#b57a3e"
+SKIN, HAIR, STRAW, RAG = M.skin("#d3a078"), M.fur("#54402c"), M.fur("#cfb074"), M.cloth("#7c4a38")
+OCHRE, SMOCK, TROUSERS = M.cloth("#bb8738"), M.cloth("#d2bf96"), M.cloth("#746b5c")
+BURLAP, ROPE, WRAP, LEATHER = M.cloth("#8f7750"), M.cloth("#a58f62"), M.cloth("#a39272"), M.leather("#5d422c")
+IRON, EDGE, WOOD = M.metal("#5f6467"), M.metal("#8d9294"), M.wood("#8b6a45")
 
 
-def straw_hat(s, center, tilt, bone, *, size=.315):
-    """Woven in rings of two straws, a wavy brim, a frayed edge and a wheat ear in the band."""
-    with s.at(center, rot=tilt):
-        wave = lambda a, t: 1 + .035 * sin(3 * a + .6) + .014 * cos(7 * a)      # noqa: E731
-        s.body([(.012, .150, .165), (-.012, size * .72, size * .75), (-.046, size * .98, size), (-.034, size, size * 1.02), (-.002, size * .80, size * .83),
-                (.014, size * .64, size * .68), (.030, .172, .186)],
-               [STRAW_DARK, STRAW_DARK, STRAW, mix(STRAW, STRAW_DARK, .55), STRAW, mix(STRAW, STRAW_DARK, .55)], bone, sides=26, shape=wave, crease=24, edge=.7)
-        s.body([(.018, .172, .186), (.032, .173, .187), (.074, .168, .182), (.118, .160, .172), (.148, .138, .148), (.166, .086, .092), (.170, .006, .006)],
-               [BAND, BAND, STRAW, mix(STRAW, STRAW_DARK, .55), STRAW, mix(STRAW, STRAW_DARK, .4)], bone, sides=18, crease=24)
-        for i in range(20):
-            a = 2 * pi * (i + noise(i)) / 20
-            r = size * (.96 + .02 * noise(i, 3)) * wave(a, 1)
-            p = Vector((r * sin(a), -.040, r * cos(a)))
-            d = Vector((sin(a + (noise(i, 1) - .5)), -.10 - .22 * noise(i, 2), cos(a + (noise(i, 1) - .5))))
-            s.limb([(p, .006), (p + d * (.026 + .030 * noise(i, 4)), .0025)], STRAW, bone, sides=3, ao=.3)
-        for k in range(2):                                  # wheat tucked under the band
-            root = Vector((-.165, .05, .055 + .035 * k))
-            tip = root + Vector((-.050 - .03 * k, .165 - .03 * k, -.045 + .02 * k))
-            s.limb([(root, .005), (tip, .004)], STRAW_DARK, bone, sides=4)
-            for i in range(5):
-                p = root.lerp(tip, .55 + .13 * i)
-                s.ball(p + Vector((.009 * (-1) ** i, 0, .004)), (.013, .021, .012), "#f6d981", bone, sides=5, rows=3, rot=(0, 0, 20))
+def woven(s, fn, nu, nv, thick, bone, *, seed=0, holes=(), soil=lambda j: 1.0):
+    """Coiled straw plait: fn(u, j) -> point, u once round, j the row. ``holes``: missing (column, row) cells."""
+    top = [Vector(fn(i / nu, j)) for j in range(nv + 1) for i in range(nu)]
+    o, shades = len(top), [tint(STRAW, k) for k in (.62, .80, .96, 1.10, 1.26)]
+    at = lambda i, j: j * nu + i % nu                       # noqa: E731
+    for grain, across in (("x", True), ("z", False)):       # the strands run round the head, so front and back, then the two sides
+        here = lambda i, j: 0 <= j < nv and (i % nu, j) not in holes and (abs(cos(2 * pi * (i + .5) / nu)) > .707) == across      # noqa: E731,B023
+        faces, fc = [], []
+        for j in range(nv):
+            for i in filter(lambda i: here(i, j), range(nu)):                       # noqa: B023
+                a, b, c, d = at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)
+                shade = max(0, min(4, round((2 + (.8 if (i + j) % 2 else -.7) + 1.6 * (noise(i * 3 + j * 71, seed) - .5)) * soil(j))))
+                faces += [(a, b, c, d), (o + d, o + c, o + b, o + a)]
+                fc += [shade, max(0, shade - 1)]
+                for p, q, m, n in ((a, b, i, j - 1), (c, d, i, j + 1), (d, a, i - 1, j), (b, c, i + 1, j)):
+                    if not here(m, n):
+                        faces.append((p, q, o + q, o + p))
+                        fc.append(1)
+        s.solid(top + [p - Vector((0, thick, 0)) for p in top], faces, shades, bone, face_colors=fc, crease=24, edge=.6, ao=.6, grain=grain)
+
+
+def straw_hat(s, bone):
+    """Sags all round, hangs in a flap where the brim broke, has holes, a chewed edge and a crown somebody sat on."""
+    n, broken = 34, radians(58)
+    near = lambda a, b, w: exp(-(((a - b + pi) % (2 * pi) - pi) / w) ** 2)         # noqa: E731
+
+    def brim(u, j):
+        a, lap = 2 * pi * u, (j + 1) // 2 / 4
+        out = lap * (1 - .17 * ragged(u, 11, 2) * lap - .22 * near(a, radians(205), .16))
+        droop = (.020 + .016 * cos(2 * a + .9) + .010 * sin(3 * a)) * (1 - .7 * near(a, 0, .6)) + .068 * near(a, broken, .36) * smoothstep(.35, 1, out)
+        lift = (.0040 if j % 2 else 0) + .004 * rough((3 * sin(a), 3 * cos(a), lap * 2), 1.0, 4)
+        return (.106 + .122 * out) * sin(a), -droop * 1.7 * out ** 1.4 + lift, (.122 + .124 * out) * cos(a)
+
+    def crown(u, j):
+        a, r = 2 * pi * u, (1.0, 1.03, 1.01, .97, .86, .60, .28, .02)[j]
+        y = (0, .026, .054, .080, .101, .109, .104, .100)[j] - .036 * near(a, radians(-50), .8) * smoothstep(2, 5, j) * min(1, 1.6 * r)
+        return .107 * r * sin(a) - .0016 * j, y + .004 * r * sin(5 * a + j), .123 * r * cos(a) - .002 * j
+    holes = {(int(n * d / 360) + k, j) for d, w, rows in ((118, 2, (4, 5)), (52, 2, (4,)), (205, 3, (6, 7))) for k in range(w) for j in rows}
+    woven(s, brim, n, 8, .005, bone, holes=holes, soil=lambda j: (.70, .82, .95, 1, 1, 1, .95, .85)[j])
+    woven(s, crown, 22, 7, .005, bone, seed=5, holes={(14, 3), (15, 3), (4, 4)}, soil=lambda j: .72 if j < 2 else 1.0)
+    # Broken straws: a fringe round the edge, longer where the brim gave way, a few sprung from the crown.
+    for i in range(44):
+        u, wild = (i % 36 + noise(i)) / 36, i >= 36
+        a = 2 * pi * u
+        p = Vector(crown(u, 2 + i % 4) if wild else brim(u, 8))
+        d = Vector((sin(a + 2.2 * (noise(i, 1) - .5)), .15 if wild else -.10 - .5 * noise(i, 2), cos(a + 2.2 * (noise(i, 1) - .5))))
+        long = .014 + .032 * noise(i, 4) ** 2 + .026 * near(a, broken, .4) + .030 * near(a, radians(205), .2)
+        s.limb([(p - d * .02, .0030), (p + d * long, .0014)], tint(STRAW, .8 + .6 * noise(i, 6)), bone, sides=3, ao=.3)
+    rag = [(.112 + .003 * sin(5 * a), .014 + .005 * sin(a * 2), a) for a in (2 * pi * i / 18 for i in range(19))]
+    s.limb([((r * sin(a), y, (r + .016) * cos(a)), (.004, .012 + .003 * sin(a * 7))) for r, y, a in rag], RAG, bone, sides=5, front=(0, 1, 0), dirt=1.4)
+    for k in (0, 1):
+        s.limb([((-.106, .012, -.050), (.004, .010)), ((-.135, -.004 - .01 * k, -.066 + .02 * k), (.003, .011)), ((-.165, -.030 - .02 * k, -.074 + .03 * k), (.002, .008))],
+               RAG, bone, sides=5, front=(0, 1, 0))
 
 
 def felling_axe(s, bone):
-    s.limb([((0, .018, -.33), (.019, .030)), ((0, .004, -.28), (.015, .021)), ((0, -.004, -.12), (.015, .020)), ((0, .004, .15), (.015, .020)),
-            ((0, 0, .48), (.015, .023))], WOOD, bone, sides=8, front=(0, 1, 0))
-    slab(s, [((0, .070, .415), (.024, .030)), ((0, .020, .415), (.029, .036)), ((0, -.022, .415), (.026, .032))], IRON, bone)
-    edged(s, [(.272, .168, .206, .010), (.300, .112, .224, .022), (.345, .052, .234, .036), (.385, .016, .236, .046), (.440, .016, .230, .046), (.466, .050, .222, .030),
-              (.486, .130, .208, .012)], .04, IRON, EDGE, bone, bright=.76)
-    s.box((0, 0, .484), (.018, .022, .016), "#e9c684", bone, bevel=.003)
+    """Older than its owner: dished haft, cord where it split, a bit ground hollow and full of nicks."""
+    s.limb([((0, .020, -.33), (.017, .027)), ((0, .008, -.29), (.014, .020)), ((0, -.003, -.15), (.0135, .019)), ((0, -.002, 0), (.0135, .018)), ((0, .005, .16), (.014, .019)),
+            ((0, .003, .32), (.0145, .021)), ((0, 0, .492), (.014, .021))], WOOD, bone, sides=8, front=(0, 1, 0), dent=(.0022, .05),
+           paint=lambda p, c: tint(c, .72 + .38 * smoothstep(.08, .30, abs(p[2] + .04))))         # dark with sweat where the hands go
+    for i in range(3):
+        s.ring((0, .004, .300 + .011 * i), (.0165, .0235), .0045, ROPE, bone, rot=(90 + 6 * (i % 2), 0, 0), sides=8, tube=3)
+    slab(s, [((0, .066, .415), (.020, .027)), ((0, .056, .415), (.024, .032)), ((0, .020, .415), (.025, .033)), ((0, -.024, .415), (.022, .030))], IRON, bone, dent=(.003, .03))
+    rows = [(.310, .150, .176, .006), (.328, .104, .190, .014), (.346, .066, .197, .022), (.364, .036, .194, .030), (.384, .016, .201, .038), (.402, .012, .203, .042),
+            (.420, .012, .196, .042), (.436, .014, .202, .038), (.452, .040, .199, .026), (.468, .092, .192, .014), (.480, .142, .180, .006)]
+    edged(s, rows, .04, IRON, EDGE, bone, bright=.84)
 
 
-def shaggy_hair(s):
-    """Unruly brown hair: a cap round the back of the skull and loose locks poking out under the hat."""
+def lank_hair(s):
+    """Greasy, thinning and stuck to the neck: a cap for when the hat rolls off, and loose locks over it."""
+    def hem_at(a):
+        return .040 + .215 * smoothstep(.10, .75, cos(radians(a))) + .020 * sin(radians(a * 7))
     with head_space(s):
-        def shell(u, v):
-            a = radians(74 + 212 * u)
-            low = .020 + .095 * abs(cos(pi * u)) ** 3
-            y = .250 + (low - .250) * v
-            k = 1 + .05 * sin(v * pi) - .10 * max(0, v - .7)
-            return (.160 * k * sin(a), y, -.004 + .176 * k * cos(a))
-        s.sheet(shell, 12, 4, .020, HAIR, "head", crease=70, fade=(.8, 1.1), ao=.6)
-        s.body([(.236, .153, (.140, .166)), (.285, .142, (.128, .158)), (.325, .104, (.094, .118)), (.354, .040, (.040, .048))], HAIR, "head", sides=14, square=2.2,
-               shape=lambda a, t: 1 + .03 * cos(7 * a), crease=40)
-        for i in range(17):
-            a = radians(-160 + 20 * i + 9 * (noise(i) - .5))
-            x, z, front = .150 * sin(a), .162 * cos(a), cos(a) > .3
-            drop = (.018 + .034 * noise(i, 2) if front else .150 + .060 * noise(i, 2)) + (.05 if .1 < cos(a) < .45 else 0)
-            out = Vector((sin(a), 0, cos(a)))
-            p = Vector((x, .236, z))
-            s.limb([(p, (.030, .014)), (p + out * .020 + Vector((0, -drop * .6, 0)), (.026, .013)), (p + out * (.012 if front else .034) + Vector((.014 * (noise(i, 8) - .3), -drop, 0)), .002)],
-                   tint(HAIR, .85 + .45 * noise(i, 5)), "head", sides=5, front=out, ao=.5)
+        s.sheet(lambda u, v: SKULL.at(360 * u, .341 + (hem_at(360 * u) - .341) * v, .004 + .004 * sin(pi * v)), 22, 4, .008, tint(HAIR, .8), "head", crease=70, ao=.6, grain="y")
+        cap = s.parts[-1]
+        ring = [(a, .20 + .05 * noise(a, 1), hem_at(a) - .055 * noise(a, 2) ** 2 + .02 * (noise(a, 3) - .5), .010 * noise(a, 4)) for a in range(40, 326, 13)]
+        part = [(a, .325, .235 - .035 * noise(a, 5), .004) for a in range(4, 364, 36)]
+        wisps(s, ring + part, HAIR, width=.021, vary=.8)
+    return cap
 
 
 def build():
-    rig = Humanoid(leg=1.0, torso=.97, arm=1.03, shoulders=.97)
+    rig = Humanoid(leg=1.0, torso=.98, arm=1.04, shoulders=.94, hips=.95)
     r = rig
-    hat = r.add("hat", "head", r["head"] + Vector((0, .225, -.01)))
+    hat = r.add("hat", "head", r["head"])
+    r.rest[hat] = head_point(Sculpt(rig), (0, .262, -.012))
     tool = r.add("tool", "hand.R", r.grip("R"))
-    s = Sculpt(rig)
+    s = Sculpt(rig, dirt=1.15)
+    hips, c, n = r["hips"].y, r["chest"].y, r["neck"].y
 
-    # Tunic: ochre wool to mid thigh, darker hem, open at the throat over a linen shirt.
-    leg(s, TROUSERS, radius=.070, ankle=.046)
-    skin = trunk(s, OCHRE, chest=.166, waist=.142, hips=.152, depth=.114, neck=.058)
-    hips = r["hips"].y
+    # Smock of undyed hemp: open at the throat, eaten away at the hem.
+    leg(s, TROUSERS, radius=.066, ankle=.042, dirt=1.2)
+    skin = trunk(s, SMOCK, chest=.156, waist=.134, hips=.146, depth=.108, neck=.056)
+    cut_away(s.parts[-1:], lambda p, _: p[2] < .02 and p[1] < n - .05)
     first = len(s.parts)
-    robe(s, OCHRE, hem=.575, waist=(.158, .128), flare=(.214, .188), folds=7, depth=.055, trim=OCHRE_DARK, trim_height=.040, sides=32)
+    robe(s, SMOCK, hem=.545, waist=(.150, .124), flare=(.200, .182), folds=9, depth=.075, torn=.085, notches=17, sides=36, dent=(.005, .09), dirt=.75)
     swing_free(s, first)
-    skirts = Surface([(hips + .06, .158, .128), (.575, .214, .188)])
-    c = r["chest"].y
-    patch(s, skirts, "#c9a86a", -34, .665, wide=30, high=.085, lift=.016, lean=6, bone=hem(), thread=LEATHER)
-
-    # Rope belt with a knot and two swinging ends.
-    y = hips + .058
-    for k in (0, 1):
-        rope(s, loop_points((0, y + .020 * k, .002), (.158, .134), 24, wobble=.006 * (1 - 2 * k)), .0135, ROPE, "hips", closed=True, twist=45)
-    s.ball((.028, y + .008, .146), (.026, .024, .020), ROPE, "hips", sides=7, rows=5)
-    for k, ln in ((0, .19), (1, .14)):
-        x = .020 + .026 * k
-        rope(s, [(x, y, .150), (x + .008, y - ln * .35, .166), (x + .012 * k, y - ln * .75, .180), (x + .010, y - ln, .184)], .0095, ROPE, hem(), twist=45)
-        s.ball((x + .010, y - ln, .184), .015, ROPE, hem(), sides=6, rows=4)
-
-    # Satchel with the lunch still in it.
-    strap(s, skin, LEATHER, [(-24, c + .15), (16, c + .02), (62, hips + .10), (106, hips + .02)], width=.030)
-    strap(s, skin, LEATHER, [(-156, c + .15), (-176, c + .06), (152, hips + .14), (122, hips + .02)], width=.030)
-    with s.at((.180, hips - .060, -.075), rot=(0, 118, 0)):
-        s.box((0, 0, 0), (.150, .135, .070), BURLAP, "hips", bevel=.020, bevel_segments=2, taper=(.88, .80))
-        s.box((0, .036, .012), (.158, .075, .066), tint(BURLAP, 1.25), "hips", bevel=.012)
-        s.box((0, .006, .050), (.020, .034, .010), LEATHER, "hips", bevel=.003)
-        for i, x in enumerate((-.045, -.012)):
-            s.limb([((x, .04, -.004), .015), ((x - .008, .100, -.008), .017)], "#e5742a", "hips", sides=6)
-            for j in range(3):
-                a = -.5 + .5 * j
-                s.limb([((x - .008, .10, -.008), .006), ((x - .008 + .035 * a, .165 - .01 * abs(j - 1), -.012 + .02 * (j - 1)), .010), ((x + .06 * a, .195 - .02 * i, -.02 + .03 * (j - 1)), .002)],
-                       "#6fa23c", "hips", sides=4)
-
-    # Rolled linen sleeves, bare working arms.
-    sleeve(s, LINEN, radius=.055, end=1.05)
-    arm(s, SKIN, radius=.047, start=.80, wrist=.034)
-    with s.arm_space("forearm.L"):
-        for y0, rad in ((.018, .062), (-.012, .060)):
-            s.ring((0, y0, 0), rad - .008, .016, LINEN, "forearm.L", sides=12, tube=6, rot=(5, 0, 4))
-    hand(s, SKIN, size=1.08)
-
-    # Trouser patch, wraps and turnshoes.
-    knee = r["shin.L"]
-    with s.side("L"):
-        s.box((knee.x + .004, knee.y + .030, knee.z + .058), (.082, .092, .016), PATCH, "thigh.L", bevel=.004, rot=(-4, 4, 5))
-        for i in range(3):
-            for k in (-1, 1):
-                s.box((knee.x + .004 + .041 * k, knee.y + .004 + .026 * i, knee.z + .064), (.020, .006, .008), LINEN, "thigh.L", bevel=0, rot=(0, 0, 5), ao=.2)
-    with s.side("R"):
-        s.box((knee.x, knee.y - .065, knee.z + .052), (.070, .070, .014), "#a9743f", "shin.L", bevel=.004, rot=(4, 0, -7))
-    shin_wraps(s, "#cdb68a", start=1.34, end=1.88, radius=.066, turns=4)
-    boot(s, LEATHER, top=.135, shaft=.054, width=.056, length=.235, toe=1.0, cuff=tint(LEATHER, 1.35))
-
-    # Burlap hood and its torn shoulder cape, tied with a rope bow.
-    neck(s, SKIN, .052)
-    top = r["neck"].y + .030
-    n = 30
-
-    def cowl(u, v):
-        a = 2 * pi * u
-        out = .070 + .182 * v ** .62
-        deep = .062 + .135 * v ** .62
-        fold = 1 + .05 * v * cos(9 * a)
-        fall = .185 * v ** 1.6 * (1 + .18 * cos(a) ** 2)
-        tear = ragged(u % 1, n, .042, 2) * v ** 4
-        return (out * sin(a) * fold, top + .012 * (1 - v) - fall + tear, deep * cos(a) * fold + .004)
-    two_faced(s, cowl, n, 5, .014, BURLAP, tint(BURLAP, .6), "chest", rim=tint(BURLAP, 1.22), rim_at=lambda u, v: v > .82, loop=True, fade=(.85, 1.1))
-    # The hood is down: a thick roll round the neck and an empty bag of cloth behind it.
-    s.ring((0, top + .004, -.004), (.098, .096), .032, tint(BURLAP, 1.12), "chest", sides=16, tube=7, rot=(-10, 0, 0))
-    s.body([(top - .150, .020, .014, 0, -.196), (top - .110, .070, .040, 0, -.180), (top - .040, .118, .066, 0, -.142), (top + .020, .128, .070, 0, -.108), (top + .046, .104, .050, 0, -.104),
-            (top + .030, .070, .026, 0, -.104)], [BURLAP, BURLAP, BURLAP, tint(BURLAP, 1.3), tint(BURLAP, .45)], "chest", sides=14, shape=lambda a, t: 1 + .06 * cos(5 * a), crease=45)
-    bow = Vector((0, r["neck"].y - .012, .152))
-    s.ball(bow, (.018, .018, .015), ROPE, "chest", sides=7, rows=5)
+    skirts = Surface([(hips + .06, .150, .124), (.545, .200, .182)])
+    burnt = lambda p, col: mix(col, "#a4452f", .42 * smoothstep(c + .06, n - .02, p[1]))             # noqa: E731
+    s.sheet(lambda u, v: skin.at((u - .5) * (6 + 62 * v), c + .055 + (n + .004 - c - .055) * v, .004), 6, 5, .006, SKIN, "chest", paint=burnt, dirt=.8)
     for k in (-1, 1):
-        rope(s, [bow, bow + Vector((.040 * k, .026, .010)), bow + Vector((.066 * k, .004, .008)), bow + Vector((.040 * k, -.016, .012)), bow], .0085, ROPE, "chest", twist=45)
-        rope(s, [bow, bow + Vector((.020 * k, -.050, .016)), bow + Vector((.026 * k, -.100 - .015 * k, .012))], .0080, ROPE, "chest", twist=45)
+        s.sheet(lambda u, v, k=k: skin.at(k * (3 + 31 * v + (11 + 12 * v) * u), c + .055 + (n - .004 - c - .055) * v - .020 * u, .012 + .010 * sin(pi * u)), 3, 5, .008,
+                tint(SMOCK, 1.08), "chest", dent=(.003, .04))
 
-    first = len(s.parts)
-    head(s, SKIN, eyes="#3a2413", brow=HAIR, jaw=.95, nose=.92, lips=tint(SKIN, .93), ears=1.1)
-    with head_space(s):
-        s.tube([(-.042, .062, .127), (-.018, .050, .138), (.018, .049, .138), (.046, .067, .126)], .0058, "#8c3b26", "head", per=2, sides=5)
-    eyelids(s, tint(SKIN, .86))
-    calm(s, first)
-    shaggy_hair(s)
-    straw_hat(s, r["hat"], (-9, 0, 5), hat)
+    # Jerkin: sleeveless, laced over the belly, black with sweat at the neck, the spine and under the arms.
+    def sweat(p, col):
+        wet = max(smoothstep(n - .13, n - .02, p[1]), smoothstep(.10, .15, abs(p[0])) * smoothstep(c - .10, c + .06, p[1]),
+                  .9 * exp(-(p[0] / .045) ** 2) * (p[2] < 0) * smoothstep(c - .16, c, p[1]))
+        return mix(tint(col, 1 + .16 * rough(p, .07)), "#4a3117", min(.72, wet * (.60 + .25 * rough(p, .04, 3))))
+    spine = chain("hips", "spine", "chest", soft=.06)
+
+    def vest(u, v):
+        gap = 9 + 6 * sin(v * 5) + 40 * smoothstep(.45, 1, v)
+        return skin.at(gap + (360 - 2 * gap) * u, hips + .045 + (n - .028 - hips - .045) * v, .013 + .004 * sin(9 * u + 5 * v))
+    s.sheet(vest, 24, 6, .012, OCHRE, spine, paint=sweat, dent=(.004, .07), fade=(.92, 1.06))
+    cut_away(s.parts[-1:], lining())
+
+    def peplum(u, v):
+        a = 7 + 346 * u
+        y = hips + .070 - (.170 - .085 * ragged(u, 12, 4)) * v
+        return skirts.at(a, y, .012 + v * (.012 + .010 * cos(radians(a) * 7)))
+    s.sheet(peplum, 32, 3, .012, OCHRE, hem(), paint=lambda p, col: tint(col, 1 + .20 * rough(p, .06)), fade=(.80, 1.05), dirt=1.2)
+    cut_away(s.parts[-1:], lining())
+    with s.arm_space("arm.L"):                              # ragged stumps where the sleeves were cut off
+        s.body([(.060, .016, .024), (.046, .044, .052), (.014, .061, .065), (-.034, .0655, .068)], OCHRE, "arm.L", sides=16, crease=50,
+               lift=lambda a, t: .036 * ragged(a / (2 * pi), 8, 6) * smoothstep(.7, 1, t), dent=(.003, .05), paint=sweat)
+    for i in range(4):
+        y = c - .125 + .050 * i
+        for k in (-1, 1):
+            s.limb([(skin.at(-13 * k, y, .021), .0036), (skin.at(0, y + .022, .025), .0036), (skin.at(13 * k, y + .044, .021), .0036)], LEATHER, spine, sides=4)
+    for surface, colour, a, y, wide, high, lift, lean, bone in (
+            (skin, M.cloth("#84704a"), 47, c + .035, 34, .085, .023, 6, "chest"), (skin, M.cloth("#6d5231"), 205, c - .030, 40, .10, .023, -7, spine),
+            (skirts, RAG, -36, .655, 28, .080, .018, 7, hem())):
+        patch(s, surface, colour, a, y, wide=wide, high=high, lift=lift, lean=lean, bone=bone)
+        for i in range(12):                                 # big clumsy stitches over the edge
+            u, v = ((i % 3 + .5) / 3 - .5, .5 * (-1) ** (i // 3)) if i < 6 else (.5 * (-1) ** (i // 3), (i % 3 + .5) / 3 - .5)
+            ends = [surface.at(a + u * k * wide + lean * v, y + v * m * high, lift + .006) for k, m in (((1, .84), (1, 1.18)) if i < 6 else ((.88, 1), (1.14, 1)))]
+            s.limb([(q, .0026) for q in ends], tint(SMOCK, .72), bone, sides=3)
+
+    # Rope belt, twice round, with frayed ends.
+    y = hips + .056
+    for k in (0, 1):
+        rope(s, loop_points((0, y + .019 * k, .002), (.163, .137), 19, wobble=.007 * (1 - 2 * k)), .0115, ROPE, "hips", closed=True, twist=45)
+    s.limb([((-.018, y - .010, .146), .014), ((.004, y + .008, .158), .021), ((.028, y + .026, .146), .013)], ROPE, "hips", sides=6, dent=(.004, .02))
+    for k, ln in ((0, .20), (1, .13)):
+        x = -.012 + .026 * k
+        end = Vector((x + .012, y - ln, .196))
+        rope(s, [(x, y, .152), (x + .008, y - ln * .35, .172), (x + .012 * k, y - ln * .75, .190), end], .0085, ROPE, hem(), twist=45)
+        for i in range(5):
+            s.limb([(end + Vector((0, .008, 0)), .004), (end + Vector((.012 * sin(i * 1.3), -.030 - .010 * noise(i), .010 * cos(i * 1.3))), .001)], ROPE, hem(), sides=3)
+
+    # Sack of seed on a cord over the other shoulder, swinging against the hip.
+    neck_at, foot_at = Vector((.150, hips + .045, -.135)), Vector((.165, hips - .200, -.165))
+    sack = r.dangle("sack", "hips", [neck_at, foot_at], stiff=.55, drag=.4, limit=(-8, 35))[0]
+    strap(s, skin, LEATHER, [(130, hips + .06), (152, hips + .16), (180, c + .03), (198, c + .10), (210, c + .15, .008), *reversed(over_shoulder(r, -1, x=.100, front=.104, back=.106)), (-20, c + .06), (16, c - .06), (52, hips + .10),
+                             (92, hips + .06), (130, hips + .06)], width=.022, thick=.008, lift=.024)
+    with s.at(neck_at, rot=(6, 20, -5)):
+        s.body([(-.245, .022, .018), (-.238, .066, .050), (-.205, .094, .072), (-.150, .101, .080), (-.095, .088, .070), (-.045, .056, .046), (-.012, .024, .021), (.004, .022, .020),
+                (.026, .040, .034), (.046, .050, .042)], BURLAP, sack, sides=16, shape=lambda a, t: 1 + .09 * smoothstep(.35, .7, t) * cos(6 * a), crease=60, dent=(.011, .075),
+               lift=lambda a, t: .018 * ragged(a / (2 * pi), 7, 8) * (t > .95), cap_color=M.plain("#20180e"), dirt=1.4)
+        s.ring((0, -.004, 0), (.024, .022), .0065, ROPE, sack, sides=8, tube=4)
+        s.box((-.012, -.140, -.081), (.066, .058, .008), M.cloth("#6f5d3f"), sack, bevel=.002, rot=(4, 6, 9))
+
+    # Sleeves pushed up, one higher than the other, over burnt and stringy forearms.
+    sinew = lambda a, t: 1 + .055 * cos(3 * a + .7) * sin(pi * min(1, t * 1.1)) + .03 * cos(5 * a)         # noqa: E731
+    arm(s, SKIN, radius=.0455, start=.62, wrist=.030, shape=sinew, paint=lambda p, col: mix(col, "#a24a32", .34 * smoothstep(1.13, .95, p[1]) * (1 + .5 * rough(p, .05))))
+    for which, end in (("L", 1.0), ("R", .74)):
+        sleeve(s, [OCHRE, OCHRE, SMOCK], radius=.053, end=end, which=which, dent=(.004, .06), dirt=.8)
+        with s.side(which):
+            a, b = along(r, ARM, end - .10), along(r, ARM, end + .07)
+            s.limb([(a, .052), (a.lerp(b, .15), .061), (a.lerp(b, .55), .063), (a.lerp(b, .85), .060), (b, .050)], tint(SMOCK, .94), "arm.L", sides=14, dent=(.0055, .035), cap_color=tint(SMOCK, .4),
+                   lift=lambda a, t: .010 * sin(a + 1))
+    hand(s, SKIN, size=.96)
+    with s.side("LR"):
+        s.ball(r["hand.L"], .0305, SKIN, "hand.L", sides=10, rows=6)
+
+    # A knee patch, strips of rag wound up the shins, split turnshoes tied on with cord.
+    with s.side("L"):
+        at = lambda u, v: along(r, LEG, .98 - .20 * v) + Vector((.066 * sin(1.5 * (u - .4)), .004 * sin(9 * u), .068 * cos(1.5 * (u - .4))))     # noqa: E731
+        s.sheet(at, 5, 3, .008, M.cloth("#7b6a4c"), chain(*LEG, soft=.055), dirt=1.6)
+    turns = 5.4
+
+    def strip(u, v):
+        t, a = 1.20 + .60 * u + .150 * (v - .5), 2 * pi * turns * u
+        r0 = (.0575 - .021 * u) * (1 + .13 * (1 - v)) + .0025 * rough((a, u * 9, 0), 1.2)
+        return along(r, LEG, t) + Vector((r0 * sin(a), 0, r0 * cos(a)))
+    with s.side("LR"):
+        s.sheet(strip, 40, 1, .006, WRAP, chain("shin.L", "foot.L", soft=.035), dirt=.8, crease=45)
+        cut_away(s.parts[-2:], lining(r["foot.L"].x))
+        s.limb([(strip(.985, 0), (.012, .003)), (strip(1, .5) + Vector((.024, -.012, -.012)), (.011, .003)), (strip(1, 1) + Vector((.040, -.045, -.020)), (.007, .002))], WRAP, "shin.L", sides=5)
+    boot(s, LEATHER, top=.105, shaft=.047, width=.049, length=.225, toe=.86, sole="#33261a")
+    foot = r["foot.L"]
+    for which, z in (("L", .085), ("R", .035), ("R", .110)):
+        with s.side(which):
+            s.ring((foot.x, .052, foot.z + z), (.050, .044), .006, ROPE if which == "R" else WRAP, "foot.L", height=None if which == "R" else .050, sides=10, tube=4, rot=(80, 0, 0), dirt=1.5)
+
+    neck(s, SKIN, .050)
+    s.limb([(Vector((.079 * sin(a), n + .004 - .026 * max(0, cos(a)) + .006 * sin(3 * a), .004 + .080 * cos(a))), .0135 + .003 * sin(4 * a + 1)) for a in (2 * pi * i / 16 + .5 for i in range(17))],
+           RAG, "chest", sides=7, dent=(.004, .03))
+    for k in (0, 1):
+        s.limb([((.036, n - .022, .082), (.013, .009)), ((.048 + .022 * k, n - .060, .106), (.021, .005)), ((.044 + .046 * k, n - .112 + .02 * k, .116), (.013, .003))], RAG, "chest", sides=5, dent=(.003, .03))
+    face = len(s.parts)
+    head(s, tint(SKIN, 1.18), eyes="#33291d", brow="#64503c", jaw=.93, wide=.96, nose=1.15, ears=1.05, eye_size=.80, age=1.1, gaunt=1.0, stubble=.90, frown=.45, weather=1.5, dirt=.35)
+    for part in s.parts[face:]:
+        part["ao"] *= .3                                    # the brim would black the face out
+    top, nape = head_point(s, (0, .280, 0)).y, head_point(s, (0, .085, 0)).y
+    cut_away(s.parts[face:face + 1], lambda c, n: c[1] > top or c[2] < -.005 and c[1] > nape)
+    cut_away([lank_hair(s)], lining())
+    with s.at(r[hat], rot=(-8, 0, 4)):
+        straw_hat(s, hat)
     with s.held("R"):
         felling_axe(s, tool)
-
-    return dict(sculpt=s, height=1.75, stride=2.6, clips=motion(rig))
+    return dict(sculpt=s, height=rig.height, stride=2.6, clips=motion(rig))
 
 
 def motion(rig):
-    rig.stance = dict(hips=(-.015, -.018, 0), hips_r=(0, -8, 2), spine=(-2, 0, -2), chest=(-3, 4, 0), head=(2, 6, 0),
-                      arm_R=(.30, -.20, .52), elbow_R=(.6, -.9, -.2), aim_R=(.42, .50, -.76), edge_R=(.1, .85, .55),
-                      arm_L=(.06, -.70, .13), elbow_L=(1, .1, -.7), foot_L=(.045, 0, .07), foot_R=(.03, 0, -.03), splay_L=24, splay_R=14)
+    # Weight on one leg, back bent by the day, the axe laid on the shoulder and the other arm hanging.
+    rig.stance = dict(hips=(-.022, -.022, 0), hips_r=(2, -8, 3), spine=(5, 0, -3), chest=(6, 4, -1), head=(-5, 6, 1),
+                      arm_R=(.30, -.24, .52), elbow_R=(.6, -.9, -.2), aim_R=(.42, .50, -.76), edge_R=(.1, .85, .55),
+                      arm_L=(.20, -.90, .16), elbow_L=(.7, -.1, -.8), foot_L=(.050, 0, .08), foot_R=(.02, 0, -.03), splay_L=26, splay_R=12, shrug_L=-7, shrug_R=-4)
     wind = dict(hips=(-.03, -.03, -.05), hips_r=(-5, -26, 0), spine=(-7, -12, 0), chest=(-9, -14, 4), head=(9, 34, 0),
-                arm_R=(.34, .52, -.10), elbow_R=(1, .3, .2), aim_R=(.30, .50, -.80), edge_R=(0, .8, .6), foot_L=(.05, 0, .17), foot_R=(.07, 0, -.12))
+                arm_R=(.02, .46, .40), elbow_R=(1, .1, .2), arm_L=(-.10, .30, .62), elbow_L=(1, -.3, .3), aim_R=(.30, .50, -.80), edge_R=(0, .8, .6), foot_L=(.05, 0, .17), foot_R=(.07, 0, -.12))
     chop = dict(hips=(.01, -.11, .09), hips_r=(12, 10, 0), spine=(12, 8, 0), chest=(11, 8, -2), head=(-20, -14, 0),
-                arm_R=(-.24, -.34, .78), elbow_R=(1, -.3, -.2), aim_R=(-.10, -.12, .99), edge_R=(0, -.99, -.1), foot_L=(.06, 0, .27), foot_R=(.07, 0, -.17), toe_R=20)
+                arm_R=(-.24, -.34, .78), elbow_R=(1, -.3, -.2), arm_L=(-.16, -.40, .62), elbow_L=(1, -.4, .1), aim_R=(-.10, -.12, .99), edge_R=(0, -.99, -.1), foot_L=(.06, 0, .27), foot_R=(.07, 0, -.17), toe_R=20)
     rock = dict(chop, hips=(.01, -.095, .07), spine=(9, 6, 0), chest=(8, 6, -2), arm_R=(-.22, -.28, .76), aim_R=(-.08, .06, .99))
-    ready = dict(hips=(0, -.05, .02), hips_r=(4, -8, 0), spine=(4, 0, 0), chest=(3, 0, 0), head=(-4, 8, 0), arm_R=(.10, -.32, .62), elbow_R=(1, -.4, -.2),
+    ready = dict(hips=(0, -.05, .02), hips_r=(4, -8, 0), spine=(4, 0, 0), chest=(3, 0, 0), head=(-4, 8, 0), arm_R=(-.06, -.34, .66), elbow_R=(1, -.4, -.2), arm_L=(-.10, -.45, .55), elbow_L=(1, -.4, .1),
                  aim_R=(.05, .55, .72), edge_R=(0, -.5, .8), foot_L=(.05, 0, .17), foot_R=(.06, 0, -.12))
     work = keys(.95, [(0, ready), (.34, wind, "stop"), (.52, chop, "hit"), (.64, rock), (.70, rock), (1, ready)], base=ready, loop=True, impact=.52)
     swing = keys(.76, [(0, {}), (.36, wind, "stop"), (.53, chop, "hit"), (.66, rock, "stop"), (1, {}, "stop")], base=rig.stance, impact=.53)
@@ -190,11 +252,11 @@ def motion(rig):
 
     def scatter(p, t):
         """The hat rolls off and the axe lands beside the open hand."""
-        place(p, "hat", (.66, .055, -1.22), (turn(0, 30, 0) @ turn(8, 0, -6)).to_quaternion(), ramp(.42, .72)(t))
+        place(p, "hat", (.22, .085, -1.66), (turn(0, 30, 0) @ turn(8, 0, -6)).to_quaternion(), ramp(.42, .72)(t))
         place(p, "tool", (-.62, .025, -.12), (turn(0, 24, 0) @ turn(0, 0, -60)).to_quaternion(), ramp(.36, .66)(t))
     return {
-        "idle": idle(rig, seconds=3.4, sway=1.6, look=16, extra=lambda t: dict(toe_L=0, aim_R=(.42, .50 + .05 * sin(4 * pi * t), -.76))),
-        "walk": run(rig, scurry, stride=2.6, bob=.05, lean=15, arms=.46, swing_R=.12, carry_R=(.28, -.22, .50), extra=lambda t: dict(elbow_R=(.6, -.9, -.2))),
+        "idle": idle(rig, seconds=3.4, breath=1.3, sway=1.6, look=16, extra=lambda t: dict(toe_L=0, aim_R=(.42, .50 + .05 * sin(4 * pi * t), -.76))),
+        "walk": run(rig, scurry, stride=2.6, bob=.05, lean=15, arms=.46, swing_R=.12, carry_L=(.26, -.68, .14), carry_R=(.28, -.22, .50), extra=lambda t: dict(elbow_R=(.6, -.9, -.2))),
         "work": both_hands(rig, work, -.21), "attack": both_hands(rig, swing, -.21, hold=grip),
         "hurt": hurt(rig), "dead": after(fall, scatter),
     }

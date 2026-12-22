@@ -1,47 +1,64 @@
-"""Dragon: the great fire boss. Deep red scales, gold belly plates, bone spines and horns, ember-orange wings."""
-from math import cos, pi, radians, sin
+"""Dragon: a centuries-old predator. Oxblood hide gone to soot along the spine, scarred ochre belly, tattered leather wings, one blind eye, one snapped horn."""
+from math import cos, exp, pi, radians, sin
 from random import Random
 
 import numpy as np
 from mathutils import Vector
 
-from kit import Sculpt, mix, rgb, smoothstep, tint
+from kit import M, Sculpt, mix, ragged, rgb, rough, smoothstep, spline, tint, turn
 from rig import Clip, wave
-from roster._dragon import (AT, BASE, FINGERS, EYE, EYE_YAW, FLARE, HALF, JAW_REST, KNUCKLE, OPEN, SPUR, STATIONS, TAIL, DragonRig, bend, blend, clip, fan,
-                            lookup, on_back, solve, spur_dir, station, surface, wings)
+from roster._dragon import (AT, BASE, FINGERS, EYE, EYE_YAW, FLARE, HALF, JAW_REST, KNUCKLE, OPEN, RIBS, SPUR, STATIONS, TAIL, DragonRig, bend, blend, clip,
+                            curve, fan, lookup, on_back, rib_lean, ribs, solve, spur_dir, station, surface, wings)
 
-BACK, RED, FLANK = "#521019", "#b5231f", "#dd4a2c"
-GOLD, GOLD_DARK = "#ecb047", "#b07a2e"
-BONE, HORN_ROOT, CLAW = "#f7e2ac", "#6a4630", "#f0d79c"
-WEB_DEEP, WEB, WEB_PALE = "#c04a22", "#ee8632", "#f7b04e"
-MOUTH, TONGUE, EMBER, DARK = "#7a1a1c", "#c4453a", "#ffb43a", "#170c0c"
-COAL, IRIS = "#ff9a1a", "#ffe04a"
-PAW = mix(RED, BACK, .55)
+OXBLOOD, RUST, SOOT, UMBER, OCHRE = M.hide("#86281f"), M.hide("#97482f"), M.hide("#291915"), M.hide("#6e3c2c"), M.hide("#bb8a5a")
+SCAR = M.hide("#98604e")
+SHELL, PLATE = M.bone("#2c1d18"), M.bone("#613829")         # horny back armour, dark and worn
+HORN_ROOT, HORN, HORN_TIP, TOOTH = M.bone("#35261b"), M.bone("#8d7152"), M.bone("#c2a878"), M.bone("#b89f6c")
+CORE = M.bone("#9c8765")           # inside a broken horn
+WEB_ARM, WEB, WEB_PALE = M.leather("#5a2b20"), M.leather("#bd6a42"), M.leather("#dba872")
+MOUTH, TONGUE, EMBER, DARK = M.skin("#4a1f1d"), M.skin("#5c302e"), "#f58a26", "#140c0b"
 HEAD = 1.12
 
 
 # ----------------------------------------------------------------------- helpers
-def loft(s, rings, colors, pick, bone, sides=16, back=90, **kw):
-    """Tube coloured AROUND as well as along. ring = (centre, up, (half width, above, below)); pick(i, angle) -> colour.
+def hull(s, rings, colors, bone, *, pick=None, **kw):
+    """Closed skin over rings of points, all rings the same length. pick(ring, gap) -> which colour."""
+    n = len(rings[0])
+    cells = [(i, k) for i in range(len(rings) - 1) for k in range(n)]
+    faces = [(i * n + k, i * n + (k + 1) % n, (i + 1) * n + (k + 1) % n, (i + 1) * n + k) for i, k in cells]
+    faces += [tuple(range(n)), tuple(range((len(rings) - 1) * n, len(rings) * n))]
+    fc = [pick(i, k) if pick else 0 for i, k in cells] + [0, 0]
+    s.solid([p for ring in rings for p in ring], faces, colors, bone, face_colors=fc, **{"crease": 75, **kw})
 
-    back: the first end is coloured like this angle."""
-    verts, faces, fc = [], [], []
-    for c, up, (w, above, below) in rings:
-        for k in range(sides):
-            a = 2 * pi * k / sides
-            verts.append(Vector(c) + Vector((sin(a) * w, 0, 0)) + Vector(up) * (cos(a) * (above if cos(a) >= 0 else below)))
-    for i in range(len(rings) - 1):
-        for k in range(sides):
-            j = (k + 1) % sides
-            faces.append((i * sides + k, i * sides + j, (i + 1) * sides + j, (i + 1) * sides + k))
-            a = 360 * (k + .5) / sides
-            fc.append(pick(i, min(a, 360 - a)))
-    faces += [tuple(range(sides)), tuple(range((len(rings) - 1) * sides, len(rings) * sides))]
-    s.solid(verts, faces, colors, bone, face_colors=fc + [pick(0, back), pick(len(rings) - 2, 90)], **{"crease": 60, **kw})
+
+class Cage:
+    """A head sculpted from a few half profiles: rows of (z, [(x, y), ... top middle round to bottom middle]). Mirrored."""
+
+    def __init__(self, rows, push=None):
+        self.z = [z for z, _ in rows]
+        self.table = np.array([[(x, y, z) for x, y in prof] for z, prof in rows], float)
+        self.push = push
+
+    def point(self, u, v, side=1):
+        half = curve(self.table.reshape(len(self.z), -1), u).reshape(-1, 3)
+        flip = np.array((-1, 1, 1))
+        p = curve(np.vstack([half[1] * flip, half, half[-2] * flip]), 1 + v) * (side, 1, 1)
+        return Vector(self.push(p, v) if self.push else p)
+
+    def rings(self, per, across):
+        steps = [i / per for i in range((len(self.z) - 1) * per + 1)]
+        return [[self.point(u, v) for v in across] + [self.point(u, v, -1) for v in across[-2:0:-1]] for u in steps]
+
+    def on(self, z, v, side=1):
+        """Point and outward normal at ``z``, ``v`` profile points round from the top."""
+        u = float(np.interp(z, self.z, range(len(self.z))))
+        p = self.point(u, v, side)
+        n = (self.point(u + .1, v, side) - self.point(u - .1, v, side)).cross(self.point(u, v + .1, side) - self.point(u, v - .1, side))
+        return p, n.normalized() * side
 
 
 def spike(s, base, tip, r, color, bone, sides=5, up=(0, 1, 0), **kw):
-    """Tooth, claw or thorn. r: radius or (across, along up)."""
+    """Small tooth or thorn, dark at the root. r: radius or (across, along up)."""
     base, tip = Vector(base), Vector(tip)
     d = (tip - base).normalized()
     u = Vector(up) - d * Vector(up).dot(d)
@@ -49,291 +66,523 @@ def spike(s, base, tip, r, color, bone, sides=5, up=(0, 1, 0), **kw):
     x = u.cross(d)
     rx, ru = (r, r) if isinstance(r, (int, float)) else r
     v = [base + x * (sin(2 * pi * k / sides) * rx) + u * (cos(2 * pi * k / sides) * ru) for k in range(sides)] + [tip]
-    s.solid(v, [(k, (k + 1) % sides, sides) for k in range(sides)] + [tuple(range(sides))], color, bone, **{"crease": 40, **kw})
+    s.solid(v, [(k, (k + 1) % sides, sides) for k in range(sides)] + [tuple(range(sides))], color, bone,
+            paint=lambda p, c: tint(c, .45) if (Vector(p) - tip).length > (base - tip).length * .8 else c, **{"crease": 60, **kw})
 
 
-def scale(s, pos, normal, lie, size, color, bone, lift=.35):
-    """One raised keeled scale; six triangles. lie: which way its point lies."""
+def horn(s, points, radii, bone, *, tones=(HORN_ROOT, HORN, HORN_TIP), per=3, sides=7, growth=0.0, snapped=0.0, seed=0, **kw):
+    """Horn, claw, fang or spine. growth: depth of the rings it grew in. snapped: the share of its length that is gone."""
+    path = spline([(*p, *(r if isinstance(r, tuple) else (r, r))) for p, r in zip(points, radii)], per)
+    if snapped:
+        path = path[:max(2, round(len(path) * (1 - snapped)))]
+        d, thick = path[-1][:3] - path[-2][:3], path[-1][3]
+        lean = Vector(d).orthogonal().normalized() * thick * .45
+        path = np.vstack([path, [*(path[-1][:3] + d / np.linalg.norm(d) * thick * .9 + lean), thick * .30, thick * .42]])
+    n, line = len(path) - 1, path[:, :3]
+
+    def color(p, c):
+        if c == CORE:
+            return c
+        t = int(np.argmin(((line - p) ** 2).sum(1))) / n * (1 - snapped)
+        c = mix(tones[0], tones[1], smoothstep(.05, .55, t + .10 * rough(p, .06, seed)))
+        return mix(c, tones[2], smoothstep(.55, 1, t))
+
+    def shape(a, t):
+        i = round(t * n)
+        ring = growth * (.5 if i % 2 else -.5) * (1 - .6 * t) * (1 + .5 * sin(i * 2.7 + seed))
+        return 1 + ring + .10 * rough((sin(a), cos(a), i * .5), 1.1, seed)
+    s.limb([(tuple(q[:3]), (max(.0015, q[3]), max(.0015, q[4]))) for q in path], [tones[0]] * (n - 1) + [CORE if snapped else tones[0]], bone, sides=sides, shape=shape, paint=color,
+           **{"crease": 50, **kw})
+
+
+def scute(s, rng, pos, normal, lie, wide, long, color, bone, *, lift=.26, keel=.5, fine=True, round=.2):
+    """One armoured plate, never the same twice: uneven outline, raised, keeled, sunk into the hide.
+
+    lie: which way it points. round: radius of the body part it is wrapped over."""
     n = Vector(normal).normalized()
     d = Vector(lie) - n * Vector(lie).dot(n)
     d.normalize()
-    x = n.cross(d)
-    w, ln = size if isinstance(size, tuple) else (size, size * 1.35)
-    p = Vector(pos)
-    h = w * lift
-    v = [p - d * ln * .5 - n * h * .5, p + x * w * .5 - n * h * .1, p + d * ln * .62 + n * h * .55, p - x * w * .5 - n * h * .1, p + d * ln * .05 + n * h]
-    s.solid(v, [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4), (0, 3, 2, 1)], color, bone, crease=18, edge=.7, ao=.8)
+    x, p, h = n.cross(d), Vector(pos), wide * lift
+    k = 7 if fine else 6
+    turned = [2 * pi * (i + rng.uniform(-.28, .28)) / k for i in range(k)]
+    rim = [(x * sin(a) * wide * (.52 - .10 * cos(a)) + d * cos(a) * long * (.70 if cos(a) > 0 else .44)) * rng.uniform(.86, 1.10) for a in turned]
+    hug = [n * (r.dot(x) ** 2 / (2 * round) + r.dot(d) ** 2 / (8 * round)) for r in rim]
+    v = [p + r - n * h * .55 - g for r, g in zip(rim, hug)]
+    ridge = [p - d * long * .24 + x * wide * rng.uniform(-.06, .06) + n * h * .95, p + d * long * .40 + x * wide * rng.uniform(-.06, .06) + n * h * (1 + keel)]
+    f = []
+    if fine:
+        v += [p + r * .80 + n * h * rng.uniform(.50, .80) - g * .6 for r, g in zip(rim, hug)]
+        f = [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)]
+    top, r0 = len(v) - k, len(v)
+    near = [r0 + (cos(a) > 0) for a in turned]
+    for i in range(k):
+        j = (i + 1) % k
+        f.append((top + i, top + j, near[i]))
+        if near[i] != near[j]:
+            f.append((top + j, near[j], near[i]))
+    foot, crest = v[:k], [Vector(q) for q in ridge]
+
+    def worn(q, c):
+        """Black where it grows out of the hide, rubbed pale along the keel."""
+        q = Vector(q)
+        return tint(c, .35) if min((q - e).length for e in foot) < 1e-3 else mix(c, HORN, .40) if min((q - e).length for e in crest) < 1e-3 else c
+    s.solid(v + ridge, f, color, bone, crease=38, edge=.8, ao=.8, paint=worn)
 
 
-def paint(s, count, factor):
-    """Recolour the last ``count`` stored parts corner by corner: smooth gradients that flat faces cannot give.
-
-    factor(position on the LEFT side) -> brightness or (r, g, b) multiplier."""
-    for part in s.parts[-count:]:
-        k = [np.broadcast_to(factor((abs(p[0]), p[1], p[2])), 3) for p in part["pos"]]
-        part["cols"] = part["cols"] * np.array(k)[part["corners"]]
+def scar(s, points, width, bone, color=SCAR, **kw):
+    """A long healed cut: a raised, pale, crooked seam through ``points`` on the skin."""
+    n = len(points) - 1
+    s.limb([(p, (max(.0015, width * sin(pi * (.06 + .88 * i / n)) * (1 + .4 * sin(i * 2.9))), max(.0015, width * .45 * sin(pi * (.06 + .88 * i / n))))) for i, p in enumerate(points)],
+           color, bone, sides=4, **{"crease": 90, "ao": .5, **kw})
 
 
-def on_limb(points, q, angle):
+def stub(s, rng, pos, out, length, r, bone):
+    """What is left of somebody's spear or arrow: a weathered shaft, snapped to splinters, in a knot of old scar."""
+    p, d = Vector(pos), Vector(out).normalized()
+    x = d.orthogonal().normalized()
+    s.limb([(p - d * r, r * 3.4), (p + d * r * .7, r * 2.6), (p + d * r * 1.6, r * 1.3)], mix(SCAR, SOOT, .7), bone, sides=7, crease=80)
+    s.limb([(p - d * r * 2, r), (p + d * length * .5 + x * r * .5, r * 1.02), (p + d * length, r * .95)], M.wood("#6b563f"), bone, sides=6)
+    for i in range(3):
+        a = 2.1 * i + rng.random()
+        q = p + d * length * .97 + (x * cos(a) + d.cross(x) * sin(a)) * r * .45
+        s.limb([(q, (r * .5, r * .42)), (q + d * r * rng.uniform(1.6, 4.5) + x * r * .3, .001)], M.wood("#97805c"), bone, sides=4, dirt=.4)
+
+
+def on_limb(path, shape, q, angle):
     """Point, outward normal and downward direction on a limb given as [(pos, (side, front)), ...]. angle 0 = front, 90 = outside."""
-    i = min(int(q), len(points) - 2)
-    a, b = points[i], points[i + 1]
+    i = min(int(q), len(path) - 2)
+    a, b = path[i], path[i + 1]
     along = (b[0] - a[0]).normalized()
     front = (Vector((0, 0, 1)) - along * along.z).normalized()
     out = front.cross(along)
-    rx, rz = (a[1][j] + (b[1][j] - a[1][j]) * (q - i) for j in (0, 1))
     n = radians(angle)
-    return (a[0].lerp(b[0], q - i) + out * (sin(n) * rx) + front * (cos(n) * rz), out * (sin(n) / rx) + front * (cos(n) / rz), along)
+    rx, rz = ((a[1][j] + (b[1][j] - a[1][j]) * (q - i)) * shape(n, q / (len(path) - 1)) for j in (0, 1))
+    return a[0].lerp(b[0], q - i) + out * (sin(n) * rx) + front * (cos(n) * rz), out * (sin(n) / rx) + front * (cos(n) / rz), along
+
+
+def muscles(*bundles):
+    """Radius of a limb with muscles, tendons and hollows: (how far down 0..1, angle, length, width in degrees, how much)."""
+    def shape(a, t):
+        g = 1.0
+        for at, angle, long, wide, much in bundles:
+            off = abs((np.degrees(a) - angle + 180) % 360 - 180)
+            g += much * exp(-((t - at) / long) ** 2 - (off / wide) ** 2)
+        return g
+    return shape
+
+
+def red(p, seed=0):
+    """Old oxblood hide: rusty patches, scorched patches, no two hands' breadths alike."""
+    c = mix(OXBLOOD, RUST, .55 * smoothstep(.0, .8, rough(p, .17, seed + 5)))
+    return tint(mix(c, SOOT, .62 * smoothstep(.05, .75, rough(p, .36, seed + 9))), 1 + .18 * rough(p, .09, seed + 8))
+
+
+# ------------------------------------------------------------------------- body
+def hide(u, a, p):
+    """Colour of the trunk: soot down the spine, oxblood flanks, umber below, a dusty ochre belly, no clean borders."""
+    c = tint(red(p), 1 + .28 * ribs(u, a))
+    a = a + 15 * rough(p, .32, 1) + 7 * rough(p, .07, 3)
+    c = mix(c, UMBER, .75 * smoothstep(100, 130, a))
+    c = mix(c, OCHRE, smoothstep(120, 150, a) * smoothstep(1, 4, u) * (1 - .55 * smoothstep(13.6, 15.5, u)))
+    return mix(c, SOOT, max(smoothstep(64, 20, a), .85 * smoothstep(4.0, .4, u), .75 * smoothstep(15.2, 16.8, u + .5 * rough(p, .12, 2))))
+
+
+def trunk(s, rng):
+    """Tail, body and neck in one skin over ribs and muscle; belly plates, back armour and the crest of spines on top."""
+    steps = [*np.arange(0, 7.8, .7), 8.1, 8.5, 8.85, *np.arange(9.2, 12, .5 / RIBS), 12.15, 12.4, 12.7, *np.arange(13, 17.05, .2)]
+    rings, pts, skins, tones = [], [], [], []
+    for u in steps:
+        ring = []
+        for k in range(22):
+            a = 360 * k / 22
+            half = min(a, 360 - a)
+            at = min(17, u + rib_lean(u, half))
+            p, _ = surface(at, a)
+            ring.append(p)
+            pts.append(p)
+            skins.append(on_back(at))
+            tones.append(hide(at, half, p))
+        rings.append(ring)
+    hull(s, rings, OXBLOOD, lookup(pts, skins), paint=lambda p, c, near=lookup(pts, tones): near(p))
+
+    # Belly plates like a crocodile's: each laps over the next, none of them straight.
+    first, stop, n = AT["tail.4"], AT["neck.3"] - .4, 22
+    for k in range(n):
+        belly_plate(s, rng, first + (stop - first) * k / n, first + (stop - first) * (k + 1) / n, k)
+
+    # Back armour: two or three uneven rows either side of the spine, heaviest over the shoulders. Some have been torn off.
+    u = 16.6
+    while u > 1.2:
+        w = station(u)[3][0]
+        for row, angle in enumerate((19, 40, 63)):
+            for k in (-1, 1):
+                size = min(.165, .036 + .40 * w) * (.95, .90, .75)[row] * rng.uniform(.74, 1.22)
+                if rng.random() < (.08, .18, .40)[row] or (row == 2 and not 8.4 < u < 13.4) or (row == 1 and u < 3):
+                    continue
+                at = u + rng.uniform(-.09, .09)
+                p, normal = surface(at, (angle + rng.uniform(-5, 5)) * k, lift=-.004)
+                scute(s, rng, p, normal, -station(u)[1], size, size * rng.uniform(1.2, 1.7), tint(mix(SHELL, PLATE, .25 + .38 * row), rng.uniform(.8, 1.3)),
+                      lambda q, skin=on_back(at): skin, lift=rng.uniform(.10, .19), keel=rng.uniform(.7, 1.5), fine=size > .115, round=w)
+        u -= (min(.150, .034 + .36 * w) * 1.18) / metres_per_station(u)
+
+    # Spines from the skull to the tail, tallest over the shoulders; age has blunted, split and broken them.
+    u, i = 16.7, 0
+    while u > .75:
+        _, along, up, size = station(u)
+        h = (.050 + .50 * size[1] * (.72 if u > AT["neck.1"] else 1)) * rng.uniform(.62, 1.18)
+        p = surface(u, rng.uniform(-3, 3), lift=-.025)[0]
+        lean = Vector((rng.uniform(-.14, .14), 0, 0)) * h
+        horn(s, [p + along * h * .16, p + up * h * .52 - along * h * .14 + lean * .4, p + up * h - along * h * rng.uniform(.5, .8) + lean],
+             [(.012 + .10 * h, .20 * h), (.009 + .065 * h, .15 * h), (.002, .004)], lambda q, skin=on_back(u): skin, per=2 if i % 6 == 4 else 1, sides=5, front=tuple(along),
+             tones=(SOOT, HORN_ROOT, HORN), snapped=.45 if i % 6 == 4 else 0, seed=i, ao=.6)
+        u -= max(.085, h * rng.uniform(.70, 1.10)) / metres_per_station(u)
+        i += 1
+    tail_blade(s, rng)
+
+    # Three claw marks across the left ribs, one long cut on the right, old bites on the neck.
+    def cut(width, *path):
+        line = spline(path, 2)
+        scar(s, [surface(q[0], q[1], lift=.002)[0] for q in line], width, lambda p, near=lookup([surface(*q)[0] for q in line], [on_back(q[0]) for q in line]): near(p))
+    for j in range(3):
+        cut(.011 - .002 * j, (10.75 - .16 * j, 62 + 6 * j), (10.45 - .17 * j, 84), (10.25 - .18 * j, 112 - 5 * j))
+    cut(.013, (11.9, -78), (12.4, -96), (12.75, -122))
+    cut(.009, (14.0, 70), (14.35, 92), (14.5, 118))
+    cut(.009, (9.3, -66), (8.9, -84), (8.3, -92))
+    # Weapons nobody came back for.
+    for u, a, tilt, ln, r in ((11.55, -34, (-.3, .9, -.7), .34, .017), (8.6, 48, (.4, .8, -.5), .20, .010), (13.5, 64, (.9, .5, -.3), .15, .009)):
+        p, normal = surface(u, a)
+        stub(s, rng, p, normal + Vector(tilt) * .5, ln, r, lambda q, skin=on_back(u): skin)
 
 
 def metres_per_station(u):
     return (station(min(len(STATIONS) - 1, u + .05))[0] - station(u - .05)[0]).length / .1
 
 
-# ------------------------------------------------------------------------- pieces
-def trunk(s, rng):
-    """Tail, body and neck in one skin, with belly plates, scale rows and the crest of spines."""
-    last = len(STATIONS) - 1
-    rings, pts, skins = [], [], []
-    for i in range(3 * last + 1):
-        c, _, up, size = station(i / 3)
-        rings.append((c, up, size))
-        for a in range(0, 360, 20):
-            pts.append(surface(i / 3, a)[0])
-            skins.append(on_back(i / 3))
-    hide = [BACK, mix(BACK, RED, .55), RED, FLANK, GOLD_DARK]
-    loft(s, rings, hide, lambda i, a: int(a > 30) + int(a > 52) + int(a > 100) + int(a > 136), lookup(pts, skins), sides=18)
-
-    # Belly plates: each one laps over the next towards the tail.
-    first, stop, n = AT["tail.4"], AT["head"] - .25, 30
-    for k in range(n):
-        belly_plate(s, first + (stop - first) * k / n, first + (stop - first) * (k + 1) / n, mix(GOLD, BONE, .04 + .22 * (k % 2)))
-
-    # Rows of scales, small on the tail and throat, big across the shoulders.
-    u, row = .9, 0
-    while u < last - .35:
-        size = station(u)[3]
-        wide = min(.135, .050 + .24 * size[0])
-        for a in ((21, 57, 93, 122) if row % 2 else (39, 75, 108)):
-            if size[0] < .09 and a in (21, 93, 122):
-                continue
-            tone = [BACK, mix(BACK, RED, .4), RED, mix(RED, FLANK, .7)][min(3, a // 32)]
-            for k in (-1, 1):
-                p, normal = surface(u, a * k, lift=-.002)
-                scale(s, p, normal, -station(u)[1], (wide, wide * 1.3), tint(tone, rng.uniform(.86, 1.30)), lambda q, skin=on_back(u): skin)
-        u += wide * .74 / metres_per_station(u)
-        row += 1
-
-    # Spines from the skull to the tail, tallest over the shoulders.
-    u = last - .30
-    while u > .75:
-        _, along, up, size = station(u)
-        h = .055 + .52 * size[1] * (.72 if u > AT["neck.1"] else 1) + .03 * smoothstep(3, 1, u)
-        p = surface(u, 0, lift=-.02)[0]
-        s.limb([(p + along * h * .30, (.016 + .10 * h, .20 * h)), (p + up * h * .50 - along * h * .12, (.010 + .055 * h, .22 * h)),
-                (p + up * h - along * h * .62, (.002, .004))],
-               [mix(HORN_ROOT, RED, .35), BONE], lambda q, skin=on_back(u): skin, sides=5, front=tuple(along), crease=30, ao=.6)
-        u -= max(.085, h * .80) / metres_per_station(u)
-
-    # Spade: flat to the sky so it reads from above.
-    c, along, up, _ = station(.05)
-    back, bone = -along, "tail.7"
-    s.limb([(c + along * .10, (.034, .034)), (c + back * .01, (.085, .042)), (c + back * .07, (.215, .036)), (c + back * .19, (.150, .030)),
-            (c + back * .33, (.070, .022)), (c + back * .49, (.002, .004))],
-           [BACK, BACK, mix(BACK, RED, .45), mix(BACK, RED, .7), BONE], bone, sides=6, front=tuple(up), crease=20)
-    for k in (-1, 1):
-        spike(s, c + back * .08 + Vector((.16 * k, 0, 0)), c - back * .09 + Vector((.33 * k, .01, 0)), (.045, .024), BONE, bone, up=tuple(up))
-    spike(s, c + back * .02 + up * .02, c + back * .24 + up * .15, (.020, .050), BONE, bone, up=tuple(up))
-
-
-def belly_plate(s, u0, u1, color):
-    """Curved plate across the belly between two stations, its rear edge lifted over the next one."""
+def belly_plate(s, rng, u0, u1, k):
+    """Curved plate across the belly between two stations, its worn rear edge lifted over the next one."""
     w = station((u0 + u1) / 2)[3][0]
-    wide = 58 if w > .2 else 62
+    wide, skew = (56 if w > .2 else 60) * rng.uniform(.92, 1.06), rng.uniform(-.10, .10)
+    narrow = 1 - .45 * smoothstep(13.2, 14.8, u0)
     pts, skins = [], []
 
     def plate(a, b):
-        u = u1 + (u0 - u1) * b * 1.12
-        pts.append(surface(u, 180 + (a - .5) * 2 * wide * (1 - .10 * b), lift=.010 + (.020 + .035 * w) * b)[0])
+        x = (a - .5) * 2
+        u = u1 + (u0 - u1) * (b * 1.12 + (skew * x + .16 * ragged(a, 3, k * .7) * b) * (1 - .5 * b) - .22 * x * x * (1 - b))
+        pts.append(surface(u, 180 + x * wide * (1 - .10 * b) * narrow, lift=(.006 + (.012 + .026 * w) * b) * (1 - x ** 4) - .010 * x ** 4)[0])
         skins.append(on_back(u))
         return pts[-1]
-    s.sheet(plate, 6, 1, .016, [color, tint(GOLD, .8)], lookup(pts, skins), colors=lambda a, b: int(abs(a - .5) > .42), crease=35, ao=.7)
+    shade = rng.uniform(.80, 1.12)
+
+    def dusty(p, c):
+        side = smoothstep(.55, 1.0, abs(p[0]) / (w * .85))
+        c = mix(tint(c, shade * (1 + .22 * rough(p, .10, k))), UMBER, .75 * side)
+        return mix(c, SOOT, .65 * smoothstep(13.2, 14.8, (u0 + u1) / 2))
+    s.sheet(plate, 5, 1, .013, OCHRE, lookup(pts, skins), crease=35, ao=.8, edge=.3, paint=dusty)
 
 
-# Skull rings, back to snout: z, y, half width, above, below.
-SKULL = [(-.13, .000, .115, .115, .100), (-.05, .020, .165, .135, .100), (.06, .030, .190, .140, .088), (.15, .028, .176, .122, .076),
-         (.24, .018, .138, .096, .064), (.36, .008, .118, .086, .056), (.47, .004, .116, .088, .052), (.545, -.004, .100, .074, .046),
-         (.595, -.012, .066, .046, .034), (.615, -.018, .030, .016, .016)]
-MANDIBLE = [(-.075, .000, .110, .040, .050), (.03, -.005, .150, .022, .062), (.14, -.012, .138, .018, .058), (.27, -.014, .104, .016, .046),
-            (.40, -.010, .088, .018, .040), (.48, -.004, .066, .020, .034), (.515, .004, .030, .014, .016)]
+def tail_blade(s, rng):
+    """A blade of horn at the tip of the tail, flat to the sky: notched, one barb long, one snapped off."""
+    c, along, up, _ = station(.05)
+    back, bone = -along, "tail.7"
+    edge = [(-.10, .030), (0, .052), (.05, .135), (.11, .165), (.17, .118), (.23, .125), (.31, .078), (.38, .066), (.50, .004)]
+    s.limb([(c + back * z + Vector((.014 * sin(z * 17), 0, 0)), (w, .034 * (1 - z * 1.4) + .003)) for z, w in edge], HORN_ROOT, bone, sides=8, front=tuple(up), crease=24,
+           shape=lambda a, t: 1 + .22 * rough((sin(a), t * 9, 0), .8, 4) * abs(sin(a)),
+           paint=lambda p, c: mix(SOOT, HORN, smoothstep(.02, .16, abs(p[0])) * .7 + .4 * smoothstep(-3.05, -3.3, p[2])))
+    for k, gone in ((1, 0), (-1, .5)):
+        horn(s, [c + back * .09 + Vector((.10 * k, 0, 0)), c + back * .06 + Vector((.20 * k, .01, 0)), c - back * .06 + Vector((.31 * k, .02, 0))],
+             [(.042, .024), (.032, .018), .002], bone, per=2, sides=6, snapped=gone, seed=k, front=tuple(up))
+    horn(s, [c + back * .02 + up * .01, c + back * .11 + up * .10, c + back * .27 + up * .15], [(.020, .046), (.014, .028), .002], bone, per=2, sides=5, front=tuple(back))
 
 
-def brow_height(z):
-    """Top of the skull at ``z``."""
-    return float(np.interp(z, [r[0] for r in SKULL], [r[1] + r[3] for r in SKULL]))
+# ------------------------------------------------------------------------- head
+# Half profiles, back to snout: top middle, crown edge, brow, cheek, lip, inside of the lip, palate.
+SKULL = [
+    (-.165, [(0, .070), (.045, .062), (.078, .035), (.092, -.005), (.080, -.050), (.045, -.070), (0, -.075)]),
+    (-.100, [(0, .112), (.058, .108), (.104, .070), (.130, .010), (.122, -.055), (.075, -.085), (0, -.088)]),
+    (-.020, [(0, .122), (.062, .126), (.116, .090), (.150, .018), (.142, -.052), (.095, -.074), (0, -.072)]),
+    (.070, [(0, .106), (.060, .124), (.126, .108), (.143, .028), (.140, -.040), (.112, -.052), (0, -.030)]),
+    (.150, [(0, .090), (.054, .110), (.124, .104), (.122, .038), (.124, -.030), (.104, -.050), (0, -.022)]),
+    (.225, [(0, .076), (.040, .086), (.082, .068), (.104, .020), (.108, -.030), (.092, -.050), (0, -.020)]),
+    (.330, [(0, .066), (.026, .066), (.054, .044), (.080, .006), (.089, -.040), (.076, -.062), (0, -.022)]),
+    (.450, [(0, .066), (.026, .062), (.050, .042), (.068, .008), (.077, -.026), (.064, -.044), (0, -.020)]),
+    (.560, [(0, .058), (.028, .070), (.060, .054), (.073, .008), (.076, -.044), (.060, -.068), (0, -.024)]),
+    (.635, [(0, .036), (.022, .044), (.045, .028), (.055, -.010), (.056, -.054), (.044, -.074), (0, -.030)]),
+    (.682, [(0, .000), (.014, .002), (.026, -.008), (.032, -.030), (.031, -.060), (.022, -.072), (0, -.044)]),
+    (.696, [(0, -.030), (.006, -.030), (.011, -.034), (.013, -.042), (.011, -.056), (.007, -.060), (0, -.052)])]
+# The jaw: floor of the mouth, gum, lip, side, underside, chin line.
+MANDIBLE = [
+    (-.100, [(0, .020), (.060, .024), (.108, .016), (.118, -.020), (.085, -.058), (0, -.066)]),
+    (.000, [(0, -.004), (.090, .012), (.128, .008), (.136, -.026), (.100, -.070), (0, -.080)]),
+    (.100, [(0, -.022), (.092, .002), (.116, .000), (.124, -.030), (.088, -.070), (0, -.078)]),
+    (.200, [(0, -.022), (.078, -.002), (.096, -.002), (.102, -.028), (.066, -.056), (0, -.062)]),
+    (.320, [(0, -.018), (.060, .000), (.074, -.004), (.078, -.024), (.046, -.046), (0, -.050)]),
+    (.430, [(0, -.016), (.050, .005), (.063, .000), (.066, -.022), (.040, -.042), (0, -.046)]),
+    (.540, [(0, -.012), (.047, .008), (.059, .002), (.062, -.024), (.038, -.050), (0, -.056)]),
+    (.610, [(0, -.010), (.032, .006), (.042, .000), (.044, -.024), (.028, -.046), (0, -.050)]),
+    (.645, [(0, -.014), (.010, -.010), (.016, -.014), (.017, -.024), (.010, -.034), (0, -.036)])]
+SOCKET = np.array(EYE) / HEAD
+
+
+def _near(p, at, size):
+    return exp(-sum(((a - b) / c) ** 2 for a, b, c in zip((abs(p[0]), p[1], p[2]), at, size)))
+
+
+def carve_skull(p, v):
+    """Eye sockets, cheekbones, hollow temples, swollen nostrils and wrinkles, on top of the plain profiles."""
+    if v >= 5:
+        return p
+    out = np.array((np.sign(p[0]) * min(1, abs(p[0]) / .06), .35 if p[1] > .03 else -.1, 0))
+    d = -.024 * _near(p, SOCKET + (.02, 0, 0), (.06, .024, .036)) + .012 * _near(p, (.140, .008, .095), (.06, .022, .050))
+    d += -.016 * _near(p, (.130, .070, .010), (.06, .030, .040)) + .013 * _near(p, (.045, .052, .590), (.026, .026, .034))
+    d += -.007 * _near(p, (.085, .018, .400), (.05, .018, .110)) + .012 * _near(p, (.14, -.03, -.04), (.05, .04, .05))
+    d += .0045 * rough(p, .055, 2) + .004 * sin(p[2] * 105) * smoothstep(.20, .28, p[2]) * smoothstep(.54, .46, p[2]) * (v < 3)
+    return p + out * d
+
+
+def head_hide(p, c, lip=-.045):
+    """Soot over the crown and round the mouth, oxblood cheeks, a paler scarred muzzle."""
+    x, y, z = p
+    top = smoothstep(.030, .105, y + .020 * rough(p, .07, 4) + .035 * smoothstep(.2, .5, z))
+    c = mix(red(Vector(p) * 1.6, 2), UMBER, .5 * smoothstep(-.02, -.06, y))
+    c = mix(c, SOOT, max(.92 * top, .85 * smoothstep(-.09, -.15, z + .03 * rough(p, .06, 3))))
+    burnt = smoothstep(.068, .014, abs(y - lip) + .016 * rough(p, .05, 9)) * smoothstep(.02, .22, z)
+    c = mix(c, M.hide("#1b1311"), max(.92 * burnt, .85 * smoothstep(.50, .66, z + .06 * rough(p, .08, 3))))
+    return tint(c, (1 + .12 * rough(p, .04, 7)) * (1 - .55 * _near(p, SOCKET, (.05, .030, .044))))
 
 
 def skull(s, rng):
-    """Horned, frilled head with a hinged jaw. Local space: skull joint at the origin, snout towards +Z."""
+    """Long ridged skull with a hinged jaw. Local space: skull joint at the origin, snout towards +Z."""
     r = s.rig
+    cage = Cage(SKULL, carve_skull)
+    across = [0, .5, 1, 1.5, 2, 2.35, 2.7, 3, 3.5, 4, 4.5, 5, 6]
+    inside = lambda i, k: int((k if k < 12 else 23 - k) == 11 and i > 5)                                # noqa: E731
     with s.at(r["head"], scale=HEAD):
-        loft(s, [((0, y, z), (0, 1, 0), (w, a, b)) for z, y, w, a, b in SKULL], [RED, BACK, FLANK, MOUTH],
-             lambda i, a: 3 if a > 128 else 2 if a > 80 else int(a <= 34), "head", sides=14, back=0, crease=34)
-        s.ball((0, -.045, .035), (.105, .050, .075), EMBER, "head", sides=10, rows=6, glow=1, ao=0)
+        hull(s, cage.rings(2, across), [OXBLOOD, MOUTH], "head", pick=inside, dirt=.7, paint=lambda p, c: head_hide(p, c) if c.mat == "hide" else c)
+        s.ball((0, -.045, .045), (.078, .045, .050), EMBER, "head", sides=10, rows=6, glow=1, ao=0, paint=lambda p, c: mix("#3a0d08", c, smoothstep(.060, .097, p[2]) * smoothstep(.055, .0, abs(p[0]))))
         for k in (-1, 1):
-            # Lip ridge, brow, muzzle.
-            s.tube([(.166 * k, -.040, .02), (.150 * k, -.044, .16), (.112 * k, -.046, .33), (.102 * k, -.040, .47), (.050 * k, -.030, .580)],
-                   [.020, .022, .019, .021, .014], mix(BACK, RED, .45), "head", per=2, sides=5, crease=50)
-            s.tube([(.050 * k, .098, .315), (.116 * k, .126, .225), (.170 * k, .136, .110), (.180 * k, .142, -.01), (.200 * k, .185, -.155)],
-                   [.012, .038, .046, .038, .004], BACK, "head", per=3, sides=6, crease=45)
-            # Nostril: a raised ridge over a slanting slit.
-            s.tube([(.050 * k, .070, .390), (.068 * k, .080, .475), (.062 * k, .058, .550), (.040 * k, .030, .590)], [.010, .026, .025, .008], mix(BACK, RED, .6),
-                   "head", per=2, sides=6)
-            s.ball((.090 * k, .046, .520), (.010, .013, .030), DARK, "head", rot=(-28, 14 * k, 0), sides=6, rows=4, ao=0)
-            # Eye: amber coals sunk under the brow, with a slit pupil.
-            with s.at((EYE.x / HEAD * k, EYE.y / HEAD, EYE.z / HEAD), rot=(0, EYE_YAW * k, 0)):
-                s.ball((0, 0, 0), (.034, .034, .050), COAL, "head", sides=10, rows=6, glow=1, ao=0)
-                s.ball((.012 * k, .000, .012), (.027, .025, .036), IRIS, "head", sides=8, rows=6, glow=1, ao=0)
-                s.ball((.0275 * k, .000, .033), (.0060, .023, .008), DARK, "head", rot=(0, 34 * k, 0), sides=6, rows=4, ao=0)
-                s.body([(-.004, .053, .068), (.027, .048, .060), (.050, .030, .037), (.059, .004, .006)], mix(BACK, RED, .35),
-                       "lid.L" if k > 0 else "lid.R", sides=10, ao=.3)
-            s.tube([(.158 * k, .052, .205), (.186 * k, .038, .120), (.186 * k, .056, .030)], [.010, .016, .010], BACK, "head", per=2, sides=5)
-            # Armoured cheeks.
-            for z, a, w in ((-.085, 62, .075), (-.080, 98, .080), (-.010, 78, .080), (-.005, 112, .080), (.225, 66, .052), (.290, 74, .050),
-                            (.355, 66, .046), (.225, 100, .055), (.300, 102, .048)):
-                i = int(np.searchsorted([r[0] for r in SKULL], z)) - 1
-                lo, hi = SKULL[i], SKULL[i + 1]
-                y, w0, up, low = (lo[j] + (hi[j] - lo[j]) * (z - lo[0]) / (hi[0] - lo[0]) for j in (1, 2, 3, 4))
-                n = radians(a)
-                tall = up if a < 90 else low
-                scale(s, (sin(n) * w0 * k, y + cos(n) * tall, z), (sin(n) / w0 * k, cos(n) / tall, 0), (0, .15, -1), w,
-                      tint(mix(RED, FLANK if a > 90 else BACK, .35), rng.uniform(.95, 1.3)), "head", lift=.28)
-            # Horns: two great ones swept back, two short ones under them, thorns on the cheeks.
-            s.tube([(.086 * k, .108, .000), (.165 * k, .190, -.095), (.262 * k, .240, -.225), (.325 * k, .335, -.350), (.305 * k, .490, -.430)],
-                   [.062, .054, .042, .026, .002], [mix(HORN_ROOT, BONE, min(1, .20 + .13 * j)) for j in range(12)],
-                   "head", per=3, sides=8, shape=lambda a, t: 1 + .07 * cos(t * 40), crease=30)
-            s.tube([(.146 * k, .060, -.040), (.215 * k, .085, -.150), (.262 * k, .150, -.270)], [.036, .026, .002], [mix(HORN_ROOT, BONE, .4), BONE], "head",
-                   per=2, sides=6)
-            for y, z, ln in ((-.030, .040, .11), (-.060, -.030, .10)):
-                spike(s, (.150 * k, y, z), ((.150 + ln * .75) * k, y - .035, z - ln), (.026, .024), BONE, "head")
-            # Upper teeth, two of them fangs.
-            for i, ln in enumerate((.036, .044, .050, .082, .046, .050, .070)):
-                px, z = (.146 - .066 * smoothstep(0, 1, i / 6 * 1.15)) * k, .150 + .0625 * i
-                spike(s, (px, -.036, z), (px * .97, -.050 - ln, z + .006), .0155 if ln < .06 else .021, BONE, "head", sides=4, ao=.3)
-            frill(s, k)
-        # Nose horn and the small spikes running up to the crest.
-        spike(s, (0, .058, .470), (0, .185, .455), (.024, .040), BONE, "head", up=(0, 0, 1))
-        for z, h in ((.355, .055), (.255, .065), (.14, .075), (.02, .095), (-.075, .115)):
-            y = brow_height(z)
-            spike(s, (0, y - .012, z + .02), (0, y + h, z - h * .75), (.018, .036), BONE if z < .1 else mix(HORN_ROOT, BONE, .5), "head", up=(0, 0, 1))
-        for i in range(7):
+            blind = k < 0
+            # Nostril: a slit in the swelling.
+            p, n = cage.on(.590, 2.05, k)
+            s.ball(p - n * .004, (.006, .009, .013), DARK, "head", rot=(-6, 18 * k, 30 * k), sides=6, rows=4, ao=0)
+            # Eye: small, sunk under the brow, slit pupil. The right one was put out long ago.
+            with s.at((SOCKET[0] * k, SOCKET[1], SOCKET[2]), rot=(0, EYE_YAW * k, 0)):
+                s.ball((0, 0, 0), .0215, "#8f8c7c" if blind else "#d08a1e", "head", sides=8, rows=6, glow=.05 if blind else .40, ao=0, dirt=0)
+                if not blind:
+                    s.ball((0, 0, .0135), (.0120, .0120, .0105), "#e0a636", "head", sides=8, rows=6, glow=.7, ao=0, dirt=0)
+                    s.ball((0, 0, .0212), (.0028, .0125, .0042), DARK, "head", sides=6, rows=4, ao=0, dirt=0)
+                s.body([(-.003, .0265, .0265), (.012, .0245, .0245), (.022, .0150, .0150), (.0265, .003, .003)], tint(PLATE, .8), "lid.L" if k > 0 else "lid.R", sides=10, ao=.3, dirt=.5)
+                s.tube([(-.034 * k, -.004, .006), (-.014 * k, -.021, .020), (.012 * k, -.022, .020), (.032 * k, -.006, .004)], [.004, .0075, .0075, .004], tint(PLATE, .9), "head", per=2, sides=5)
+            # Brow: knuckles of horn that grow into thorns behind the eye.
+            for z, v, w, up in ((.235, 1.7, .040, .4), (.200, 1.85, .050, .6), (.158, 1.9, .058, .8), (.112, 1.85, .064, 1.0), (.062, 1.75, .066, 1.3), (.010, 1.7, .060, 1.0)):
+                p, n = cage.on(z, v, k)
+                scute(s, rng, p - n * .004, n + Vector((0, .5, 0)), (.18 * k, .10, -1), w, w * 1.35, tint(mix(SHELL, PLATE, rng.uniform(.3, .9)), rng.uniform(.9, 1.3)), "head", lift=.30, keel=up)
+            # Armoured cheek and muzzle, thinning out towards the nose.
+            for z, v, w in ((-.075, 2.2, .066), (-.060, 3.0, .058), (-.095, 3.6, .054), (.010, 2.7, .050), (.020, 3.5, .052), (-.030, 3.9, .044),
+                            (.090, 3.35, .036), (.225, 2.5, .036), (.275, 2.0, .034), (.315, 2.6, .030), (.375, 1.9, .030), (.440, 2.3, .026)):
+                if rng.random() < .16:
+                    continue
+                p, n = cage.on(z, v + rng.uniform(-.15, .15), k)
+                w *= rng.uniform(.8, 1.25)
+                scute(s, rng, p, n, (0, .15, -1), w, w * 1.3, tint(mix(PLATE, OXBLOOD, rng.uniform(.0, .6)), rng.uniform(.9, 1.25)), "head", lift=.16, keel=.35, fine=w > .045)
+            # Horns: two great ones swept back (the right one lost its end in some old fight), a second pair, thorns behind the jaw.
+            horn(s, [(.076 * k, .098, -.010), (.130 * k, .148, -.110), (.205 * k, .176, -.245), (.268 * k, .240, -.375), (.292 * k, .360, -.480), (.268 * k, .480, -.530)],
+                 [.056, .055, .046, .034, .020, .003], "head", per=4, sides=8, growth=.17, snapped=.30 if blind else 0, seed=k, crease=40)
+            horn(s, [(.128 * k, .052, -.060), (.190 * k, .074, -.150), (.238 * k, .130, -.250)], [.032, .024, .002], "head", per=3, sides=6, growth=.10, snapped=0 if blind else .35, seed=3 * k)
+            for y, z, ln in ((-.020, -.060, .125), (-.058, -.070, .085), (-.075, -.020, .055)):
+                ln *= rng.uniform(.7, 1.15)
+                horn(s, [(.126 * k, y, z), ((.135 + ln * .45) * k, y - .012, z - ln * .5), ((.135 + ln * .62) * k, y - .006, z - ln * 1.1)], [.021, .015, .002], "head", per=2, sides=5)
+            # Upper teeth: crowded, crooked, stained, some gone; the lip hangs over their roots.
+            for i in range(12):
+                z = .120 + .0455 * i + rng.uniform(-.008, .008)
+                ln = (.030, .036, .030, .042, .058, .036, .030, .034, .046, .074, .050, .036)[i] * rng.uniform(.75, 1.15)
+                if rng.random() < .13:
+                    continue
+                p = cage.on(z, 4.75, k)[0]
+                p.y += .012
+                tip = p + Vector((rng.uniform(-.004, .006) * k, -.014 - ln, -.10 * ln + rng.uniform(-.006, .006)))
+                spike(s, p, tip, .0095 if ln < .045 else .0135, tint(TOOTH, rng.uniform(.62, 1.05)), "head", ao=.4, dirt=.5)
+            frill(s, k, rng)
+            cheek(s, k)
+        # Nape plates over the seam between skull and neck.
+        for z, v, w in ((-.115, .5, .070), (-.120, 1.9, .064), (-.150, .2, .066), (-.150, 1.6, .060), (-.155, 3.0, .056), (-.150, 4.0, .050)):
             for k in (-1, 1):
-                z = .30 - .055 * i
-                scale(s, (.052 * k, brow_height(z) - .012, z), (.4 * k, 1, 0), (0, 0, -1), .062, tint(mix(BACK, RED, .3), rng.uniform(.9, 1.4)), "head")
+                p, n = cage.on(z + rng.uniform(-.012, .012), v, k)
+                scute(s, rng, p, n + Vector((0, 0, -.35)), (.10 * k, -.75, -1), w * rng.uniform(.85, 1.2), w * 1.5, tint(mix(SHELL, PLATE, .4), rng.uniform(.8, 1.2)), "head", lift=.16, keel=.8, fine=False, round=.10)
+        # Worn knobs down the middle, a stump of a nose horn.
+        horn(s, [(0, .055, .500), (0, .100, .490), (0, .150, .455)], [(.022, .034), (.016, .024), .003], "head", per=3, sides=7, growth=.14, snapped=.4, front=(0, 0, 1))
+        for z, h in ((.42, .018), (.36, .024), (.29, .022), (.215, .030), (.13, .028), (.04, .050), (-.045, .070), (-.12, .080)):
+            p, n = cage.on(z, 0)
+            h *= rng.uniform(.75, 1.2)
+            horn(s, [p - n * .010 + Vector((0, 0, h * .4)), p + Vector((rng.uniform(-.004, .004), h * .6, -h * .1)), p + Vector((0, h, -h * .8))], [(.013, .022), (.010, .014), .002], "head",
+                 per=1, sides=5, tones=(SOOT, HORN_ROOT, HORN), front=(0, 0, 1))
+        # The blow that took the eye: brow to lip on the right; a shorter one over the muzzle.
+        for w, path in ((.0070, [(.178, 1.75), (.182, 2.2), (.196, 2.9), (.222, 3.4), (.250, 3.9)]), (.0055, [(.345, -.6), (.372, .5), (.392, 1.6), (.402, 2.6), (.42, 3.3)])):
+            line = [cage.on(z, abs(v), 1 if v < 0 else -1) for z, v in path]
+            scar(s, [p + n * .002 for p, n in line], w, "head", dirt=.4)
 
     # The jaw is sculpted hanging open, so its inside is lit like a real mouth.
+    jaw = Cage(MANDIBLE, lambda p, v: p + np.array((np.sign(p[0]) * .004, 0, 0)) * rough(p, .05, 3) * (v > 2))
+    across = [0, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5]
     with s.at(r["jaw"], rot=(JAW_REST, 0, 0), scale=HEAD):
-        loft(s, [((0, y, z), (0, 1, 0), (w, a, b)) for z, y, w, a, b in MANDIBLE], [MOUTH, RED, GOLD],
-             lambda i, a: int(a > 62) + int(a > 122), "jaw", sides=14, crease=40)
-        s.limb([((0, .012, .02), (.055, .020)), ((0, .028, .16), (.058, .018)), ((0, .024, .28), (.045, .014)), ((0, .040, .38), (.010, .005))],
-               TONGUE, "jaw", sides=7, front=(0, 1, 0), ao=.4)
+        def tone(p, c):
+            if c.mat != "hide":
+                return mix(tint(c, 1 - .5 * smoothstep(.10, .0, p[2])), SOOT, .9 * smoothstep(.42, .56, p[2]))
+            return mix(head_hide((p[0], min(.02, p[1]), p[2]), c, lip=.005), OCHRE, .55 * smoothstep(-.036, -.062, p[1] + .012 * rough(p, .06, 5)) * smoothstep(.60, .35, p[2]))
+        hull(s, jaw.rings(2, across), [OXBLOOD, MOUTH], "jaw", pick=lambda i, k: int((k if k < 8 else 15 - k) == 0), dirt=.7, paint=tone)
+        s.limb([((0, -.004, .03), (.046, .016)), ((.004, .008, .15), (.050, .016)), ((0, .006, .28), (.038, .012)), ((-.006, .012, .40), (.024, .008)), ((-.010, .020, .47), (.004, .003))],
+               TONGUE, "jaw", sides=7, front=(0, 1, 0), ao=.6, dirt=0, dent=(.003, .04))
         for k in (-1, 1):
-            for i, ln in enumerate((.036, .042, .048, .050, .076, .052)):
-                px, z = (.124 - .074 * (i / 5) ** 1.4) * k, .135 + .069 * i
-                spike(s, (px, .000, z), (px * 1.04, .012 + ln, z + .005), .0145 if ln < .06 else .019, BONE, "jaw", sides=4, ao=.3)
-            spike(s, (.128 * k, -.030, -.010), (.205 * k, -.060, -.130), .028, BONE, "jaw")
-        for z, h in ((.44, .10), (.33, .075), (.22, .06)):
-            spike(s, (0, -.040, z), (0, -.045 - h, z - h * .7), (.016, .028), BONE, "jaw", up=(0, 0, 1))
+            for i in range(11):
+                z = .115 + .0465 * i + rng.uniform(-.008, .008)
+                ln = (.026, .030, .036, .028, .040, .030, .026, .034, .060, .046, .030)[i] * rng.uniform(.75, 1.15)
+                if rng.random() < .13:
+                    continue
+                p = jaw.on(z, 1.2, k)[0]
+                p.y -= .010
+                spike(s, p, p + Vector((rng.uniform(.000, .008) * k, .014 + ln, -.12 * ln + rng.uniform(-.006, .006))), .0090 if ln < .042 else .0125, tint(TOOTH, rng.uniform(.62, 1.0)), "jaw", ao=.4, dirt=.5)
+            for z, ln in ((.03, .085), (.105, .055), (.19, .040), (.30, .030), (.44, .035)):
+                p, n = jaw.on(z, 3.7, k)
+                ln *= rng.uniform(.6, 1.2)
+                horn(s, [p - n * .010, p + n * ln * .45 + Vector((0, -.1, -.35)) * ln, p + n * ln * .6 + Vector((0, -.2, -1.0)) * ln], [.013, .009, .0015], "jaw", per=1, sides=5, tones=(SOOT, HORN_ROOT, HORN))
 
 
-def frill(s, k):
-    """Four bony rays with webbing behind the cheek, on their own hinge so they can flare."""
+def cheek(s, k):
+    """Skin and sinew stretched from lip to jaw at the corner of the mouth."""
+    r = s.rig
+    tilt = turn(JAW_REST)
+
+    def down(y, z):
+        """A point of the jaw's own space, seen from the skull's."""
+        return (r["jaw"] - r["head"]) / HEAD + tilt @ Vector((0, y, z))
+
+    def skin(u, v):
+        top = Vector((.128 * k, -.044, -.030 + .150 * u))
+        low = down(.002, -.020 + .125 * u)
+        low.x = .118 * k
+        p = top.lerp(low, v)
+        p.x -= .022 * k * sin(pi * v) * (.4 + .6 * u)
+        p.z -= .040 * sin(pi * v) * u
+        return p
+    y0, y1 = (r["head"] + skin(.5, v) * HEAD for v in (0, 1))
+    s.sheet(skin, 2, 4, .008, mix(MOUTH, SOOT, .35), lambda p: ("head", "jaw", min(1.0, max(0.0, (y0.y - p[1]) / (y0.y - y1.y)))), ao=.6)
+
+
+def frill(s, k, rng):
+    """Four bony rays behind the cheek with rags of skin between them, on their own hinge so they can flare."""
     bone = "frill.L" if k > 0 else "frill.R"
-    root = [Vector((.118 * k, .070 - .042 * i, -.015)) for i in range(4)]
-    tips = [root[i] + Vector((a * k, b, c)) * 1.1
-            for i, (a, b, c) in enumerate(((.10, .125, -.215), (.170, .055, -.265), (.185, -.035, -.255), (.145, -.120, -.190)))]
-    for a, b in zip(root, tips):
-        s.limb([(a, .017), (a.lerp(b, .5) + Vector((.012 * k, .006, 0)), .012), (b, .002)], mix(BACK, RED, .5), bone, sides=5)
+    root = [Vector((.112 * k, .066 - .040 * i, -.055)) for i in range(4)]
+    tips = [root[i] + Vector((a * k, b, c)) * rng.uniform(.78, 1.05)
+            for i, (a, b, c) in enumerate(((.085, .110, -.200), (.140, .050, -.250), (.150, -.030, -.235), (.110, -.105, -.165)))]
+    for i, (a, b) in enumerate(zip(root, tips)):
+        horn(s, [a, a.lerp(b, .5) + Vector((.012 * k, .006, 0)), b], [.015, .010, .002], bone, per=1, sides=5, tones=(SOOT, PLATE, HORN), seed=i)
 
     def web(u, v):
         i = min(2, int(u * 3))
         f = u * 3 - i
-        return root[i].lerp(root[i + 1], f).lerp(tips[i].lerp(tips[i + 1], f), (.93 - .20 * sin(pi * f)) * v)
-    s.sheet(web, 9, 2, .007, [WEB_DEEP, WEB], bone, colors=lambda u, v: int(v > .5), ao=.5)
+        return root[i].lerp(root[i + 1], f).lerp(tips[i].lerp(tips[i + 1], f), (.90 - .26 * sin(pi * f) - .34 * ragged(u, 7, 2 + k)) * v)
+    s.sheet(web, 9, 2, .005, WEB, bone, ao=.6, paint=lambda p, c: mix(WEB_ARM, WEB, smoothstep(.10, .24, abs(p[0]) - .3 * p[2] - .02) * .8))
 
 
-def claws(s, at, bone, *, reach=.20, wide=.115, floor=.135, spur=True):
-    """A heavy paw: palm, thick knuckled toes and hooked claws. at: ankle joint; the ground is ``floor`` below it."""
+# ------------------------------------------------------------------------- limbs
+def claws(s, rng, at, bone, *, reach=.20, wide=.115, floor=.135, toes=(-36, -10, 16, 44), spur=True):
+    """A heavy paw: palm, thick knuckled toes on worn pads, dark claws blunted by stone. at: ankle; the ground is ``floor`` below it."""
     with s.at(at):
-        s.limb([((0, -floor + .070, -.085), (wide * .66, .050)), ((0, -floor + .080, -.020), (wide * .98, .072)),
-                ((0, -floor + .066, .070), (wide * 1.05, .062)), ((0, -floor + .050, .120), (wide * .80, .040))],
-               PAW, bone, sides=10, front=(0, 1, 0))
-        for turned in (-30, 0, 30):
-            with s.at((wide * .62 * turned / 30, -floor, .015), rot=(0, turned, 0)):
-                s.limb([((0, .060, reach * .10), .046), ((0, .072, reach * .50), .052), ((0, .056, reach * .80), .046), ((0, .040, reach * 1.06), .034)],
-                       [PAW, mix(PAW, RED, .4), mix(PAW, RED, .7)], bone, sides=7, front=(0, 1, 0))
-                s.limb([((0, .052, reach * .94), (.028, .032)), ((0, .066, reach * 1.32), (.021, .026)), ((0, .008, reach * 1.74), .002)],
-                       [mix(HORN_ROOT, CLAW, .55), CLAW], bone, sides=5, front=(0, 1, 0), ao=.5)
-                scale(s, (0, .118, reach * .50), (0, 1, .1), (0, 0, 1), .062, tint(BACK, 1.5), bone)
-                scale(s, (0, .122, reach * .16), (0, 1, .1), (0, 0, 1), .070, tint(BACK, 1.2), bone)
+        s.limb([((0, -floor + .058, -.078), (wide * .42, .034)), ((0, -floor + .084, -.020), (wide * .92, .076)), ((0, -floor + .066, .070), (wide * 1.02, .060)),
+                ((0, -floor + .048, .125), (wide * .78, .038))], SOOT, bone, sides=8, front=(0, 1, 0), crease=75, dent=(.006, .05), dirt=.8)
+        for i, turned in enumerate(toes):
+            ln = reach * (1.0, 1.10, 1.06, .86)[i] * rng.uniform(.95, 1.05)
+            fat = rng.uniform(.92, 1.08)
+            with s.at((wide * .72 * turned / 40, -floor, .020), rot=(0, turned, 0)):
+                s.limb([((0, .054, 0), (.040, .046)), ((0, .066, ln * .34), (.044 * fat, .054)), ((0, .056, ln * .56), (.034, .040)), ((0, .058, ln * .80), (.042 * fat, .047)),
+                        ((0, .042, ln * 1.02), (.030, .033))], tint(mix(SOOT, OXBLOOD, .18), rng.uniform(.9, 1.3)), bone, sides=6, front=(0, 1, 0), crease=65, dent=(.004, .03), dirt=.8)
+                horn(s, [(0, .052, ln * .94), (0, .066, ln * 1.22), (0, .044, ln * 1.46), (0, .008, ln * 1.60)], [(.022, .028), (.020, .024), (.013, .017), .004], bone, per=1, sides=5,
+                     front=(0, 1, 0), tones=(HORN_ROOT, M.bone("#4d3f33"), HORN), snapped=.25 if rng.random() < .18 else 0, seed=i, ao=.5, dirt=.7)
         if spur:
-            spike(s, (0, -floor + .070, -.075), (0, -floor + .022, -.190), .026, CLAW, bone)
+            horn(s, [(-.045, -floor + .080, -.070), (-.062, -floor + .062, -.130), (-.060, -floor + .018, -.180)], [.026, .020, .003], bone, per=1, sides=5, dirt=.7)
+
+
+def leg_hide(p, c):
+    """Oxblood at the shoulder, burnt to soot by the ankle; dustier inside."""
+    x, y, z = p
+    c = mix(red(p, 3), UMBER, .6 * smoothstep(.36, .26, x))
+    return mix(c, SOOT, max(smoothstep(.74, .26, y + .16 * rough(p, .18, 2)), .75 * smoothstep(1.00, 1.24, y + .08 * rough(p, .1, 4))))
 
 
 def legs(s, rng):
     r = s.rig
-    deep, sock = mix(RED, BACK, .35), mix(PAW, RED, .35)
-    with s.side("LR"):
-        # Front leg: shoulder muscle, elbow with a thorn, plated forearm.
-        a, f, w = r["arm.L"], r["fore.L"], r["paw.L"]
-        front = [(a + Vector((-.10, .24, -.04)), (.080, .120)), (a + Vector((-.02, .11, -.02)), (.140, .210)), (a.lerp(f, .28), (.152, .200)),
-                 (a.lerp(f, .62), (.124, .156)), (a.lerp(f, .94), (.098, .114)), (f.lerp(w, .16), (.100, .118)), (f.lerp(w, .40), (.092, .102)),
-                 (f.lerp(w, .72), (.074, .078)), (w, (.076, .074))]
-        s.limb(front, [deep, RED, RED, RED, RED, RED, sock, PAW], bend(r, ("arm.L", "fore.L", "paw.L")), sides=12)
-        spike(s, f + Vector((.02, .02, -.06)), f + Vector((.05, .07, -.28)), .038, BONE, "fore.L")
-        # Hind leg: a great haunch, a knee, a long hock.
-        t, k, h, o = r["thigh.L"], r["shin.L"], r["hock.L"], r["foot.L"]
-        hind = [(t + Vector((-.10, .23, -.05)), (.090, .140)), (t + Vector((-.01, .11, -.03)), (.155, .245)), (t.lerp(k, .35), (.170, .245)),
-                (t.lerp(k, .70), (.140, .190)), (k + Vector((0, 0, .02)), (.110, .128)), (k.lerp(h, .22), (.104, .126)), (k.lerp(h, .52), (.086, .102)),
-                (k.lerp(h, .88), (.062, .068)), (h + Vector((0, 0, -.01)), (.062, .066)), (h.lerp(o, .5), (.062, .064)), (o, (.072, .064))]
-        s.limb(hind, [deep, RED, RED, RED, RED, RED, RED, sock, PAW, PAW], bend(r, ("thigh.L", "shin.L", "hock.L", "foot.L")), sides=12)
-        spike(s, k + Vector((.01, .03, .07)), k + Vector((.03, .12, .24)), .040, BONE, "shin.L")
-        spike(s, h + Vector((0, .01, -.03)), h + Vector((.01, .06, -.20)), .032, BONE, "hock.L")
-        claws(s, w, "paw.L")
-        claws(s, o, "foot.L", reach=.21, wide=.120, floor=.105, spur=False)
-        # Scales over the muscles, in overlapping rows that point down the leg: dark on top, bright below.
-        for path, bone in ((front, "arm.L"), (hind, "thigh.L")):
-            for i in range(8):
-                q = .22 + .47 * i
-                n = 5 - (i % 2) - (i > 5)
-                for j in range(n):
-                    p, normal, along = on_limb(path, q, 90 + (j - (n - 1) / 2) * (150 / n))
-                    scale(s, p, normal + Vector((0, .1, 0)), along, .118 if i < 6 else .095, tint(mix(BACK, RED, min(1, .15 + .22 * i)), rng.uniform(.88, 1.28)), bone)
-        # Gold guards down the front of the lower legs.
-        for path, first, stop, n, bones in ((front, 5.1, 7.8, 6, ["fore.L"] * 6), (hind, 5.2, 9.6, 8, ["shin.L"] * 5 + ["hock.L"] * 3)):
-            for i in range(n):
-                p, normal, along = on_limb(path, first + (stop - first) * i / (n - 1), 14)
-                scale(s, p, normal, along, (.135 - .006 * i, .125), tint(GOLD, .92 + .10 * (i % 2)), bones[i], lift=.24)
+    # Front leg: shoulder blade, deltoid and triceps, a bony elbow, corded forearm, tendons at the wrist.
+    a, f, w = r["arm.L"], r["fore.L"], r["paw.L"]
+    front = [(a + Vector((-.10, .25, -.06)), (.070, .120)), (a + Vector((-.01, .12, -.03)), (.120, .200)), (a.lerp(f, .28), (.128, .176)),
+             (a.lerp(f, .62), (.098, .126)), (a.lerp(f, .94), (.074, .092)), (f.lerp(w, .16), (.086, .106)), (f.lerp(w, .40), (.080, .092)),
+             (f.lerp(w, .72), (.054, .058)), (w, (.060, .064)), (w + Vector((0, -.06, .035)), (.044, .040))]
+    fore = muscles((.14, 75, .10, 40, .16), (.27, 165, .09, 42, .32), (.24, 112, .11, 15, -.15), (.12, 15, .09, 30, .16), (.43, 180, .045, 28, .50), (.445, 0, .045, 40, -.14),
+                   (.55, 55, .07, 40, .22), (.55, 100, .09, 14, -.10), (.59, 175, .09, 30, .14), (.76, 0, .09, 15, .20), (.76, 178, .08, 17, .38), (.76, 90, .08, 30, -.10))
+    # Hind leg: a great haunch, a knee, calf and a heel string standing clear of the bone.
+    t, k, h, o = r["thigh.L"], r["shin.L"], r["hock.L"], r["foot.L"]
+    hind = [(t + Vector((-.10, .23, -.05)), (.075, .130)), (t + Vector((-.01, .11, -.03)), (.132, .230)), (t.lerp(k, .35), (.142, .222)),
+            (t.lerp(k, .70), (.110, .160)), (k + Vector((0, 0, .02)), (.084, .104)), (k.lerp(h, .22), (.086, .116)), (k.lerp(h, .52), (.062, .082)),
+            (k.lerp(h, .88), (.044, .052)), (h + Vector((0, 0, -.01)), (.050, .062)), (h.lerp(o, .5), (.046, .050)), (o, (.064, .056))]
+    rear = muscles((.26, 15, .10, 38, .14), (.28, 168, .10, 36, .18), (.26, 95, .12, 16, -.13), (.24, 60, .09, 24, .08), (.41, 0, .05, 34, .26), (.52, 175, .07, 40, .28), (.52, 85, .10, 15, -.12),
+                   (.71, 180, .08, 16, .62), (.70, 130, .08, 18, -.20), (.80, 180, .035, 30, .30), (.91, 0, .07, 16, .22), (.91, 180, .07, 18, .20))
+    for which in "LR":
+        with s.side(which):
+            for points, shape, bones, size in ((front, fore, ("arm.L", "fore.L", "paw.L"), {}),
+                                               (hind, rear, ("thigh.L", "shin.L", "hock.L", "foot.L"), dict(toes=(-28, 2, 32), reach=.215, wide=.112, floor=.105, spur=False))):
+                path = [(Vector(q[:3]), (q[3], q[4])) for q in spline([(*p, *rr) for p, rr in points], 2)]
+                s.limb(path, OXBLOOD, bend(r, bones), sides=12, shape=shape, crease=75, dent=(.007, .07), paint=leg_hide)
+                # Armour over the muscle: a few big uneven plates, more on the shoulder than below.
+                for q, angle, wide in ((2.0, 88, .125), (1.9, 54, .150), (1.7, 112, .120), (1.6, 24, .115), (1.3, 76, .160), (1.0, 48, .130)):
+                    if rng.random() < .14:
+                        continue
+                    p, normal, down = on_limb(path, shape, q + rng.uniform(-.2, .2), angle + rng.uniform(-9, 9))
+                    wide *= rng.uniform(.75, 1.2)
+                    scute(s, rng, p, normal + Vector((0, .1, 0)), down, wide, wide * 1.15, tint(mix(SHELL, PLATE, .6), rng.uniform(.85, 1.25)), bones[0],
+                          lift=.10, keel=1.3, round=.13)
+                claws(s, rng, r[bones[-1]], bones[-1], **size)
+            horn(s, [f + Vector((.01, .00, -.09)), f + Vector((.03, .03, -.17)), f + Vector((.04, .10, -.26))], [.030, .021, .002], "fore.L", per=2, sides=6, growth=.12, snapped=0 if which == "L" else .4)
+            horn(s, [h + Vector((0, .02, -.05)), h + Vector((.005, .035, -.12)), h + Vector((.01, .08, -.19))], [.022, .016, .002], "hock.L", per=2, sides=5, growth=.1, snapped=0 if which == "R" else .4)
+            # Loose skin at the elbow, from armpit to forearm.
+            top, low = a.lerp(f, .35) + Vector((-.02, 0, -.13)), f.lerp(w, .20) + Vector((-.01, 0, -.07))
+            s.sheet(lambda u, v: top.lerp(low, u) + Vector((-.012 * sin(9 * u), 0, -.085 * sin(pi * u) * v + .03 * (1 - v))), 5, 1, .012, UMBER, bend(r, ("arm.L", "fore.L", "paw.L")), paint=leg_hide)
+    # Long rakes down the left shoulder, a spear head's worth of shaft left in the right haunch.
+    path = [(Vector(q[:3]), (q[3], q[4])) for q in spline([(*p, *rr) for p, rr in front], 2)]
+    for j in range(2):
+        scar(s, [on_limb(path, fore, 2.2 + .55 * i, 30 + 16 * j + 12 * i)[0] * 1.004 for i in range(6)], .009, "arm.L")
+    path = [(Vector(q[:3]), (q[3], q[4])) for q in spline([(*p, *rr) for p, rr in hind], 2)]
+    p, normal, _ = on_limb(path, rear, 2.6, 100)
+    with s.side("R"):
+        stub(s, rng, p, normal + Vector((.1, .5, -.5)), .26, .014, "thigh.L")
 
 
-def wing(s):
-    """Left wing, sculpted wide open: arm, four jointed fingers, an elbow spur and the webbing between them."""
+# ------------------------------------------------------------------------- wings
+def wing(s, rng, tears, holes, sewn):
+    """Left wing, sculpted wide open: arm, four jointed fingers, an elbow spur and old leather between them.
+
+    tears: {panel: [(where across, how deep)]}. holes: {panel: [(column, row, size)]}. sewn: panels crossed by a healed rip."""
     r = s.rig
     rest = fan(OPEN["lead"], OPEN["trail"], OPEN["fan"])
     a, e, w = r["wing.L"], r["ulna.L"], r["finger0.L"]
-    up, dusk = Vector((0, 1, 0)), mix(BACK, RED, .45)
-    s.limb([(a + Vector((-.10, -.05, .02)), (.09, .10)), (a.lerp(e, .12), (.088, .098)), (a.lerp(e, .45), (.074, .082)), (a.lerp(e, .85), (.052, .056)),
-            (e, (.056, .058)), (e.lerp(w, .15), (.060, .064)), (e.lerp(w, .50), (.048, .052)), (e.lerp(w, .90), (.036, .038)), (w, .042)],
-           [dusk, RED, RED, RED, RED, RED, RED, dusk], bend(r, ("wing.L", "ulna.L", "finger0.L"), .05), sides=9)
-    s.ball(w, (.050, .044, .050), dusk, "ulna.L", sides=8, rows=6)
-    # Thumb claw at the wrist, thorn at the elbow, scales along the arm.
-    s.limb([(w + Vector((0, .01, .03)), .028), (w + Vector((.03, .05, .13)), .020), (w + Vector((.09, .02, .22)), .002)], [mix(HORN_ROOT, BONE, .5), BONE], "ulna.L",
-           sides=6)
-    spike(s, e + Vector((-.01, .02, .02)), e + Vector((-.06, .13, .09)), .026, BONE, "ulna.L")
-    for i in range(5):
-        q = .12 + .19 * i
-        scale(s, a.lerp(e, q) + up * (.090 - .032 * q), up, e - a, .088, tint(mix(BACK, RED, .25), 1 + .2 * (i % 2)), "wing.L")
-        scale(s, e.lerp(w, q) + up * (.062 - .020 * q), up, w - e, .070, tint(mix(BACK, RED, .25), 1 + .2 * (i % 2)), "ulna.L")
+    up = Vector((0, 1, 0))
+
+    def root(p, soft=bend(r, ("wing.L", "ulna.L", "finger0.L"), .05)):
+        """The shoulder end of the arm grows out of the back."""
+        d = (Vector(p) - a).dot((e - a).normalized())
+        return ("chest", "wing.L", smoothstep(-.12, .12, d)) if d < .12 else soft(p)
+
+    def arm_hide(p, c):
+        return mix(SOOT, red(p, 6), smoothstep(1.20, .20, (Vector(p) - a).length + .25 * rough(p, .2, 3)))
+    arm = [(a + Vector((-.15, -.10, .02)), (.12, .15)), (a + Vector((-.04, -.03, 0)), (.115, .135)), (a.lerp(e, .16), (.094, .112)), (a.lerp(e, .45), (.076, .090)), (a.lerp(e, .85), (.046, .050)),
+           (e, (.052, .056)), (e.lerp(w, .15), (.060, .066)), (e.lerp(w, .42), (.050, .056)), (e.lerp(w, .75), (.032, .034)), (e.lerp(w, .95), (.034, .034)), (w, (.040, .038))]
+    s.limb([(tuple(q[:3]), (q[3], q[4])) for q in spline([(*p, *rr) for p, rr in arm], 2)], OXBLOOD, root, sides=8, crease=75, dent=(.006, .06), paint=arm_hide,
+           shape=muscles((.24, 0, .10, 40, .16), (.26, 180, .12, 40, .18), (.25, 80, .12, 18, -.10), (.60, 30, .08, 40, .16), (.60, 90, .10, 16, -.12), (.82, 180, .10, 20, .35), (.52, 90, .04, 40, .16)))
+    # Thumb claw at the wrist, thorn at the elbow, plates along the arm.
+    horn(s, [w + Vector((0, .01, .02)), w + Vector((.03, .055, .11)), w + Vector((.09, .035, .19)), w + Vector((.13, -.02, .23))], [.026, .020, .012, .002], "ulna.L", per=2, sides=6)
+    horn(s, [e + Vector((-.01, .02, .01)), e + Vector((-.03, .09, .04)), e + Vector((-.08, .15, .05))], [.024, .016, .002], "ulna.L", per=2, sides=5, snapped=0 if sewn == (1,) else .4)
+    for i in range(6):
+        q, size = .10 + .15 * i + rng.uniform(-.03, .03), rng.uniform(.75, 1.2)
+        scute(s, rng, a.lerp(e, q) + up * (.092 - .040 * q), up, e - a, .095 * size, .125 * size, mix(SHELL, PLATE, .4), "wing.L", lift=.14, fine=False)
+        if i % 2 or size > .9:
+            scute(s, rng, e.lerp(w, q) + up * (.058 - .024 * q), up, w - e, .066 * size, .090 * size, mix(SHELL, PLATE, .3), "ulna.L", lift=.14, fine=False)
 
     def finger(i, v):
         """Point on finger i (4 is the elbow spur) at fraction v of its length; fingers bow a little."""
@@ -344,48 +593,100 @@ def wing(s):
     for i in range(4):
         steps = [v / 40 for v in range(41)]
         bone = lookup([finger(i, v) for v in steps], [(f"finger{i}.L", f"tip{i}.L", smoothstep(KNUCKLE - .05, KNUCKLE + .05, v)) for v in steps])
-        s.limb([(finger(i, v), t * (1.15 if i == 0 else 1)) for v, t in ((0, .034), (.16, .026), (.34, .022), (KNUCKLE, .026), (.62, .018), (.80, .014), (1, .003))],
-               [dusk, dusk, dusk, dusk, mix(BACK, RED, .7), BONE], bone, sides=6)
-    s.limb([(finger(4, v), t) for v, t in ((0, .030), (.5, .020), (1, .002))], [dusk, BONE], "spur.L", sides=6)
+        thick = 1.15 if i == 0 else rng.uniform(.88, 1.05)
+        s.limb([(finger(i, v), t * thick) for v, t in ((0, .032), (.10, .024), (.30, .017), (KNUCKLE - .06, .019), (KNUCKLE, .026), (KNUCKLE + .07, .016), (.90, .010))],
+               mix(SHELL, PLATE, .5), bone, sides=6, crease=70, dent=(.003, .04))
+        horn(s, [finger(i, .87), finger(i, .94), finger(i, 1.0) + rest[i][1] * .025], [.012, .009, .002], f"tip{i}.L", per=1, sides=5, snapped=.3 if rng.random() < .2 else 0)
+    horn(s, [finger(4, v) for v in (0, .5, 1)], [.026, .016, .002], "spur.L", per=2, sides=6, tones=(SOOT, PLATE, HORN))
 
-    # The inmost panel of webbing is sewn to the dragon's side.
-    flank = [a + Vector((-.04, -.02, -.02)), Vector((.31, 1.13, -.16)), Vector((.29, 1.05, -.62))]
+    # The inmost panel is sewn to the dragon's side.
+    flank = [a + Vector((-.04, -.02, -.02)), surface(10.0, 62, lift=-.03)[0], surface(8.9, 58, lift=-.03)[0]]
 
     def side(v):
         return flank[0].lerp(flank[1], v * 2) if v < .5 else flank[1].lerp(flank[2], v * 2 - 1)
     for i in range(5):
-        webbing(s, i, lambda v, i=i: finger(i, v), (lambda v, i=i: finger(i + 1, v)) if i < 4 else side)
+        webbing(s, rng, i, lambda v, i=i: finger(i, v), (lambda v, i=i: finger(i + 1, v)) if i < 4 else side, tears.get(i, ()), holes.get(i, ()), i in sewn)
 
     # The small sail in front of the elbow.
     pts, skins = [], []
 
     def sail(u, v):
         bone = a.lerp(e, u * 2) if u < .5 else e.lerp(w, u * 2 - 1)
-        pts.append(bone.lerp(a.lerp(w, u) + Vector((0, 0, .035 + .02 * sin(pi * u))), v))
+        pts.append(bone.lerp(a.lerp(w, u) + Vector((0, 0, .035 + .02 * sin(pi * u))), v * (1 - .30 * ragged(u, 5, FINGERS[0] + len(sewn)))))
         skins.append(("wing.L", "ulna.L", smoothstep(.3, .7, u)))
         return pts[-1]
-    s.sheet(sail, 8, 2, .010, [WEB_DEEP, WEB], lookup(pts, skins), colors=lambda u, v: int(v > .5), ao=.35)
+    s.sheet(sail, 8, 1, .007, WEB_ARM, lookup(pts, skins), ao=.5, paint=lambda p, c: mix(WEB_ARM, WEB, .45 + .3 * rough(p, .1)))
 
 
-def webbing(s, i, left, right):
-    """Panel i, stretched between two edges with a scalloped hem. Every point knows its two bones, so it folds like a fan."""
-    pts, skins, glow = [], [], []
+def webbing(s, rng, i, left, right, tears, holes, sewn):
+    """Panel i, stretched between two edges, its hem in rags. Every point knows its two bones, so it folds like a fan."""
+    n, rows, sag, seed = (8, 7, .20, i + 2.3) if i < 3 else (7, 7, .24, i + 5.1)
+    cols = sorted({*(k / n for k in range(n + 1)), *(min(.96, max(.04, u + d)) for u, _ in tears for d in (-.035, 0, .035))})
+    pts, skins, tones = [], [], []
+
+    def reach(u):
+        torn = max([0.0, *(deep * max(0.0, 1 - abs(u - at) / .06) for at, deep in tears)])
+        return sag * sin(pi * u) ** .8 + .16 * ragged(u, 5, seed, 1.2) * min(1, 8 * u, 8 * (1 - u)) + torn
 
     def panel(u, v):
-        f = v * .985 * (1 - (.20 if i < 3 else .24) * sin(pi * u) ** .8 * v)
-        pts.append(left(f).lerp(right(f), u) - Vector((0, .075 * sin(pi * u) * sin(pi * min(1, .25 + v * .7)), 0)))
-        skins.append(web_skin(i, u, f))
-        glow.append(web_tone(u, v))
-        return pts[-1]
-    s.sheet(panel, 5 if i < 3 else 6, 6 if i < 3 else 5, .010, WEB, lookup(pts, skins), crease=50, ao=.35, edge=.4)
-    paint(s, 2, lookup(pts, glow))
+        """Where the leather is, and how far down the fingers that lies."""
+        f = v * .97 * (1 - min(.52, reach(u)) * v)
+        return left(f).lerp(right(f), u) - Vector((0, .075 * sin(pi * u) * sin(pi * min(1, .25 + v * .7)), 0)), f
+    grid = [[(u, j / rows) for u in cols] for j in range(rows + 1)]
+    w, gone, rim = len(cols), set(), {(j, k) for j in range(rows + 1) for k in range(len(cols)) if j in (0, rows) or k in (0, len(cols) - 1)}
+    for ck, cj, size in holes:                              # a hole is four cells wide, its edge pulled into a ragged ring
+        u0, v0 = grid[cj][ck]
+        for dk, dj in ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)):
+            far = size * rng.uniform(.65, 1.25) / (1.41 if dk and dj else 1)
+            grid[cj + dj][ck + dk] = (u0 + dk * far, v0 + dj * far * .85)
+            rim.add((cj + dj, ck + dk))
+        gone |= {(cj + dj, ck + dk) for dk in (-1, 0) for dj in (-1, 0)}
+    top = np.array([[panel(u, v)[0] for u, v in row] for row in grid], float)
+    normal = np.cross(np.gradient(top, axis=1), np.gradient(top, axis=0))
+    normal /= np.maximum(1e-9, np.linalg.norm(normal, axis=2, keepdims=True))
+    for row in grid:
+        for u, v in row:
+            p, f = panel(u, v)
+            pts.append(p)
+            skins.append(web_skin(i, u, f))
+            tones.append(web_tone(u, v, p, seed))
+    # Two skins that meet at every edge.
+    size, verts, faces = w * (rows + 1), [], []
+    for lift in (.003, -.003):
+        verts += [Vector(top[j, k] + normal[j, k] * lift * ((j, k) not in rim)) for j in range(rows + 1) for k in range(w)]
+    for j in range(rows):
+        for k in range(w - 1):
+            if (j, k) not in gone:
+                q = [j * w + k, j * w + k + 1, (j + 1) * w + k + 1, (j + 1) * w + k]
+                faces += [q, [size + x for x in q[::-1]]]
+    faces = [[x - size if x >= size and divmod(x - size, w) in rim else x for x in q] for q in faces]
+    s.solid(verts, faces, WEB, lookup(pts, skins), crease=55, ao=.40, edge=0, dirt=.45, paint=lambda p, c, near=lookup(pts, tones): near(p))
+
+    def seam(path, radii, color):
+        line, spots, known = spline(path, 2), [], []
+        for u, v in line:
+            p, f = panel(u, v)
+            spots.append(p)
+            known.append(web_skin(i, u, f))
+        s.limb([(p, t) for p, t in zip(spots, np.interp(np.linspace(0, 1, len(spots)), np.linspace(0, 1, len(radii)), radii))], color, lookup(spots, known), sides=3, crease=90, ao=.3, edge=0)
+    # Veins: a trunk that forks and forks again.
+    lean = rng.uniform(-.08, .08)
+    vein = mix(WEB_ARM, WEB, .25)
+    seam([(.04, .16), (.30, .34), (.46 + lean, .60), (.44 + lean * 2, .90)], (.009, .007, .005, .002), vein)
+    seam([(.30, .34), (.20, .58), (.22 - lean, .84)], (.006, .004, .002), vein)
+    seam([(.46 + lean, .56), (.68, .70), (.78 + lean, .88)], (.005, .004, .002), vein)
+    seam([(.96, .20), (.78, .40), (.70, .56)], (.007, .005, .002), vein)
+    if sewn:
+        seam([(.16, .52), (.36, .46), (.58, .52), (.84, .43)], (.004, .010, .009, .003), M.leather("#8a5c42"))
 
 
-def web_tone(u, v):
-    """Webbing is deep ember by the bones and thins to pale gold at the edge, as if lit from behind."""
-    t = min(1.0, max(0.0, .10 + .95 * v * (.70 + .30 * sin(pi * u)) - .10 * (1 - sin(pi * u))))
-    c = np.array(mix(WEB_DEEP, WEB, t * 1.7) if t < .59 else mix(WEB, WEB_PALE, (t - .59) / .41))
-    return c / np.array(rgb(WEB))
+def web_tone(u, v, p, seed):
+    """Dark hide by the arm and along the bones, thinning to dusty tan with the light behind it; stained, never even."""
+    bone = 1 - sin(pi * u) ** .5
+    t = smoothstep(.02, .80, v + .16 * rough(p, .22, seed)) * (1 - .35 * bone)
+    c = mix(WEB_ARM, WEB, min(1, t * 1.7)) if t < .59 else mix(WEB, WEB_PALE, (t - .59) / .41)
+    c = mix(c, WEB_ARM, max(.25 * smoothstep(.2, .9, rough(p, .13, seed + 4)), .5 * smoothstep(.93, 1.0, v)))
+    return tint(c, 1 + .14 * rough(p, .06, seed))
 
 
 def web_skin(panel, u, v):
@@ -405,18 +706,17 @@ def fire(s):
     for i, (r, ln) in enumerate(size):
         with s.at(s.rig[f"fire.{i}"]):
             s.limb([((0, 0, 0), .25 * r), ((.10 * r, 0, .15 * ln), .78 * r), ((0, .08 * r, .36 * ln), r), ((-.20 * r, .10 * r, .60 * ln), .70 * r),
-                    ((-.05 * r, .30 * r, .82 * ln), .30 * r), ((.25 * r, .55 * r, ln), .02 * r)], (1, 1, 1), f"fire.{i}", sides=7,
-                   shape=lambda a, t: 1 + .24 * cos(3 * a + 5 * t), glow=1, ao=0, edge=0)
-        paint(s, 1, burn(i * .20, s.rig[f"fire.{i}"].z, ln))
+                    ((-.05 * r, .30 * r, .82 * ln), .30 * r), ((.25 * r, .55 * r, ln), .02 * r)], (1, 1, 1), f"fire.{i}", sides=6,
+                   shape=lambda a, t: 1 + .40 * cos(3 * a + 7 * t), glow=1, ao=0, edge=0, paint=burn(i * .20, ln))
 
 
-def burn(start, z, length):
+def burn(start, length):
     """Flame colour along a tongue: white hot, gold, orange, red. start: how far down that road its root is."""
-    hot = [np.array(rgb(c)) for c in ("#fff7c0", "#ffd23c", "#ff8f1c", "#ea3c0a")]
+    hot = [rgb(c) for c in ("#fff1b8", "#ffc436", "#f57a18", "#b52c0a")]
 
-    def color(p):
-        t = min(2.999, start + 1.8 * (p[2] - z) / length)
-        return hot[int(t)] + (hot[int(t) + 1] - hot[int(t)]) * (t - int(t))
+    def color(p, _):
+        t = min(2.999, max(0.0, start + 1.8 * p[2] / length))
+        return mix(hot[int(t)], hot[int(t) + 1], t - int(t))
     return color
 
 
@@ -427,8 +727,10 @@ def build():
     trunk(s, rng)
     skull(s, rng)
     legs(s, rng)
-    with s.side("LR"):
-        wing(s)
+    with s.side("L"):
+        wing(s, rng, {0: [(.38, .22)], 1: [(.62, .30)], 3: [(.45, .26)]}, {1: [(3, 5, .075)], 2: [(6, 4, .060)], 4: [(3, 4, .080)]}, (0, 3))
+    with s.side("R"):
+        wing(s, rng, {0: [(.60, .26)], 2: [(.40, .34), (.74, .18)], 4: [(.55, .24)]}, {0: [(4, 5, .065)], 1: [(6, 3, .055), (3, 6, .070)], 3: [(4, 4, .080)]}, (1,))
     fire(s)
     return dict(sculpt=s, height=2.0, stride=STRIDE, clips={
         "idle": Clip(3.5, lambda t: solve(rig, idle(t)), True),
@@ -559,7 +861,7 @@ def collapse():
     sag = dict(body=(.05, -.30, .02), body_r=(5, 0, -8), chest_r=(6, 0, -5), neck_p=(4, 2, 0, 2, 6), neck_y=(4, 4, 2, 0, -4), head=(4, 10, -20), jaw=30,
                frill=16, sprawl=.55, front_L=(.20, 0, .22), front_R=(.10, 0, .06), hind_L=(.16, 0, -.10), hind_R=(.16, 0, .06), lay=.20, lid=40,
                **wings(blend(HALF, FLARE, .9)))
-    down = dict(body=(.06, -.535, .06), body_r=(1, 0, -13), chest_r=(2, 0, -4), head=(4, -34, -22), jaw=13, frill=4, sprawl=1, lay=1, level=1, lid=104,
+    down = dict(body=(.06, -.535, .06), body_r=(1, 0, -13), chest_r=(2, 0, -4), head=(3, -34, -22), jaw=8, frill=4, sprawl=1, lay=1, level=1, lid=104,
                 front_L=(.34, 0, .60), front_R=(.58, 0, .12), hind_L=(.26, 0, -.52), hind_R=(.36, 0, -.62), hind_toe_L=40, hind_toe_R=45,
                 **wings(dict(hum=(.80, .38, -.46), ulna=(.76, -.58, .30), lead=(.95, -.22, -.20), trail=(-.12, -.16, -1), fan=84, cup=3), "L"),
                 **wings(dict(hum=(.74, .44, -.50), ulna=(.72, -.64, .28), lead=(.74, -.32, -.58), trail=(-.40, -.14, -.90), fan=54, cup=3), "R"))

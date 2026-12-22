@@ -177,102 +177,39 @@ def two_faced(s, fn, nu, nv, thickness, outer, inner, bone, *, rim=None, rim_at=
     s.solid(v, f, [outer, inner, rim or outer], bone, face_colors=fc, **{"crease": 60, **kw})
 
 
-def deep_hood(s, color, *, trim, lining, scale=1.0, slouch=0.0, wide=1.0, thickness=.018):
-    """Hood with a shadowed, pointed opening that is closed at the nape and droops to a point behind. slouch: how far.
-
-    Returns fn(u, v) -> point in head space (u .5 is the middle of the back, v 0 the brow) for patches and stitches.
-    """
-    k = slouch
-    rim = [(0, .272, .190), (.066, .252, .196), (.114, .206, .190), (.138, .145, .180), (.142, .080, .170), (.130, .020, .160), (.112, -.030, .150), (.095, -.066, .142)]
-    side = [(0, .272, .190), (.080, .335, .120), (.142, .326, .050), (.180, .262, .015), (.192, .175, .000), (.188, .085, -.004), (.178, .005, -.006), (.168, -.060, -.006)]
-    back = [(0, .272, .190), (0, .372, .130), (0, .420, .030), (0, .398, -.080 - .015 * k), (0, .322 - .018 * k, -.205 - .062 * k), (0, .185, -.222 - .004 * k), (0, .060, -.198), (0, -.050, -.176)]
-    round_off = (.74, .74, .74, .70, .62 - .10 * k, .72, .74, .74)
-    middle = [(.76 * a[0], .42 * a[1] + .58 * b[1], a[2] + q * (b[2] - a[2])) for a, b, q in zip(side, back, round_off)]
-    left = [rim, side, middle, back]
-    columns = [np.array(c) * (wide, 1, 1) for c in left] + [np.array(c) * (-wide, 1, 1) for c in (middle, side, rim)]
-    nu, nv = 18, 9
-    rows = [spline([spline(c, 9)[round(63 * j / nv)] for c in columns], 3) for j in range(nv + 1)]
-
-    def shell(u, v):
-        x, y, z = rows[round(v * nv)][round(u * nu)]
-        crease = .010 * sin(11 * v + 9 * abs(u - .5)) * sin(pi * v) * sin(pi * u)
-        return Vector((x * (1 + crease * 3), y + crease, z - crease))
-    with head_space(s, scale):
-        two_faced(s, shell, nu, nv, thickness, color, lining, "head", flip=True, rim=trim, rim_at=lambda u, v: u < .06 or u > .94, crease=65, fade=(.85, 1.08))
-
-    def between(u, v):
-        i, j = min(int(u * nu), nu - 1), min(int(v * nv), nv - 1)
-        near, far = (shell(i / nu, q / nv).lerp(shell((i + 1) / nu, q / nv), u * nu - i) for q in (j, j + 1))
-        return near.lerp(far, v * nv - j)
-    return between
-
-
-def torn_cape(s, color, lining, *, trim=None, top=None, hem=.30, width=(.18, .30), back=(.13, .22), columns=14, tear=.12, folds=5, depth=.028, thickness=.016,
-              joints=4, stiff=.35, drag=1.0, limit=(-6, 60), prefix="cape", bone="chest", seed=0, rows=9):
-    """Cloak with a shredded hem on its own swinging joints."""
-    r = s.rig
-    top = r["shoulder.L"].y + .045 if top is None else top
-    z = lambda t: -(back[0] + (back[1] - back[0]) * t)              # noqa: E731
-    pts = [(0, top + (hem - top) * i / joints, z(i / joints)) for i in range(joints + 1)]
-    names = r.dangle(prefix, bone, pts, stiff=stiff, drag=drag, limit=limit)
-
-    def cloth(u, v):
-        a = (u - .5) * 2
-        w = width[0] + (width[1] - width[0]) * smoothstep(0, 1, v * .75 + .12)
-        wrap = .080 * (1 - v * .7) * abs(a) ** 2.4 * (1.7 - v)
-        fold = depth * smoothstep(0, .5, v) * cos(a * pi * folds / 2)
-        torn = ragged(u, columns, tear, seed) * smoothstep(.55, 1, v)
-        return a * w, top + (hem - top) * v - .02 * a * a * (1 - v) + torn, z(v) + wrap + fold
-    two_faced(s, cloth, columns, rows, thickness, color, lining, chain(bone, *names, soft=.05), rim=trim, fade=(.80, 1.06), ao=.5,
-              rim_at=(lambda u, v: v > .89) if trim else None)
-    return names
-
-
-def shag(s, fn, clumps, color, tip, bone, *, depth=.022, jag=.34, seed=0, shadow=.42):
-    """One tier of thick fur all the way round: wedge-shaped clumps with uneven tips. Stack several, top tier last out.
-
-    fn(u, v) -> point: u once round (0 is the front), v from the roots (0) to the hem (1, tips run a little past it).
-    """
-    n = 2 * clumps
-    verts, faces, fc = [], [], []
-    for c in range(n):
-        a = 2 * pi * (c + .7 * (noise(c, seed) - .5)) / n
-        out = Vector((sin(a), 0, cos(a)))
-        u = (a / (2 * pi)) % 1
-        long = c % 2 == 0
-        end = 1 + jag * (noise(c, seed + 1) - .25) if long else .62 + .15 * noise(c, seed + 1)
-        push = depth * (.75 + .5 * noise(c, seed + 2)) if long else -depth * .55
-        verts += [Vector(fn(u, 0)), Vector(fn(u, end * .52)) + out * push, Vector(fn(u, end)) + out * push * (.55 if long else 1), Vector(fn(u, .40)) - out * depth * 1.8]
-    for c in range(n):
-        d = (c + 1) % n
-        for k in range(4):
-            j = (k + 1) % 4
-            faces.append((4 * c + k, 4 * d + k, 4 * d + j, 4 * c + j))
-            fc.append((0, 1, 2, 2)[k])
-    s.solid(verts, faces, [tint(color, .92), tip, tint(color, shadow)], bone, face_colors=fc, crease=34, ao=.7, edge=1.2)
-
-
-def profile(rows):
-    """Turn [(v, radius, height), ...] into fn(u, v) for ``shag``: fur round a limb or a shoulder."""
-    v, r, y = (np.array(c, float) for c in zip(*rows))
-    return lambda u, q: (np.interp(q, v, r) * sin(2 * pi * u), np.interp(q, v, y), np.interp(q, v, r) * cos(2 * pi * u))
-
-
 def stud(s, p, out, size, color, bone):
     """Cheap domed nail head."""
     p, out = Vector(p), Vector(out).normalized()
     s.limb([(p - out * size * .4, size), (p + out * size * .35, size * .85), (p + out * size * .75, size * .3)], color, bone, sides=5, front=out.orthogonal(), crease=20, ao=.5)
 
 
-def nape_hair(s, color, *, low=.010, high=.205, spread=1.0, thick=.022):
-    """Hair on the back and sides of the head, for anyone whose hat stops at the ears."""
-    with head_space(s):
-        def shell(u, v):
-            a = radians(86 + 188 * u)
-            k = spread * (1 + .035 * v * cos(12 * pi * u))
-            y = high + (low - high) * v + .5 * ragged(u, 12, .070, 9) * v ** 3
-            return (.150 + .012 * sin(pi * v)) * k * sin(a), y, -.004 + (.168 - .036 * v * v) * k * cos(a)
-        s.sheet(shell, 12, 4, thick, color, "head", crease=70, fade=(.8, 1.1), ao=.6)
+# The bare skull of ``body.head`` in head_space units: hair, beards and headcloths lie on it.
+SKULL = Surface([(-.020, .084, (.112, .074)), (.012, .102, (.122, .094)), (.050, .116, (.126, .118)), (.095, .127, (.128, .138)), (.140, .131, (.128, .150)),
+                 (.185, .134, (.133, .156)), (.225, .136, (.134, .158)), (.265, .132, (.124, .152)), (.300, .114, (.102, .132)), (.328, .078, (.066, .094)), (.343, .030, .036)], 2.25)
+
+
+def wisps(s, strands, color, *, width=.016, seed=0, vary=.6, surface=SKULL, bone="head", sides=4, **kw):
+    """Thin locks lying on the skull. strands = [(angle, y at the root, y at the tip, how far the tip stands off), ...]; use inside head_space."""
+    for i, (a, y0, y1, off) in enumerate(strands):
+        drift, w = 13 * (noise(i, seed) - .5), width * (.75 + .5 * noise(i, seed + 1))
+        out = Vector((sin(radians(a)), 0, cos(radians(a))))
+        s.limb([(surface.at(a, y0, .003), (w * .8, .005)), (surface.at(a + drift * .4, y0 * .45 + y1 * .55, .007 + off * .55), (w, .0075)), (surface.at(a + drift, y1, .003 + off), (w * .2, .002))],
+               tint(color, 1 + vary * (noise(i, seed + 2) - .5)), bone, sides=sides, front=out, **{"crease": 75, "grain": "y", "ao": .5, **kw})
+
+
+def cut_away(parts, hidden):
+    """Save triangles nobody can ever see: drops those where hidden(centre, normal) holds."""
+    for part in parts:
+        middle, normal = (a.reshape(-1, 3, 3).mean(axis=1) for a in (part["pos"][part["corners"]], part["normals"]))
+        keep = np.repeat([not hidden(c, n) for c, n in zip(middle, normal)], 3)
+        for k in ("corners", "normals", "cols", "worn"):
+            part[k] = part[k][keep]
+        part["mats"] = [m for m, k in zip(part["mats"], keep) if k]
+
+
+def lining(axis=0.0):
+    """For ``cut_away``: the inner face of cloth lying round the body, or round a leg that stands ``axis`` metres out."""
+    return lambda c, n: n[0] * (c[0] - (axis if c[0] > 0 else -axis)) + n[2] * c[2] < 0
 
 
 # --------------------------------------------------------------- tools and weapons
@@ -320,27 +257,6 @@ def sleeve(s, color, *, radius=.054, start=0.0, end=1.05, which="LR", bulk=1.0, 
         s.limb(pts, color, chain("shoulder.L", *ARM, soft=.05), sides=12, shape=shape, **kw)
 
 
-def eyelids(s, color, *, y=.177, drop=0.0, scale=1.0, wide=1.0):
-    """Upper lids that take the stare out of ``body.head``. drop > 0 lowers the inner corners: a scowl."""
-    with head_space(s, scale):
-        for k in (-1, 1):
-            s.limb([((.026 * k * wide, y - .003 - drop, .137), .006), ((.053 * k * wide, y + .003 - drop * .3, .143), .0105), ((.082 * k * wide, y - .006 + drop * .3, .127), .007)], color, "head", sides=6)
-
-
-def shin_wraps(s, color, *, start=1.18, end=1.86, radius=.060, turns=5, which="LR"):
-    """Cloth strips wound round the shin, each turn overlapping the next."""
-    r = s.rig
-    rows, cols = [], []
-    for i in range(turns):
-        t0, step = start + (end - start) * i / turns, (end - start) / turns
-        k = radius * (1 - .20 * i / turns)
-        rows += [(along(r, LEG, t0), k * .93), (along(r, LEG, t0 + step * .14), k * 1.06), (along(r, LEG, t0 + step * .96), k * 1.0)]
-        shade = mix(color, "#6a5237", .22 * (i % 2))
-        cols += [tint(shade, .6), shade, tint(shade, .6)]
-    with s.side(which):
-        s.limb(rows, cols[:-1], "shin.L", sides=11, crease=30)
-
-
 def hem(prefix="skirt"):
     """Like ``rig.skirt`` but the front and back panels are wide, so a running thigh never pokes through a short tunic."""
     def weights(p):
@@ -357,12 +273,6 @@ def swing_free(s, first):
     w = hem()
     for part in s.parts[first:]:
         part["skin"] = [w(tuple(p)) for p in part["pos"]]
-
-
-def calm(s, first, ao=.4):
-    """Soften the contact shading on every part made since index ``first``; keeps a face bright under a brim."""
-    for part in s.parts[first:]:
-        part["ao"] *= ao
 
 
 def beard(s, color, *, length=.10, tip=None, locks=11, spread=1.0, seed=0, moustache=None, scale=1.0, droop=.05, shell=(14, 5)):

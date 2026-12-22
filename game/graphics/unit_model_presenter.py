@@ -139,7 +139,8 @@ class UnitModelPresenter:
         unit.row = near
         unit.frame = self._frame
         unit.ms = self._now
-        self.batch.add(model.name, x, y, z, scale, cos(unit.yaw), sin(unit.yaw), a, b, mix, flash, opacity, selected)
+        self.batch.add(model.name, x, y, z, scale, cos(unit.yaw), sin(unit.yaw), a, b, mix, flash, opacity, selected,
+                       unit.offset)
 
     # ---- decisions --------------------------------------------------------------
     def _measure(self, unit, travel) -> None:

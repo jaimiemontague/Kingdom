@@ -1,25 +1,25 @@
 """The dragon's skeleton, skin weights and pose solver: four legs, two wings, a long neck and tail."""
 from __future__ import annotations
 
-from math import cos, radians, sin
+from math import cos, exp, pi, radians, sin
 
 import numpy as np
 from mathutils import Quaternion, Vector
 
-from kit import smoothstep, turn
+from kit import rough, smoothstep, turn
 from rig import Clip, Poser, Rig, keys
 
 NECK, TAIL, FIRE = 5, 8, 10
 
 # Stations along the back, tail tip to skull: (joint, y, z, half width, height above, depth below).
-# The loft, the belly plates, the scales and the spines all read this one table.
+# Everything on the body reads this one table. Deep chest, tucked belly, lean neck, long whip of a tail.
 STATIONS = [
-    ("tip", .40, -2.84, .018, .018, .018), ("tail.7", .32, -2.60, .040, .040, .040), ("tail.6", .31, -2.36, .066, .066, .062),
-    ("tail.5", .36, -2.11, .092, .092, .086), ("tail.4", .45, -1.86, .122, .120, .115), ("tail.3", .57, -1.61, .156, .150, .148),
-    ("tail.2", .71, -1.36, .196, .184, .184), ("tail.1", .85, -1.11, .238, .220, .226), ("tail.0", .96, -.84, .282, .256, .272),
-    ("pelvis", 1.00, -.50, .345, .295, .335), ("spine", 1.01, -.10, .355, .320, .385), ("chest", 1.03, .28, .410, .345, .460),
-    ("neck.0", 1.15, .60, .325, .285, .355), ("neck.1", 1.29, .83, .240, .218, .248), ("neck.2", 1.45, .97, .192, .180, .190),
-    ("neck.3", 1.61, 1.01, .160, .152, .155), ("neck.4", 1.75, .98, .148, .142, .142), ("head", 1.875, 1.03, .140, .136, .128),
+    ("tip", .40, -2.84, .016, .018, .016), ("tail.7", .32, -2.60, .036, .040, .036), ("tail.6", .31, -2.36, .058, .062, .056),
+    ("tail.5", .36, -2.11, .080, .086, .078), ("tail.4", .45, -1.86, .106, .114, .104), ("tail.3", .57, -1.61, .136, .144, .134),
+    ("tail.2", .71, -1.36, .170, .178, .166), ("tail.1", .85, -1.11, .206, .212, .200), ("tail.0", .96, -.84, .246, .252, .236),
+    ("pelvis", 1.00, -.50, .300, .296, .272), ("spine", 1.01, -.10, .312, .300, .345), ("chest", 1.03, .28, .372, .350, .450),
+    ("neck.0", 1.15, .60, .292, .292, .345), ("neck.1", 1.29, .83, .212, .222, .245), ("neck.2", 1.45, .97, .162, .184, .188),
+    ("neck.3", 1.61, 1.03, .134, .154, .152), ("neck.4", 1.75, 1.03, .122, .140, .140), ("head", 1.865, 1.09, .122, .130, .128),
 ]
 AT = {row[0]: i for i, row in enumerate(STATIONS)}
 
@@ -54,34 +54,69 @@ def blend(a, b, t):
 
 
 BASE.update(wings(HALF))
-EYE, EYE_YAW = Vector((.168, .090, .143)), 34.0       # from the skull joint; eyes look a little sideways
+EYE, EYE_YAW = Vector((.112, .073, .170)), 56.0       # from the skull joint; eyes look mostly sideways
 JAW_REST = 26.0         # the mouth is sculpted this far open, so its inside gets honest shading
 
 
 # --------------------------------------------------------------------- the back
+def curve(table, x):
+    """Smooth (Catmull-Rom) row number ``x`` of a table of numbers."""
+    t = np.asarray(table, float)
+    x = min(max(x, 0.0), len(t) - 1.0)
+    i = min(int(x), len(t) - 2)
+    f, b, c = x - i, t[i], t[i + 1]
+    a = t[i - 1] if i else 2 * b - c
+    d = t[i + 2] if i + 2 < len(t) else 2 * c - b
+    return .5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f ** 3)
+
+
+_TABLE = np.array([row[1:] for row in STATIONS], float)
+
+
 def station(u):
     """Smooth point on the back at station index ``u``: centre, along, up (dorsal), (half width, above, below)."""
-    t = np.array([row[1:] for row in STATIONS], float)
-    t = np.vstack([2 * t[0] - t[1], t, 2 * t[-1] - t[-2]])
-
-    def at(x):
-        x = min(max(x, 0.0), len(STATIONS) - 1.0)
-        i = min(int(x), len(STATIONS) - 2)
-        a, b, c, d = t[i:i + 4]
-        f = x - i
-        return .5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f ** 3)
-    p, q0, q1 = at(u), at(u - .02), at(u + .02)
+    p, q0, q1 = (curve(_TABLE, x) for x in (u, u - .02, u + .02))
     along = Vector((0, q1[0] - q0[0], q1[1] - q0[1])).normalized()
     return Vector((0, p[0], p[1])), along, Vector((0, along.z, -along.y)), tuple(max(.004, v) for v in p[2:])
 
 
-def surface(u, angle, grow=1.0, lift=0.0):
+RIBS = 3.4              # per station
+
+
+def rib_lean(u, a):
+    """Ribs sweep back as they go down: how far (in stations) ring ``u`` leans at angle ``a``. Zero away from the ribcage."""
+    return .17 * smoothstep(9.2, 9.9, u) * smoothstep(12.2, 11.5, u) * (90 - min(160, max(20, a))) / 70
+
+
+def ribs(u, a):
+    """1 on a rib, -1 between two, fading out towards spine, belly, neck and loins."""
+    return smoothstep(9.2, 9.7, u) * smoothstep(12.0, 11.5, u) * exp(-((a - 88) / 40) ** 2) * cos(2 * pi * RIBS * (u - rib_lean(u, a) - 9.2))
+
+
+def flesh(u, a, p):
+    """What lies under the hide: how far it stands out from the smooth barrel, metres. a: 0 top of the back, 180 belly."""
+    def bump(at, wide, x=a):
+        return exp(-((x - at) / wide) ** 2)
+    size = min(1.0, _TABLE[int(min(u + .5, len(_TABLE) - 1)), 2] / .30)
+    d = size * (.022 * bump(0, 9) - .012 * bump(20, 10) + .014 * bump(42, 15))                             # backbone between two cords of muscle
+    d += .017 * ribs(u, a)
+    d += .040 * bump(50, 15) * bump(9.15, .40, u) - .040 * bump(92, 30) * bump(9.62, .32, u)               # hip bone, hollow flank
+    d += .040 * bump(46, 17) * bump(11.05, .50, u)                                                       # shoulder blade
+    neck = smoothstep(12.4, 13.4, u)
+    d += neck * size * (.020 * bump(58, 16) - .022 * bump(86, 11) + .018 * bump(112, 13))                  # neck cords
+    d += neck * .012 * cos(2 * pi * 2.5 * u) * (.12 + .88 * smoothstep(90, 140, a)) * (.6 + .9 * rough(p, .25, 7))                       # loose skin, folded
+    d += .045 * bump(180, 26) * bump(15.6, 1.0, u)                                                       # dewlap
+    return d + .035 * size * (.25 + .75 * size) * rough(p, .22) * .4 + .004 * rough(p, .07, 2)
+
+
+def surface(u, angle, lift=0.0):
     """Point and outward normal on the body. angle: 0 = top of the back, 90 = its left, 180 = belly."""
-    c, along, up, (w, above, below) = station(u)
+    c, _, up, (w, above, below) = station(u)
     a = radians(angle)
     h = above if cos(a) >= 0 else below
     n = (Vector((1, 0, 0)) * (sin(a) / w) + up * (cos(a) / h)).normalized()
-    return c + Vector((sin(a) * w * grow, 0, 0)) + up * (cos(a) * h * grow) + n * lift, n
+    p = c + Vector((sin(a) * w, 0, 0)) + up * (cos(a) * h)
+    return p + n * (lift + flesh(u, abs((angle + 180) % 360 - 180), p)), n
 
 
 def _bone_after(i):
@@ -220,7 +255,7 @@ def _legs(p, rig, q, s, k, root):
     # Front: the paw rolls over its ball or heel, so the claws never sink.
     toe = q["front_toe_" + s]
     r = root @ turn(toe, 8 * k + 25 * k * sprawl, 0).to_quaternion()
-    hinge = Vector((0, -.135, .29 if toe > 0 else -.06))
+    hinge = Vector((0, -.135, .33 if toe > 0 else -.06))
     rest = rig["paw." + s] + hinge
     ground = p.world_pos("root", rest + side(q["front_" + s]))
     p.ik("arm." + s, "fore." + s, "paw." + s, ground - r @ hinge, root @ side((.35 + 1.2 * sprawl, .1 + .2 * sprawl, -1 + sprawl * .4)), (0, 0, 1))
@@ -290,7 +325,7 @@ def _fire(p, rig, f):
     if f <= 0:
         return
     face = p.world_rot("head") @ turn(3).to_quaternion()
-    mouth = p.world_pos("head", (0, -.05, .42))
+    mouth = p.world_pos("head", (0, -.06, .52))
     ribs, ribs_at = p.world_rot("spine").inverted(), p.world_pos("spine")
     spent = max(0.0, f - 2)
     for i, (far, x, y, wait) in enumerate(FLAMES):

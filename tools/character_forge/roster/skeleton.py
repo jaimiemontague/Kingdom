@@ -1,122 +1,120 @@
-"""Skeleton: rattling ivory bones in a the ruins of a helmet, one rusty pauldron and a crimson rag, with a chipped sword and split shield."""
+"""Skeleton: a barrow warrior's stained bones under a rusted-through helmet, shreds of mail and a dark red rag, with a notched sword and half a shield."""
 from math import cos, pi, radians, sin
 
 from mathutils import Vector
 
-from kit import Sculpt, mix, tint
+from body import head_point, head_space
+from kit import M, Sculpt, mix, rough, smoothstep, tint
 from rig import Humanoid, keys
-from roster._undead import (add, ball, collapse, gait, lights_out, loincloth, noise, old_belt, rattle, skeleton_bones, snap, with_bones)
+from roster._bones import IRON, ROOT, RUST, draped, loin_rag, moth, rag, scrap, skeleton_bones, strap_belt
+from roster._undead import add, collapse, gait, lights_out, noise, rattle, snap, with_bones
 
-IRON, RUST, OLD_STEEL, WORN = "#77736f", "#9c5530", "#a79d8f", "#94877a"
-RAG, RAG_DIRT, LEATHER = "#8e2f2c", "#5a2322", "#54331f"
-OAK, OAK_PALE, EMBER = "#7c5231", "#a3794a", "#ff5a1e"
-
-
-def ruined_helmet(s, scale=1.20):
-    """What is left of a helmet: a bent brow band, its crossed straps and one plate, crooked on its own joint so it can fall off."""
-    rig = s.rig
-    rig.add("helmet", "head", rig["head"] + Vector((0, .28, 0)) * scale)
-
-    def dome(a, phi, grow=0.0):
-        """a: degrees round the head, 0 front, 90 left. phi: degrees down from the crown."""
-        a, phi = radians(a), radians(phi)
-        z, wide = cos(a), sin(phi) ** .72                          # squarer than a ball, like the skull inside it
-        return Vector(((.158 + grow) * wide * sin(a), .190 + (.178 + grow) * cos(phi), -.012 + ((.160 if z > 0 else .176) + grow) * wide * z))
-    with s.at(rig["head"], scale=scale), s.at((0, .20, 0), rot=(-13, 0, 9)), s.at((0, -.20, 0)):
-        s.sheet(lambda u, v: dome(188 + 84 * u, 82 - 72 * v, .002), 7, 5, .012, [IRON, RUST], "helmet", crease=42,
-                colors=lambda u, v: int(noise(int(u * 7) * 7 + int(v * 5), 2) > .80), fade=(.82, 1.1))
-        band = [dome(a, 84 + 3 * sin(radians(2 * a)), .006) for a in range(0, 360, 18)]
-        s.limb([(p, (.009, .021)) for p in band + band[:2]], RUST, "helmet", sides=6, front=(0, 1, 0), crease=45)
-        for a, to in ((0, 180), (90, 270)):
-            arc = [dome(a, p, .006) for p in (80, 58, 34, 10)] + [dome(to, p, .006) for p in (10, 34, 58, 80)]
-            if a == 90:
-                arc = arc[3:] + [dome(to, 86, .006)]
-            s.limb([(p, (.018, .008)) for p in arc], IRON, "helmet", sides=5, crease=40, front=lambda i, arc=arc: arc[i] - Vector((0, .190, -.012)))
-        for a in (20, 70, 130, 190, 250, 320):
-            ball(s, dome(a, 84 + 3 * sin(radians(2 * a)), .016), .0095, tint(IRON, 1.3), "helmet", sides=6, rows=4)
-        s.lathe([(.034, -.004), (.030, .012), (.011, .020), (.007, .044), (.001, .050)], RUST, "helmet", center=(0, .368, -.012), sides=9)
+RAG, LEATHER, MAIL = M.cloth("#702c28"), M.leather("#4c3423"), M.mail("#5f564e")
+OAK, PAINT, EMBER = M.wood("#83694a"), M.wood("#74302a"), "#c9551f"
 
 
-def rusty_pauldron(s):
-    """Two loose, hollow shoulder plates, holed and bent, on the right upper arm."""
-    def shell(size, drop, bent):
-        def at(u, v):
-            a, v = 2 * pi * u, v ** 1.7                   # a thin first row for the rim
-            phi = radians(100 * (1 - v) + 3 * v)
-            k = size * (1 + .05 * sin(3 * a + bent) * (1 - v))
-            return (.012 + k * sin(phi) * sin(a), drop + size * .92 * cos(phi) - .010 * (1 - v) * noise(int(u * 12), bent), k * 1.08 * sin(phi) * cos(a))
-        return at
-    with s.arm_space("arm.L", "R"):
-        for size, drop, seed in ((.100, -.040, 5), (.116, .004, 2)):
-            s.sheet(shell(size, drop, seed), 12, 5, .012, [IRON, RUST], "arm.L", crease=45, fade=(.78, 1.1),
-                    colors=lambda u, v, seed=seed: int(v < .2 or noise(int(u * 12) * 5 + int(v * 5), seed) > .86))
-        for a in (20, 90, 160):
-            ball(s, (.012 + .118 * sin(radians(a)), -.002, .126 * cos(radians(a))), .010, tint(IRON, 1.3), "arm.L", sides=6, rows=4)
+def eaten(p, c):
+    """Iron with rust all through it."""
+    return mix(c, RUST, .95 * smoothstep(-.25, .45, rough(p, .045, 2)))
 
 
-def chipped_sword(s):
-    """Notched, rust-eaten blade; the edge points at -Y in the fist."""
-    s.limb([((0, 0, -.085), .017), ((0, 0, .07), .016)], LEATHER, "hand.L", sides=8, front=(0, 1, 0))
-    ball(s, (0, 0, -.105), .028, RUST, "hand.L", sides=8, rows=6)
-    s.limb([((.004, -.115, .098), .013), ((0, -.06, .080), .016), ((0, .06, .080), .016), ((-.010, .100, .062), .012)], RUST, "hand.L", sides=7, front=(0, 0, 1))
-    rows = [(0, -.040, .040), (.10, -.046, .043), (.16, -.049, .046), (.185, -.026, .046), (.21, -.050, .047), (.33, -.052, .047), (.38, -.050, .024),
-            (.42, -.052, .046),
-            (.52, -.052, .046), (.555, -.034, .043), (.59, -.049, .040), (.66, -.036, .030), (.74, -.004, .002)]
-    colors = [OLD_STEEL, WORN, WORN, OLD_STEEL, OLD_STEEL, WORN, OLD_STEEL, OLD_STEEL, RUST, WORN, OLD_STEEL, OLD_STEEL]
-    s.limb([((0, (a + b) / 2, .085 + z), (.0135 if z < .7 else .003, (b - a) / 2)) for z, a, b in rows], colors, "hand.L", sides=4, front=(0, 1, 0), crease=12, edge=.6)
+def ruined_helmet(s):
+    """A pointed helmet rusted into holes, a bent nose guard, one end of a broken chin strap. On its own joint, so it can fall off."""
+    s.rig.add("helmet", "head", head_point(s, (0, .28, -.02)))
+
+    def shell(a, v, grow=0.0):
+        """a: degrees round the head, 0 front, 90 left. v: 0 at the rim, 1 at the point."""
+        a, k = radians(a), (1 - v ** 2.3) ** .62
+        return Vector(((.139 + grow) * k * sin(a), .206 + .196 * v + .014 * cos(2 * a) * (1 - v), -.022 + (.160 + grow) * k * cos(a)))
+    with head_space(s), s.at((0, .22, 0), rot=(-9, 6, 8)), s.at((0, -.22, 0)):
+        rag(s, lambda u, v: shell(360 * u + 180, v * .97), 20, 6, .009, IRON, "helmet", crease=40, dent=(.005, .06), paint=eaten, dirt=1.4, seed=4,
+            hole=lambda u, v: .10 < v < .95 and rough((sin(2 * pi * u) * .5, v * .55, cos(2 * pi * u) * .5), .26, 5) + max(0, 1.5 - abs((360 * u + 180) % 360 - 62) / 42) > .36)
+        s.limb([(shell(a, .02, .004), (.0065, .017 + .003 * noise(a, 2))) for a in range(0, 380, 20)], RUST, "helmet", sides=5, front=(0, 1, 0), crease=45, dent=(.003, .04))
+        for side in (0, 90, 180, 270):
+            arc = [shell(side, v, .005) for v in (.04, .30, .58, .82, .97)]
+            s.limb([(p, (.013 - .001 * i, .0045)) for i, p in enumerate(arc)], RUST, "helmet", sides=5, crease=40, dent=(.002, .04),
+                   front=lambda i, arc=arc: arc[i] - Vector((0, .2, -.02)))
+        s.lathe([(.024, -.006), (.018, .008), (.007, .018), (.001, .046)], RUST, "helmet", center=(0, .398, -.022), sides=7)
+        s.limb([((-.002, .222, .142), (.014, .005)), ((-.004, .180, .153), (.011, .005)), ((-.012, .140, .160), (.013, .005)), ((-.020, .116, .154), (.010, .004))], RUST, "helmet",
+               sides=6, crease=45)
+        s.tube([(-.136, .200, .010), (-.146, .150, .016), (-.142, .090, .030), (-.150, .030, .024), (-.140, -.016, .040)], [.011, .012, .010, .012, .004], LEATHER, "helmet",
+               sides=5, per=2)
+        s.tube([(.136, .196, .004), (.142, .160, .010), (.134, .130, .022)], [.011, .012, .004], LEATHER, "helmet", sides=5, per=2)
+
+
+def notched_sword(s):
+    """A pitted, rust-eaten blade with a great notch in it; the edge points at -Y in the fist."""
+    s.limb([((0, 0, -.080), .013), ((.001, 0, -.03), .016), ((0, 0, .03), .014), ((0, 0, .075), .016)], LEATHER, "hand.L", sides=7, front=(0, 1, 0), dent=(.002, .02))
+    s.lathe([(.012, -.014), (.028, -.006), (.026, .008), (.010, .014)], RUST, "hand.L", center=(0, 0, -.098), rot=(90, 0, 0), sides=8, dent=(.003, .03))
+    s.limb([((.006, -.108, .104), (.008, .011)), ((0, -.05, .084), (.010, .013)), ((0, .05, .084), (.010, .013)), ((-.012, .088, .072), (.009, .008))], RUST, "hand.L", sides=6,
+           front=(0, 0, 1))
+    n, bites = 24, ({4: .005, 11: .009, 12: .004, 17: .012, 18: .003}, {6: .009, 7: .021, 8: .006, 14: .007, 20: .010, 21: .003})      # back and edge
+    verts = []
+    for i in range(n + 1):
+        t = i / n
+        wide = .038 * (1 - .22 * t) * (1 if t < .86 else max(.03, (1 - t) / .14) ** .7)
+        nick = [.003 * noise(i, k + 3) * min(1, 6 * (1 - t)) + bites[k].get(i, 0) for k in (0, 1)]
+        z, y, h = .085 + .74 * t, -.006 + .010 * sin(3 * t), .0085 * (1 - .5 * t)
+        verts += [(h, y, z), (0, y + wide - nick[0], z), (-h, y, z), (0, y - wide + nick[1], z)]
+    faces = [(4 * i + k, 4 * i + (k + 1) % 4, 4 * i + 4 + (k + 1) % 4, 4 * i + 4 + k) for i in range(n) for k in range(4)]
+    s.solid(verts, [*faces, (0, 1, 2, 3), tuple(range(4 * n, 4 * n + 4))], tint(IRON, 1.8), "hand.L", crease=15, edge=.5, dirt=1.3,
+            paint=lambda p, c: mix(c, RUST, .85 * smoothstep(.1, .8, rough(p, .07, 6) + .5 * smoothstep(.30, .08, p[2]))))
 
 
 def split_shield(s):
-    """Round plank shield with a wedge knocked out, a bent rim and two arrows still in it."""
+    """Round plank shield: one board knocked out, two broken off, half its rim, an iron boss."""
     rig = s.rig
-    size, ln = .235, (rig["hand.L"] - rig["forearm.L"]).length
-    planks = ((-.80, 0), (-.40, .02), (0, 0), (.40, -.02), (.80, .01))
-    with s.arm_space("forearm.L", "L", offset=(.070, -ln * .55, 0)), s.at(rot=(0, 90, 0)):
-        for i, (x, dz) in enumerate(planks):
-            a, b = (x - .195) * size, (x + .195) * size
-            top = [size * max(.05, 1 - (q / size) ** 2) ** .5 for q in (a, b)]
-            hi = list(top)
-            if i == 3:
-                hi = [.30 * size, .62 * size]
-            elif i == 4:
-                hi = [.10 * size, .02 * size]
-            outline = [(a, -top[0]), (b, -top[1]), (b, hi[1]), ((a + b) / 2, (hi[0] + hi[1]) / 2 + (.02 if i < 3 else -.035)), (a, hi[0])]
-            s.plate(outline, .026, [OAK, mix(OAK, RAG, .75), OAK_PALE, mix(OAK_PALE, RAG, .70), OAK][i], "forearm.L", at=(0, 0, .010 - .030 * abs(x) + dz * .3),
-                    bevel=.005, fade=(.85, 1.05))
-        arc = [radians(a) for a in range(92, 392, 20)]
-        s.limb([(Vector((size * 1.02 * cos(a), size * 1.02 * sin(a), -.010 + .004 * sin(3 * a))), .0165) for a in arc], RUST, "forearm.L", sides=5, crease=50)
-        for a in (120, 180, 240, 300):
-            ball(s, (size * .93 * cos(radians(a)), size * .93 * sin(radians(a)), .010), .011, IRON, "forearm.L", sides=6, rows=4)
-        s.lathe([(.082, -.004), (.080, .010), (.056, .016), (.050, .034), (.026, .050), (.001, .054)], [RUST, RUST, IRON, IRON, IRON], "forearm.L", center=(0, 0, .018),
-                rot=(90, 0, 0), sides=12)
-        s.box((0, 0, -.016), (.05, size * 1.5, .016), LEATHER, "forearm.L", bevel=.004)
-        for x, y, tilt in ((-.105, .085, (62, -22, 0)), (.060, -.125, (108, 16, 0))):
-            with s.at((x, y, .010), rot=tilt):
-                s.limb([((0, 0, 0), .0065), ((0, .135, 0), .0065)], OAK_PALE, "forearm.L", sides=5)
-                for q in (0, 120, 240):
-                    with s.at((0, .11, 0), rot=(0, q, 0)):
-                        s.box((.013, 0, 0), (.022, .055, .003), "#c9b89a", "forearm.L", bevel=0, taper=(.6, 1))
+    size, ln = .245, (rig["hand.L"] - rig["forearm.L"]).length
+    boards = ((-.86, -.50, (-1, 1)), (-.49, -.13, (-1, .62)), (-.12, .24, (-1, 1)), (.25, .60, (-.30, .10)), (.61, .90, (-1, .18)))      # from, to, (bottom, top): 1 is the rim
+    with s.arm_space("forearm.L", "L", offset=(.062, -ln * .55, 0)), s.at(rot=(0, 90, 0)):
+        for i, (a, b, (low, high)) in enumerate(boards):
+            def plank(u, v, a=a, b=b, low=low, high=high, i=i):
+                x = a + (b - a) * u
+                rim = (1 - min(.97, abs(x)) ** 2) ** .5
+                ends = [rim * q if abs(q) == 1 else q + .16 * (noise(int(u * 3 + .5), i + q) - .5) for q in (low, high)]
+                y = ends[0] + (ends[1] - ends[0]) * v
+                return x * size, y * size, .040 * (1 - x * x - y * y) + .006 * (noise(i, 3) - .5)
+            rag(s, plank, 3, 6, .017, OAK, "forearm.L", crease=40, dirt=1.3, jitter=.15, seed=i,
+                paint=lambda p, c: mix(c, PAINT, .92 * smoothstep(-.20, .10, rough(p, .055, 3))))
+        s.limb([(Vector((size * cos(a), size * sin(a), .003 + .010 * sin(4 * a))), (.008, .013)) for a in (radians(q) for q in range(112, 300, 17))], RUST, "forearm.L", sides=5,
+               front=(0, 0, 1), crease=50, dent=(.004, .05))
+        s.limb([(Vector((size * cos(radians(q)), size * sin(radians(q)), .003)) + Vector((.030, .012, .02)) * smoothstep(-20, 25, q), (.008, .013)) for q in range(-38, 26, 15)],
+               RUST, "forearm.L", sides=5, front=(0, 0, 1), crease=50)
+        s.lathe([(.078, -.004), (.074, .006), (.050, .010), (.046, .028), (.026, .044), (.001, .048)], IRON, "forearm.L", center=(-.005, 0, .036), rot=(90, 0, 0), sides=12,
+                dent=(.005, .04), paint=eaten)
+        s.box((.0, -.105, -.004), (.42, .034, .014), OAK, "forearm.L", rot=(0, 0, 3), bevel=0)
+        s.box((-.02, .095, -.004), (.34, .030, .014), OAK, "forearm.L", rot=(0, 0, -5), bevel=0)
+        s.limb([((-.090, .100, .024), .006), ((-.102, .112, .090), .0055), ((-.098, .122, .150), .002)], M.wood("#a08a66"), "forearm.L", sides=5)            # a snapped arrow
 
 
 def build():
-    rig = Humanoid(shoulders=1.06, arm=1.05, hips=.98)
-    s = Sculpt(rig)
-    skeleton_bones(s, EMBER)
+    rig = Humanoid(leg=1.05, shoulders=1.0, arm=1.08, hips=.92)
+    s = Sculpt(rig, dirt=1.1)
+    skeleton_bones(s, EMBER, broken_l={5: 62, 8: 100}, broken_r={3: 96, 6: None, 7: 70})
     ruined_helmet(s)
-    rusty_pauldron(s)
-    h = rig["hips"].y
-    old_belt(s, LEATHER, RUST, y=h + .045)
-    loincloth(s, RAG, dirt=RAG_DIRT, length=.40, width=.20, seed=3, z=.124, top=h + .024)
-    loincloth(s, RAG, dirt=RAG_DIRT, front=False, length=.36, width=.23, seed=8, z=.118, top=h + .024)
+    c, h = rig["chest"].y, rig["hips"].y
+    # Mail rotted down to one shoulder, held by a strap across the ribs.
+    draped(s, MAIL, span=(196, 330), long=lambda a: .15 + .13 * smoothstep(300, 215, a), nu=16, nv=7, thickness=.010, torn=.12, notches=7, lift=.004, seed=3, dirt=1.5,
+           hole=moth(.22, .52, 2, .2))
+    s.limb([(p, (.016, .004)) for p in ((-.120, c + .222, .070), (-.070, c + .160, .108), (.010, c + .085, .126), (.090, c - .015, .108), (.135, c - .075, .030),
+                                        (.100, c - .070, -.070), (.0, c + .010, -.115), (-.090, c + .130, -.120))], LEATHER, "chest", sides=4, front=lambda i: (0, 1, .2))
+    strap_belt(s, LEATHER, y=h + .052)
+    loin_rag(s, RAG, length=.44, width=.21, seed=3)
+    loin_rag(s, RAG, front=False, length=.40, width=.24, seed=8)
+    # A root still wound through the ribs, another trailing from a knee.
+    scrap(s, [(.030, c - .13, .045), (.090, c - .06, .085), (.128, c + .02, .070), (.105, c + .09, .102), (.040, c + .12, .112), (.055, c + .17, .085)], "chest", .008, ROOT, 5)
+    scrap(s, [(.085, c - .02, .098), (.130, c - .055, .085), (.150, c - .12, .070)], "chest", .005, ROOT)
+    k = rig["shin.R"]
+    scrap(s, [k + Vector(p) for p in ((.020, .010, .030), (-.034, -.030, .024), (-.012, -.080, -.030), (.028, -.130, .012), (-.010, -.190, .030))], "shin.R", .006, ROOT, 5)
     with s.held("R"):
-        chipped_sword(s)
+        notched_sword(s)
     split_shield(s)
 
-    ready = dict(hips=(0, -.055, -.02), hips_r=(10, -12, 0), spine=(8, 0, 2), chest=(10, 6, 0), neck=(4, 0, 0), head=(-38, 6, 6), jaw=(9, 0, 0),
+    ready = dict(hips=(0, -.055, -.02), hips_r=(10, -12, 0), spine=(8, 0, 2), chest=(10, 6, 0), neck=(4, 0, 0), head=(-38, 6, 6), jaw=(6, 0, 0),
                  arm_R=(.46, -.60, .30), elbow_R=(.9, .1, -.8), aim_R=(.16, .72, .66), edge_R=(0, -.55, .8),
                  arm_L=(.34, -.50, .50), elbow_L=(1, .1, -.4), foot_L=(.05, 0, .10), foot_R=(.06, 0, -.10), splay_L=18, splay_R=28, shrug_L=6, shrug_R=8)
     rig.stance = ready
-    return dict(sculpt=s, height=1.75, stride=1.9, clips={
+    return dict(sculpt=s, height=rig.height, stride=1.9, clips={
         "idle": idle(rig), "walk": walk(rig), "attack": chop(rig), "attack2": whirl(rig), "hurt": hurt(rig), "dead": dead(rig, s),
     })
 

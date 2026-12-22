@@ -23,6 +23,7 @@ assets/
 │   │   # e.g. grass.glb, path.glb, rock.glb, tree_pine.glb
 │   ├── characters/           # Animated: every hero, townsperson and monster, one file per type
 │   │   # e.g. warrior.glb, peasant.glb, dragon.glb. Built by tools/character_forge (see its README)
+│   │   # surfaces.png: weave, grain, scratches and grime tiles the character shader draws on all of them
 │   └── buildings/            # Static or animated per building type (often static .obj/.glb)
 ├── audio/
 │   ├── sfx/

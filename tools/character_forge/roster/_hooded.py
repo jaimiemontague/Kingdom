@@ -1,12 +1,12 @@
-"""Shared tailoring for the hooded heroes (ranger and rogue): shaped hoods, shadowed faces, scarves, cloaks and straps."""
+"""Shared tailoring for the hooded heroes (ranger and rogue): worn hoods, cowls, torn cloaks, wraps, mends, fur and straps."""
 from math import cos, pi, radians, sin
 
 import numpy as np
 from mathutils import Vector
 
-from body import ARM, along, head_space
-from kit import mix, smoothstep, spline, tint, turn
-from rig import chain, solve
+from body import head_point, head_space
+from kit import M, ragged, rough, smoothstep, spline, tint, turn
+from rig import chain, skirt, solve
 
 SPINE = ("hips", "spine", "chest")
 
@@ -46,172 +46,244 @@ def cloth(s, fn, nu, nv, thickness, colors, bone, *, pick=None, lining=None, ins
             a, b = j * w + col, (j + 1) * w + col
             f.append((a, b, o + b, o + a))
             fc.append(pick(.001 if col == 0 else .999, (j + .5) / nv))
-    s.solid(v, f, colors + ([lining] if lining else []), bone, face_colors=fc, **{"crease": 42, **kw})
+    s.solid(v, f, colors + ([lining] if lining else []), bone, face_colors=fc, **{"crease": 55, **kw})
 
 
-def cord(s, points, radius, color, bone, *, sides=6, closed=False, **kw):
-    """A rolled hem, seam or lace through points. radius: r or (width, thickness)."""
-    pts = [Vector(p) for p in points]
-    if closed:
-        pts = pts + pts[:2]
-    s.limb([(p, radius) for p in pts], color, bone, sides=sides, **kw)
+def sample(rows, v):
+    """Row at v (0 to 1) of a table, blended between neighbours."""
+    x = min(1.0, max(0.0, v)) * (len(rows) - 1)
+    i = min(int(x), len(rows) - 2)
+    return rows[i] + (rows[i + 1] - rows[i]) * (x - i)
 
 
-def cross_stitch(s, fn, spots, color, bone, *, size=(.024, .016), thick=.0045):
-    """X stitches. fn(u, v) -> surface point; spots: [(u, v, du, dv, outward normal), ...]."""
-    for u, v, du, dv, out in spots:
-        n = Vector(out).normalized() * thick
-        for k in (-1, 1):
-            a, b = Vector(fn(u - du, v - dv * k)) + n, Vector(fn(u + du, v + dv * k)) + n
-            s.limb([(a, thick), ((a + b) / 2 + n * 1.2, thick * 1.2), (b, thick)], color, bone, sides=4)
+def on(fn, u, v, lift, inside):
+    """Point ``lift`` metres outside a surface fn(u, v)."""
+    p = Vector(fn(u, v))
+    n = (Vector(fn(u + .01, v)) - Vector(fn(u - .01, v))).cross(Vector(fn(u, v + .01)) - Vector(fn(u, v - .01))).normalized()
+    return p + n * (lift if n.dot(p - Vector(inside)) > 0 else -lift)
 
 
-# ------------------------------------------------------------------- hood and face
-def hood_surface(rows, *, narrow=.80, peak=.03, fold=.030, folds=2.4, per=2):
+def skirts(s, color, *, top, hem, waist, flare, lining, folds=7, depth=.07, torn=.08, notches=15, nu=32, nv=5, seed=0, **kw):
+    """The tail of a tunic: open cloth from the waist that parts round the legs, lined so it can be seen from below."""
+    def fn(u, v):
+        a, k = 2 * pi * u, v ** .82
+        g = 1 + depth * smoothstep(.08, .8, v) * (cos(folds * a + sin(2 * a + seed)) + .5 * rough((sin(a), cos(a), v * .5), .5, seed))
+        y = top + (hem - top) * v + torn * ragged(u, notches, seed) * smoothstep(.65, 1, v)
+        return (sin(a) * (waist[0] + (flare[0] - waist[0]) * k) * g, y, cos(a) * (waist[1] + (flare[1] - waist[1]) * k) * g)
+    cloth(s, fn, nu, nv, .010, color, skirt(), closed=True, inside=(0, top, 0), lining=lining, **{"fade": (.78, 1.05), "dirt": 1.4, **kw})
+
+
+def patch(s, fn, box, color, bone, *, inside=(0, 1.1, 0), lift=.011, thread="#94866a", stitches=3, size=.0032, columns=4):
+    """A mend sewn over a surface with big uneven stitches. box = (u0, v0, u1, v1) on that surface; more columns follow deeper folds."""
+    u0, v0, u1, v1 = box
+    at = lambda a, b, up=lift: on(fn, u0 + (u1 - u0) * (a + .10 * sin(5 * b + u0 * 40)), v0 + (v1 - v0) * (b + .10 * sin(4 * a + v0 * 30)), up, inside)  # noqa: E731
+    cloth(s, at, columns, 4, .007, color, bone, inside=inside)
+    for i in range(stitches):
+        t = (i + .5) / stitches
+        for a0, b0, a1, b1 in ((t, .10, t + .05, -.12), (t, .90, t - .04, 1.12), (.10, t, -.12, t + .05), (.90, t, 1.12, t - .05)):
+            s.limb([(at(a0, b0, lift + .006), size), (at(a1, b1, .005), size)], M.cloth(thread), bone, sides=4)
+
+
+def tuft(s, points, r, color, bone, **kw):
+    """One lock of hair or fur through points, thick near the root and drawn out to a tip."""
+    n = len(points) - 1
+    s.limb([(p, r * (.75 if i == 0 else 1 - .98 * (i / n) ** 1.8)) for i, p in enumerate(points)], color, bone, sides=4, **{"crease": 95, "grain": "y", **kw})
+
+
+def fringe(s, locks, color):
+    """Unwashed hair hanging out from under a hood (head space). lock = (x, length, sway)."""
+    for x, ln, sway in locks:
+        z = .143 - 4.2 * x * x
+        tuft(s, [(x, .320, z - .034), (x + sway * .2, .311 - ln * .25, z + .008), (x + sway * .9, .311 - ln * .65, z + .010), (x + sway, .311 - ln, z + .003)],
+             .0138, tint(color, .9 + 2 * abs(x)), "head", dirt=.6)
+
+
+def pelt(s, fn, box, color, bone, *, cols=7, rows=4, length=.16, r=.017, inside=(0, 1.1, 0), seed=1):
+    """A scrap of fur lying on a surface: rows of locks combed towards +v."""
+    rng = np.random.default_rng(seed)
+    u0, v0, u1, v1 = box
+    for j in range(rows):
+        for i in range(cols):
+            a, b, c, k = rng.uniform(-.5, .5, 4)
+            u, v = u0 + (u1 - u0) * (i + .5 + .5 * (j % 2) + .5 * a) / cols, v0 + (v1 - v0) * (j + .4 * b) / rows
+            ln = length * (1 + .5 * k)
+            tuft(s, [on(fn, u, v, .004, inside), on(fn, u + .014 * c, v + ln * .5, .024 + .010 * a, inside), on(fn, u + .040 * c, min(1.1, v + ln), .014, inside)],
+                 r * (1 + .4 * a), tint(color, .62 + .42 * (b + .5) + .20 * j / rows), bone)
+
+
+def cuff_fur(s, center, radius, color, bone, *, n=16, length=.06, up=False, seed=1):
+    """Fur turned out over an edge: a ring of locks hanging down, or standing up."""
+    rng = np.random.default_rng(seed)
+    c, y = Vector(center), 1 if up else -1
+    for i in range(n * 2):
+        a, k, b = 2 * pi * (i + rng.uniform(-.3, .3)) / n, rng.uniform(.6, 1.3), rng.uniform(-.2, .2)
+        way, side = Vector((sin(a), 0, cos(a))), Vector((cos(a), 0, -sin(a)))
+        root = c + way * radius * .90 + Vector((0, -y * .012 * (i >= n), 0))
+        tuft(s, [root, root + way * .022 + Vector((0, y * length * .35 * k, 0)), root + way * .012 + side * .02 * b + Vector((0, y * length * k, 0))],
+             .013, tint(color, .62 + .30 * k + .15 * (i >= n)), bone)
+
+
+def scar(s, face, path, color, *, scale=1.0, width=.0030):
+    """An old welt lying on the face. face: the part ``body.head`` made for the skin; path: (x, y) points in head space."""
+    skin = face["pos"][face["pos"][:, 2] > s.rig["head"].z + .02]
+    pts = []
+    for x, y in spline(path, 3):
+        p = head_point(s, (x, y, 0), scale)
+        d = np.hypot(skin[:, 0] - p.x, skin[:, 1] - p.y)
+        near = np.argsort(d)[:4]
+        w = 1 / (d[near] + 1e-4)
+        pts.append((p.x, p.y, float((skin[near, 2] * w).sum() / w.sum())))
+    n = len(pts) - 1
+    s.limb([(p, (width * (.35 + sin(pi * i / n)), .0019)) for i, p in enumerate(pts)], color, "head", sides=6, crease=80, ao=.5, dirt=0)
+
+
+# ------------------------------------------------------------------- hood and cowl
+def hood_surface(rows, *, narrow=.80, peak=.03, fold=.065, folds=2.7, slump=.010, torn=.014, seed=0, per=3):
     """fn(u, v) for ``cloth``: arches from the face opening (v=0) to the back tip (v=1).
 
     row = (crown_y, crown_z, chin_y, chin_z, half_width, cheeks): cheeks pushes the sides back (-) or forward (+).
     fold and folds: depth and number of the creases that sweep from the crown down to the throat.
+    slump: metres the old cloth sags out of shape. torn: metres frayed off the front edge.
     """
     grid = spline(rows, per)
 
     def surface(u, v):
-        x = v * (len(grid) - 1)
-        i = min(int(x), len(grid) - 2)
-        cy, cz, by, bz, w, cheek = grid[i] + (grid[i + 1] - grid[i]) * (x - i)
+        cy, cz, by, bz, w, cheek = sample(grid, v)
         t = (u - .5) * 2
         close = narrow + (1 - narrow) * smoothstep(.40, .70, v)       # the two halves join down the back
         a = pi * close * abs(t)
         g = (1 - cos(a)) / (1 - cos(pi * close))
-        wave = sin(2 * pi * (folds * v - .55 * abs(t) + (.12 if t < 0 else 0)))
-        crease = 1 + fold * smoothstep(.0, .16, v) * (1 - smoothstep(.75, 1, v)) * smoothstep(.10, .55, abs(t)) * (wave - .4 * abs(wave))
+        wave = sin(2 * pi * (folds * v - .60 * abs(t) + (.17 if t < 0 else 0)))
+        crease = 1 + fold * smoothstep(.0, .16, v) * (1 - smoothstep(.75, 1, v)) * smoothstep(.10, .55, abs(t)) * (wave - .5 * abs(wave))
         lift = peak * max(0.0, 1 - abs(t) / .30) ** 1.6 * (1 - .6 * v)
-        return (w * sin(a) * crease * (1 if t >= 0 else -1), cy + (by - cy) * g * crease + lift, cz + (bz - cz) * g + cheek * sin(pi * g))
+        p = Vector((w * sin(a) * crease * (1 if t >= 0 else -1), cy + (by - cy) * g * crease + lift, cz + (bz - cz) * g + cheek * sin(pi * g)))
+        sag = slump * rough(p, .10, seed) * (1 - smoothstep(.8, 1, v))
+        p += Vector((p.x, p.y - .15, p.z)).normalized() * sag
+        p.z -= torn * ragged(u, 13, seed) * (1 - smoothstep(0, .10, v))
+        return p
     return surface
 
 
-def hood(s, rows, color, *, trim=None, lining="#1b1410", rim=.011, scale=1.0, nu=18, nv=13, thickness=.018, pick=None, band=.0, **shape):
-    """A tailored cloth hood with a rolled rim. Returns its surface so stitches can follow it."""
+def hood(s, rows, color, *, lining, scale=1.0, nu=28, nv=16, thickness=.016, **shape):
+    """A cloth hood with a frayed, sun-bleached front edge. Returns its surface (head space) so mends can follow it."""
     fn = hood_surface(rows, **shape)
     with head_space(s, scale):
-        cloth(s, fn, nu, nv, thickness, [color, trim or color, mix(color, "#000000", .22)], "head", lining=lining, inside=(0, .14, 0), crease=30,
-              fade=(.80, 1.08), pick=pick or (lambda u, v: 1 if v < band else 0))
-        cord(s, [fn(i / 20, 0) for i in range(21)], (rim, rim * 1.5), trim or color, "head", sides=6, crease=70)
+        cloth(s, fn, nu, nv, thickness, [color, tint(color, 1.18)], "head", lining=lining, inside=(0, .14, 0), fade=(.84, 1.08),
+              pick=lambda u, v: int(v < .05))
+        seam = [on(fn, .5, .05 + .95 * i / 12, .007, (0, .14, 0)) for i in range(13)]
+        s.limb([(p, (.007, .004)) for p in seam], tint(color, .62), "head", sides=4, front=lambda i: seam[i] - Vector((0, .12, 0)))
     return fn
 
 
-def creases(s, fn, paths, color, bone, *, width=.022, height=.020, per=2):
-    """Raised cloth folds lying on a surface. path = [(u, v), ...], thickest in the middle, melting in at both ends."""
-    for path in paths:
-        pts = [Vector(fn(u, v)) for u, v in spline(path, per)]
-        n = len(pts) - 1
-        out = [Vector(fn(u + .01, v)) - Vector(fn(u - .01, v)) for u, v in spline(path, per)]
-        rise = [o.cross(Vector(fn(u, v + .01)) - Vector(fn(u, v - .01))).normalized() for o, (u, v) in zip(out, spline(path, per))]
-        s.limb([(p, (width * sin(pi * (i + .4) / (n + .8)) ** .7, height * sin(pi * (i + .4) / (n + .8)) ** .7)) for i, p in enumerate(pts)],
-               color, bone, sides=5, front=lambda i: rise[i], crease=75)
+def cowl(s, color, rings, *, dip=.045, rise=.03, folds=2.6, depth=.085, seed=0, sides=26, rows=13, **kw):
+    """Cloth bunched round the neck in soft slanting folds. rings = (y, half width, front, back); dip and rise tilt its upper edge."""
+    path = [(r[0], r[1], (r[2], r[3])) for r in spline(rings, max(2, rows // (len(rings) - 1)))]
+
+    def shape(a, t):
+        wave = sin(2 * pi * (folds * t + .30 * sin(a + .7 + seed) + .10 * sin(3 * a)))
+        return 1 + depth * (wave - .45 * abs(wave)) * smoothstep(0, .12, t) + .05 * rough((sin(a), t * 1.5, cos(a)), .7, seed)
+    s.body(path, color, chain("chest", "neck", "head", soft=.05), sides=sides, shape=shape,
+           lift=lambda a, t: t * (rise * max(0, -cos(a)) - dip * max(0, cos(a))) + .012 * sin(2 * a + seed) * t,
+           **{"crease": 62, "cap": (False, True), "cap_color": tint(color, .25), **kw})
 
 
-def hood_creases(s, fn, color):
-    """Three folds down each side of a hood, from the crown towards the throat."""
-    folds = [(.16, .62), (.26, .46), (.36, .30), (.45, .20)], [(.19, .35), (.29, .25), (.38, .17)], [(.24, .74), (.34, .60), (.44, .42)]
-    creases(s, fn, [[(.5 + k * u, v) for u, v in path] for k in (-1, 1) for path in folds], color, "head")
-
-
-def back_seam(s, points, color):
-    """The flat gathered seam that closes a hood below its point (head space)."""
-    wide = [.006, *[.020] * (len(points) - 2), .010]
-    s.limb([(p, (w, .011 if w > .01 else .004)) for p, w in zip(points, wide)], color, "head", sides=6, front=(0, .3, -1), crease=70)
-
-
-def shaded_face(s, skin, mask, *, eyes="#f0a03a", brow="#120d0a", scale=1.0, mask_folds=4, slant=.004):
-    """A face lost in the shadow of a hood: dark skin tones, narrow lit eyes, and a wrapped cloth mask."""
-    with head_space(s, scale):
-        s.body([(-.03, .060, .060), (.03, .098, (.108, .10)), (.09, .116, (.122, .12)), (.15, .122, (.124, .13)), (.20, .124, (.120, .13)),
-                (.26, .112, (.100, .12)), (.32, .060, .070)], skin, "head", sides=14, ao=.8)
-        s.limb([((0, .186, .112), (.012, .010)), ((0, .150, .126), (.016, .014)), ((0, .118, .136), (.020, .016))], tint(skin, 1.15), "head", sides=6)
-        for k in (-1, 1):
-            s.limb([((.020 * k, .190, .123), (.007, .008)), ((.052 * k, .198 + slant, .120), (.009, .010)), ((.092 * k, .194 + slant, .097), (.005, .006))],
-                   brow, "head", sides=6)
-            s.limb([((.028 * k, .164, .119), (.003, .004)), ((.047 * k, .167 + slant * .4, .121), (.0085, .006)), ((.070 * k, .170 + slant, .109), (.003, .004))],
-                   eyes, "head", sides=6, glow=.75, ao=0)
-        # Mask: a cloth pulled over the nose, with creases running to the ears.
-        s.body([(-.045, .066, (.070, .07)), (.00, .104, (.122, .10)), (.05, .124, (.146, .12)), (.095, .130, (.158, .12)), (.130, .131, (.150, .12)),
-                (.144, .126, (.134, .11))],
-               mask, "head", sides=16, shape=lambda a, t: 1 + .022 * cos(a * mask_folds * 2) * sin(pi * t) + .05 * max(0, cos(a)) ** 12, crease=30)
-
-
-def scarf(s, color, wraps, *, bone=None, sides=8, steps=18):
-    """Soft rolls of cloth around the neck.
-
-    wrap = (rx, front_z, back_z, y_front, y_back, height, thickness, swirl) ; swirl slides the thick part around.
-    """
-    bone = bone or "chest"
-    for i, (rx, front, back, yf, yb, high, thick, swirl) in enumerate(wraps):
-        pts = []
-        for k in range(steps):
-            a = 2 * pi * k / steps
-            z = cos(a) * (front if cos(a) > 0 else back)
-            y = yb + (yf - yb) * (.5 + .5 * cos(a)) ** 1.6
-            g = 1 + .20 * cos(a + swirl) + .10 * cos(3 * a + swirl * 2)
-            pts.append(((rx * sin(a), y, z), (high * g, thick * (1 + .12 * cos(5 * a + i)))))
-        pts += pts[:2]
-        s.limb(pts, color if not isinstance(color, list) else color[i % len(color)], bone, sides=sides,
-               front=lambda n: (sin(2 * pi * (n % steps) / steps), .15, cos(2 * pi * (n % steps) / steps)), crease=50)
-
-
-def shoulder_bone(inner=.12, outer=.25, most=.80):
+# ------------------------------------------------------------------- cloaks
+def shoulder_bone(inner=.10, outer=.24, most=.92):
     """Weights for cloth lying over the shoulders: chest in the middle, following each upper arm further out."""
     def weights(p):
         return "chest", "arm.L" if p[0] >= 0 else "arm.R", most * smoothstep(inner, outer, abs(p[0]))
     return weights
 
 
-def shawl(s, color, *, hem, radius, top=1.375, neck=(.10, .10), trim=None, folds=9, depth=.045, nu=32, nv=6, thickness=.014, ragged=0.0,
-          band=.86, lining=None, bone=None, pick=None, bulge=.62):
-    """Cloth lying over the shoulders. top, hem and radius may follow the angle a: radians, 0 front, +pi/2 its left."""
+def drape(s, color, front, side, back, *, lining=None, folds=9, depth=.05, torn=.05, notches=15, long=None, bone=None, pinch=.13, seed=0, nu=38, nv=8, thickness=.012,
+          **kw):
+    """A shoulder cape that lies on the body. front, side and back are profiles [(distance from the spine, y), ...] from neck to hem.
+
+    pinch: how far it falls in against the body in front of and behind each arm.
+    long(a): extra metres of drop at angle a (0 front, +pi/2 its left), for a crooked hem.
+    """
+    front, side, back = (spline(p, 4) for p in (front, side, back))
+
     def fn(u, v):
         a = 2 * pi * u
-        y1, r1 = hem(a), radius(a)
-        r0 = 1 / ((sin(a) / neck[0]) ** 2 + (cos(a) / neck[1]) ** 2) ** .5
-        y0 = top(a) if callable(top) else top
-        t = v ** .92
-        r = r0 + (r1 - r0) * (1 - (1 - t) ** 1.9) + .0
-        g = 1 + depth * smoothstep(.25, 1, v) * cos(folds * a)
-        y = y0 + (y1 - y0) * (t ** (1 / bulge)) + (ragged * abs(((u * nu / 2) % 1) * 2 - 1) if v > .99 else 0)
-        return (sin(a) * r * g, y, cos(a) * r * g)
-    cloth(s, fn, nu, nv, thickness, [color, trim or color], bone or shoulder_bone(), closed=True, inside=(0, 1.1, 0), lining=lining,
-          pick=pick or (lambda u, v: 1 if trim and v > band else 0), fade=(.84, 1.05))
+        x, z = sin(a), cos(a)
+        (rf, yf), (rs, ys) = sample(front if z >= 0 else back, v), sample(side, v)
+        k = (abs(x) ** 2.35 + abs(z) ** 2.35) ** (-1 / 2.35)
+        way = folds * a + .9 * sin(2 * a + seed)
+        g = 1 - pinch * v * sin(2 * a) ** 2 + smoothstep(.20, 1, v) * depth * (cos(way) + .7 * rough((x, z, .3 * v), .55, seed))
+        y = yf + (ys - yf) * abs(x) ** 1.6 + torn * ragged(u, notches, seed) * smoothstep(.72, 1, v)
+        return (x * k * rs * g, y - (long(a) if long else 0) * v ** 2, z * k * rf * g)
+    cloth(s, fn, nu, nv, thickness, color, bone or shoulder_bone(), closed=True, inside=(0, front[0][1] - .3, 0), lining=lining, **{"fade": (.80, 1.06), "dirt": 1.2, **kw})
     return fn
 
 
-def cloak(s, color, *, top, hem, pin, width, back, lining=None, trim=None, folds=5, depth=.032, wrap=.10, joints=4, stiff=.32, drag=1.0,
-          prefix="cape", nu=20, nv=10, thickness=.013, band=.055, ragged=None, tone=None, limit=(-5, 62)):
-    """A cloak held to the back down to ``pin`` (a height), swinging freely below it.
+def cloak(s, color, *, top, hem, pin, width, back, lining=None, folds=5, depth=.034, wrap=.10, joints=4, stiff=.32, drag=1.0,
+          prefix="cape", nu=28, nv=11, thickness=.011, torn=.15, notches=8, slant=0.0, seed=0, limit=(-5, 62)):
+    """A torn cloak held to the back down to ``pin`` (a height), swinging freely below it.
 
-    width / back: half width and depth behind the spine as (top, hem). ragged(u) lifts the hem in metres.
+    width / back: half width and depth behind the spine as (top, hem). torn: metres eaten out of its hem.
+    slant: metres the hem is higher on its right than on its left.
     """
-    r = s.rig
     depth_at = lambda y: -(back[0] + (back[1] - back[0]) * (top - y) / (top - hem))      # noqa: E731
     pts = [(0, pin + (hem - pin) * i / joints, depth_at(pin + (hem - pin) * i / joints)) for i in range(joints + 1)]
-    names = r.dangle(prefix, "chest", pts, stiff=stiff, drag=drag, limit=limit)
+    names = s.rig.dangle(prefix, "chest", pts, stiff=stiff, drag=drag, limit=limit)
 
     def fn(u, v):
         a = (u - .5) * 2
-        low = hem + (ragged(u) if ragged else .012 * cos(folds * pi * a))
-        y = top + (low - top) * v
-        w = width[0] + (width[1] - width[0]) * smoothstep(-.1, 1, v)
+        low = hem + slant * (1 - u)
+        y = top + (low - top) * v + torn * ragged(u, notches, seed) * smoothstep(.55, 1, v)
+        w = (width[0] + (width[1] - width[0]) * smoothstep(-.1, 1, v)) * (1 - .10 * ragged(v, 7, seed + (a > 0)) * smoothstep(.2, .6, v))
         f = smoothstep(.02, .55, v)
         z = depth_at(y) + wrap * abs(a) ** 2.6 * (.55 + .45 * smoothstep(0, .3, v)) * (1.15 - .65 * v)
-        z += depth * f * (cos(folds * pi * a) + .35 * cos(2.3 * folds * a + 1))
-        return (a * w + .010 * f * sin(folds * pi * a), y, z)
-    pal = [color, trim or color, tone or color]
+        way = folds * pi * a + .9 * sin(2.1 * a + seed)
+        z += depth * f * (cos(way) + .35 * cos(2.3 * folds * a + 1) + .8 * rough((a * .3, y * .35, seed), .16, seed))
+        return (a * w + .012 * f * sin(way), y, z)
+    cloth(s, fn, nu, nv, thickness, color, chain("chest", *names, soft=.06), lining=lining, inside=(0, 1, 9), fade=(.80, 1.06), ao=.5, dirt=1.4)
+    return fn, chain("chest", *names, soft=.06)
 
-    def pick(u, v):
-        if trim and (v > 1 - band or abs(u - .5) > .5 - band * .55):
-            return 1
-        return 2 if tone and cos(folds * pi * (u - .5) * 2) > .35 and v > .18 else 0
-    cloth(s, fn, nu, nv, thickness, pal, chain("chest", *names, soft=.06), pick=pick, lining=lining, inside=(0, 1, 9), fade=(.78, 1.06), ao=.5)
-    return fn, names
+
+# ------------------------------------------------------------- sleeves, trousers and wraps
+def path_at(rig, joints, t):
+    i = min(int(t), len(joints) - 2)
+    return rig[joints[i]].lerp(rig[joints[i + 1]], t - i)
+
+
+def creased(s, joints, radii, color, bone, *, which="LR", rows=12, sides=12, crumple=.075, turns=4.0, seed=0, **kw):
+    """A loose sleeve or trouser leg with slanting wrinkles. radii = [(t, radius), ...], t counts joints: 0, 1, 2."""
+    t0, t1 = radii[0][0], radii[-1][0]
+    ts = [t0 + (t1 - t0) * i / (rows - 1) for i in range(rows)]
+
+    def shape(a, k):
+        wave = sin(2 * pi * (turns * k + .33 * sin(a + seed) + .1 * seed))
+        return 1 + crumple * (.75 * (wave - .4 * abs(wave)) + .8 * rough((sin(a) * .5, cos(a) * .5, k * 2.2), .5, seed + .5)) * min(1, 6 * min(k, 1 - k))
+    with s.side(which):
+        s.limb([(path_at(s.rig, joints, t), float(np.interp(t, *zip(*radii)))) for t in ts], color, bone, sides=sides, shape=shape, **{"crease": 62, **kw})
+
+
+def wraps(s, joints, t0, t1, r0, r1, color, bone, *, which="LR", turns=7, tilt=.018, sides=12, tail=0.0, seed=0, **kw):
+    """Strips of cloth wound round a limb from t0 to t1, each lapping over the last. tail: metres of loose end."""
+    pts, tones = [], []
+    for i in range(turns):
+        for k, lip in ((0, 1.05), (.86, .98)):
+            t = (i + k) / turns
+            pts.append((path_at(s.rig, joints, t0 + (t1 - t0) * t), (r0 + (r1 - r0) * t) * (lip + .035 * sin(i * 2.3 + seed + 2 * k))))
+        tones += [tint(color, .88 + .22 * abs(sin(i * 1.7 + seed)))] * 2
+    with s.side(which):
+        s.limb(pts, tones[:-1], bone, sides=sides, crease=28, lift=lambda a, t: tilt * sin(a + seed + t * 2), **kw)
+        if tail:
+            p = path_at(s.rig, joints, t1 + (t0 - t1) * .12)
+            s.limb([(p + Vector((r1 * .95, 0, .01)), (.013, .004)), (p + Vector((r1 * 1.25, -tail * .45, .014)), (.014, .003)),
+                    (p + Vector((r1 * 1.15, -tail, .022)), (.006, .002))], tint(color, .95), bone, sides=5, front=(1, 0, 0))
+
+
+def bound_hand(s, skin, wrap, *, which="LR", size=.98, palm=3):
+    """Extra pieces for ``body.hand``: a wrist that stays closed however far the hand turns, and strips wound round the palm."""
+    with s.held(which), s.at(scale=size):
+        s.ball((.002, .066, 0), (.033, .044, .034), wrap if palm else skin, "hand.L", sides=10, rows=6)
+        for i in range(palm):
+            y = .004 + .021 * i
+            s.body([(y, .0275, .0500, .019, -.002), (y + .019, .0255, .0475, .019, -.002)], tint(wrap, .9 + .12 * (i % 2)), "hand.L", sides=12, square=3.2, crease=30,
+                   lift=lambda a, t, i=i: .009 * sin(a + i))
 
 
 # ------------------------------------------------------------- fitted leather and straps
@@ -219,7 +291,7 @@ class Shell:
     """A torso described by rings (y, half_width, front, back), so straps, laces and studs can sit exactly on it."""
 
     def __init__(self, rings, square=2.3):
-        self.rings, self.square = [tuple(map(float, r)) for r in rings], square
+        self.rings, self.square = [tuple(map(float, r)) for r in spline(rings, 2)], square
 
     def at(self, y, deg, lift=0.0):
         """Surface point at height y; deg 0 is the front, 90 its left."""
@@ -240,20 +312,15 @@ class Shell:
 
     def build(self, s, color, bone=None, **kw):
         s.body([(y, w, (f, b)) for y, w, f, b in self.rings], color, bone or chain(*SPINE, soft=.06), square=self.square,
-               **{"sides": 16, "fade": (.86, 1.06), **kw})
+               **{"sides": 18, "fade": (.86, 1.06), "dent": (.004, .06), "crease": 50, **kw})
 
 
-def strap(s, shell, path, color, *, width=.024, thick=.008, bone=None, per=2, edge=None):
-    """A leather strap lying on a Shell. path = [(y, degrees), ...]."""
+def strap(s, shell, path, color, *, width=.024, thick=.008, bone=None, per=2):
+    """A leather strap lying on a Shell. path = [(y, degrees), ...]. Returns its points and normals."""
     row = spline(path, per)
-    pts = [shell.at(y, d, thick * .6) for y, d in row]
-    out = [shell.normal(y, d) for y, d in row]
-    bone = bone or chain(*SPINE, soft=.06)
-    s.limb([(p, (width, thick)) for p in pts], color, bone, sides=8, square=6, front=lambda i: out[i], crease=35)
-    if edge:
-        for k in (-1, 1):
-            side = [(pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized().cross(out[i]) * width * .70 * k for i in range(len(pts))]
-            s.limb([(p + q + n * thick, .0035) for p, q, n in zip(pts, side, out)], edge, bone, sides=4)
+    pts, out = [shell.at(y, d, thick * .8) for y, d in row], [shell.normal(y, d) for y, d in row]
+    s.limb([(p, (width * (1 + .06 * sin(i * 1.9)), thick)) for i, p in enumerate(pts)], color, bone or chain(*SPINE, soft=.06), sides=8, square=5,
+           front=lambda i: out[i], crease=35)
     return pts, out
 
 
@@ -264,68 +331,27 @@ def on_ring(center, size, deg, roll, lift=.012):
             m @ Vector((sin(a) / size[0], 0, cos(a) / size[1])), m @ Vector((size[0] * cos(a), 0, -size[1] * sin(a))))
 
 
-def buckle(s, center, normal, along_dir, color, bone, *, size=(.062, .056), bar=.009, tongue="#3a2417"):
-    """A square frame buckle. along_dir: the way the strap runs."""
+def buckle(s, center, normal, along_dir, color, bone, *, size=(.050, .050), bar=.0065, tongue="#3a2a1e"):
+    """A plain square frame buckle, a little bent. along_dir: the way the strap runs."""
     n, d = Vector(normal).normalized(), Vector(along_dir).normalized()
-    side = d.cross(n)
-    c = Vector(center) + n * .010
+    side, c = d.cross(n), Vector(center) + n * .009
     a, b = d * size[0] / 2, side * size[1] / 2
-    corners = [c + a + b, c - a + b, c - a - b, c + a - b]
+    corners = [c + a + b * .94, c - a + b, c - a * .96 - b, c + a - b]
     for p, q in zip(corners, corners[1:] + corners[:1]):
         e = (q - p).normalized() * bar * .8
-        s.limb([(p - e, (bar, bar)), (q + e, (bar, bar))], color, bone, sides=4, front=lambda i: n, crease=20)
-    s.limb([(c - a, bar * .8), (c + n * .006, bar * .7), (c + a, bar * .6)], tongue if tongue else color, bone, sides=6)
+        s.limb([(p - e, bar), (q + e, bar)], color, bone, sides=6, front=lambda i: n)
+    s.limb([(c - a, bar * .7), (c + n * .005, bar * .7), (c + a, bar * .5)], M.leather(tongue) if isinstance(tongue, str) else tongue, bone, sides=5)
 
 
-def fist(s, color, *, which="LR", size=1.1, cuff=None):
-    """A gloved hand closed around the grip axis; lighter than ``body.hand``."""
-    with s.held(which):
-        s.ball((0, .068, 0), (.040, .046, .040), color, "hand.L", sides=8, rows=5)      # keeps the wrist closed however far the hand turns
-    with s.held(which), s.at(scale=size):
-        s.box((.018, .012, -.002), (.046, .082, .090), color, "hand.L", bevel=.016, crease=60)
-        for i in range(4):
-            z = -.034 + .0225 * i
-            s.limb([((.036, .000, z), .0150), ((.022, -.040, z), .0170), ((-.026, -.034, z), .0155), ((-.036, .006, z), .0115)],
-                   color, "hand.L", sides=5, front=(0, 0, 1), crease=60)
-        s.limb([((.016, .034, .036), .019), ((-.022, .028, .058), .0175), ((-.044, -.008, .042), .011)], color, "hand.L", sides=6, crease=60)
-        if cuff:
-            s.limb([((.004, .034, 0), (.040, .040)), ((.002, .066, 0), (.047, .047))], cuff, "hand.L", sides=10, front=(0, 0, 1), cap_color=tint(cuff, .3))
-
-
-def laced_bracer(s, color, *, lace, trim, start=.30, end=.98, radius=.054, which="LR", studs=None):
-    """A flared leather bracer with criss-cross laces (or rows of studs) on its outer face."""
-    ln = (s.rig["hand.L"] - s.rig["forearm.L"]).length
-    with s.arm_space("forearm.L", which):
-        a, b = -ln * start, -ln * end
-        rows = [(a, 1.22), (a - .016, 1.24), (a - .018, 1.12), ((a + b) / 2, .98), (b + .018, .88), (b + .016, 1.0), (b, 1.02)]
-        s.body([(y, radius * k, radius * k) for y, k in rows], [trim, trim, color, color, trim, trim], "forearm.L", sides=14, crease=32,
-               cap_color=tint(color, .3))
-        at = lambda t, deg: (sin(radians(deg)) * radius * (1.14 - .24 * t), a + (b - a) * t, cos(radians(deg)) * radius * (1.14 - .24 * t))  # noqa: E731
-        for i in range(3):
-            t0, t1 = .18 + .21 * i, .18 + .21 * (i + 1)
-            for lo, hi in ((36, 84), (84, 36)) if not studs else ():
-                p, q = Vector(at(t0, lo)), Vector(at(t1, hi))
-                mid = (p + q) / 2
-                s.limb([(p, .0050), (mid + Vector((mid.x, 0, mid.z)).normalized() * .007, .0055), (q, .0050)], lace, "forearm.L", sides=4)
-            for deg in (35, 85) if studs else ():
-                s.ball(at(t0 + .04, deg), .0115, studs, "forearm.L", sides=5, rows=4)
-
-
-def sleeve(s, color, *, start, end, radius, flare, trim=None, folds=5, depth=.05, which="LR", inside="#1a130f"):
-    """A loose sleeve from t=start to t=end along the arm (0 shoulder, 1 elbow, 2 wrist), open at the end."""
-    n = 5
-    pts = []
-    for i in range(n + 1):
-        k = i / n
-        pts.append((along(s.rig, ARM, start + (end - start) * k), radius + (flare - radius) * k ** 1.5))
-    pts.append((along(s.rig, ARM, end + .035), flare * 1.0))
-    with s.side(which):
-        s.limb(pts, [color] * (n - 1) + [trim or color] * 2, chain(*ARM, soft=.05), sides=14, cap_color=inside, crease=45,
-               shape=lambda a, t: 1 + depth * smoothstep(.2, 1, t) * cos(folds * a))
+def brooch(s, pos, rot, color, pin, size=.026):
+    """A ring brooch and its pin, holding the cloth together at the throat."""
+    with s.at(pos, rot):
+        s.ring((0, 0, 0), size, .0046, color, "chest", sides=13, tube=5)
+        s.limb([((-size * 1.5, .004, .008), .0030), ((0, .010, .002), .0034), ((size * 1.3, .002, -.006), .002)], pin, "chest", sides=5)
 
 
 # ----------------------------------------------------------------------------- props
-def place(p, joint, where, way, q=None):
+def place(p, joint, where, way):
     """Put a prop joint at a world position, turned by a world rotation."""
     parent = p.rig.parent[joint]
     base = p.world_rot(parent)

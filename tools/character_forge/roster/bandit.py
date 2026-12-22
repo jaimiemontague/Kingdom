@@ -1,175 +1,256 @@
-"""Bandit: a crouching cutthroat in a torn rust-red hood and black mask, one iron shoulder plate, a fur scrap, a notched falchion and a hidden dagger."""
-from math import cos, pi, radians, sin
+"""Bandit: a starving deserter turned robber. Patched rust-brown hood, a rag over his face, whatever armour the dead no longer needed, a hacked-up short blade and a crude knife."""
+from math import atan2, cos, pi, radians, sin
 
 from mathutils import Vector
 
-from body import belt, boot, bracer, hand, head, head_space, leg, neck, pauldron, pouch
-from kit import Sculpt, mix, tint, turn
-from rig import Humanoid, hurt, idle, keys, run
-from roster._commonfolk import (Surface, after, calm, deep_hood, edged, eyelids, fall_back, hem, keep_above, noise, over_shoulder, place, profile, ragged, ramp,
-                                shag, shin_wraps, sleeve, strap, stud, torn_cape, trunk, two_faced)
+from body import ARM, LEG, along, boot, cape, hand, head, head_space, leg, neck, pauldron
+from kit import M, Sculpt, mix, ragged, rough, smoothstep, tint, turn
+from rig import Humanoid, chain, hurt, idle, keys, run
+from roster._brigands import bindings, cull, cull_head, fur, hacked, lined, lock, rag_end, scatter
+from roster._commonfolk import Surface, after, fall_back, hem, keep_above, place, ramp, rope, sleeve, two_faced
 
-RED, DEEP_RED, LINING, MASK = "#7e2a1b", "#471510", "#34100e", "#332e38"
-LEATHER, HIDE, STRAPS, SHIRT = "#5e3c26", "#94683c", "#2f2018", "#9a8a6c"
-FUR, FUR_TIP, IRON, RUST, GOLD = "#8f7a5e", "#b9a27c", "#7f8993", "#8a5a3c", "#d9a53d"
-STEEL, EDGE, SKIN, TROUSERS, BOOT = "#97a2ac", "#f4f8fb", "#c98a60", "#49444c", "#3c281a"
-
-
-def falchion(s, bone):
-    """Heavy chopping sword, wide near the point, with bites out of the edge."""
-    s.limb([((0, 0, -.090), (.017, .020)), ((0, 0, .075), (.016, .019))], STRAPS, bone, sides=8, front=(0, 1, 0))
-    for z in (-.055, -.015, .025):
-        s.ring((0, 0, z), .018, .005, HIDE, bone, rot=(90, 0, 0), sides=8, tube=4)
-    s.ball((0, .004, -.108), (.024, .030, .022), RUST, bone, sides=8, rows=5)
-    s.limb([((0, -.105, .104), .012), ((0, -.050, .084), .016), ((0, .050, .084), .016), ((0, .090, .066), .012)], RUST, bone, sides=7, front=(0, 0, 1))
-    edged(s, [(.085, -.026, .032), (.24, -.025, .044), (.262, -.025, .030), (.285, -.025, .050), (.42, -.026, .064), (.445, -.027, .046), (.468, -.028, .070), (.58, -.034, .088),
-              (.606, -.035, .066), (.632, -.034, .092), (.70, -.024, .088), (.76, .002, .076), (.815, .052, .058)], .030, STEEL, EDGE, bone, bright=.62)
+RUST_CLOTH, OLD_RUST, RAG = M.cloth("#7d412a"), M.cloth("#4a281b"), M.cloth("#77745f")
+QUILT, LINEN, TROUSERS, PATCH = M.cloth("#94835f"), M.cloth("#ab9e7e"), M.cloth("#584d3f"), M.cloth("#6f6545")
+LEATHER, TAN, STRAP = M.leather("#4a3323"), M.leather("#755436"), M.leather("#2e2017")
+IRON, STEEL, EDGE, BRASS, MAIL = M.metal("#66645f"), M.metal("#83888b"), M.metal("#b4b8b8"), M.metal("#7d6034"), M.mail("#74777a")
+PELT, SKIN, CORD, STUFFING = M.fur("#5d4e3b"), M.skin("#a87a5a"), M.cloth("#8b7648"), M.fur("#b3a88c")
+TORSO = chain("hips", "spine", "chest", soft=.06)
 
 
-def dagger(s, bone, length=.27):
-    s.limb([((0, 0, -.065), .015), ((0, 0, .050), .014)], STRAPS, bone, sides=7)
-    s.ball((0, 0, -.076), .019, GOLD, bone, sides=7, rows=5)
-    s.limb([((0, -.052, .060), .010), ((0, .052, .060), .010)], GOLD, bone, sides=6, front=(0, 0, 1))
-    s.blade(length, .046, .018, STEEL, bone, point=.45)
+def short_blade(s, bone):
+    """A falchion broken and reground too often, its grip bound with cord."""
+    s.limb([((0, 0, -.090), (.015, .019)), ((0, .003, -.01), (.017, .020)), ((0, 0, .075), (.015, .018))], STRAP, bone, sides=8, front=(0, 1, 0))
+    for i in range(4):
+        s.ring((0, .002, -.060 + .030 * i), (.017, .021), .0045, CORD, bone, rot=(90 + 9 * scatter(i, 2), 0, 0), sides=8, tube=3)
+    s.ball((0, .004, -.104), (.020, .026, .018), IRON, bone, sides=7, rows=5, dent=(.004, .03))
+    s.limb([((0, -.088, .100), .009), ((0, -.045, .084), .013), ((0, .050, .082), .013), ((0, .078, .066), .010)], IRON, bone, sides=6, front=(0, 0, 1), dent=(.003, .03))
+    hacked(s, [(.080, -.024, .030, .022), (.30, -.024, .036, .020), (.50, -.027, .052, .016), (.60, -.026, .062, .014), (.655, -.010, .056, .012), (.705, .026, .036, .006)], .02, STEEL, EDGE, bone,
+           big=((.255, .022), (.43, .030), (.565, .018)), bite=.012, seed=4, bright=.55)
+
+
+def crude_knife(s, bone):
+    """A bar of iron, ground to a point, with rag for a handle."""
+    s.limb([((0, 0, -.070), .013), ((0, 0, .0), .017), ((0, 0, .055), .015)], tint(RAG, .7), bone, sides=7, shape=lambda a, t: 1 + .10 * cos(26 * t + a))
+    s.blade(.255, .040, .012, tint(IRON, .9), bone, point=.40, curve=.012, chipped=.010)
 
 
 def build():
-    rig = Humanoid(leg=1.0, torso=.98, arm=1.05, shoulders=1.04)
+    rig = Humanoid(leg=1.0, torso=.98, arm=1.05, shoulders=1.0, hips=.96)
     r = rig
     tool = r.add("tool", "hand.R", r.grip("R"))
-    s = Sculpt(rig)
-    hips, chest, sh = r["hips"].y, r["chest"].y, r["shoulder.L"].y
+    s = Sculpt(rig, dirt=1.2)
+    hips, chest, sh, nape = r["hips"].y, r["chest"].y, r["shoulder.L"].y, r["neck"].y
 
-    # Jerkin stitched together from two hides.
-    leg(s, TROUSERS, radius=.080, ankle=.048)
-    skin = trunk(s, LEATHER, chest=.176, waist=.146, hips=.156, depth=.120, neck=.060)
-    s.sheet(lambda u, v: skin.at(8 + 96 * u, hips + .06 + (sh - .02 - hips) * v, .006), 6, 7, .012, HIDE, _torso(), fade=(.85, 1.05))
-    for i in range(6):
-        y = hips + .13 + .048 * i
-        p = skin.at(5, y, .012)
-        s.box(p, (.052, .008, .010), STRAPS, _torso(), bevel=0, rot=(0, 5, 24 * (-1) ** i), ao=.3)
-
-    # Kilt of odd strips: hide, leather and rag, no two the same length.
-    apron = Surface([(hips + .05, .156, .134), (hips - .30, .214, .200)])
-    for i in range(11):
-        a, k = 360 * i / 11 + 12, noise(i, 3)
-        cols = [LEATHER, DEEP_RED, HIDE, STRAPS, LEATHER, HIDE][i % 6]
-        ln, lift = .20 + .13 * k, .004 + .008 * (i % 2)
-        s.sheet(lambda u, v, a=a, ln=ln, lift=lift: apron.at(a + (u - .5) * (38 - 8 * v), hips + .05 - ln * v + .05 * ragged(u, 2, 1, i) * v ** 3, lift + .006 * v), 2, 3, .013, cols, hem(), fade=(.78, 1.05))
-    belt(s, STRAPS, y=hips + .058, size=(.160, .136), height=.055, buckle=IRON)
-    s.ring((0, hips + .010, .004), (.176, .152), .012, LEATHER, "hips", height=.040, rot=(0, 0, -13))
-    s.box((.030, hips - .002, .172), (.050, .052, .014), GOLD, "hips", bevel=.005, rot=(0, 8, -13))
-    pouch(s, "#a07a44", (-.168, hips - .030, .070), size=(.090, .100, .065), rot=(0, -62, 0), button=GOLD)
-    for i, (x, y) in enumerate(((-.150, .024), (-.185, .032), (-.172, .040))):        # stolen coins spilling out
-        s.lathe([(.018, -.004), (.020, 0), (.018, .004)], GOLD, "hips", center=(x, hips + y, .078 - .018 * i), rot=(60 + 25 * i, 20 * i, 30), sides=9)
-    with s.at((.178, hips - .060, -.045), rot=(24, 0, 8)):                             # spare hatchet through the belt
-        s.limb([((0, .16, 0), (.012, .015)), ((0, -.20, 0), (.013, .017))], RUST, "hips", sides=7)
-        with s.at((.004, .125, 0), rot=(90, 0, 0)):
-            edged(s, [(-.045, .010, .085, .006), (-.020, .008, .094, .022), (.020, .008, .094, .022), (.050, .012, .090, .006)], .02, IRON, EDGE, "hips")
-
-    # Bandolier with throwing knives.
-    strap(s, skin, STRAPS, [(152, hips + .10), (96, hips + .12), (40, chest - .03), (-8, chest + .08), *over_shoulder(r, -1, x=.125)], width=.046, lift=.016, buckle=(IRON, .36))
-    strap(s, skin, STRAPS, [(-155, sh - .03), (178, chest + .02), (150, hips + .10)], width=.046, lift=.012)
+    # Quilted jack: channels of stuffing, slumped, cut open twice.
+    leg(s, TROUSERS, radius=.068, ankle=.044, end=1.32, dent=(.006, .07))
+    rings = [(hips - .02, .148, (.112, .118)), (hips + .06, .142, (.108, .110)), (hips + .13, .134, (.104, .106)), (chest - .02, .148, (.112, .116)), (chest + .08, .162, (.120, .122)),
+             (sh, .150, (.106, .114)), (nape - .02, .080, .078)]
+    skin = Surface(rings, 2.3)
+    quilt = lambda a, t: 1 - .055 * (round(a * 48 / (2 * pi)) % 3 == 0)          # noqa: E731
+    s.body(rings[:-1], QUILT, TORSO, sides=48, square=2.3, shape=quilt, paint=stitched, crease=50, dent=(.004, .09), cap=(True, False), cap_color=tint(TROUSERS, .6), fade=(.85, 1.05))
+    flare = Surface([(hips - .28, .186, .172), (hips + .06, .146, .116)], 2.2)
+    for a, wide, ln, lift, col in ((78, 118, .27, .004, QUILT), (182, 104, .30, .000, QUILT), (-74, 100, .17, .002, QUILT), (-22, 30, .25, .008, TAN), (8, 26, .20, .012, LINEN), (-112, 34, .29, .010, LEATHER)):
+        n = max(3, round(wide / 11))                                             # the skirts of it: slit, cut down, eked out with scraps
+        s.sheet(lambda u, v, a=a, w=wide, ln=ln, lift=lift: flare.at(a + (u - .5) * w * (1 - .10 * v), hips + .055 - ln * v + .13 * ragged(u, max(2, w / 26), a) * v ** 4, lift + .010 * v * sin(7 * u + a)),
+                n, 4, .012, col, hem(), paint=lambda p, c, q=col is QUILT: stitched(p, c) if q else grimy(p, c), dent=(.005, .08), dirt=1.3, fade=(.78, 1.04))
+    a, y = 50, chest - .070                                                      # a cut over the ribs, the wadding coming out
+    s.limb([(skin.at(a - 9, y + .055, .001), .003), (skin.at(a, y, .004), .011), (skin.at(a + 8, y - .055, .001), .003)], tint(QUILT, .28), TORSO, sides=5, front=(sin(radians(a)), 0, cos(radians(a))), ao=.4)
     for i in range(3):
-        p = skin.at(34 - 21 * i, chest - .005 + .050 * i, .032)
-        with s.at(p, rot=(0, 26 - 20 * i, -34)):
-            s.box((0, 0, 0), (.026, .075, .018), LEATHER, _torso(), bevel=.005)
-            s.limb([((0, .034, .002), .009), ((0, .085, .002), .010)], RED, _torso(), sides=6)
-            s.ball((0, .092, .002), .013, IRON, _torso(), sides=6, rows=4)
+        f = (i + .6) / 3.4 - .5
+        s.ball(skin.at(a + 17 * f, y - .11 * f, .006), (.014, .010, .009), tint(STUFFING, .85 + .1 * (i % 2)), TORSO, sides=5, rows=3, rot=(20 * i, 40 * i, 60 * i), dent=(.004, .015), dirt=.5)
 
-    # Arms: one torn sleeve and a bandage, one bare arm in a studded bracer.
-    sleeve(s, SHIRT, radius=.054, end=1.16, which="L")
-    sleeve(s, SKIN, radius=.048, start=.84, end=2.0, which="L")
-    sleeve(s, SHIRT, radius=.055, end=.50, which="R")
-    sleeve(s, SKIN, radius=.049, start=.30, end=2.0, which="R")
-    with s.arm_space("forearm.L", "L"):
-        for i in range(6):
-            s.body([(-.078 - .026 * i, .047 - .002 * i, .047 - .002 * i), (-.100 - .026 * i, .049 - .002 * i, .049 - .002 * i)], tint(mix(SHIRT, "#ffffff", .25), 1 - .16 * (i % 2)), "forearm.L", sides=10,
-                   shape=lambda a, t: 1 + .05 * cos(a))
-    bracer(s, LEATHER, start=.24, end=.94, radius=.056, trim=STRAPS, which="R")
-    with s.arm_space("forearm.L", "R"):
-        for i in range(3):
-            for a in (30, 90, 150):
-                s.limb([((.050 * sin(radians(a)), -.095 - .045 * i, .050 * cos(radians(a))), .010), ((.074 * sin(radians(a)), -.095 - .045 * i, .074 * cos(radians(a))), .002)], IRON, "forearm.L", sides=5)
-    hand(s, SKIN, "L", size=1.08)
-    hand(s, STRAPS, "R", size=1.12, knuckles=IRON)
-
-    # Legs: rope-bound rags on one, a tall boot and knee iron on the other.
-    knee = r["shin.L"]
-    with s.side("L"):
-        s.ball((knee.x, knee.y + .010, knee.z + .046), (.058, .066, .040), RUST, "shin.L", sides=9, rows=6)
-        s.limb([((knee.x, knee.y + .012, knee.z + .080), .016), ((knee.x, knee.y + .016, knee.z + .118), .002)], IRON, "shin.L", sides=6)
-    shin_wraps(s, SHIRT, start=1.22, end=1.86, radius=.076, turns=5, which="R")
-    boot(s, BOOT, top=.34, shaft=.064, width=.060, which="L", cuff=HIDE)
-    boot(s, LEATHER, top=.13, shaft=.056, width=.058, which="R")
-
-    # Hood, mask and the narrow strip of face between them.
-    neck(s, SKIN, .056)
+    # Half a mail shirt: only the sword side of it is left, hanging by its shoulder.
     first = len(s.parts)
-    head(s, tint(SKIN, .88), eyes="#3a0d06", brow="#1f1511", white="#ffe9a8", glow=.35, nose=.72, ears=0)
-    eyelids(s, tint(SKIN, .55), y=.182, drop=.010)
-    calm(s, first, .55)
+
+    def mail(u, v):
+        a = 22 - 172 * u + 26 * v * (1 - u) - 16 * v * u
+        low = hips - .10 + .17 * ragged(u, 6, 4.2)
+        y = sh + .005 + (low - sh) * v
+        return (flare if y < hips + .06 else skin).at(a, y, .013 + .004 * sin(9 * u + 5 * v))
+    s.sheet(mail, 16, 11, .008, MAIL, lambda p: TORSO(p) if p[1] > hips + .02 else hem()(p), crease=70, dirt=1.4)
+    lined(s, first)
+    cull(s, first, lambda m, n: m[1] > chest + .125)
+
+    # Belts: a cord, a stolen sword belt that hangs crooked, and what he has lifted this week.
+    rope(s, [(.158 * sin(2 * pi * i / 18), hips + .075 + .004 * cos(5 * i), .124 * cos(2 * pi * i / 18) + .002) for i in range(18)], .010, CORD, "hips", closed=True)
+    for x, ln in ((.034, .150), (.052, .110)):
+        rope(s, [(x, hips + .072, .132), (x + .004, hips - .01, .152), (x + .012, hips + .07 - ln, .168)], .007, CORD, hem())
+    s.ring((0, hips + .012, .004), (.168, .140), .010, STRAP, "hips", height=.040, rot=(2, 0, -11), sides=22, tube=4)
+    s.box((-.035, hips + .008, .152), (.046, .050, .012), BRASS, "hips", bevel=.004, rot=(0, -8, -14))
+    s.box((-.035, hips + .008, .158), (.024, .028, .010), STRAP, "hips", bevel=.002, rot=(0, -8, -14))
+    s.ball((-.182, hips - .070, .082), (.044, .052, .036), TAN, "hips", sides=10, rows=7, dent=(.008, .04), rot=(0, -60, 6))      # a purse, not his
+    s.limb([((-.176, hips - .026, .082), .020), ((-.172, hips - .012, .080), .013), ((-.168, hips + .008, .078), .024)], tint(TAN, .85), "hips", sides=8, dent=(.003, .02))
+    with s.at((.186, hips - .068, .072), rot=(168, 20, 12)):                    # church silver, tied on by its foot
+        s.lathe([(.030, -.062), (.026, -.054), (.008, -.044), (.008, -.018), (.030, -.004), (.038, .030), (.036, .046), (.030, .044)], tint(STEEL, 1.05), "hips", sides=10, dent=(.004, .04))
+    rope(s, [(.158, hips + .018, .070), (.180, hips - .016, .074)], .006, CORD, "hips")
+    with s.at((.030, hips - .010, -.150), rot=(10, 0, 62)):                      # hatchet through the back of the belt
+        s.limb([((0, .15, 0), (.010, .013)), ((0, -.17, 0), (.011, .015))], M.wood("#5b4028"), "hips", sides=6)
+        with s.at((.004, .120, 0), rot=(90, 90, 0)):
+            hacked(s, [(-.045, .010, .080, .006), (-.020, .008, .088, .020), (.020, .008, .090, .020), (.050, .012, .082, .006)], .02, IRON, EDGE, "hips", steps=7, seed=8)
+
+    # Arms: a rotten linen sleeve and a bandaged forearm on the left; torn mail, a rag and a strap on the right.
+    fray = lambda seed, deep: lambda a, t: deep * ragged(a / (2 * pi), 5, seed) * smoothstep(.8, 1, t)       # noqa: E731
+    sleeve(s, LINEN, radius=.050, end=1.24, which="L", dent=(.008, .06), lift=fray(1.7, .07), dirt=1.3)
+    sleeve(s, SKIN, radius=.040, start=.84, end=2.0, which="L", wrist=.030)
+    sleeve(s, MAIL, radius=.054, end=.66, which="R", dent=(.004, .06), lift=fray(5.1, .06))
+    sleeve(s, SKIN, radius=.043, start=.34, end=2.0, which="R", wrist=.031, paint=grimy)
+    for which, t0, t1, seed in (("L", 1.30, 1.98, 1), ("R", 1.16, 1.52, 5)):
+        with s.side(which):
+            bindings(s, lambda t, t0=t0, t1=t1: along(r, ARM, t0 + (t1 - t0) * t), lambda t, t0=t0: (.048 if t0 < 1.2 else .046) - .012 * t, LINEN, "forearm.L", turns=5 if which == "L" else 3, seed=seed)
+            p = along(r, ARM, (t0 + t1) / 2)
+            rag_end(s, p + Vector((.020, .0, -.038)), p + Vector((.030, -.120, -.050)), .017, LINEN, "forearm.L", out=(.3, 0, -1), seed=seed)
+    with s.arm_space("forearm.L", "R"):
+        s.body([(-.150, .042, .042), (-.158, .045, .045), (-.215, .040, .040), (-.226, .040, .040)], STRAP, "forearm.L", sides=11, crease=40, dent=(.003, .04))
+        for y in (-.170, -.205):
+            s.ring((0, y, 0), .0435, .004, TAN, "forearm.L", height=.010, sides=11, tube=4)
+    with s.side("LR"):                                                           # wrists, so a bent hand never comes off
+        s.limb([(along(r, ARM, 1.86), .031), (r["hand.L"], .030), (r["hand.L"] + r.arm_dir * .050, .027)], SKIN, chain("forearm.L", "hand.L", soft=.03), sides=8)
+    hand(s, SKIN, "L", size=.94)
+    hand(s, STRAP, "R", size=.98)
+
+    # Legs: a dead rider's boot on the left, a split shoe and rags on the right.
+    boot(s, LEATHER, top=.37, shaft=.058, width=.054, which="L", cuff=TAN)
+    boot(s, TAN, top=0, width=.052, length=.235, which="R")
+    with s.side("R"):
+        bindings(s, lambda t: along(r, LEG, 1.24 + .68 * t), lambda t: .064 - .014 * t, LINEN, "shin.L", turns=6, tilt=.014, seed=9, dirt=.55)
+        p = along(r, LEG, 1.30)
+        rag_end(s, p + Vector((.058, 0, .02)), p + Vector((.085, -.13, .02)), .030, LINEN, "shin.L", out=(1, 0, 0), seed=3)
+        f = r["foot.L"]
+        bindings(s, lambda t: Vector((f.x, r.ground + .062 - .010 * t, f.z - .010 + .125 * t)), lambda t: .060, LINEN, "foot.L", turns=3, tilt=.004, seed=12, front=(0, 1, 0), dirt=.6)
+    with s.side("L"):                                                            # somebody else's trousers, patched
+        p = r["shin.L"]
+        s.sheet(lambda u, v: Vector((p.x + .050 * sin(1.7 * (u - .5) * 2), p.y + .115 - .10 * v + .010 * u, p.z + .010 + .058 * cos(1.3 * (u - .5) * 2))), 4, 3, .008, PATCH, "thigh.L", dent=(.003, .03))
+
+    # The face: hollow, unshaven, sleepless. Only the strip between hood and rag is kept.
+    neck(s, SKIN, .046)
+    first = len(s.parts)
+    head(s, SKIN, eyes="#241a12", brow="#2a1d15", white="#c9a794", ears=0, age=.8, gaunt=.9, stubble=.7, frown=.9, weather=1.4, nose=1.0, scar=((-.026, .246), (-.070, .108), .014), dirt=1.2)
+    del s.parts[first + 5]                                                       # one brow grew back in two halves
     with head_space(s):
-        def mask(u, v):
-            a = radians(-112 + 224 * u)
-            top_y = .124 + .030 * cos(a) + .020 * (1 - cos(a))
-            low = -.060 - .045 * max(0, cos(a)) ** 3
-            k = 1 + .10 * sin(pi * v) + .04 * v
-            nose = .034 * max(0, cos(a)) ** 14 * (1 - v) ** 1.5
-            return .142 * k * sin(a), top_y + (low - top_y) * v, .004 + (.148 * k + nose) * cos(a)
-        s.sheet(mask, 16, 6, .012, [MASK, tint(MASK, 1.9)], "head", colors=lambda u, v: int(v < .15), crease=45, fade=(.8, 1.1))
-        for i in range(5):                              # crude teeth daubed on the mask
-            a = radians(-28 + 14 * i)
-            s.limb([((.168 * sin(a), .050, .010 + .172 * cos(a)), (.010, .004)), ((.170 * sin(a), .010 + .010 * (i % 2), .010 + .174 * cos(a)), (.002, .003))], "#d8ccb0", "head", sides=4, front=(sin(a), 0, cos(a)), ao=.3)
-    hood = deep_hood(s, RED, trim=DEEP_RED, lining=LINING, slouch=1.0)
-    out = Vector((-.35, .70, -.10))
-    with head_space(s):                                 # a long rip over the crown, badly sewn, and a patch behind it
-        s.limb([(hood(.605, .13 + .09 * i) + out * .012, (.003 + .006 * (0 < i < 4), .010)) for i in range(5)], DEEP_RED, "head", sides=4, front=(0, 1, 0), ao=.2)
-        for i in range(4):
-            v = .185 + .080 * i
-            s.limb([(hood(.605 + k * .040, v + .012 * k) + out * .020, (.0055, .007)) for k in (-1, 0, 1)], "#d8c290", "head", sides=4, front=(0, 1, 0), ao=.2)
-        s.sheet(lambda u, v: hood(.24 + .13 * u + .02 * v, .40 + .24 * v) + Vector((.010, .002, -.006)), 3, 3, .010, RUST, "head", crease=50, fade=(.9, 1.1), ao=.3)
-    n = 30
+        for path in (((-.014, .176), (-.026, .182), (-.037, .186)), ((-.054, .185), (-.068, .183), (-.084, .174))):
+            s.limb([((x, y, .152 - 3.6 * max(0, -x - .040) ** 1.6), (q, .0045)) for (x, y), q in zip(path, (.0055, .0070, .0040))], M.fur("#2a1d15"), "head", sides=5, grain="x")
+        s.limb([((-.030, .238, .130), (.002, .002)), ((-.038, .212, .1385), (.0042, .0022)), ((-.045, .188, .1475), (.0050, .0024)), ((-.050, .174, .1400), (.003, .002))], mix(SKIN, "#e0b4a0", .5), "head", sides=5, dirt=0)
+        for k in (-1, 1):                                                        # raw lower lids
+            s.limb([((.028 * k, .153, .112), .0020), ((.050 * k, .1475, .1180), .0028), ((.072 * k, .153, .106), .0020)], M.skin("#7c4034"), "head", sides=5, dirt=0)
+    cull_head(s, first, lambda x, y, z: z < .02 or y < .098 or y > .315)
+    with head_space(s):
+        for i, x in enumerate((-.085, -.060, -.036, .018, .058, .080)):          # greasy hair stuck to his forehead
+            ln = .055 + .035 * abs(scatter(i, 4))
+            lock(s, [(x, .306, .118), (x * 1.04, .282, .136), (x * 1.06 + .008 * scatter(i, 1), .280 - .5 * ln, .141), (x * 1.02 + .016 * scatter(i, 1), .280 - ln, .142)], .011, M.fur("#2a1d15"), "head", flat=.4)
 
-    def shawl(u, v):
-        a = 2 * pi * u
-        out, deep = .078 + .198 * v ** .6, .072 + .145 * v ** .6
-        fold = 1 + .055 * v * cos(8 * a + .7)
-        fall = .215 * v ** 1.6 * (1 + .30 * max(0, cos(a - .5)) + .22 * max(0, -cos(a)))
-        return out * sin(a) * fold, r["neck"].y + .040 - fall + ragged(u % 1, n, .075, 4) * v ** 4, deep * cos(a) * fold + .006
-    two_faced(s, shawl, n, 5, .015, RED, LINING, "chest", rim=DEEP_RED, rim_at=lambda u, v: v > .82, loop=True, fade=(.80, 1.1))
-    s.ring((0, r["neck"].y + .035, .006), (.100, .098), .030, tint(RED, .86), "chest", sides=16, tube=6, rot=(10, 0, 0))
-    torn_cape(s, RED, LINING, trim=DEEP_RED, top=sh + .02, hem=.40, width=(.150, .215), back=(.165, .225), columns=12, tear=.20, folds=5, joints=3, stiff=.30, seed=2, limit=(-6, 42))
+    first = len(s.parts)
+    with head_space(s):
+        def rag(u, v):
+            """Pulled tight over the nose and tied behind; it bunches towards the ears and hangs in a point below the chin."""
+            a = radians(-100 + 200 * u)
+            side = abs(sin(a))
+            top = .121 - .016 * sin(2 * abs(a)) + .012 * side ** 4
+            low = -.030 - .090 * max(0, cos(a + .25)) ** 4 + .045 * ragged(u, 8, 6.1)
+            y = top + (low - top) * v
+            pull = .010 * sin(2 * pi * (2.6 * v * (1 - .45 * side) + .55 * side) + .8 * (a > 0)) * (.35 + .65 * side) * smoothstep(0, .25, v)
+            ridge = .046 * pow(2.718, -(a / .34) ** 2) * (1 - smoothstep(.12, .60, v))
+            wide = (.134 - .022 * v) * (1 + 4 * pull)
+            return (wide * sin(a), y, -.004 + (.141 - .012 * v + pull + ridge) * cos(a))
+        s.sheet(rag, 22, 10, .009, [RAG, tint(RAG, .8)], "head", colors=lambda u, v: int(v < .10), crease=60, dent=(.0035, .04), paint=grimy, dirt=1.3)
+    lined(s, first)
 
-    # One iron plate, one scrap of wolf.
-    pauldron(s, IRON, size=.128, plates=2, trim=RUST, which="L")
+    # Hood: two halves of old blanket sewn down the middle by a man who cannot sew.
+    fold = hood(s)
+    with head_space(s):
+        s.limb([(fold(.5, .02 + .098 * i) + Vector((0, .004, 0)), (.0035, .006)) for i in range(10)], OLD_RUST, "head", sides=4, front=(0, 1, 0), ao=.3)
+        for i in range(8):
+            v, w = .07 + .105 * i + .02 * scatter(i, 3), .030 + .010 * scatter(i, 5)
+            s.limb([(fold(.5 + k * w, v + .022 * k * scatter(i, 7)) + Vector((0, .008, -.004)), .0040) for k in (-1, 0, 1)], CORD, "head", sides=4, ao=.3)
+        patch = lambda u, v: fold(.60 + .13 * u + .02 * v, .34 + .26 * v + .03 * u) * 1.03 + Vector((0, -.003, -.002))      # noqa: E731
+        s.sheet(patch, 4, 4, .010, PATCH, "head", crease=60, ao=.4)
+        for i in range(9):
+            u, v = ((i / 3, 0), (1, (i - 3) / 3), ((9 - i) / 3, 1))[i // 3]
+            p, q = patch(u, v), patch(.5 + (u - .5) * .72, .5 + (v - .5) * .72)
+            s.limb([(p + (p - q) * .4 + p * .015, .003), (p.lerp(q, .5) + p * .035, .004), (q + p * .02, .003)], CORD, "head", sides=3, ao=.3)
+        for i in range(9):                                                       # threads off the raw brim
+            p = fold(.10 + .10 * i + .03 * scatter(i, 1), 0)
+            s.limb([(p, .0030), (p + Vector((.012 * scatter(i, 2), -.020, .012)), .0024), (p + Vector((.030 * scatter(i, 2), -.045 - .02 * scatter(i, 4), .010)), .001)], tint(RUST_CLOTH, 1.2), "head", sides=3, ao=.3)
+
+    def cowl(u, v):
+        """Bunched round the neck, then over the shoulders to a hem the moths have had."""
+        a = 2 * pi * u + pi
+        out, deep = .078 + .184 * v ** .55, .074 + .136 * v ** .55
+        rolls = .018 * sin(14 * v + 2.6 * sin(a + .6) + 1.2 * sin(3 * a)) * (1 - v) ** .7 + .085 * out * v * sin(6 * a + 1.8 * sin(2 * a) + .7)
+        fall = .170 * v ** 1.6 * (1 + .30 * max(0, cos(a - .7)) + .30 * max(0, -cos(a)))
+        return ((out + rolls) * sin(a), nape + .056 - fall - .050 * v * sin(a) ** 2 + .110 * ragged(u % 1, 12, 3.3) * v ** 4 * smoothstep(0, .06, min(u, 1 - u)), (deep + rolls) * cos(a) + .010)
+    first = len(s.parts)
+    two_faced(s, cowl, 34, 9, .012, RUST_CLOTH, OLD_RUST, "chest", loop=True, crease=60, dent=(.006, .07), paint=grimy, fade=(.82, 1.06))
+    cull(s, first, lambda m, n: m[1] > nape - .045 and n[0] * m[0] + n[2] * m[2] < 0)
+    cape(s, tint(RUST_CLOTH, .86), top=sh + .015, hem=.40, width=(.140, .205), back=(.150, .215), joints=3, stiff=.30, torn=.34, notches=7, columns=18, folds=5, depth=.030, thickness=.010, dent=(.007, .10), dirt=1.4)
+
+    # One beaten plate, tied on with cord, and a scrap of pelt over the mail.
+    pauldron(s, IRON, size=.108, plates=2, trim=tint(IRON, .7), which="L", dent=(.012, .07), dirt=1.7, paint=rusty)
     with s.arm_space("arm.L", "L"):
-        for x, z, k in ((.074, 0, 1), (.052, .068, .7), (.052, -.068, .7)):
-            s.limb([((x, .076, z), .023), ((x + .030 * k, .076 + .085 * k, z * 1.25), .002)], tint(IRON, 1.25), "arm.L", sides=6)
-        for a in (20, 60, 120, 160):
-            stud(s, (.014 + .130 * sin(radians(a)), -.030, .138 * cos(radians(a))), (sin(radians(a)), 0, cos(radians(a))), .015, GOLD, "arm.L")
+        rope(s, [((.014 + .082 * sin(a)), -.074 + .010 * cos(2 * a), .084 * cos(a)) for a in (2 * pi * i / 14 for i in range(14))], .007, CORD, "arm.L", closed=True)
+    rope(s, [(.150, sh + .070, .052), (.108, sh + .020, .130), *(skin.at(28 - 21 * i, chest + .085 - .026 * i, .026) for i in range(8))], .0085, CORD, TORSO)
+    with s.arm_space("arm.L", "R"):
+        rows = [(0, .018, .082), (.25, .066, .070), (.5, .090, .030), (.75, .094, -.030), (1, .090, -.090), (1.4, .084, -.160)]
 
-    with s.arm_space("arm.L", "R"), s.at((.014, 0, 0)):
-        pelt = [(0, .020, .100), (.25, .070, .082), (.5, .104, .040), (.75, .122, -.020), (1, .120, -.085), (1.4, .108, -.160)]
-        for i, (a, b) in enumerate(((.42, 1.12), (.18, .78), (0, .46))):
-            fn = profile(pelt)
-            shag(s, lambda u, v, a=a, b=b: fn(u, a + (b - a) * v), 13, FUR, FUR_TIP, "arm.L", depth=.016 + .004 * i, seed=i + 1)
+        def shoulder(u, v):
+            i = max(0, min(4, sum(v >= q[0] for q in rows) - 1))
+            f = (v - rows[i][0]) / (rows[i + 1][0] - rows[i][0])
+            w, y = (rows[i][k] + (rows[i + 1][k] - rows[i][k]) * f for k in (1, 2))
+            return .012 + w * sin(2 * pi * u), y, w * cos(2 * pi * u)
+        first = len(s.parts)
+        s.sheet(lambda u, v: shoulder(-u, v * (.98 + .10 * sin(9 * 2 * pi * u))), 18, 5, .008, tint(PELT, .7), "arm.L", dent=(.006, .04), crease=70)
+        lined(s, first, r["arm.L"].xz)
+        fur(s, shoulder, [(18, .66, 1.04), (15, .40, .78), (11, .14, .52)], PELT, "arm.L", width=.015, lay=.007, seed=40, tip="#8f7d61", grain=None, stray=1.3, ends=.35, sides=3, flat=.7, dirt=1.2)
 
     with s.held("R"):
-        falchion(s, tool)
+        short_blade(s, tool)
     with s.held("L"):
-        dagger(s, "hand.L")
-    return dict(sculpt=s, height=1.80, stride=2.7, clips=motion(rig))
+        crude_knife(s, "hand.L")
+    return dict(sculpt=s, height=rig.height + .02, stride=2.7, clips=motion(rig))
 
 
-def _torso():
-    from rig import chain
-    return chain("hips", "spine", "chest", soft=.06)
+def grimy(p, c):
+    """Years of hands, smoke and sleeping in ditches."""
+    return tint(c, 1 - .42 * max(0, min(1, 1.6 * rough(p, .09, 4) + .1)))
+
+
+def rusty(p, c):
+    """Iron left out in the rain for a winter."""
+    return mix(c, "#5b3320", max(0, min(.85, 2.2 * rough(p, .06, 9) + .10)))
+
+
+def stitched(p, c):
+    """The grooves of a quilted jack hold the dirt: one line of stitches to every three points round the body."""
+    k = round(atan2(p[0], p[2] * 1.28) * 48 / (2 * pi)) % 3
+    return grimy(p, tint(c, .55) if k == 0 else c)
+
+
+def hood(s):
+    """A sack of a hood that hangs in folds and droops to a point behind. Returns fn(u, v): u over the head from one jaw to the other, v from brim to back seam."""
+    def fold(u, v):
+        k, q = (1 if u > .5 else -1), abs(2 * u - 1)
+        up = sin(pi / 2 * min(1, q / .52))                                       # how far down the side: 0 crown, 1 widest
+        wide = .162 * up if q < .52 else .162 - .030 * smoothstep(.52, 1, q)
+        top = .292 + .075 * sin(pi * min(1, v * 1.25) ** .8) - .085 * smoothstep(.62, 1, v)
+        y = .165 + (top - .165) * cos(pi / 2 * min(1, q / .52)) if q < .52 else .165 - .250 * (q - .52) / .48
+        front, rear = .178 - .030 * smoothstep(.45, 1, q) - .014 * (1 - up), -.196 + .034 * smoothstep(.5, 1, q)
+        z = front + (rear - front) * v
+        x = k * wide * (1 - v ** 3.2) ** .5 * (1 + .045 * sin(pi * v) + .05 * smoothstep(.12, 0, v))
+        droop = pow(2.718, -(q / .34) ** 2 - ((v - .92) / .24) ** 2)
+        y, z = y - .035 * droop, z - .075 * droop
+        sag = .0085 * sin(16 * v + 3.0 * q + 1.5 * k) * smoothstep(.02, .25, v) * smoothstep(1, .7, v) + .007 * sin(11 * q - 7 * v + k) * smoothstep(1, .85, v)
+        x, y = x + k * sag, y - sag * (1 - up)
+        return Vector((x, y, z - .042 * ragged(u, 11, 2.2) * (1 - smoothstep(0, .12, v))))
+    first = len(s.parts)
+    with head_space(s):
+        s.sheet(fold, 24, 14, .013, RUST_CLOTH, "head", crease=60, dent=(.004, .07), paint=grimy, fade=(.86, 1.06))
+    top = s.rig["head"]
+    cull(s, first, lambda m, n: m[2] < top.z - .065 and m[1] > top.y + .050 and n[2] > 0)      # the lining, where nobody sees it
+    return fold
 
 
 def motion(rig):
     # Low and side-on, dagger hidden behind the wrist, falchion loose and ready.
-    rig.stance = dict(hips=(-.01, -.115, -.02), hips_r=(12, -26, 0), spine=(12, -4, 3), chest=(8, 2, 0), head=(-24, 30, -4),
+    rig.stance = dict(hips=(-.01, -.115, -.02), hips_r=(12, -26, 0), spine=(12, -4, 3), chest=(8, 2, 0), head=(-34, 30, -4),
                       arm_R=(.62, -.52, .20), elbow_R=(.8, .1, -1), aim_R=(.30, .42, .86), edge_R=(.25, -.85, .45),
                       arm_L=(.18, -.34, .66), elbow_L=(1, -.5, 0), aim_L=(.80, -.30, -.10), edge_L=(.2, .2, 1), foot_L=(.07, 0, .20), foot_R=(.10, 0, -.17), splay_L=8, splay_R=42, toe_R=6)
 
@@ -186,12 +267,12 @@ def motion(rig):
                        arm_R=(.55, -.40, .45), foot_L=(.07, 0, .10), foot_R=(.10, 0, .02), splay_R=20)
     plunge = dict(hips=(-.03, -.18, .18), hips_r=(20, -30, 0), spine=(16, -16, 0), chest=(14, -20, 6), head=(-30, 52, 0), arm_L=(-.10, -.22, .92), elbow_L=(1, .3, 0), aim_L=(-.05, -.95, .35), edge_L=(0, .35, .95),
                   arm_R=(.80, -.20, -.40), aim_R=(.6, .3, -.7), foot_L=(.07, 0, .06), foot_R=(.10, 0, .44), toe_L=30, splay_R=8)
-    slink = dict(hips=(0, -.075, 0), hips_r=(4, 0, 0), spine=(5, 0, 0), chest=(4, 0, 0), head=(-6, 0, 0), aim_R=(.30, .05, -.95), edge_R=(.2, -1, 0), aim_L=(.80, -.30, -.10), edge_L=(.2, .2, 1), foot_L=(.02, 0, 0), foot_R=(.02, 0, 0))
+    slink = dict(hips=(0, -.075, 0), hips_r=(4, 0, 0), spine=(5, 0, 0), chest=(4, 0, 0), head=(-16, 0, 0), aim_R=(.30, .05, -.95), edge_R=(.2, -1, 0), aim_L=(.80, -.30, -.10), edge_L=(.2, .2, 1), foot_L=(.02, 0, 0), foot_R=(.02, 0, 0))
     after.rig = rig
 
     def spill(p, t):
         place(p, "tool", (-.95, .020, -.62), (turn(0, -64, 0) @ turn(0, 0, -60)).to_quaternion(), ramp(.30, .64)(t))
-        keep_above(p, "tool", [(0, 0, .82), (0, 0, -.12)])
+        keep_above(p, "tool", [(0, 0, .70), (0, 0, -.12)])
     return {
         "idle": idle(rig, seconds=2.2, breath=1.2, sway=0, look=24, extra=prowl),
         "walk": run(rig, slink, stride=2.7, bob=.035, lean=24, arms=.30, twist=13, lift=.32, swing_R=.45, swing_L=.8, carry_R=(.62, -.52, -.20), carry_L=(.10, -.42, .52),

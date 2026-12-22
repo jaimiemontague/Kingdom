@@ -4,7 +4,7 @@
     .venv\\Scripts\\python.exe tools/character_forge/preview.py warrior --view turn     # one view
     .venv\\Scripts\\python.exe tools/character_forge/preview.py warrior --view clip --clip attack --yaw 60
 
-Views: turn (8 angles, large), face (close-ups), clips (every clip as a strip),
+Views: turn (8 angles, large), face (upper body), head (the face itself, very close), clips (every clip as a strip),
 clip (one clip, large frames), game (true in-game size and angle beside a house).
 Writes PNGs to docs/screenshots/forge/<name>_<view>.png.
 """
@@ -80,6 +80,16 @@ def put(studio, model, clip, t, x=0.0, z=0.0, yaw=0.0, scale=1.0, y=0.0, **kw):
     studio.batch.add(model.name, x, y, z, scale, cos(r), sin(r), a, b, m, **kw)
 
 
+def head_centre(model, yaw):
+    """Where the middle of the head really is in the first idle frame (stooped men and beasts carry it forward)."""
+    bones = model.bones[model.clips["idle"].first * len(model.joints):]
+    j = model.joints.index("head" if "head" in model.joints else "body")
+    mine = model.vertices["vertex"][(model.vertices["skin"][:, 0] == j) & (model.vertices["skin"][:, 2] < .5)]
+    x, y, z = bones[j] @ np.append(np.median(mine, axis=0), 1.0)
+    r = radians(yaw)
+    return x * cos(r) - z * sin(r), y, x * sin(r) + z * cos(r)
+
+
 def label(img, lines):
     d = ImageDraw.Draw(img)
     for x, y, text in lines:
@@ -91,7 +101,7 @@ def label(img, lines):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="+")
-    ap.add_argument("--view", default="all", choices=("all", "turn", "face", "clips", "clip", "game", "lineup"))
+    ap.add_argument("--view", default="all", choices=("all", "turn", "face", "head", "clips", "clip", "game", "lineup"))
     ap.add_argument("--clip", default="attack")
     ap.add_argument("--yaw", type=float, default=35.0)
     ap.add_argument("--frames", type=int, default=8)
@@ -131,15 +141,17 @@ def main():
             s.look((0, h * .53 - step * .635, 0), 24, 12, fov=np.degrees(2 * np.arctan(step * 2 / 24)))
             save(label(s.shot(), [(8 + 400 * (i % 4), 8 + 500 * (i // 4), f"yaw {i * 45}") for i in range(8)]), f"{name}_turn")
             s.floor.show()
-        if "face" in views:
+        if "face" in views or "head" in views:
+            near = .20 if "head" in views else .42
             s.floor.hide()
             sheet = Image.new("RGB", (1120, 1120))
             for i, yaw in enumerate((0, 40, 90, 180)):
                 s.batch.begin()
                 put(s, m, "idle", 0, yaw=yaw)
-                s.look((0, h * .80, 0), 8, 10, fov=np.degrees(2 * np.arctan(h * .42 / 8)))
+                x, y, z = head_centre(m, yaw)
+                s.look((x, y - h * (.11 if near > .3 else 0), z), 8, 10, fov=np.degrees(2 * np.arctan(h * near / 8)))
                 sheet.paste(s.shot().crop((300, 0, 1300, 1000)).resize((560, 560), Image.LANCZOS), ((i % 2) * 560, (i // 2) * 560))
-            save(sheet, f"{name}_face")
+            save(sheet, f"{name}_{'face' if near > .3 else 'head'}")
             s.floor.show()
         if "clips" in views or "clip" in views:
             one = "clip" in views

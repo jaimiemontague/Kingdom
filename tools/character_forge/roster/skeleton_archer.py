@@ -1,141 +1,149 @@
-"""Skeleton archer: the same rattling bones under a torn grey-violet hood and mantle, with a crooked bow, a back quiver and cold eyes."""
-from math import cos, pi, sin
+"""Skeleton archer: stained bones in a rotten grey-violet shroud and hood, with a cracked bow, an old back quiver and cold sparks for eyes."""
+from math import cos, pi, radians, sin
 
 from mathutils import Vector
 
-from body import arrow
-from kit import Sculpt, mix, smoothstep
+from body import arrow, head_point, head_space
+from kit import M, Sculpt, mix, ragged, rough, smoothstep, tint
 from rig import Humanoid, chain, keys
-from roster._undead import (BONE, add, ball, collapse, gait, lights_out, loincloth, noise, old_belt, put, rattle, skeleton_bones, snap, torn, turn, with_bones)
+from roster._bones import AGED, ROOT, RUST, SINEW, draped, loin_rag, moth, rag, scrap, skeleton_bones, strap_belt
+from roster._undead import add, collapse, gait, lights_out, noise, put, rattle, snap, turn, with_bones
 
-MAUVE, MAUVE_DARK, MAUVE_PALE = "#70648f", "#3c3354", "#a094bb"
-LEATHER, BRASS, YEW, YEW_DARK = "#5e3d26", "#a8813f", "#8a5c36", "#4b3020"
-COLD = "#58f0e0"
-QUIVER_TOP, QUIVER_END = Vector((-.215, 1.330, -.205)), Vector((.070, .922, -.184))
+SHROUD, MOULD, LINING = M.cloth("#96869f"), M.cloth("#5c505c"), M.cloth("#39333d")
+LEATHER, YEW, SPLIT = M.leather("#503726"), M.wood("#6d513a"), M.wood("#b59568")
+COLD = "#49b7ae"
+QUIVER_TOP, QUIVER_END = Vector((-.190, 1.375, -.222)), Vector((.070, .985, -.205))
 ARROW = .56
 
 
-def torn_hood(s, scale=1.22):
-    """Deep hood with a ragged brow and a long limp point that swings behind."""
-    rig = s.rig
-    cut = torn(14, 11, .16)
-    with s.at(rig["head"], scale=scale):
-        def shell(u, v, grow=0.0):
-            a = (u - .5) * 2 * (2.20 + .85 * smoothstep(.30, .85, v))         # open at the throat, closed at the nape
-            k = max(.05, 1 - v ** 2.8) ** .5
-            up = cos(a)
-            w = (.186 - grow) * (.94 + .06 * k) * (.35 + .65 * k)
-            y = .150 + ((.222 - grow) * k if up > 0 else (.190 - grow) * (.62 + .38 * k)) * up + .050 * max(0, up) ** 6 * (1 - .4 * v)
-            z = .160 - .362 * v - .100 * (1 - up) * (1 - v) ** 1.5 * .5 - cut(u) * .22 * (1 - v) ** 3
-            return ((w + .005 * cos(17 * v)) * sin(a), y, z)
-        s.sheet(shell, 18, 8, .020, [MAUVE, MAUVE_PALE, mix(MAUVE, MAUVE_PALE, .3)], "head",
-                colors=lambda u, v: 1 if v < .12 else 2 * int(noise(int(u * 18) + 30 * int(v * 8), 3) > .86), crease=70, fade=(.80, 1.08))
-        s.sheet(lambda u, v: shell(u, .05 + v * .9, .020), 10, 5, .006, MAUVE_DARK, "head", crease=70)
-        # The shell ends in a ring behind the skull: cap it, then hang a flap from inside it down to the collar.
-        s.sheet(lambda u, v: Vector(shell(u, .97)).lerp(Vector((0, .110, -.212)), v), 12, 1, .008, MAUVE, "head", fade=(.80, 1.0), ao=.3)
-        s.sheet(lambda u, v: ((.155 - .010 * v) * sin((u - .5) * 2.3), .120 - .185 * v, -.020 - (.165 - .030 * v) * cos((u - .5) * 2.3)), 8, 2, .014, MAUVE, "head",
-                fade=(.70, .92))
-    pts = [rig["head"] + Vector(p) * scale for p in ((0, .338, -.150), (.012, .300, -.250), (.022, .195, -.312), (.022, .060, -.318))]
-    names = rig.dangle("hood", "head", pts, stiff=.30, drag=.6, limit=(-25, 45))
-    s.tube([rig["head"] + Vector((0, .280, -.070)) * scale, *pts], [.070, .072, .054, .034, .006], MAUVE, chain("head", *names, soft=.05), sides=8, per=2,
-           fade=(.75, 1.05))
+def rotten(p, c):
+    """Violet gone grey and black with damp."""
+    return mix(c, MOULD, .9 * smoothstep(-.10, .75, rough(p, .13, 8)))
 
 
-def torn_mantle(s):
-    """Shoulder cape: short in front so the ribs show, longer behind, all points and notches."""
-    rig = s.rig
-    top = rig["neck"].y + .005
-    cut = torn(26, 5, .50)
+def torn_hood(s):
+    """Hood with a ragged brow, moth holes and a long limp point that swings behind."""
+    def shell(u, v):
+        a = (u - .5) * 2 * (2.25 + .80 * smoothstep(.30, .85, v))                     # open at the throat, closed at the nape
+        k, up = max(.05, 1 - v ** 2.8) ** .5, cos(a)
+        w = .164 * (.94 + .06 * k) * (.42 + .58 * k) + .005 * sin(5 * a + 9 * v)
+        y = .150 + ((.230 * k if up > 0 else .200 * (.62 + .38 * k)) + .014 * max(0, up) ** 6 * (1 - .4 * v)) * up
+        z = .150 - .345 * v - .085 * (1 - up) * (1 - v) ** 1.5 * .5 - .085 * ragged(u, 8, 4) * (1 - v) ** 3
+        return w * sin(a), y, z
+    with head_space(s):
+        rag(s, shell, 17, 7, .012, SHROUD, "head", lining=LINING, crease=65, fade=(.75, 1.08), paint=rotten, seed=2, jitter=.22, dirt=1.2,
+            hole=lambda u, v: .1 < v < .8 and rough((u * 1.6, v, 0), .20, 12) > .74)
+        rag(s, lambda u, v: ((.150 - .020 * v) * sin((u - .5) * (2.8 - .5 * ragged(v, 3, 2))), .150 - .245 * v + .10 * ragged(u, 6, 8) * v,
+                    -.035 - (.150 + .010 * v) * cos((u - .5) * 2.8)), 10, 3, .010, SHROUD, "head", lining=LINING, paint=rotten, fade=(.65, .95), dirt=1.3)
+    pts = [head_point(s, p) for p in ((0, .315, -.135), (.012, .285, -.235), (.024, .180, -.300), (.018, .040, -.322))]
+    names = s.rig.dangle("hood", "head", pts, stiff=.30, drag=.6, limit=(-25, 45))
+    s.limb([(head_point(s, (0, .270, -.070)), (.060, .058)), (pts[0], (.052, .044)), (pts[0].lerp(pts[1], .6), (.042, .030)), (pts[1], (.036, .022)),
+            (pts[1].lerp(pts[2], .55), (.030, .013)), (pts[2], (.026, .009)), (pts[2].lerp(pts[3], .5), (.017, .007)), (pts[3], (.003, .003))],
+           SHROUD, chain("head", *names, soft=.04), sides=7, dent=(.006, .05), paint=rotten, fade=(.75, 1.05), dirt=1.3)
 
-    profile = ((0, .088, .078, .022), (.28, .232, .132, -.020), (.50, .262, .160, -.070), (1, .272, .176, 0))   # v, half width, half depth, height
 
-    def cloth(u, v):
-        a = 2 * pi * u
-        back = .5 - .5 * cos(a)
-        long = (.150 + .180 * back ** 2) * (1 - cut(u))
-        i = 0 if v < .28 else 1 if v < .5 else 2
-        (v0, x0, z0, y0), (v1, x1, z1, y1) = profile[i], profile[i + 1]
-        t = (v - v0) / (v1 - v0)
-        y1 = -.070 - long if i == 2 else y1
-        fold = 1 + .045 * smoothstep(.2, .7, v) * cos(9 * a)
-        over = abs(sin(a)) ** 6 * sin(pi * min(1, v / .75))                                                      # room for the shoulder bones
-        return (((x0 + (x1 - x0) * t) * fold + .022 * over) * sin(a), top + y0 + (y1 - y0) * t + .036 * over, -.010 + (z0 + (z1 - z0) * t) * cos(a) * fold)
+def shroud(s):
+    """Burial cloth: over the shoulders, short in front so the ribs show, hanging down the back in long strips."""
+    r = s.rig
+    draped(s, SHROUD, long=lambda a: .13 + .13 * (.5 - .5 * cos(radians(a))) ** 2, nu=26, nv=6, torn=.12, notches=15, lift=.010, seed=6, lining=LINING, paint=rotten,
+           fade=(.78, 1.08), dirt=1.2, hole=lambda u, v: v > .30 and rough((3 * sin(2 * pi * u) * .3, v * .9, 3 * cos(2 * pi * u) * .3), .24, 9) > .62)
+    top, hem = r["shoulder.L"].y - .010, r.ground + .36
+    back = lambda v: -.112 - .085 * v ** .7                                         # noqa: E731  tucked under the shoulder cloth
+    pts = [(0, top + (hem - top) * i / 4, back(i / 4)) for i in range(5)]
+    names = r.dangle("shroud", "chest", pts, stiff=.30, drag=.8, limit=(-5, 55))
 
-    def follow(p):
-        """The outer cloth lifts with the arm underneath it."""
-        return "chest", "arm.L" if p[0] > 0 else "arm.R", .62 * smoothstep(.10, .24, abs(p[0]))
-    s.sheet(cloth, 26, 5, .014, [MAUVE, MAUVE_DARK, mix(MAUVE, MAUVE_PALE, .35)], follow, crease=55, fade=(.80, 1.08),
-            colors=lambda u, v: 1 if v > .78 else 2 * int(noise(int(u * 26) + 40 * int(v * 5), 7) > .82))
-    s.ring((0, top + .018, -.012), (.098, .090), .022, MAUVE_PALE, "chest", sides=14, tube=5, rot=(8, 0, 0))
-    ball(s, (.020, top - .010, .098), (.026, .026, .014), BRASS, "chest", sides=8, rows=5)
+    def strips(u, v):
+        a = (u - .5) * 2
+        fall = v * (top - hem - .30 * ragged(u, 5, 7.7, 1.2) - .06 * a)
+        return a * (.150 + .070 * v) + .012 * sin(7 * v + 3 * a), top - fall, back(v) + .050 * (1 - .6 * v) * abs(a) ** 2.4 + .016 * cos(4.5 * pi * a) * smoothstep(0, .4, v)
+    rag(s, strips, 14, 8, .009, SHROUD, chain("chest", *names, soft=.05), lining=LINING, paint=rotten, fade=(.62, 1.02), dirt=1.5, seed=5, hole=moth(.15, .62, 3, .28))
 
 
 def quiver(s):
-    """Slung over the right shoulder. One of its arrows has its own joint: the one that gets shot."""
+    """Slung over the right shoulder. One of its arrows has its own joint: the one that gets shot. The rest are broken."""
     rig = s.rig
     axis = (QUIVER_TOP - QUIVER_END).normalized()
     at = lambda t: QUIVER_END.lerp(QUIVER_TOP, t)                    # noqa: E731
-    s.limb([(at(0), .040), (at(.06), .050), (at(.12), .052), (at(.55), .056), (at(.62), .057), (at(.90), .062), (at(1), .068)],
-           [YEW_DARK, BRASS, LEATHER, YEW_DARK, LEATHER, BRASS], "chest", sides=9, crease=40, cap_color="#1a120c", front=(0, 0, 1))
     side = axis.cross(Vector((0, 0, 1))).normalized()
     other = side.cross(axis)
-    for i, (x, z, up) in enumerate(((.030, .012, .10), (-.026, .020, .13), (.004, -.030, .08))):
+    s.limb([(at(0), .026), (at(.03), .040), (at(.13), .044), (at(.15), .041), (at(.55), .043), (at(.88), .049), (at(.90), .054), (at(1), .056)],
+           [RUST, RUST, LEATHER, LEATHER, LEATHER, mix(LEATHER, SINEW, .6), mix(LEATHER, SINEW, .6)], "chest", sides=10, crease=45, cap_color=M.plain("#140e0a"), front=(0, 0, 1),
+           dent=(.006, .06), dirt=1.3)
+    # snapped shafts, one with a scrap of feather
+    for x, z, up, lean in ((.028, .012, .085, .012), (-.026, .016, .050, -.020), (.000, -.030, .115, -.006), (-.012, .030, .070, .014)):
         p = QUIVER_TOP + side * x + other * z
-        s.limb([(p - axis * .04, .006), (p + axis * up, .006)], "#c9a368", "chest", sides=5)
-        for q in (side, other):
-            c = p + axis * (up - .035)
-            s.solid([c - axis * .045 + q * .024, c - axis * .045 - q * .024, c + axis * .030 - q * .022, c + axis * .030 + q * .022,
-                     *(c + other.cross(q) * .003 + side.cross(q) * .003 + d for d in (-axis * .045 + q * .024, -axis * .045 - q * .024, axis * .030 - q * .022,
-                                                            axis * .030 + q * .022))],
-                    [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], ("#d8cfe8", "#b9584e", "#d8cfe8")[i], "chest")
-    s.tube([(-.190, 1.300, -.140), (-.150, 1.345, .010), (-.060, 1.275, .150), (.070, 1.130, .172), (.158, 1.020, .060), (.130, .985, -.110), (.055, 1.000, -.170)],
-           (.013), LEATHER, "chest",
-           sides=5, per=2)
+        s.limb([(p - axis * .04, .0055), (p + axis * up * .8 + side * lean, .0055), (p + axis * up + side * (lean + .004), .001)], SPLIT, "chest", sides=5)
+    p = QUIVER_TOP + side * -.004 + other * -.030 + axis * .075
+    s.limb([(p - axis * .035, (.002, .018)), (p, (.002, .022)), (p + axis * .028, (.002, .012))], M.fur("#8f8577"), "chest", sides=4, front=tuple(side))
+    c = rig["chest"].y
+    s.limb([(q, (.013, .004)) for q in ((-.165, c + .200, -.165), (-.150, c + .245, -.040), (-.100, c + .215, .080), (-.030, c + .120, .132), (.060, c + .010, .128),
+                                        (.132, c - .070, .050), (.120, c - .100, -.080), (.070, c - .090, -.170))], LEATHER, "chest", sides=4, front=lambda i: (0, 1, .2))
     nock = QUIVER_TOP + axis * .150 + side * .004
     rig.add("arrow", "chest", nock)
-    turned = Vector((0, 0, 1)).rotation_difference(-axis).to_matrix().to_4x4()
-    with s.at(nock, matrix=turned):
-        arrow(s, length=ARROW, feather="#d8cfe8", bone="arrow")
+    with s.at(nock, matrix=Vector((0, 0, 1)).rotation_difference(-axis).to_matrix().to_4x4()):
+        arrow(s, length=ARROW, shaft=SPLIT, head=RUST, feather="#8f8577", bone="arrow")
 
 
-def crooked_bow(s):
-    """Kinked, mismatched limbs bound with sinew. The string bends at its own joint."""
+def cracked_bow(s):
+    """Kinked, mismatched limbs, split along the grain and bound with sinew. The string bends at its own joint."""
     rig = s.rig
     up, down = .62, -.58
     pts = [(.004, .098, down), (0, .040, -.53), (.006, -.012, -.40), (-.006, -.052, -.27), (0, -.010, -.07), (0, .006, .06), (.008, -.040, .20), (-.006, -.030, .33),
            (.004, -.056, .42), (0, .034, .54), (-.004, .098, up)]
-    s.tube(pts, [.010, .015, .018, .021, .022, .021, .022, .017, .019, .014, .009], YEW, "hand.L", per=2, sides=6, crease=60, fade=(.85, 1.05))
-    s.limb([((0, 0, -.055), .026), ((0, 0, .058), .026)], MAUVE_DARK, "hand.L", sides=7)
-    for y, z in ((-.045, -.28), (-.042, .21), (-.050, .40)):
-        s.limb([((0, y, z - .018), .025), ((0, y, z + .018), .025)], BONE, "hand.L", sides=6)
+    s.tube(pts, [.006, .010, .013, .015, .017, .017, .016, .013, .015, .010, .006], YEW, "hand.L", per=2, sides=5, crease=60, dent=(.003, .03), grain="z")
+    # pale wood in the crack
+    s.limb([((.010, -.028, .165), .002), ((.017, -.040, .235), (.004, .009)), ((.008, -.030, .315), .002)], SPLIT, "hand.L", sides=4)
+    for a, b in (((.004, -.050, .415), (.018, -.092, .470)), ((-.004, -.046, -.262), (-.020, -.088, -.330)), ((.004, -.030, .215), (.022, -.062, .282))):                 # splinters
+        s.limb([(a, (.007, .005)), (Vector(a).lerp(Vector(b), .5), (.005, .003)), (b, .0008)], YEW, "hand.L", sides=4, grain="z")
+    for y, z, wide in ((-.045, -.285, .036), (-.039, .200, .026), (-.034, .305, .030), (-.050, .405, .022)):
+        s.limb([((0, y, z - wide / 2), .0185), ((0, y - .001, z), .0205), ((0, y, z + wide / 2), .0180)], SINEW, "hand.L", sides=6, dent=(.003, .012))
+    s.limb([((0, 0, -.060), .019), ((0, 0, -.02), .022), ((0, 0, .03), .020), ((0, 0, .058), .022)], LEATHER, "hand.L", sides=7, dent=(.003, .02))
+    for x, y, z, k in ((.010, -.016, -.050, -1), (-.012, -.012, -.055, -1), (.004, -.020, .052, 1)):                                               # its wrapping comes undone
+        scrap(s, [(x, y, z), (x * 1.8, y * 1.5, z + .035 * k), (x * 2.2, y * 1.4 - .010, z + .075 * k), (x * 1.6, y * 1.8 - .014, z + (.10 + .03 * noise(x * 99)) * k)], "hand.L",
+              .0045, LEATHER)
     for z, k in ((down, -1), (up, 1)):
-        s.limb([((0, .080, z - .020 * k), .014), ((0, .112, z + .010 * k), .013), ((0, .100, z + .055 * k), .002)], BONE, "hand.L", sides=5)
+        s.limb([((0, .080, z - .020 * k), .009), ((0, .106, z + .010 * k), .009), ((0, .100, z + .045 * k), .002)], AGED, "hand.L", sides=5)
     rig.add("string", "hand.L", rig.grip("L") + turn(0, 0, 30) @ Vector((0, .098, .050)))
     middle = rig["string"].z
     for z in (down, up):
-        s.limb([((0, .098, z), .0042), ((0, .098, .050), .0042)], "#e9dfc8", lambda p: ("hand.L", "string", float(abs(p[2] - middle) < .02)), sides=4, ao=0)
+        s.limb([((0, .098, z), .0032), ((0, .098, .050), .0032)], M.cloth("#b9ad94"), lambda p: ("hand.L", "string", float(abs(p[2] - middle) < .02)), sides=4, ao=0)
+
+
+def bracer(s):
+    """A cracked leather guard laced round the bow arm."""
+    def wrap(u, v):
+        a = 2 * pi * (.04 + .92 * u)
+        k = .037 - .006 * v + .003 * sin(3 * a + 5 * v)
+        return k * sin(a) * .95, -.050 - .150 * v + .022 * ragged(u, 6, 3 + (v > .5)) * (1 - 2 * v), -k * cos(a) * 1.05
+    with s.arm_space("forearm.L", "L"):
+        rag(s, wrap, 10, 4, .007, LEATHER, "forearm.L", lining=tint(LEATHER, .4), hole=lambda u, v: rough((u * 2, v, 0), .22, 21) > .95, dent=(.003, .03))
+        for y in (-.075, -.115, -.160):
+            s.ring((0, y, 0), (.0375, .0405), .0035, SINEW, "forearm.L", rot=(8 * sin(y * 90), 0, 6), sides=8, tube=3)
+        scrap(s, [(.010, -.160, -.040), (.018, -.185, -.052), (.010, -.215, -.050), (.022, -.240, -.046)], "forearm.L", .0045)
 
 
 def build():
-    rig = Humanoid(shoulders=1.04, arm=1.06, hips=.96)
-    s = Sculpt(rig)
-    skeleton_bones(s, COLD, cracks=False)
+    rig = Humanoid(leg=1.07, shoulders=.98, arm=1.09, hips=.92)
+    s = Sculpt(rig, dirt=1.1)
+    skeleton_bones(s, COLD, hole=(-.034, .238), gaps=(8, 9), low_gaps=(3,), askew=-6, broken_l={4: 70, 7: None}, broken_r={2: 80, 5: 58, 8: 110})
     torn_hood(s)
-    torn_mantle(s)
+    shroud(s)
     quiver(s)
+    bracer(s)
     h = rig["hips"].y
-    old_belt(s, LEATHER, BRASS, y=h + .045)
-    loincloth(s, MAUVE, dirt=MAUVE_DARK, length=.34, width=.20, seed=6, z=.124, top=h + .024)
-    loincloth(s, MAUVE, dirt=MAUVE_DARK, front=False, length=.42, width=.24, seed=9, z=.118, top=h + .024)
+    strap_belt(s, LEATHER, y=h + .050, tilt=-6)
+    loin_rag(s, SHROUD, length=.40, width=.19, seed=6)
+    k = rig["shin.L"]
+    scrap(s, [k + Vector(p) for p in ((-.022, .030, .026), (.036, -.020, .026), (.010, -.090, -.032), (-.026, -.140, .012), (.014, -.210, .028))], "shin.L", .006, ROOT)
     with s.held("L"):
-        crooked_bow(s)
+        cracked_bow(s)
 
     ready = dict(hips=(0, -.050, 0), hips_r=(8, -26, 0), spine=(6, -6, -2), chest=(10, -4, 0), neck=(4, 6, 0), head=(-36, 30, -6), jaw=(6, 0, 0),
                  arm_L=(.40, -.44, .56), elbow_L=(1, -.1, -.5), aim_L=(-.22, .95, -.12), edge_L=(.42, 0, .9),
                  arm_R=(.40, -.62, .30), elbow_R=(.9, .1, -.9), aim_R=(-.2, .3, .9), foot_L=(.05, 0, .14),
                  foot_R=(.06, 0, -.12), splay_L=8, splay_R=42, shrug_L=6, shrug_R=8)
     rig.stance = ready
-    return dict(sculpt=s, height=1.75, stride=2.2, clips={
+    return dict(sculpt=s, height=rig.height, stride=2.2, clips={
         "idle": idle(rig), "walk": walk(rig), "attack": shoot(rig), "hurt": hurt(rig), "dead": dead(rig, s),
     })
 
@@ -239,7 +247,6 @@ def dead(rig, s):
              ("arm.R", -.26, .10, (0, -30, -66), 0), ("forearm.R", -.38, -.10, (10, 30, -62), 0), ("hand.R", -.34, .34, (20, 30, 40), 0),
              ("thigh.L", .20, -.24, (0, 30, 84), 0), ("shin.L", .14, .42, (0, 14, 80), 0), ("foot.L", .44, -.30, (0, 40, 70), 0),
              ("thigh.R", -.16, -.22, (0, -40, -84), 0), ("shin.R", -.22, -.36, (0, 20, -86), 0), ("foot.R", -.48, .06, (0, -60, 0), 0)]
-    clip = collapse(rig, s, seats, cloth={"skirt.F": (-22, 0, 0), "skirt.B": (-34, 0, 0), "rag.F.0": (6, 0, 0), "rag.F.1": (22, 0, 0), "rag.B.0": (-2, 0, 0),
-                                          "rag.B.1": (0, 0, 0),
-                                          "jaw": (20, -6, 0), "hood.0": (10, 0, 0), "hood.1": (10, 0, 0), "hood.2": (10, 0, 0)})
+    clip = collapse(rig, s, seats, cloth={"skirt.F": (-22, 0, 0), "skirt.B": (-34, 0, 0), "rag.F.0": (6, 0, 0), "rag.F.1": (22, 0, 0), "jaw": (20, -6, 0),
+                                          "hood.0": (10, 0, 0), "hood.1": (10, 0, 0), "hood.2": (10, 0, 0)})
     return with_bones(rig, clip, lambda p, t: lights_out(p, min(1, max(0, (t - .62) / .12))))

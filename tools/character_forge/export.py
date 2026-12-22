@@ -40,7 +40,8 @@ def write_glb(path, rig, mesh, baked, *, height, stride):
     weights = np.zeros((count, 4), np.uint8)
     weights[:, 1] = np.rint(mesh["weight"] * 255)
     weights[:, 0] = 255 - weights[:, 1]
-    normal = mesh["normal"] / np.linalg.norm(mesh["normal"], axis=1, keepdims=True)
+    length = np.linalg.norm(mesh["normal"], axis=1, keepdims=True)      # a sliver's normal can round to nothing
+    normal = np.where(length > 1e-6, mesh["normal"] / np.maximum(length, 1e-6), (0, 1, 0))
     index = mesh["indices"].astype(np.uint16 if count < 65536 else np.uint32)
     prim = {
         "attributes": {
@@ -50,6 +51,8 @@ def write_glb(path, rig, mesh, baked, *, height, stride):
             "JOINTS_0": put(joints, "VEC4", 34962),
             "WEIGHTS_0": put(weights, "VEC4", 34962, normalized=True),
             "_GLOW": put(mesh["glow"].astype(np.float32), "SCALAR", 34962),
+            # material number, how sheltered, how worn (128 = flat), how dirty
+            "_SURFACE": put(np.rint(mesh["surface"] * (1, 255, 255, 255)).astype(np.uint8), "VEC4", 34962),
         },
         "indices": put(index, "SCALAR", 34963), "material": 0,
     }

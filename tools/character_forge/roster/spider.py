@@ -1,18 +1,20 @@
-"""Giant dungeon spider: glossy black and deep purple, flame-marked abdomen, eight red eyes, ivory fangs, banded high-kneed legs."""
-from math import cos, pi, radians, sin
+"""Giant hunting spider: umber and grey-black, dusty chevrons down a lumpy abdomen, banded bristling legs, one of them grown back short."""
+from math import asin, cos, degrees, pi, radians, sin
 from random import Random
 
 from mathutils import Vector
 
-from kit import Sculpt, mix, smoothstep
+from kit import M, Sculpt, mix, rough, smoothstep, tint
 from rig import Clip, Poser, Rig, use, wave
-from roster._beasts import Trunk, both, claw, decal, planted, posed, spike, spread
+from roster._beasts import Trunk, bristle, claw, flesh, lock, planted, posed, spread
 
-BLACK, INKY, DEEP, PURPLE, VIOLET, SHEEN = "#201829", "#0e0a12", "#34204a", "#55307a", "#8a58b8", "#9f84cc"
-FLAME, HOT, EMBER, RED, IVORY = "#ee4a17", "#ff9d2a", "#b8390f", "#ff2418", "#efe2c4"
+UMBER, SOOT, DUST, HAIR = M.fur("#4a3525"), M.fur("#1b1512"), M.fur("#d2b588"), M.fur("#a68b66")
+SHELL, SHELL_DARK, SHELL_PALE = M.leather("#4b382a"), M.leather("#1d1613"), M.leather("#a58f6f")
+CRACK, FANG, EYE, WEB = M.leather("#0d0a08"), M.plain("#1a100d"), M.plain("#060606"), M.plain("#c4c0b2")
 LEGS = [f"{s}{i}" for i in (1, 2, 3, 4) for s in "LR"]
 # Per leg, front to back: direction in degrees (0 ahead, 90 to its side), foot distance, knee height.
-FAN = {1: (33, 1.00, .82), 2: (68, .95, .85), 3: (106, .94, .84), 4: (147, 1.04, .80)}
+FAN = {1: (33, 1.00, .74), 2: (68, .95, .76), 3: (106, .94, .75), 4: (147, 1.04, .73)}
+STUNTED = "R2"          # lost once and grown back: shorter and thinner than the others
 
 # Pose keys. Feet (L1 .. R4) are (out, up, fwd) from where they stand at rest.
 # free: 1 = feet move with the body instead of standing on the ground. curl: 1 = legs fold in over the belly.
@@ -22,17 +24,21 @@ REST = dict(body=(0, 0, 0), body_r=(0, 0, 0), abdomen=(0, 0, 0), chel=(0, 0, 0),
 
 def skeleton():
     j = {"root": (None, (0, 0, 0)), "body": ("root", (0, .45, 0)), "abdomen": ("body", (0, .50, -.17))}
+    feet = {}
     for s, k in ((".L", 1), (".R", -1)):
-        j["chel" + s] = ("body", (.056 * k, .45, .245))
-        j["fang" + s] = ("chel" + s, (.066 * k, .285, .365))
+        j["chel" + s] = ("body", (.052 * k, .45, .245))
+        j["fang" + s] = ("chel" + s, (.060 * k, .300, .355))
         j["palp" + s] = ("body", (.125 * k, .425, .215))
-        j["palp2" + s] = ("palp" + s, (.200 * k, .505, .385))
+        j["palp2" + s] = ("palp" + s, (.190 * k, .480, .385))
         for i, (angle, far, high) in FAN.items():
+            if s[1] + str(i) == STUNTED:
+                far, high = far * .86, high * .92
             x, z = sin(radians(angle)), cos(radians(angle))
-            for name, parent, r, y in (("femur", "body", .155, .425), ("tibia", "femur", .50, high - .035), ("tarsus", "tibia", far - .13, .345)):
+            for name, parent, r, y in (("femur", "body", .155, .425), ("tibia", "femur", far * .50, high - .035), ("tarsus", "tibia", far - .15, .300)):
                 j[f"{name}{i}{s}"] = (parent if parent == "body" else f"{parent}{i}{s}", (x * r * k, y, z * r + .03))
+            feet[s[1] + str(i)] = Vector((x * far * k, 0, z * far + .03))
     rig = use(Rig(j))
-    rig.feet = {f"{s}{i}": Vector((sin(radians(a)) * far * k, 0, cos(radians(a)) * far + .03)) for i, (a, far, _) in FAN.items() for s, k in (("L", 1), ("R", -1))}
+    rig.feet = feet
     return rig
 
 
@@ -76,125 +82,172 @@ def solve(rig, pose):
 
 
 # ------------------------------------------------------------------------ sculpt
+def strand(s, a, b, sag, bone):
+    """A thread of old web hanging between two points, with a loose end under it."""
+    a, b, mid = Vector(a), Vector(b), (Vector(a) + Vector(b)) / 2 - Vector((0, sag, 0))
+    s.tube([a, a.lerp(mid, .6) - Vector((0, sag * .12, 0)), mid, b.lerp(mid, .6) - Vector((0, sag * .12, 0)), b], .0024, WEB, bone, sides=3, per=2, dirt=.6)
+    s.tube([mid, mid + Vector((.006, -sag * .4, .008)), mid + Vector((-.004, -sag * .9, .002))], [.0026, .0045, .0010], WEB, bone, sides=3, per=2, dirt=.6)
+
+
+def hairs(s, trunk, spots, bone, rng, *, color=HAIR, length=.07, radius=.0034, lean=.8, back=-1):
+    """Single stiff hairs. spots: (z, angle)."""
+    for z, a in spots:
+        p, n, tangent = trunk.on(trunk.t(z), a + rng.uniform(-9, 9), .04)
+        bristle(s, p, n * lean + tangent * back + n.cross(tangent) * rng.uniform(-.3, .3), n, length * rng.uniform(.6, 1.35), radius,
+                tint(color, rng.uniform(.55, 1.15)), bone)
+
+
 def abdomen(s, rng):
     bone = "abdomen"
-    trunk = Trunk([((0, .545, -.905), .020, .020, .020), ((0, .555, -.880), .085, .080, .075), ((0, .575, -.800), .185, .165, .150),
-                   ((0, .590, -.670), .255, .225, .200), ((0, .590, -.520), .278, .245, .215), ((0, .570, -.375), .245, .215, .190),
-                   ((0, .535, -.250), .160, .145, .130), ((0, .505, -.165), .070, .065, .065)], per=2)
+    trunk = Trunk([((0, .520, -.905), .018, .018, .018), ((0, .535, -.875), .080, .070, .065), ((0, .560, -.800), .165, .150, .140),
+                   ((0, .585, -.680), .235, .215, .200), ((0, .595, -.540), .262, .240, .220), ((0, .575, -.395), .232, .218, .190),
+                   ((0, .540, -.270), .160, .152, .130), ((0, .505, -.165), .070, .065, .065)], per=4)
 
-    def paint(a, t):
-        a = abs(a)
-        return 0 if a > 118 else 1 if a > 82 or a < 38 else 2
-    trunk.mesh(s, [BLACK, DEEP, mix(DEEP, PURPLE, .55)], bone, paint, sides=22, crease=80)
-    # The mark: a barbed spear of flame down the back with slashes sweeping off it, all edged in black.
-    barbs = [(.885, 0, 5), (.83, 0, 15), (.785, 0, 19), (.775, 0, 12), (.715, 0, 17), (.655, 0, 28), (.645, 0, 15), (.575, 0, 20), (.505, 0, 33), (.495, 0, 16),
-             (.43, 0, 20), (.365, 0, 31), (.355, 0, 13), (.30, 0, 16), (.245, 0, 24), (.235, 0, 8), (.12, 0, 2)]
-    decal(s, trunk, barbs, [0, 1, 2, 2, 1, 0], [INKY, FLAME, HOT], bone, proud=.014, glow=.45)
-    for t0, a0, a1, w in ((.70, 40, 80, 10), (.52, 46, 96, 11), (.345, 44, 88, 10)):
-        for k in (-1, 1):
-            rows = [(t0 - .15 * v ** 1.5, k * (a0 + (a1 - a0) * v), w * f) for v, f in ((0, .12), (.18, .80), (.42, 1), (.70, .78), (1, .10))]
-            decal(s, trunk, rows, [0, 1, 1, 0], [INKY, FLAME], bone, proud=.012, glow=.40)
-    decal(s, trunk, [(.72, 180, 17), (.585, 180, 4), (.45, 180, 18)], [0, 0, 0, 0], [RED], bone, proud=.012, glow=.40)      # hourglass on the belly
-    # Two streaks of light on the crown make it look wet.
-    for k in (-1, 1):
-        decal(s, trunk, [(.850, 38 * k, 1), (.80, 43 * k, 6), (.70, 48 * k, 5.5), (.64, 51 * k, 1)], [0, 0], [SHEEN], bone, proud=.004, glow=.3, ao=0)
-        decal(s, trunk, [(.600, 52 * k, 1), (.575, 53 * k, 3), (.545, 54 * k, 1)], [0, 0], [SHEEN], bone, proud=.004, glow=.3, ao=0)
-    # Stiff hairs in rows, longer towards the tail, and a pair of spinnerets.
-    for i, t in enumerate(spread(.10, .80, 8)):
-        for a in both(*((60, 100, 142) if i % 2 else (36, 80, 122)), *((12,) if i < 2 else ())):
-            p, n, tangent = trunk.on(t, a + rng.uniform(-6, 6), .06)
-            length = (.175 - .080 * t) * rng.uniform(.8, 1.2)
-            spike(s, p, p + (n * .80 - tangent * .75).normalized() * length, .0135, VIOLET if i % 2 else PURPLE, bone, sides=4)
-    for k in (-1, 1):
-        claw(s, (.030 * k, .535, -.885), (.042 * k, .500, -.985), .024, PURPLE, bone, bend=(0, -.01, 0), sides=6)
+    def pit(p):
+        """Four pairs of dimples where the muscles pull on the hide."""
+        return max(smoothstep(.030, .008, (Vector((abs(p[0]), 0, p[2])) - Vector((x, 0, z))).length) for x, z in ((.060, -.40), (.072, -.49), (.066, -.59), (.052, -.69))) * (p[1] > .6)
+
+    def marks(p, c=None):
+        """A dark heart stripe edged in dust, then broken chevrons to the tail; speckled flanks, sooty belly."""
+        z, a = trunk.where(p)
+        n = rough(p, .07, 3.0)
+        a = abs(a) + 9 * n
+        c = mix(mix(UMBER, SOOT, .55 + .35 * n), SOOT, smoothstep(105, 140, a))
+        ring = ((-z - .47 + .0014 * a) / .112) % 1
+        rows = smoothstep(.34, .18, abs(ring - .5)) * smoothstep(-.46, -.50, z) * smoothstep(66, 46, a)
+        heart = .8 * smoothstep(13, 4, abs(a - 24)) * smoothstep(-.52, -.47, z)
+        fleck = .50 * smoothstep(.45, .75, rough(p, .030, 8.0)) * smoothstep(55, 70, a) * smoothstep(120, 100, a)
+        return tint(mix(c, DUST, .90 * max(rows, heart, fleck) * (.80 + .20 * n)), 1 - .75 * pit(p))
+    trunk.mesh(s, UMBER, bone, sides=32, paint=marks, grain="z", dirt=1.2,
+               shape=lambda p, a: 1 + .075 * rough(p, .16, 6.0) - .06 * pit(p) - .05 * smoothstep(.05, .0, abs(p.z + .60 - .02 * sin(a / 20))) * smoothstep(70, 100, abs(a)))
+    for z in spread(-.86, -.24, 14):
+        hairs(s, trunk, [(z, 360 / 15 * (k + .5 * (int(z * 100) % 2))) for k in range(15)], bone, rng, length=.105 - .05 * (z + .86), color=HAIR)
+    # An old split in the hide, healed into a pale ridge.
+    flesh(s, [(*(trunk.on(trunk.t(z), a, -.012)[0]), r, r) for z, a, r in ((-.70, -34, .001), (-.65, -44, .008), (-.58, -50, .011), (-.51, -60, .008), (-.46, -64, .001))], SHELL_PALE, bone, sides=5)
+    for k in (-1, 1):                       # spinnerets
+        flesh(s, [(.022 * k, .515, -.870, .020, .020), (.030 * k, .492, -.925, .016, .016), (.036 * k, .484, -.965, .006, .006)], UMBER, bone, sides=6)
+        flesh(s, [(.010 * k, .500, -.870, .014, .014), (.012 * k, .474, -.905, .010, .010), (.013 * k, .462, -.925, .004, .004)], SOOT, bone, sides=5)
+    # Old web clinging to it, loose ends trailing.
+    for path in (((-.80, 60), (-.70, 25), (-.58, -12), (-.44, -40), (-.33, -85)), ((-.84, -70), (-.72, -30), (-.55, 14), (-.40, 58), (-.36, 100)), ((-.62, -95), (-.60, -50), (-.66, 0), (-.63, 50), (-.55, 100))):
+        s.tube([trunk.on(trunk.t(z), a, -.045 if i % 2 else -.015)[0] for i, (z, a) in enumerate(path)], .0028, WEB, bone, sides=3, per=3, dirt=.6)
+    for (z0, a0), (z1, a1), sag in (((-.72, 95), (-.48, 105), .10), ((-.66, 100), (-.56, 110), .14), ((-.60, -100), (-.36, -95), .09), ((-.80, -90), (-.62, -105), .12)):
+        strand(s, trunk.on(trunk.t(z0), a0)[0], trunk.on(trunk.t(z1), a1)[0], sag, bone)
 
 
 def thorax(s, rng):
     bone = "body"
-    trunk = Trunk([((0, .490, -.205), .045, .045, .045), ((0, .470, -.170), .110, .085, .070), ((0, .455, -.080), .180, .120, .085),
-                   ((0, .450, .030), .198, .135, .090), ((0, .460, .130), .165, .135, .090), ((0, .475, .215), .125, .118, .090),
-                   ((0, .478, .285), .092, .085, .075), ((0, .474, .315), .045, .040, .040)], per=2)
-    trunk.mesh(s, [BLACK, DEEP, PURPLE], bone, lambda a, t: 0 if abs(a) > 100 else 2 if 22 < abs(a) < 64 and t < .72 else 1, sides=18, crease=80)
-    # Flame chevrons on the carapace point at the eyes.
-    for t0, w in ((.34, 40), (.52, 32)):
+    trunk = Trunk([((0, .478, -.205), .035, .028, .035), ((0, .466, -.175), .095, .055, .060), ((0, .455, -.100), .152, .088, .075),
+                   ((0, .450, .000), .176, .104, .080), ((0, .452, .090), .158, .112, .080), ((0, .462, .170), .122, .116, .085),
+                   ((0, .470, .235), .104, .112, .085), ((0, .474, .285), .086, .092, .075), ((0, .472, .312), .052, .050, .050)], per=3)
+
+    def shield(p, c=None):
+        n = rough(p, .05, 2.0)
+        x = abs(p[0])
+        c = mix(SHELL, SHELL_DARK, .35 + .35 * n)
+        c = mix(c, SHELL_PALE, .75 * smoothstep(.034, .016, x + .008 * n) * smoothstep(.47, .50, p[1]))       # pale stripe down the middle
+        c = mix(c, SHELL_PALE, .55 * smoothstep(.022, .006, abs(x - .135 + .4 * abs(p[2]) ** 1.5)) * smoothstep(.45, .47, p[1]))
+        return mix(c, SHELL_DARK, smoothstep(.45, .42, p[1]))
+    trunk.mesh(s, SHELL, bone, sides=24, paint=shield, shape=lambda p, a: 1 + .035 * rough(p, .06, 4.0))
+    # The pit in the middle of the shield and the furrows that run out from it.
+    middle = -.045
+    s.ball(trunk.on(trunk.t(middle), 0)[0], (.007, .005, .022), CRACK, bone, sides=6, rows=4)
+    for a in (28, 60, 92, 124, 155):
         for k in (-1, 1):
-            decal(s, trunk, [(t0 + .11 - .16 * v, k * (3 + w * v), 7.5 - 6 * v) for v in (0, .35, .7, 1)], [0, 0], [FLAME], bone, proud=.010, glow=.40)
-        decal(s, trunk, [(t0 + .15, 0, 1), (t0 + .10, 0, 6), (t0 + .035, 0, 1)], [0, 0], [HOT], bone, proud=.009, glow=.5)
-    for i, t in enumerate(spread(.14, .70, 5)):
-        for a in both(*((18, 72) if i % 2 else (50, 92))):
-            p, n, tangent = trunk.on(t, a + rng.uniform(-5, 5), .06)
-            spike(s, p, p + (n - tangent * .8).normalized() * .090 * rng.uniform(.8, 1.2), .011, VIOLET, bone)
-    # Eyes: two great lamps, two above them, four small ones round the sides.
-    for x, y, z, r, sides in ((.044, .497, .303, .043, 12), (.031, .562, .272, .029, 10), (.093, .537, .258, .026, 8), (.113, .490, .225, .020, 8)):
+            path = []
+            for f, w in ((.10, .002), (.35, .0055), (.65, .0060), (.88, .0045), (1, .001)):
+                x, z = .150 * f * sin(radians(a)), middle + .150 * f * cos(radians(a)) * (1.25 if a < 90 else .85)
+                side, top = trunk.frame(trunk.t(z))[4][:2]
+                p = trunk.on(trunk.t(z), degrees(asin(min(.97, x / side))) * k, .022)[0]
+                path.append((*p, w * 1.3, w))
+            flesh(s, path, CRACK, bone, sides=4, per=1, front=(0, 1, 0), dirt=0)
+    hairs(s, trunk, [(z, a) for z in spread(-.16, .25, 9) for a in (-100, -80, -58, -34, 34, 58, 80, 100)], bone, rng, length=.055, back=-.8)
+    hairs(s, trunk, [(z, a) for z in (.19, .23, .27) for a in (-20, 0, 20, 100, -100)], bone, rng, length=.06, back=.7, color=DUST)
+    # Eyes the way a wolf spider has them: two big ones ahead, two on the crown, four small in a row beneath.
+    for z, a, r, big in ((.287, 24, .0230, True), (.220, 30, .0165, False), (.300, 62, .0100, False), (.312, 128, .0090, False)):
         for k in (-1, 1):
-            c = Vector((x * k, y, z))
-            d = (c - Vector((0, .47, .16))).normalized()
-            s.ball(c - d * r * .62, r * 1.30, INKY, bone, sides=10, rows=6, ao=.4)
-            s.ball(c, r, RED, bone, sides=sides, rows=sides // 2, glow=.8, ao=0, fade=(.45, 1.15))
-            s.ball(c + d * r * .55 + Vector((0, r * .42, 0)), r * .34, "#ffd9b0", bone, sides=5, rows=3, glow=1, ao=0)
+            p, n, _ = trunk.on(trunk.t(z), a * k)
+            n = (n + Vector((0, 0, .9))).normalized()
+            s.ball(p - n * r * .55, r * 1.22, SHELL_DARK, bone, sides=9, rows=5)
+            s.ball(p, r, EYE, bone, sides=10 if big else 7, rows=6 if big else 4, dirt=0, ao=.3)
+            s.ball(p + n * r * .80 + Vector((.12 * r, .42 * r, 0)), r * .16, M.plain("#9aa0a0"), bone, sides=6, rows=4, glow=.6, ao=0, dirt=0)
+    # Coxae: the stubby first joints that carry the legs.
+    for n in LEGS:
+        a = s.rig[f"femur{n[1]}.{n[0]}"]
+        d = Vector((a.x, 0, a.z - .03)).normalized()
+        flesh(s, [(*(a - d * .085 - Vector((0, .010, 0))), .040, .040), (*(a - d * .030), .049, .046), (*(a + d * .012), .044, .040)], SHELL, bone, sides=7, per=1,
+              paint=lambda p, c: mix(c, SHELL_DARK, .5 + .3 * rough(p, .04)))
 
 
-def jaws(s):
+def jaws(s, rng):
     r = s.rig
-    with s.side("LR"):
-        a, b = r["chel.L"], r["fang.L"]
-        s.limb([(a + Vector((-.004, .040, -.030)), (.042, .040)), (a + Vector((0, -.010, .035)), (.058, .056)), (a.lerp(b, .55) + Vector((.004, 0, .018)), (.058, .058)),
-                (b + Vector((0, .010, .006)), (.046, .048)), (b + Vector((0, -.018, .004)), (.024, .028))],
-               [DEEP, PURPLE, PURPLE, BLACK], "chel.L", sides=11, crease=70)
-        s.limb([(a + Vector((.006, .005, .080)), (.013, .008)), (a.lerp(b, .5) + Vector((.008, .012, .074)), (.019, .010)), (b + Vector((.004, .030, .048)), (.010, .008))],
-               FLAME, "chel.L", sides=5, glow=.40)
-        for dx, dy, dz in ((.046, -.01, .06), (.052, -.06, .07), (.050, -.10, .09), (.000, -.04, .085)):
-            p = a + Vector((dx, dy, dz))
-            spike(s, p - Vector((dx * .3, 0, .01)), p + Vector((dx * .7, -.02, .045)), .010, VIOLET, "chel.L")
-        # Fangs: long, curved, dipped in venom.
-        s.limb([(b + Vector((0, .012, .006)), .031), (b + Vector((.006, -.040, .030)), .028), (b + Vector((.004, -.100, .036)), .021),
-                (b + Vector((-.004, -.155, .018)), .012), (b + Vector((-.012, -.200, -.012)), .001)],
-               [IVORY, IVORY, IVORY, mix(IVORY, "#7ec850", .65)], "fang.L", sides=8, crease=70, fade=(1.10, .85), glow=.35)
-        # Feelers.
-        c, d = r["palp.L"], r["palp2.L"]
-        s.limb([(c, .026), (c.lerp(d, .3), .036), (c.lerp(d, .75), .031), (d, .025)], [BLACK, DEEP, PURPLE], "palp.L", sides=7, crease=60)
-        s.ball(d, .030, BLACK, "palp2.L", sides=7, rows=5)
-        tip = d + Vector((-.030, -.190, .110))
-        s.limb([(d, .027), (d.lerp(tip, .4) + Vector((0, .012, .012)), .028), (d.lerp(tip, .72), .034), (tip, .010)], [PURPLE, BLACK, FLAME], "palp2.L", sides=7, crease=60)
+    for side, k in ((".L", 1), (".R", -1)):
+        a, b = r["chel" + side], r["fang" + side]
+        rows = [(a + Vector((-.004 * k, .045, -.035)), .040, .042), (a + Vector((0, .005, .038)), .053, .056), (a.lerp(b, .45) + Vector((.004 * k, .004, .030)), .056, .060),
+                (a.lerp(b, .80) + Vector((.002 * k, .0, .014)), .050, .054), (b + Vector((0, -.004, .004)), .034, .038), (b + Vector((0, -.018, .0)), .018, .020)]
+        flesh(s, [(*p, u, v) for p, u, v in rows], UMBER, "chel" + side, sides=11, grain="y",
+              paint=lambda p, c: mix(mix(c, SOOT, .35 + .4 * rough(p, .04, 5.0)), DUST, .55 * smoothstep(.012, .0, abs(abs(p[0]) - .062)) * smoothstep(.32, .38, p[1])))
+        for i in range(34):                 # shaggy, longest where the fangs hinge
+            f, g = (i + .5) / 34, 2.4 * i
+            q = rows[0][0].lerp(rows[4][0], .12 + .86 * f) + Vector((0, 0, .030 * sin(pi * f)))
+            n = Vector((cos(g) * .9, .1, max(-.3, sin(g)))).normalized()
+            lock(s, q + n * (.050 - .012 * f * f), Vector((n.x * .5, -1, n.z * .5 + .15)), n, rng.uniform(.045, .075) * (.8 + .5 * f), .011, mix(UMBER, DUST, rng.uniform(0, .6)), "chel" + side, tip=SOOT)
+        flesh(s, [(*(b + Vector((x * k, y, z))), w, w) for x, y, z, w in ((0, .010, .006, .023), (.004, -.040, .028, .0215), (.002, -.090, .032, .0165), (-.006, -.132, .016, .0105), (-.016, -.162, -.012, .001))],
+              FANG, "fang" + side, sides=8, dirt=0, paint=lambda p, c, b=b: mix(c, M.plain("#4a2416"), .8 * smoothstep(-.05, .0, p[1] - b.y)))
+        # Feelers: short legs that never stand on the ground.
+        c, d = r["palp" + side], r["palp2" + side]
+        tip = d + Vector((-.026 * k, -.165, .120))
+        limb(s, "palp" + side, c, d, .018, ((0, .022), (.15, .029), (.6, .028), (.9, .023), (1, .022)), rng, 10, .040)
+        limb(s, "palp2" + side, d, tip, .016, ((-.03, .018), (.1, .025), (.4, .022), (.62, .026), (.88, .022), (1, .006)), rng, 14, .045)
 
 
-# (how far along, radius, colour up to the next ring) for the three segments of a leg.
-FEMUR = ((-.04, .030, BLACK), (.08, .044, BLACK), (.14, .052, DEEP), (.34, .070, DEEP), (.58, .063, PURPLE), (.79, .050, INKY), (.795, .042, BLACK), (.93, .036, BLACK), (1.0, .034, BLACK))
-TIBIA = ((-.02, .030, BLACK), (.055, .049, FLAME), (.165, .061, INKY), (.175, .049, BLACK), (.26, .052, DEEP), (.50, .046, PURPLE), (.66, .046, INKY), (.67, .036, BLACK), (.93, .028, BLACK), (1.0, .024, BLACK))
-TARSUS = ((-.02, .022, BLACK), (.08, .032, EMBER), (.19, .041, INKY), (.20, .031, BLACK), (.55, .023, BLACK), (1.0, .002, BLACK))
+def limb(s, bone, p, q, bow, rings, rng, count, length, *, bands=(0, 1), thick=1.0):
+    """One segment of a leg from p to q, arched upwards by bow, pale at the joints in ``bands``, bristling all round."""
+    axis = (q - p).normalized()
+    rise = (Vector((0, 1, 0)) - axis * axis.y).normalized()
+    side = axis.cross(rise)
+    on = lambda t: p.lerp(q, t) + rise * bow * sin(pi * min(1, max(0, t)))                      # noqa: E731
+
+    def girth(t):
+        for (t0, r0), (t1, r1) in zip(rings, rings[1:]):
+            if t <= t1:
+                return (r0 + (r1 - r0) * (t - t0) / (t1 - t0)) * thick
+        return rings[-1][1] * thick
+
+    def paint(v, c):
+        t = (Vector(v) - p).dot(axis) / (q - p).length
+        n = rough(v, .05, 7.0)
+        pale = max([smoothstep(.17, .08, abs(t - b) + .03 * n) for b in bands] + [0])
+        return mix(mix(UMBER, SOOT, .55 + .35 * n), DUST, .85 * pale)
+    s.limb([(on(t), girth(t)) for t, _ in rings], UMBER, bone, sides=8, crease=80, front=rise, paint=paint, grain="xyz"[max(range(3), key=lambda i: abs(axis[i]))], ao=.8)
+    for i in range(count):
+        t, a = (i + rng.uniform(.2, .8)) / count * .96, 2.4 * i
+        n = rise * cos(a) + side * sin(a)
+        bristle(s, on(t) + n * girth(t) * .85, n * .75 + axis * .8, n, length * rng.uniform(.55, 1.3) * (1.25 if cos(a) > .3 else 1), .0034 * thick,
+                tint(HAIR, rng.uniform(.5, 1.15)), bone)
+
+
+# (how far along, radius) for the three jointed segments of a leg. The knee is the first part of the second, the foot the end of the third.
+FEMUR = ((-.04, .030), (.05, .043), (.16, .053), (.40, .057), (.70, .049), (.90, .038), (1.0, .036))
+TIBIA = ((-.05, .016), (.03, .040), (.08, .043), (.16, .042), (.24, .034), (.36, .039), (.60, .036), (.86, .028), (1.0, .025))
+TARSUS = ((-.05, .012), (.03, .025), (.08, .027), (.30, .022), (.56, .017), (.64, .019), (.86, .014), (.97, .008))
 
 
 def legs(s, rng):
     r = s.rig
-    up = Vector((0, 1, 0))
-    with s.side("LR"):
-        for i in FAN:
-            a, b, c, d = (*(r[f"{n}{i}.L"] for n in ("femur", "tibia", "tarsus")), r.feet[f"L{i}"])
-            thick = {1: 1.12, 2: 1.0, 3: 1.0, 4: 1.06}[i]
-            for name, p, q, bow, rings, hairs in (("femur", a, b, .034, FEMUR, (.34, .54, .74)), ("tibia", b, c, .020, TIBIA, (.12, .32, .48, .66, .82)),
-                                                  ("tarsus", c, d, -.014, TARSUS, (.13, .34))):
-                axis = (q - p).normalized()
-                rise = (up - axis * up.dot(axis)).normalized()
-                on = lambda t: p.lerp(q, t) + rise * bow * sin(pi * min(1, max(0, t)))                      # noqa: E731,B023
-                s.limb([(on(t), w * thick) for t, w, _ in rings], [col for _, _, col in rings[:-1]], f"{name}{i}.L", sides=8, crease=50, front=rise)
-                for t in hairs:                         # bristles along the top of each segment
-                    w = girth(rings, t) * thick
-                    out = (rise + axis.cross(rise) * rng.uniform(-.8, .8)).normalized()
-                    size = (.085 if name != "tarsus" else .055) * rng.uniform(.85, 1.2)
-                    spike(s, on(t) + out * w * .8, on(t) + out * w * .8 + (out + axis * .75).normalized() * size, .0110, VIOLET, f"{name}{i}.L")
-            out = Vector((b.x, 0, b.z)).normalized()
-            s.ball(b, (.050 * thick, .056 * thick, .050 * thick), BLACK, f"tibia{i}.L", sides=8, rows=5)
-            claw(s, b + up * .02, b + up * .125 + out * .060, .034 * thick, DEEP, f"tibia{i}.L", bend=out * -.010, sides=5)          # knee spur
-            s.ball(c, .034 * thick, BLACK, f"tarsus{i}.L", sides=7, rows=4)
-            s.ball(a, .050 * thick, DEEP, "body", sides=7, rows=4)
-
-
-def girth(rings, t):
-    """Radius of a leg segment at t."""
-    for (t0, r0, _), (t1, r1, _) in zip(rings, rings[1:]):
-        if t0 <= t <= t1:
-            return r0 + (r1 - r0) * (t - t0) / (t1 - t0)
-    return rings[-1][1]
+    for n in LEGS:
+        name = f"{n[1]}.{n[0]}"
+        a, b, c, d = r["femur" + name], r["tibia" + name], r["tarsus" + name], r.feet[n]
+        thick = .80 if n == STUNTED else {1: 1.10, 2: 1.0, 3: .98, 4: 1.06}[int(n[1])] * rng.uniform(.96, 1.04)
+        limb(s, "femur" + name, a, b, .034, FEMUR, rng, 28, .080, bands=(1.0,), thick=thick)
+        limb(s, "tibia" + name, b, c, .020, TIBIA, rng, 36, .070, bands=(.0, .27, 1.0), thick=thick)
+        limb(s, "tarsus" + name, c, d, -.014, TARSUS, rng, 24, .045, bands=(.0, .62), thick=thick)
+        out = Vector((d.x, 0, d.z)).normalized()
+        for k in (-1, 1):                   # two hooks to hold on with
+            claw(s, d + Vector((0, .016, 0)), d + out * .030 + out.cross(Vector((0, 1, 0))) * .010 * k + Vector((0, .001, 0)), .006, FANG, "tarsus" + name, bend=(0, .010, 0), sides=4)
+    # A rag of old web dragging from one hind leg.
+    p, q = r["tibia4.L"], r["tarsus4.L"]
+    for f, g, sag in ((.10, .55, .10), (.25, .45, .07), (.40, .85, .09)):
+        strand(s, p.lerp(q, f), p.lerp(q, g), sag, "tibia4.L")
 
 
 # ------------------------------------------------------------------------- motion
@@ -247,7 +300,7 @@ def build():
     s = Sculpt(rig)
     abdomen(s, rng)
     thorax(s, rng)
-    jaws(s)
+    jaws(s, rng)
     legs(s, rng)
 
     ready = dict(body=(0, 0, 0), body_r=(-3, 0, 0), abdomen=(4, 0, 0), L1=(0, 0, .02), R1=(0, 0, -.03))
@@ -274,13 +327,12 @@ def build():
     hurt = posed(solve, rig, .36, [(0, {}), (.28, flinch, "stop"), (1, {}, "stop")], base=base)
 
     # Dead: kicked into the air, over on its back, then the legs draw in one last time.
-    fold = lambda k, y=0.0: {n: (-(FAN[int(n[1])][1] * abs(sin(radians(FAN[int(n[1])][0]))) - .10) * k, y,                       # noqa: E731
-                                 -(FAN[int(n[1])][1] * cos(radians(FAN[int(n[1])][0])) * .82) * k) for n in LEGS}
+    fold = lambda k, y=0.0: {n: (-(abs(f.x) - .10) * k, y, -(f.z - .03) * .82 * k) for n, f in rig.feet.items()}                # noqa: E731
     kick = dict(fold(.12, .16), body=(0, .27, 0), body_r=(-10, 0, 40), abdomen=(-8, 0, 0), fang=-50.0, chel=(-20, 10, 0), free=.65)
     over = dict(fold(.10, .05), body=(-.03, .30, 0), body_r=(-4, 10, 125), abdomen=(-4, 0, 0), fang=-50.0, chel=(-20, 10, 0), free=1.0, curl=.10)
-    back = dict(fold(.30), body=(-.05, -.065, 0), body_r=(-3, 14, 180), abdomen=(3, 0, 0), fang=-36.0, chel=(-14, 8, 0), free=1.0, curl=.62)
-    still = dict(fold(1.0), body=(-.05, -.075, 0), body_r=(-3, 16, 184), abdomen=(3, 0, 0), fang=10.0, chel=(-4, 4, 0), palp=(26, -10, 0), free=1.0, curl=1.0)
-    dead = posed(solve, rig, 1.15, [(0, {}), (.16, kick), (.32, over), (.46, back, "hit"), (.56, dict(back, **fold(.12), body=(-.05, -.02, 0))), (.78, still, "stop"),
+    back = dict(fold(.30), body=(-.05, -.040, 0), body_r=(-3, 14, 180), abdomen=(-7, 0, 0), fang=-36.0, chel=(-14, 8, 0), free=1.0, curl=.62)
+    still = dict(fold(1.0), body=(-.05, -.050, 0), body_r=(-3, 16, 184), abdomen=(-7, 0, 0), fang=10.0, chel=(-4, 4, 0), palp=(26, -10, 0), free=1.0, curl=1.0)
+    dead = posed(solve, rig, 1.15, [(0, {}), (.16, kick), (.32, over), (.46, back, "hit"), (.56, dict(back, **fold(.12), body=(-.05, .0, 0))), (.78, still, "stop"),
                                     (.84, dict(still, **fold(.84))), (.90, still, "stop"), (1, still, "stop")], base=base)
     return dict(sculpt=s, height=.85, stride=2.2, ao=dict(ao_reach=.20, ao_strength=.60), clips={
         "idle": lurk(rig, ready), "walk": scuttle(rig), "attack": attack, "attack2": attack2, "hurt": hurt, "dead": dead,

@@ -9,10 +9,10 @@ from __future__ import annotations
 import numpy as np
 from panda3d.core import (ColorWriteAttrib, CullBinEnums, CullBinManager, DepthTestAttrib, Geom, GeomEnums, GeomNode, GeomTriangles,
                           GeomVertexArrayFormat, GeomVertexData, GeomVertexFormat, NodePath,
-                          OmniBoundingVolume, StencilAttrib, Texture, TransparencyAttrib)
+                          OmniBoundingVolume, SamplerState, StencilAttrib, Texture, TransparencyAttrib)
 
-from game.graphics.unit_model_asset import UnitModel, load_model
-from game.graphics.unit_model_shader import INSTANCE_TEXELS, make_shader
+from game.graphics.unit_model_asset import UnitModel, load_model, read_surfaces
+from game.graphics.unit_model_shader import INSTANCE_TEXELS, SHADE, make_shader
 
 MAX_UNITS = 1024
 # Opaque, but after the ground markers (25), so a hero standing on the selection
@@ -36,6 +36,7 @@ def _vertex_format() -> GeomVertexFormat:
     array.add_column("normal", 3, Geom.NT_float32, Geom.C_normal)
     array.add_column("color", 4, Geom.NT_uint8, Geom.C_color)
     array.add_column("skin", 4, Geom.NT_float32, Geom.C_other)
+    array.add_column("surface", 4, Geom.NT_uint8, Geom.C_other)
     fmt = GeomVertexFormat()
     fmt.add_array(array)
     return GeomVertexFormat.register_format(fmt)
@@ -47,23 +48,55 @@ def _buffer_texture(name: str, texels: int, usage) -> Texture:
     return tex
 
 
+def _surface_texture() -> Texture:
+    """Weave, grain, scratches and grime, one layer per material. Mipmaps keep distant units calm."""
+    size, rows = read_surfaces()
+    tex = Texture("unit_surfaces")
+    tex.setup_2d_texture_array(size, size, len(rows) // size, Texture.T_unsigned_byte, Texture.F_rgba8)
+    memoryview(tex.modify_ram_image()).cast("B")[:] = rows[..., [2, 1, 0, 3]].tobytes()     # Panda keeps BGRA
+    tex.set_minfilter(SamplerState.FT_linear_mipmap_linear)
+    tex.set_magfilter(SamplerState.FT_linear)
+    tex.set_wrap_u(SamplerState.WM_repeat)
+    tex.set_wrap_v(SamplerState.WM_repeat)
+    tex.set_anisotropic_degree(4)
+    return tex
+
+
+def _with_shade(model: UnitModel) -> tuple[np.ndarray, np.ndarray]:
+    """The mesh plus one flat patch on the ground: a soft shadow for free in the same draw call."""
+    patch = np.zeros(4, model.vertices.dtype)
+    # It lies under the hips, so a falling body takes its shadow along. The normal holds the hips' resting place.
+    hips = next((model.joints.index(j) for j in ("hips", "body", "pelvis") if j in model.joints), 0)
+    skin = model.vertices["skin"]
+    around = model.vertices["vertex"][(skin[:, 0] == hips) & (skin[:, 2] < .5)]
+    patch["skin"][:, :2] = hips
+    patch["normal"] = around.mean(axis=0) if len(around) else 0
+    reach = min(model.radius, model.height * .6) * 1.25
+    for i, (x, z) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+        patch[i]["vertex"] = x * reach, .02 / model.world_scale, z * reach
+        patch[i]["surface"] = SHADE, 255 * (x > 0), 255 * (z > 0), 0
+    n = len(model.vertices)
+    return np.concatenate([model.vertices, patch]), np.concatenate([[n, n + 1, n + 2, n, n + 2, n + 3], model.indices])
+
+
 class _Draw:
     """One character type's GPU geometry, bone table and node."""
 
     __slots__ = ("model", "geom_node", "node", "count")
 
-    def __init__(self, model: UnitModel, parent, shader, unit_data):
+    def __init__(self, model: UnitModel, parent, shader, unit_data, surfaces):
         self.model = model
         self.count = 0
         vdata = GeomVertexData(model.name, _vertex_format(), GeomEnums.UH_static)
-        vdata.unclean_set_num_rows(len(model.vertices))
-        vdata.modify_array_handle(0).copy_data_from(model.vertices.tobytes())
+        vertices, indices = _with_shade(model)
+        vdata.unclean_set_num_rows(len(vertices))
+        vdata.modify_array_handle(0).copy_data_from(vertices.tobytes())
         tris = GeomTriangles(GeomEnums.UH_static)
-        wide = len(model.vertices) > 65535
+        wide = len(vertices) > 65535
         tris.set_index_type(GeomEnums.NT_uint32 if wide else GeomEnums.NT_uint16)
         index = tris.modify_vertices()
-        index.unclean_set_num_rows(len(model.indices))
-        index.modify_handle().copy_data_from(model.indices.astype("<u4" if wide else "<u2").tobytes())
+        index.unclean_set_num_rows(len(indices))
+        index.modify_handle().copy_data_from(indices.astype("<u4" if wide else "<u2").tobytes())
         tris.close_primitive()
         geom = Geom(vdata)
         geom.add_primitive(tris)
@@ -79,6 +112,8 @@ class _Draw:
         self.node.set_shader(shader)
         self.node.set_shader_input("unitData", unit_data)
         self.node.set_shader_input("boneData", bones)
+        self.node.set_shader_input("surfaces", surfaces)
+        self.node.set_shader_input("detailScale", model.world_scale / 0.57)
         self.node.set_shader_input("jointCount", float(len(model.joints)))
         self.node.set_shader_input("firstUnit", 0.0)
         bins = CullBinManager.get_global_ptr()
@@ -95,6 +130,7 @@ class UnitModelBatch:
         self._pending: dict[str, list] = {}
         self._shader = None
         self._data = None
+        self._surfaces = None
         self._ghost = None          # the selected hero's see-through copy
         self._ghost_name = None
         self._selected = None
@@ -113,7 +149,8 @@ class UnitModelBatch:
                     self._shader = make_shader()
                     self._data = _buffer_texture("unit_model_data", MAX_UNITS * INSTANCE_TEXELS,
                                                  GeomEnums.UH_dynamic)
-                self._draws[name] = _Draw(model, self._parent, self._shader, self._data)
+                    self._surfaces = _surface_texture()
+                self._draws[name] = _Draw(model, self._parent, self._shader, self._data, self._surfaces)
         return self._draws[name]
 
     def model(self, name: str) -> UnitModel | None:
@@ -135,14 +172,15 @@ class UnitModelBatch:
         self._selected = None
 
     def add(self, name, x, y, z, scale, cos_yaw, sin_yaw, frame_a, frame_b, blend,
-            flash=0.0, opacity=1.0, selected=False) -> None:
+            flash=0.0, opacity=1.0, selected=False, variety=0.0) -> None:
+        """variety: 0..1, fixed per unit; moves its stains and shifts its colours a little."""
         units = self._pending.get(name)
         if units is None:
             self._draw_for(name)
             units = self._pending[name] = []
         if selected:
             self._selected = (name, len(units))
-        units.append((x, y, z, scale, cos_yaw, sin_yaw, flash, opacity, frame_a, frame_b, blend, 0.0))
+        units.append((x, y, z, scale, cos_yaw, sin_yaw, flash, opacity, frame_a, frame_b, blend, variety))
 
     def flush(self) -> int:
         rows = []

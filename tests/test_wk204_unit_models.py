@@ -43,7 +43,7 @@ class StubBatch:
     def begin(self):
         self.shown = []
 
-    def add(self, name, x, y, z, scale, cy, sy, a, b, mix, flash, opacity, selected):
+    def add(self, name, x, y, z, scale, cy, sy, a, b, mix, flash, opacity, selected, variety):
         self.shown.append(NS(cos=cy, sin=sy, row=a if mix < 0.5 else b, opacity=opacity, x=x))
 
     def flush(self):
@@ -224,6 +224,21 @@ def test_overhead_markers_clear_a_tall_boss_but_leave_a_goblin_alone(ursina_app,
 
 
 # ---- the art ------------------------------------------------------------------------
+def test_characters_are_made_of_real_materials():
+    """Each paint names a material, and the shader has a texture tile for every one of them."""
+    from game.graphics.unit_model_asset import read_surfaces
+    from game.graphics.unit_model_shader import FRAGMENT
+
+    size, rows = read_surfaces()
+    tiles = len(rows) // size
+    assert len(rows) == tiles * size and f"GRIME = {tiles - 1}.0" in FRAGMENT     # grime is the last tile
+    for name in WORLD_HEIGHT:
+        model = load_model(name)
+        material = model.vertices["surface"][model.indices, 0] & 15
+        assert material.max() < tiles - 1
+        assert (material == 0).mean() < 0.35, f"{name} is mostly bare plastic: give its paints a material"
+
+
 def test_every_unit_the_game_can_draw_has_a_height():
     from game.entities.enemy import ENEMY_STATS
 

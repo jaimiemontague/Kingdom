@@ -1,16 +1,19 @@
-"""Skeleton, poser and sculpting helpers for the Demon Overlord: hoofed backward-bent legs, jointed bat wings, cracks that hug the skin."""
-from math import cos, pi, radians, sin
+"""Skeleton, poser and sculpting helpers for the Demon Overlord: hoofed backward-bent legs, jointed bat wings, hide that cracks over a fire."""
+from math import cos, exp, pi, radians, sin
 from random import Random
 
 import numpy as np
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
+from mathutils.noise import cell, noise_vector, voronoi
 
-from kit import mix, smoothstep, spline, turn
+from body import HEAD as LIFE
+from kit import Sculpt, _mirror_bone, mix, ragged, rough, smoothstep, spline, swap_side, tint, turn
 from rig import BASE, Clip, Humanoid, solve
 
-HEAD = 1.10             # head scale
-HAND = 1.52             # fist scale
+HEAD = 1.25             # head scale
+HAND = 1.38             # fist scale
 POINT = 1e-6            # radius that welds a ring into one sharp vertex
 SOLE = .115             # fetlock joint above the ground
 TOE, HEEL = Vector((0, -SOLE, .165)), Vector((0, -SOLE, -.085))
@@ -50,7 +53,7 @@ class Overlord(Humanoid):
         super().__init__()
         left = {"shoulder.L": (.10, 1.72, -.01), "arm.L": (.395, 1.725, -.01), "thigh.L": (.165, 1.06, 0), "shin.L": (.235, .665, .13),
                 "foot.L": (.262, .335, -.145)}
-        middle = {"hips": (0, 1.12, 0), "spine": (0, 1.29, -.01), "chest": (0, 1.50, -.02), "neck": (0, 1.84, .03), "head": (0, 1.915, .075)}
+        middle = {"hips": (0, 1.12, 0), "spine": (0, 1.29, -.01), "chest": (0, 1.50, -.02), "neck": (0, 1.83, .055), "head": (0, 1.885, .135)}
         left["forearm.L"] = Vector(left["arm.L"]) + self.arm_dir * .37
         left["hand.L"] = Vector(left["arm.L"]) + self.arm_dir * .71
         skirt = {"skirt.F": (0, 1.17, .10), "skirt.B": (0, 1.17, -.12), "skirt.L": (.15, 1.17, 0), "skirt.R": (-.15, 1.17, 0)}
@@ -59,7 +62,7 @@ class Overlord(Humanoid):
             if name in left:
                 self.rest[name[:-1] + "R"] = Vector((-q[0], q[1], q[2]))
         self.arm_len, self.leg_len, self.height = .71, .97, 2.30
-        self.add("jaw", "head", self["head"] + Vector((0, .080, -.01)) * HEAD)
+        self.add("jaw", "head", self["head"] + Vector((0, .085 * LIFE[1], -.02 * LIFE[2])) * HEAD)
         self.add("tail", "hips", (0, 1.03, -.16))
         for s, k in ((".L", 1), (".R", -1)):
             m = lambda v: Vector((v[0] * k, v[1], v[2]))            # noqa: E731,B023
@@ -75,11 +78,6 @@ class Overlord(Humanoid):
         k = 1 if side == "L" else -1
         return self["hand." + side] + Vector((self.arm_dir.x * k, self.arm_dir.y, 0)) * .068 * HAND
 
-    def held_point(self, pos, side="R"):
-        """A point in ``Sculpt.held`` space, in sculpt space."""
-        p = turn(0, 0, 30) @ Vector(pos) + self.grip("L")
-        return p if side == "L" else Vector((-p.x, p.y, p.z))
-
 
 # ------------------------------------------------------------------------ posing
 # Extra pose keys:
@@ -93,8 +91,8 @@ EXTRA = dict(wings=(.12, 0, 0, 0), wing_L=(0, 0, 0, 0), wing_R=(0, 0, 0, 0), hoo
              jaw=(6, 0, 0), tail=(0, 0, 0))
 
 
-def solve_overlord(rig, pose, flicker=0.0):
-    """rig.solve, then hoofed legs, wings, shoulder plates and flames on top. flicker: flame phase in turns."""
+def solve_overlord(rig, pose):
+    """rig.solve, then hoofed legs, wings and shoulder plates on top."""
     q = {**BASE, **EXTRA, **rig.stance, **pose}
     p = solve(rig, q)
     root = p.world_rot("root")
@@ -102,11 +100,7 @@ def solve_overlord(rig, pose, flicker=0.0):
         _leg(rig, p, q, s, k, root)
         _wing(p, q, s, k)
         p.local["pad." + s] = Quaternion().slerp(p.local["arm." + s], q["pad"])
-    _skirt(rig, p)
-    for i, name in enumerate(n for n in rig.names if n.startswith("flame")):
-        a, b = 2 * pi * (flicker * (2 + i % 2) + i * .37), 2 * pi * (flicker * 3 + i * .61)
-        p.rotate(name, pitch=16 * sin(a), roll=10 * sin(b))
-        p.move(name, (0, 0, .035 * sin(b)))
+    _skirt(rig, p, 1 - q["free"])
     return p
 
 
@@ -145,115 +139,239 @@ def _wing(p, q, s, k):
         p.rotate(f"wing_{f}.{s}", yaw=k * (curl * (.5 + .1 * i) + 3 * i * (1 - min(1, spread))), roll=k * (turned[f] - turned["fore"]))
 
 
-def _skirt(rig, p):
+def _skirt(rig, p, standing):
     """Loincloth and hip plates give way to the thighs."""
     inv = p.world_rot("hips").inverted()
     pitch = {}
     for s in "LR":
         d = inv @ (p.world_rot("thigh." + s) @ Vector((0, -1, 0)))
-        pitch[s] = np.degrees(np.arctan2(d.z, -d.y))
+        pitch[s] = np.degrees(np.arctan2(d.z, -d.y)) * standing
         p.local["skirt." + s] = turn(-pitch[s] * .6, 0, 0).to_quaternion()
     p.local["skirt.F"] = turn(-max(0, *pitch.values()) * .75, 0, 0).to_quaternion()
     p.local["skirt.B"] = turn(-min(0, *pitch.values()) * .75, 0, 0).to_quaternion()
 
 
-def staged(rig, clip, flicker=4):
-    """Run a clip through ``solve_overlord``. flicker: whole flame cycles per clip."""
-    return Clip(clip.seconds, lambda t: solve_overlord(rig, clip.pose(t), t * flicker), clip.loop, clip.impact, clip.travel)
+def staged(rig, clip):
+    """Run a clip through ``solve_overlord``."""
+    return Clip(clip.seconds, lambda t: solve_overlord(rig, clip.pose(t)), clip.loop, clip.impact, clip.travel)
 
 
 # --------------------------------------------------------------------- sculpting
-class Web:
-    """A wing membrane panel between two bones: a surface and its own joint weights."""
+CHAR, ASH = "#1a1211", "#92877d"
+FIRE = ((0, "#1c0806"), (.12, "#4a1008"), (.32, "#9a280a"), (.60, "#dd560e"), (1, "#ff9c34"))
+FURNACE = Vector((0, 1.63, .17))
 
-    def __init__(self, a, b, joint_a, joint_b, nu=4, nv=5, scallop=.17, billow=.05):
+
+def fire(heat):
+    """The colour of the furnace at ``heat`` 0 to 1: dead coal, ember, flame."""
+    for (a, c), (b, d) in zip(FIRE, FIRE[1:]):
+        if heat <= b:
+            return mix(c, d, (heat - a) / (b - a))
+    return mix(d, d, 0)
+
+
+def furnace(p):
+    """How hot the body is here: 1 at the breastbone and throat, dead in the limbs."""
+    d = Vector(p) - FURNACE
+    return min(1.0, exp(-(d.x / .34) ** 2 - (d.y / (.40 if d.y < 0 else .34)) ** 2 - (d.z / .42) ** 2) * (1.12 + .45 * rough(p, .22, 3)))
+
+
+class Slag(Sculpt):
+    """A sculpt whose shapes take ``cracked=(plate size, depth[, heat])``: the skin breaks into cooled plates of uneven
+    height, some of the seams split open, and where ``heat(point)`` is high the fire shows at the bottom of them."""
+
+    def solid(self, verts, faces, color, bone, *, cracked=None, **kw):
+        if not cracked:
+            return super().solid(verts, faces, color, bone, **kw)
+        for flip in self._flips:
+            m = Matrix.Diagonal((-1, 1, 1, 1)) @ self._space[-1] if flip else self._space[-1]
+            b = bone if not flip else swap_side(bone) if isinstance(bone, str) else _mirror_bone(bone)
+            with self.side("L"):
+                self._space.append(Matrix.Identity(4))
+                self._plates([m @ Vector(v) for v in verts], faces, color, b, *cracked, **kw)
+                self._space.pop()
+
+    def _plates(self, verts, faces, color, bone, size, deep, heat=furnace, **kw):
+        normal, span, near = [Vector() for _ in verts], [0.0] * len(verts), [0] * len(verts)
+        for f in faces:
+            if len(f) > 4:
+                continue
+            up = (verts[f[2]] - verts[f[0]]).cross(verts[f[-1]] - verts[f[1]])
+            for i, j in zip(f, (*f[1:], f[0])):
+                normal[i] += up
+                for k in (i, j):
+                    span[k] += (verts[i] - verts[j]).length
+                    near[k] += 1
+        out = 1 if sum(n.dot(v) for n, v in zip(normal, verts)) - sum(normal, Vector()).dot(verts[0]) > 0 else -1
+        normal = [n.normalized() * out for n in normal]
+        cells, seams = [], {}
+        for i, (v, n) in enumerate(zip(verts, normal)):
+            q = v / size + noise_vector(v / size * 1.4) * .30
+            _, (a, b, *_) = voronoi(q)
+            wall = (b - a).normalized()
+            flat = wall - n * wall.dot(n)
+            step = ((a + b) / 2 - q).dot(wall) * size / max(.05, flat.length)
+            span[i] /= max(1, near[i])
+            cells.append(cell(a * 31.7))
+            if step < .60 * span[i]:
+                seams[i] = step, flat.normalized(), cell((a + b) * 53.1) * .5 + .5
+        for f in faces:                     # a seam is a line: never more than two points of any one square
+            on = sorted((i for i in f if i in seams), key=lambda i: seams[i][0]) if len(f) == 4 else ()
+            for i in on[2:]:
+                del seams[i]
+        warmth = [max(0.0, heat(v)) for v in verts]
+        gape = {i: min(.52, (.10 + .92 * warmth[i] - luck) * (.030 + .036 * warmth[i] + .026 * rough(verts[i], .06, 7)) * size / .13 / span[i]) for i, (_, _, luck) in seams.items()}
+        # A lone open point would show as a neat glowing triangle: only lines of them count.
+        joined = {i for f in faces if len(f) == 4 for i in f if gape.get(i, 0) > .1 and sum(gape.get(j, 0) > .1 for j in f) > 1}
+        crust, core, tree = [], [], KDTree(len(verts))
+        for i, (v, n) in enumerate(zip(verts, normal)):
+            up = .15 + .35 * cells[i]
+            if i in seams:                  # pull the point onto the seam, so seams run clean along the mesh, and sink it
+                v = v + seams[i][1] * seams[i][0]
+                up = .15 - .75 / (1 - gape[i]) if i in joined else -.45
+                warmth[i] *= i in joined
+            crust.append(v + n * deep * up)
+            core.append(v - n * deep * .60)
+            tree.insert(crust[-1], i)
+        tree.balance()
+        given, fc, tris, shades = kw.pop("paint", None), kw.pop("face_colors", None), [], []
+        for k, f in enumerate(faces):
+            if len(f) == 4:
+                a, b, c, d = f
+                along = (a in seams and c in seams) - (b in seams and d in seams) or (crust[a] - crust[c]).length < (crust[b] - crust[d]).length
+                new = [(a, b, c), (a, c, d)] if along > 0 else [(a, b, d), (b, c, d)]
+            else:
+                new = [f]
+            tris += new
+            shades += [fc[k] if fc else 0] * len(new)
+
+        def paint(p, c):
+            c = given(p, c) or c if given else c
+            i = tree.find(p)[1]
+            c = tint(mix(c, CHAR, min(.88, max(0, .17 + .85 * rough(p, .26, 1) + .40 * cells[i]))), 1 + .28 * cells[i])
+            if i in seams:
+                return mix(mix(c, CHAR, .80), "#7a1c08", min(.9, 1.3 * warmth[i]))
+            return mix(c, ASH, max(0, .10 + .24 * normal[i].y + .40 * rough(p, .09, 2)) * (1 - .5 * warmth[i]))
+        super().solid(crust, tris, color, bone, face_colors=shades, **{"paint": paint, "crease": 34, **kw})
+        glowing = [f for f in tris if len(f) == 3 and any(i in seams and warmth[i] > .03 for i in f)]
+        if glowing:
+            corners = np.array(glowing if out > 0 else [f[::-1] for f in glowing]).ravel()
+            weights = bone if callable(bone) else lambda p: (bone, bone, 0.0)
+            n = len(corners)
+            self.parts.append(dict(pos=np.array(core), corners=corners, normals=np.array([normal[i] for i in corners]),
+                                   cols=np.array([fire(warmth[i] * (1 if i in joined else .16)) for i in corners]), skin=[weights(tuple(p)) for p in core],
+                                   glow=1.0, ao=0.0, mats=[0] * n, worn=np.zeros(n), dirt=0.0))
+
+
+def skin_tube(fn, rows, sides):
+    """Closed surface from fn(angle, row) -> point: angle 0 is the front. Returns verts and faces for ``Sculpt.solid``."""
+    verts = [fn(2 * pi * k / sides, i) for i in range(rows) for k in range(sides)]
+    faces = [(i * sides + k, i * sides + (k + 1) % sides, (i + 1) * sides + (k + 1) % sides, (i + 1) * sides + k) for i in range(rows - 1) for k in range(sides)]
+    return verts, faces + [tuple(range(sides)), tuple(range((rows - 1) * sides, rows * sides))]
+
+
+def wrapped(part, path, lift, per=2):
+    """Points of a strap or chain laid on a finished part: path = [(degrees round the body, height), ...]."""
+    tree = BVHTree.FromPolygons([tuple(v) for v in part["pos"]], [tuple(map(int, t)) for t in part["corners"].reshape(-1, 3)])
+    out = []
+    for a, y in spline(path, per):
+        d = Vector((sin(radians(a)), 0, cos(radians(a))))
+        out.append(tree.ray_cast(Vector((0, y, 0)) + d, -d)[0] + d * lift)
+    return out
+
+
+def bump(p, at, size):
+    return exp(-sum(((a - b) / c) ** 2 for a, b, c in zip(p, at, size)))
+
+
+def spike(s, points, radii, color, bone, *, sides=5, seed=0, tip=None, broken=False, per=2, **kw):
+    """A crooked tapering thing: thorn of slag, claw, tooth, nail. broken: snapped off instead of pointed."""
+    rng = Random(seed)
+    path = spline([(*p, r) for p, r in zip(points, radii)], per)
+    n = len(path)
+    rings = [(Vector(q[:3]) + Vector([rng.uniform(-.12, .12) * q[3] for _ in range(3)]), max(POINT, q[3] * rng.uniform(.90, 1.10)) if i < n - 1 or broken else POINT)
+             for i, q in enumerate(path)]
+    if broken:                      # a slanted break, not a sawn end
+        (a, _), (b, r) = rings[-2:]
+        rings.append((b + (b - a).normalized() * r * rng.uniform(.5, 1.2) + (b - a).orthogonal().normalized() * r * .55, r * .22))
+        n += 1
+    s.limb(rings, [mix(color, tip or color, (i / max(1, n - 2)) ** 1.5) for i in range(n - 1)], bone, sides=sides, **{"crease": 40, "cap": (False, True), **kw})
+
+
+class Web:
+    """A wing membrane panel between two bones: a torn surface and its own joint weights."""
+
+    def __init__(self, a, b, joint_a, joint_b, nu=5, nv=7, scallop=.17, billow=.05, torn=.12, seed=0):
         self.joints = joint_a, joint_b
         self.nu, self.nv = nu, nv
 
         def point(u, v):
-            v *= 1 - scallop * sin(pi * u) ** .8 * v
-            return Vector(a(v)).lerp(Vector(b(v)), u) + Vector((0, 0, -billow * sin(pi * u) * sin(pi * min(1, v * .9 + .05))))
+            v *= 1 - scallop * sin(pi * u) ** .8 * v - torn * ragged(u, 3, seed) * smoothstep(.72, 1, v) * sin(pi * min(1, max(0, u))) ** .5
+            sag = -billow * sin(pi * u) * sin(pi * min(1, v * .9 + .05)) + .010 * rough((u * 2, v * 2, seed), .6)
+            return Vector(a(v)).lerp(Vector(b(v)), u) + Vector((0, 0, sag))
         self.point = point
         grid = [(i / nu, j / nv) for j in range(nv + 1) for i in range(nu + 1)]
-        self.u = np.array([g[0] for g in grid])
+        self.uv = np.array(grid)
         self.at = np.array([point(*g)[:] for g in grid])
 
+    def find(self, p):
+        """(u, v) of the nearest grid point."""
+        return self.uv[int(np.argmin(np.sum((self.at - np.array(p)) ** 2, axis=1)))]
+
     def __call__(self, p):
-        k = int(np.argmin(np.sum((self.at - np.array(p)) ** 2, axis=1)))
-        return (*self.joints, float(self.u[k]))
+        return (*self.joints, float(self.find(p)[0]))
 
 
-def orb(s, center, size, color, bone, *, rot=(0, 0, 0), sides=8, rows=5, **kw):
-    """Ellipsoid whose poles are single points (``Sculpt.ball`` spends 2 x sides more triangles)."""
-    rx, ry, rz = size
-    with s.at(center, rot):
-        s.body([(-ry * cos(pi * i / rows), rx * sin(pi * i / rows) + POINT, rz * sin(pi * i / rows) + POINT) for i in range(rows + 1)], color, bone,
-               sides=sides, **{"crease": 80, **kw})
-
-
-def shard(s, base, tip, r, bone, color, edge, *, sides=4, flat=1.0, belly=.42, front=(0, 0, 1), **kw):
-    """Faceted crystal spike with a lighter point."""
-    a, b = Vector(base), Vector(tip)
-    s.limb([(a, (r * flat, r)), (a.lerp(b, belly), (r * .82 * flat, r * .82)), (b, POINT)], [color, edge], bone, sides=sides, front=front, crease=12, **kw)
-
-
-def horn(s, points, radii, colors, bone, *, per=4, sides=8, ridge=.10):
-    """Ringed horn along a curve, colours running base to tip."""
-    path = spline([(*p, r) for p, r in zip(points, radii)], per)
-    n = len(path)
-    bands = []
-    for i in range(n - 1):
-        t = i / (n - 2) * (len(colors) - 1)
-        j = min(int(t), len(colors) - 2)
-        c = mix(colors[j], colors[j + 1], t - j)
-        bands.append(tuple(x * (1.0 if i % 2 else .74) for x in c) if i < n * .72 else c)
-    s.limb([(q[:3], (max(.004, q[3]) if i < n - 1 else POINT) * (1 + (ridge if i % 2 and i < n * .72 else 0))) for i, q in enumerate(path)], bands, bone,
-           sides=sides, crease=30)
-
-
-def crack(s, on, path, width, bone, *, center=(0, 0, 0), hot="#ff7a18", crust="#2a1a1c", seed=1, lift=.004, reach=1.2, split=2):
-    """A glowing lava crack drawn on the parts in ``on``, inside a dark crust.
-
-    path: [(degrees round the local Y axis, height), ...]. It runs jagged between
-    the points and thins out at both ends.
-    """
+def membrane(s, web, thickness, color, holes, seed=0, **kw):
+    """The skin of a ``Web``. holes: grid points (i, j) that have rotted through."""
     rng = Random(seed)
-    m = s._space[-1]
-    back = m.inverted()
-    verts, tris = [], []
-    for part in on:
-        tris += [tuple(int(i) + len(verts) for i in t) for t in part["corners"].reshape(-1, 3)]
-        verts += [tuple(v) for v in part["pos"]]
-    tree = BVHTree.FromPolygons(verts, tris)
-    nodes = []
-    for (a0, y0), (a1, y1) in zip(path, path[1:]):
-        for i in range(split):
-            t = i / split
-            wob = 0 if not nodes else 1
-            nodes.append((a0 + (a1 - a0) * t + wob * rng.uniform(-1, 1) * abs(y1 - y0) * 55 / split,
-                          y0 + (y1 - y0) * t + wob * rng.uniform(-1, 1) * abs(a1 - a0) * .0022 / split * 3))
-    nodes.append(path[-1])
-    found = []
-    for a, y in nodes:
-        d = Vector((sin(radians(a)), 0, cos(radians(a))))
-        o = Vector(center) + Vector((0, y, 0))
-        hit, normal, *_ = tree.ray_cast(m @ (o + d * reach), m.to_3x3() @ -d)
-        if hit is not None:
-            found.append((back @ hit, (m.to_3x3().inverted() @ normal).normalized()))
-    if len(found) < 2:
-        return
-    n = len(found)
-    for grow, up, color, glow in ((1.75, 0.0, crust, 0.0), (1.0, lift, hot, 1.0)):
-        pts = []
-        for i, (p, nrm) in enumerate(found):
-            k = max(.14, min(1.0, 4.2 * (i / (n - 1)) * (1 - i / (n - 1)) + .1)) * rng.uniform(.8, 1.15)
-            pts.append((p + nrm * up, (width * k * grow * 1.15, .009)))
-        s.limb(pts, color, bone, sides=3, front=lambda i: found[i][1], crease=20, glow=glow, ao=0 if glow else .5, edge=0)
+    nu, nv = web.nu, web.nv
+    uv = {(i, j): (i / nu, j / nv) for j in range(nv + 1) for i in range(nu + 1)}
+    for i, j in holes:
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                k = rng.uniform(.35, .85) * (.8 if di and dj else 1)
+                if 0 < i + di < nu and 0 < j + dj < nv:
+                    uv[i + di, j + dj] = (i + di * k) / nu, (j + dj * k) / nv
+    cells = [((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)) for j in range(nv) for i in range(nu)]
+    cells = [c for c in cells if not any(h in c for h in holes)]
+    index = {k: n for n, k in enumerate(uv)}
+    p = [web.point(*q) for q in uv.values()]
+    up = Vector((0, 0, thickness / 2))
+    n = len(p)
+    faces, rim = [], {}
+    for c in cells:
+        f = [index[k] for k in c]
+        faces += [tuple(f), tuple(n + i for i in f[::-1])]
+        for e in zip(f, f[1:] + f[:1]):
+            rim.pop(e[::-1], None) if e[::-1] in rim else rim.setdefault(e)
+    faces += [(b, a, n + a, n + b) for a, b in rim]
+    s.solid([q + up for q in p] + [q - up for q in p], faces, color, web, **{"crease": 60, "ao": .5, **kw})
 
 
-def jagged(count, depth, phase=0.0):
-    """Ring shape function: a saw-toothed rim that grows towards t = 0."""
-    def shape(a, t):
-        k = (a / (2 * pi) * count + phase) % 1.0
-        return 1 + depth * (1 - smoothstep(0, .6, t)) * (1 - 2 * abs(k - .5) * 2)
-    return shape
+def slab(s, fn, bone, color, *, nu=9, nv=4, thick=.026, seed=0, chip=.10, rivets=(), rivet=.013, center=(0, 0, 0), dent=(.009, .055)):
+    """A hand-beaten iron plate: fn(u, v) -> point, with bitten edges and rivets at the given (u, v)."""
+    def eaten(u, v):
+        a, b = chip * ragged(u, 5, seed), chip * ragged(v, 3, seed + 5)
+        return fn(.5 + (u - .5) * (1 - b), .5 + (v - .5) * (1 - a * (1 if v > .5 else .5)))
+    s.sheet(eaten, nu, nv, thick, color, bone, crease=40, dent=dent, paint=soot)
+    for u, v in rivets:
+        p, du, dv = Vector(fn(u, v)), Vector(fn(u + .02, v)), Vector(fn(u, v + .02))
+        n = (du - p).cross(dv - p).normalized()
+        n = n if n.dot(p - Vector(center)) > 0 else -n
+        s.limb([(p + n * thick * .4, rivet), (p + n * (thick * .5 + .012), rivet * .55)], tint(color, 1.3), bone, sides=5, crease=50, cap=(False, True))
+
+
+def soot(p, c):
+    """Old iron: scorched black in clouds, rust eating in from places."""
+    c = mix(c, "#4c2818", max(0, min(.75, .10 + 1.1 * rough(p, .07, 11))))
+    return mix(c, "#141010", max(0, min(.8, .22 + .9 * rough(p, .16, 4))))
+
+
+def links(s, points, bone, color, *, size=(.026, .042), thick=.010, start=0):
+    """Chain links along points; bone: one for all, or a list with one per link."""
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        d = (Vector(b) - Vector(a)).normalized()
+        m = d.rotation_difference(Vector((0, 0, 1))).inverted().to_matrix() @ turn(0, 0, 90 * ((i + start) % 2) + 20)
+        with s.at(Vector(a).lerp(Vector(b), .5), matrix=m.to_4x4()):
+            s.ring((0, 0, 0), size, thick, color, bone[i] if isinstance(bone, list) else bone, sides=6, tube=3, dent=(.002, .02))

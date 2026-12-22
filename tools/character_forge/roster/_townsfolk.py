@@ -1,43 +1,14 @@
 """Shapes and posing helpers shared by the townsfolk: guard, herald and tax collector."""
-from math import cos, pi, sin
+from math import asin, cos, exp, pi, sin
 
 from mathutils import Matrix, Vector
+import numpy as np
 
-from kit import Sculpt, mix, smoothstep, spline, tint
-from rig import BASE, FPS, Clip, Poser, solve
+from kit import M, Sculpt, ragged, rough, smoothstep, spline, tint
+from rig import BASE, FPS, Clip, Poser, chain, skirt, solve
 
 
 # ------------------------------------------------------------------------ shapes
-def painted(s: Sculpt, rings, pick, palette, bone, *, sides=16, square=2.0, shape=None, cap=(True, True), lining=None, **kw):
-    """``Sculpt.body`` with a colour per face: pick(degrees, row) returns an index into palette (0 = front, 90 = its left).
-
-    lining: colour of the flat ends, for skirts and sleeves that are really open.
-    """
-    if lining is not None:
-        palette = [*palette, lining]
-    verts, faces, chosen = [], [], []
-    last = len(rings) - 1
-    for i, r in enumerate(rings):
-        front, back = r[2] if isinstance(r[2], (tuple, list)) else (r[2], r[2])
-        ox, oz = (r[3], r[4]) if len(r) > 3 else (0, 0)
-        for k in range(sides):
-            a = 2 * pi * k / sides
-            x, z = sin(a), cos(a)
-            n = (abs(x) ** square + abs(z) ** square) ** (-1 / square)
-            g = (shape(a, i / last) if shape else 1.0) * n
-            verts.append((ox + x * r[1] * g, r[0], oz + z * (front if z >= 0 else back) * g))
-    for i in range(last):
-        for k in range(sides):
-            j = (k + 1) % sides
-            faces.append((i * sides + k, i * sides + j, (i + 1) * sides + j, (i + 1) * sides + k))
-            chosen.append(pick(360 * (k + .5) / sides, i))
-    for want, row in zip(cap, (0, last)):
-        if want:
-            faces.append(tuple(range(row * sides, (row + 1) * sides)))
-            chosen.append(pick(0, max(0, row - 1)) if lining is None else len(palette) - 1)
-    s.solid(verts, faces, palette, bone, face_colors=chosen, **kw)
-
-
 def disc(s: Sculpt, radii, bulge, pick, palette, bone, *, sides=24, thick=.022, **kw):
     """A round dished shield in the XY plane facing +Z. pick(degrees, ring) colours the front, palette[0] is the back."""
     verts, faces, chosen = [], [], []
@@ -62,83 +33,109 @@ def disc(s: Sculpt, radii, bulge, pick, palette, bone, *, sides=24, thick=.022, 
     s.solid(verts, faces, palette, bone, face_colors=chosen, **kw)
 
 
-def ruff(s: Sculpt, color, center, inner, outer, *, wave=.022, rise=.0, folds=15, thick=.010, bone="neck", rot=(0, 0, 0)):
-    """Starched pleated collar: a ring whose edge ripples up and down."""
-    sides = folds * 2
-    verts, faces = [], []
-    rows = [(inner, 0.0, 0.0), ((inner + outer) / 2, .75, rise * .5), (outer, 1.0, rise)]
-    for side in (1, -1):
-        for r, w, up in rows:
-            for k in range(sides):
-                a = 2 * pi * (k + .5) / sides
-                verts.append((r * sin(a), up + wave * w * (1 if k % 2 else -1) + side * thick / 2, r * cos(a)))
-    n = len(rows)
-    for layer in (0, n):
-        for i in range(n - 1):
-            for k in range(sides):
-                j = (k + 1) % sides
-                a, b = (layer + i) * sides, (layer + i + 1) * sides
-                faces.append((a + k, a + j, b + j, b + k))
-    for row in (0, n - 1):
-        for k in range(sides):
-            j = (k + 1) % sides
-            faces.append((row * sides + k, row * sides + j, (row + n) * sides + j, (row + n) * sides + k))
-    with s.at(center, rot):
-        s.solid(verts, faces, color, bone, crease=25, fade=(.86, 1.08))
+def tabard(s: Sculpt, outline, palette, pick, caps, *, waist, torn=.17, notches=8, seed=4.0, nu=20, nv=17, rumple=.075):
+    """Two torn cloths, front and back, open down the sides, and a cap of the same cloth lying over each shoulder.
 
-
-def ostrich(s: Sculpt, points, width, color, bone, *, rows=16, top=(0, 1, 0), droop=.55, light=None, quill="#d8c08a"):
-    """A curling ostrich plume: two soft notched vanes laid over each other on a bent quill.
-
-    width: half width per point. top: which way the plume's upper face looks at its root.
+    outline: [(height, side, front, back), ...] from the hem to the neck. pick(u, y): index into palette, u from his right to his left.
+    caps: (left colour, right colour, how far down the arm). Returns (place, bone): place(x, y, out, z=1) is the point
+    ``out`` metres proud of the front cloth (z=-1: the back one), so badges and patches can lie on it.
     """
-    wide = [width] * len(points) if isinstance(width, (int, float)) else width
-    path = spline([(*p, w) for p, w in zip(points, wide)], 6)
-    pos = [Vector(p[:3]) for p in path]
-    alongs = [(pos[min(i + 1, len(pos) - 1)] - pos[max(i - 1, 0)]).normalized() for i in range(len(pos))]
-    normals, n = [], Vector(top)
-    for d in alongs:                    # carry the upper face along the bend so the plume never twists
-        n = (n - d * n.dot(d)).normalized()
-        normals.append(n)
+    trunk, hanging = chain("hips", "spine", "chest", soft=.06), skirt()
+    ys, *radii = zip(*outline)
+    hem, top = ys[0], ys[-1]
 
-    def vane(grow, lift, start):
-        def at(u, v):
-            f = (start + (1 - start) * v) * (len(pos) - 1)
-            i = min(int(f), len(pos) - 2)
-            g = f - i
-            along, up = alongs[i].lerp(alongs[i + 1], g).normalized(), normals[i].lerp(normals[i + 1], g).normalized()
-            w = (path[i][3] + (path[i + 1][3] - path[i][3]) * g) * grow * min(1, .35 + 3.2 * v)
-            a = (u - .5) * 2
-            barb = round(v * rows) % 2 * abs(a) ** 2
-            return pos[i].lerp(pos[i + 1], g) + up.cross(along) * a * w * (.72 + .40 * barb) + along * w * (.62 * barb - .12) \
-                + up * (lift - w * droop * abs(a) ** 1.8 * (1 + .3 * barb))
-        return at
-    light = light or tint(color, 1.14)
-    s.sheet(vane(1.0, 0, 0), 6, rows, .012, [color, mix(color, light, .45)], bone, colors=lambda u, v: int(v * rows / 2) % 2, crease=50, fade=(.82, 1.06), ao=.6)
-    s.sheet(vane(.60, .018, .05), 4, rows, .010, [light, mix(color, light, .4)], bone, colors=lambda u, v: int(v * rows / 2) % 2, crease=50, fade=(.90, 1.08), ao=.5)
-    s.limb([(p + m * .024, max(.002, .007 * (1 - i / len(pos)))) for i, (p, m) in enumerate(zip(pos, normals)) if i % 2 == 0], quill, bone, sides=4)
+    def bone(p):
+        return trunk(p) if p[1] > waist else hanging(p)
+
+    def spot(ang, y, z, out=0.0):
+        rx, front, back = (float(np.interp(y, ys, r)) + out for r in radii)
+        low, pinch = smoothstep(waist, hem, y), exp(-((y - waist) / .07) ** 2)      # the belt gathers it
+        fold = 1 + (.060 * low + .012) * cos(5.2 * ang + 1.7 * z) + .040 * low * rough((ang, y, z), .16) + .022 * pinch * cos(17 * ang + z) \
+            + rumple * rough((ang * .19, y * .8 + .14 * ang, z), .10) * smoothstep(top, top - .12, y) * (1 - .9 * pinch) * (1 - .5 * low)
+        return Vector((rx * sin(ang) * fold, y, z * (front if z > 0 else back) * cos(ang) * fold))
+
+    for z in (1, -1):
+        def cloth(u, v, z=z):
+            a, y = (u - .5) * 2, top + (hem - top) * v
+            low = smoothstep(waist, hem, y)
+            p = spot(a * (1.16 + .12 * low + .05 * z * rough((y, z, 1), .2)), y, z)
+            p.y += torn * ragged(u, notches, seed + z) * smoothstep(.74, 1, v) + .012 * abs(a) * low
+            return tuple(p)
+        s.sheet(cloth, nu, nv, .009, palette, bone, colors=lambda u, v: pick(u, top + (hem - top) * v), fade=(.80, 1.05), dirt=1.4, dent=(.005, .15), ao=.65, edge=.35)
+        cull(s, len(s.parts) - 1, lambda p, n: p[1] > hem + .16 and p[0] * n[0] + p[2] * n[2] < 0)
+
+    o, down = s.rig["arm.L"], s.rig.arm_dir
+    out = Vector((-down.y, down.x, 0))
+    ways = [((o.x * .40, o.y - .028, 0), (0, 1, 0), .086), ((o.x * .775, o.y - .028, 0), (.22, .97, 0), .082), (o + Vector((.002, -.007, 0)), (.78, .62, 0), .072),
+            (o + down * caps[2] * .54, out, .079), (o + down * caps[2], out, .087)]
+    for which, tone, k in (("L", caps[0], 1.0), ("R", caps[1], 1.7)):
+        def cap(u, v, k=k):
+            a = (u - .5) * 2.7
+            t = v * 4 * (1 - .26 * ragged(u, 4, k) * smoothstep(.6, 1, v))
+            i = min(3, int(t))
+            middle, up = (Vector(ways[i][j]).lerp(Vector(ways[i + 1][j]), t - i) for j in (0, 1))
+            wide = (ways[i][2] + (ways[i + 1][2] - ways[i][2]) * (t - i)) * (1 + .05 * v * cos(6 * a))
+            return tuple(middle + up.normalized() * wide * cos(a) + Vector((0, 0, wide * 1.06 * sin(a))))
+        with s.side(which):
+            s.sheet(cap, 8, 7, .009, tone, chain("chest", "arm.L", soft=.07), fade=(.85, 1.05), dirt=1.3, dent=(.004, .06))
+    return (lambda x, y, out=0.0, z=1: spot(asin(max(-1, min(1, x / float(np.interp(y, ys, radii[0]))))), y, z, out)), bone
 
 
-def lids(s: Sculpt, skin, *, lower=0.0, tilt=0.0, wide=1.0):
-    """Upper eyelids, so the eyes look at you instead of staring. lower: how far they close; tilt: inner end down (stern). In ``head_space``."""
-    for k in (-1, 1):
-        y = .1745 - lower
-        s.limb([((.024 * k * wide, y - .006 - tilt, .137), (.008, .007)), ((.054 * k * wide, y + .002, .143), (.0125, .010)), ((.086 * k * wide, y - .006 + tilt, .127), (.008, .007))],
-               skin, "head", sides=6, front=(0, 1, 0), crease=70, ao=.4)
+def stitches(s: Sculpt, points, color, bone, *, gap=.022, length=.013, thick=.0022, cross=False):
+    """Coarse thread along a seam. cross: laid across the seam instead of along it."""
+    path = [Vector(p) for p in points]
+    total = sum((b - a).length for a, b in zip(path, path[1:]))
+    mid = sum(path, Vector()) / len(path)
+    for i in range(max(1, int(total / gap))):
+        left = (i + .5) * gap
+        for a, b in zip(path, path[1:]):
+            if left <= (b - a).length:
+                break
+            left -= (b - a).length
+        way = (b - a).normalized()
+        if cross:
+            way = way.cross(Vector((mid.x, 0, mid.z)) if mid.length else Vector((0, 0, 1))).normalized()
+        at = a.lerp(b, min(1, left / max(1e-6, (b - a).length)))
+        s.limb([(at - way * length / 2, thick), (at + way * length / 2, thick)], color, bone, sides=4, ao=.4)
 
 
-def fleur(s: Sculpt, size, color, bone, *, at=(0, 0, 0), rot=(0, 0, 0), thick=.012, bevel=0.0):
-    """Fleur-de-lis about ``size`` tall, facing local +Z."""
-    k = size
-    with s.at(at, rot):
-        s.plate([(0, .52 * k), (.105 * k, .26 * k), (.075 * k, .02 * k), (.045 * k, -.12 * k), (-.045 * k, -.12 * k), (-.075 * k, .02 * k), (-.105 * k, .26 * k)],
-                thick, color, bone, bevel=bevel)
-        for m in (-1, 1):
-            curl = [(.05, -.12), (.10, .06), (.20, .20), (.33, .24), (.41, .14), (.38, .01), (.30, .0), (.31, .09), (.25, .09), (.20, -.02), (.15, -.12)]
-            s.plate([(x * k * m, y * k) for x, y in curl], thick, color, bone, bevel=bevel)
-            s.plate([(.03 * k * m, -.20 * k), (.12 * k * m, -.20 * k), (.22 * k * m, -.36 * k), (.10 * k * m, -.33 * k)], thick, color, bone, bevel=bevel)
-        s.plate([(-.055 * k, -.20 * k), (.055 * k, -.20 * k), (0, -.46 * k)], thick, color, bone, bevel=bevel)
-        s.box((0, -.16 * k, .001), (.36 * k, .085 * k, thick * 1.25), color, bone, bevel=bevel)
+def feather(s: Sculpt, points, width, color, bone, *, bars=None, top=(0, 1, 0), rows=16, seed=1.0, thick=.0022, quill="#a8946c"):
+    """One real flight feather along ``points``: narrow, barred, with splits where the barbs have parted."""
+    path = spline(points, 5)
+    pos = [Vector(p) for p in path]
+
+    def spot(v):
+        f = v * (len(pos) - 1)
+        i = min(int(f), len(pos) - 2)
+        return pos[i].lerp(pos[i + 1], f - i), (pos[min(i + 2, len(pos) - 1)] - pos[max(i - 1, 0)]).normalized()
+
+    def vane(u, v):
+        a = (u - .5) * 2
+        p, way = spot(.08 + .92 * v)
+        side = Vector(top).cross(way).normalized()
+        split = ragged(v * (1 if a > 0 else 1.3), 9, seed + (a > 0), 3.0)
+        w = width * min(1, 3.4 * v + .15) * (1 - .82 * v ** 3) * (1 - .55 * split * (abs(a) > .9))
+        return p + side * a * w + way * abs(a) * w * .9 - Vector(top) * abs(a) ** 1.5 * w * .45
+    tones = [color, bars or tint(color, .55)]
+    s.sheet(vane, 4, rows, thick, tones, bone, colors=lambda u, v: int((v * rows) % 3 < 1), crease=70, ao=.5, grain="y")
+    s.limb([(spot(i / 5)[0] + Vector(top) * .0025, .0042 * (1 - .75 * i / 5)) for i in range(6)], M.bone(quill), bone, sides=4, ao=.4)
+
+
+def cull(s: Sculpt, since, hidden):
+    """Drop triangles nobody can see: a skull under a hat, the lining of a coif. hidden(middle, normal) of each, in the sculpt."""
+    for part in s.parts[since:]:
+        middle = part["pos"][part["corners"]].reshape(-1, 3, 3).mean(1)
+        normal = part["normals"].reshape(-1, 3, 3).mean(1)
+        ok = np.array([not hidden(m, n) for m, n in zip(middle, normal)]).repeat(3)
+        for key in ("corners", "normals", "cols", "worn"):
+            part[key] = part[key][ok]
+        part["mats"] = [m for m, k in zip(part["mats"], ok) if k]
+
+
+def warp(s: Sculpt, since, move):
+    """Push finished points about: a broken nose, a crooked jaw. move(x, y, z) -> offset, in the sculpt."""
+    for part in s.parts[since:]:
+        part["pos"] = part["pos"] + np.array([move(*p) for p in part["pos"]])
 
 
 def bead(s: Sculpt, center, size, color, bone, *, rot=(0, 0, 0), sides=6, rows=4, **kw):
@@ -175,14 +172,6 @@ def soften(s: Sculpt, since, k):
 
 def coin(s: Sculpt, pos, bone, *, size=.024, rot=(0, 0, 0), color="#f0c24a", **kw):
     s.lathe([(size, -size * .17), (size, size * .17)], color, bone, center=pos, rot=rot, sides=8, crease=30, **kw)
-
-
-def moustache(s: Sculpt, color, *, width=.085, thick=.020, drop=.020, curl=.0, y=.076, z=.150):
-    """Two swept halves under the nose. Call inside ``head_space``."""
-    for k in (-1, 1):
-        s.limb([((.002 * k, y + .008, z + .006), (thick * .8, thick * .8)), ((width * .42 * k, y, z + .002), (thick, thick * .9)),
-                ((width * .85 * k, y - drop, z - .018), (thick * .72, thick * .7)), ((width * 1.16 * k, y - drop + curl, z - .040), (thick * .14, thick * .14))],
-               color, "head", sides=7, crease=60)
 
 
 class Drape:

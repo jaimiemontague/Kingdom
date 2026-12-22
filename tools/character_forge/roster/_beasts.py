@@ -1,25 +1,30 @@
-"""Shared by the beasts (wolf, spider): lofted trunks you can plant fur on, fur tufts, claws and planted-foot paths."""
-from math import cos, pi, radians, sin
+"""Shared by the beasts (wolf, spider): lofted trunks you can plant hair on, locks, bristles, claws and planted-foot paths."""
+from math import atan2, cos, degrees, pi, radians, sin
 
+import numpy as np
 from mathutils import Vector
 
-from kit import spline
+from kit import mix, spline
 from rig import Clip, keys
 
 
 class Trunk:
-    """A body lofted along a path that remembers its own surface, so fur and spikes can be rooted on it.
+    """A body lofted along a path that remembers its own surface, so hair, eyes and scars can be rooted on it.
 
-    rows: (position, side radius, up radius, down radius), from tail to nose.
-    Angles are degrees around the path: 0 = top, 90 = its left (+X), 180 = underneath.
+    rows: (position, side radius, up radius, down radius), from tail to nose, always gaining z.
+    Angles are degrees around the path: 0 = top, 90 = its left (+X), -90 = its right, 180 = underneath.
     """
 
     def __init__(self, rows, per=3):
         self.rows = spline([(*p, a, b, c) for p, a, b, c in rows], per)
         self.last = len(self.rows) - 1
 
+    def t(self, z):
+        """The t (0 = first row, 1 = last) at that z."""
+        return float(np.interp(z, self.rows[:, 2], np.arange(self.last + 1) / self.last))
+
     def frame(self, t):
-        """Centre, tangent, left, up and the three radii at t (0 = first row, 1 = last)."""
+        """Centre, tangent, left, up and the three radii at t."""
         x = min(max(t, 0), 1) * self.last
         i = min(int(x), self.last - 1)
         q = self.rows[i] + (self.rows[i + 1] - self.rows[i]) * (x - i)
@@ -36,121 +41,92 @@ class Trunk:
         c, tangent, left, up, (side, top, low) = self.frame(t)
         x, y = sin(radians(angle)), cos(radians(angle))
         high = top if y >= 0 else low
-        p = left * (x * side) + up * (y * high)
         n = (left * (x / side) + up * (y / high)).normalized()
-        return c + p * (1 - sink), n, tangent
+        return c + (left * (x * side) + up * (y * high)) * (1 - sink), n, tangent
 
-    def mesh(self, s, colors, bone, paint, *, sides=20, shape=None, **kw):
-        """paint(angle, t) -> index into colors, angle from -180 to 180."""
-        verts, faces, fc = [], [], []
+    def where(self, p):
+        """(z, angle) of a point on or near the surface: what a paint function needs to draw a marking."""
+        c, _, left, up, (side, top, low) = self.frame(self.t(p[2]))
+        d = Vector(p) - c
+        y = d.dot(up)
+        return p[2], degrees(atan2(d.dot(left) / side, y / (top if y >= 0 else low)))
+
+    def mesh(self, s, color, bone, *, sides=20, shape=None, **kw):
+        """shape(point, angle) -> radius multiplier: ribs, grooves, lumps."""
+        verts, faces = [], []
         n = self.last + 1
         for i in range(n):
             c = self.frame(i / self.last)[0]
             for k in range(sides):
                 p = self.on(i / self.last, 360 * k / sides)[0]
-                g = shape(360 * k / sides, i / self.last) if shape else 1
-                verts.append(c + (p - c) * g)
+                verts.append(c + (p - c) * (shape(p, (360 * k / sides + 180) % 360 - 180) if shape else 1))
         for i in range(n - 1):
             for k in range(sides):
                 j = (k + 1) % sides
                 faces.append((i * sides + k, i * sides + j, (i + 1) * sides + j, (i + 1) * sides + k))
-                a = 360 * (k + .5) / sides
-                fc.append(paint(a - 360 if a > 180 else a, (i + .5) / (n - 1)))
-        for row in (0, n - 1):
-            faces.append(tuple(range(row * sides, (row + 1) * sides)))
-            fc.append(fc[0] if row == 0 else fc[-1])
-        s.solid(verts, faces, colors, bone, face_colors=fc, **{"crease": 60, **kw})
+        faces += [tuple(range(sides)), tuple(range((n - 1) * sides, n * sides))]
+        s.solid(verts, faces, color, bone, **{"crease": 80, **kw})
 
 
-def tuft(s, base, along, out, length, width, color, bone, *, tip=None, thick=.4, curl=0.0, crease=24, **kw):
-    """One lock of fur: a ridged wedge lying along ``along`` with its ridge towards ``out``.
+def flesh(s, points, color, bone, *, per=2, **kw):
+    """A limb smoothed through (x, y, z, side radius, front radius) points."""
+    s.limb([(q[:3], (q[3], q[4])) for q in spline(points, per)], color, bone, **{"crease": 80, **kw})
 
-    It follows the joint weights at its root, so it swings as one piece. curl lifts (+) or drops (-) the point.
+
+def soften(s, out, k):
+    """Light what was just built like the skin it grows from (facing ``out``), so hair reads as a coat and not as shards."""
+    n = (s._space[-1].to_3x3() @ Vector(out)).normalized()
+    for part, flip in zip(s.parts[-len(s._flips):], s._flips):
+        soft = part["normals"] * (1 - k) + np.array((-n.x if flip else n.x, n.y, n.z)) * k
+        part["normals"] = soft / np.maximum(1e-6, np.linalg.norm(soft, axis=1, keepdims=True))
+
+
+def lock(s, base, along, out, length, width, color, bone, *, tip=None, thick=.38, curl=0.0, bends=1, soft=.85, **kw):
+    """One pointed lock of hair lying along ``along`` with its ridge towards ``out``. 6 triangles, 12 with bends=2.
+
+    It takes the joint weights at its root, so it swings as one piece. curl lifts (+) or drops (-) the point.
     """
-    base, along = Vector(base), Vector(along).normalized()
-    out = Vector(out)
+    base, along, out = Vector(base), Vector(along).normalized(), Vector(out)
     out = (out - along * out.dot(along)).normalized()
     side = along.cross(out)
-    verts = []
-    for t, w, h in ((0, .50, .16), (.40, 1.0, 1.0)):
-        c = base + along * (length * t) + out * (curl * length * t * t)
-        verts += [c - side * (w * width / 2), c + out * (h * thick * width), c + side * (w * width / 2)]
-    verts.append(base + along * length + out * (curl * length))
-    faces = [(0, 1, 2), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5), (3, 4, 6), (4, 5, 6), (5, 3, 6)]
+    spine = lambda t: base + along * (length * t) + out * (curl * length * t * t)       # noqa: E731
+    verts, faces = [base], []
+    rings = ((.38, 1.0),) if bends == 1 else ((.26, .92), (.64, .84))
+    for t, w in rings:
+        c, w = spine(t), w * width / 2
+        verts += [c - side * w, c + out * (2 * w * thick), c + side * w]
+    verts.append(spine(1))
+    for i in range(3):
+        j = (i + 1) % 3
+        faces += [(0, 1 + i, 1 + j), (len(verts) - 1, len(verts) - 4 + i, len(verts) - 4 + j)]
+        if bends > 1:
+            faces.append((1 + i, 1 + j, 4 + j, 4 + i))
     if callable(bone):
         fixed = bone(tuple(base))
         bone = lambda p: fixed                                              # noqa: E731
-    s.solid(verts, faces, [color, tip or color], bone, face_colors=[0, 0, 0, 0, 1, 1, 1], crease=crease, **kw)
+    fade = tip and (lambda p, c: mix(c, tip, max(0, min(1, (Vector(p) - base).dot(along) / length)) ** 1.4))
+    s.solid(verts, faces, color, bone, paint=fade, **{"crease": 180, "edge": .3, **kw})
+    soften(s, out, soft)
 
 
-def coat(s, trunk, bone, rows, *, rng, lift=.35, droop=.15, jitter=.18, sink=.12, curl=-.12, flow=-1):
-    """Rows of overlapping locks on a trunk, like shingles.
-
-    rows: (t, [angles], length, width, colour, tip colour). flow: -1 lies towards the tail, +1 towards the nose.
-    """
-    for t, angles, length, width, color, tip in rows:
-        for a in angles:
-            j = lambda k=jitter: 1 + rng.uniform(-k, k)                      # noqa: E731
-            p, n, tangent = trunk.on(t + rng.uniform(-.008, .008), a + rng.uniform(-3, 3), sink)
-            d = tangent * flow + n * lift * j() + Vector((0, -droop, 0)) + n.cross(tangent) * rng.uniform(-.12, .12)
-            tuft(s, p, d, n, length * j(), width * j(.10), color, bone, tip=tip, curl=curl)
+def bristle(s, base, along, out, length, radius, color, bone, *, soft=.7, **kw):
+    """The cheapest hair there is (4 triangles), for bristles that come in hundreds."""
+    base, d = Vector(base), Vector(along).normalized()
+    x = d.orthogonal().normalized()
+    y = d.cross(x)
+    ring = [base + (x * cos(a) + y * sin(a)) * radius for a in (0, 2 * pi / 3, 4 * pi / 3)]
+    s.solid([*ring, base + d * length], [(0, 1, 2), (0, 1, 3), (1, 2, 3), (2, 0, 3)], color, bone, **{"crease": 180, "edge": 0, **kw})
+    soften(s, out, soft)
 
 
 def spread(first, last, count):
     return [first + (last - first) * i / max(1, count - 1) for i in range(count)]
 
 
-def both(*angles):
-    """Mirror angles to both sides of the spine."""
-    return [k * a for a in angles for k in ((1, -1) if a % 180 else (1,))]
-
-
 def claw(s, base, tip, radius, color, bone, *, bend=(0, 0, 0), sides=5, **kw):
-    """A curved point: claws, fangs, teeth, spikes."""
+    """A curved point: claws, teeth."""
     a, b = Vector(base), Vector(tip)
-    mid = (a + b) / 2 + Vector(bend)
-    s.limb([(a, radius), (mid, radius * .68), (b, radius * .06)], color, bone, sides=sides, **{"crease": 50, **kw})
-
-
-def spike(s, base, tip, radius, color, bone, *, sides=3, **kw):
-    """The cheapest point there is (a plain cone): bristles that come in dozens."""
-    a, b = Vector(base), Vector(tip)
-    d = (b - a).normalized()
-    x = d.orthogonal().normalized()
-    y = d.cross(x)
-    ring = [a + (x * cos(2 * pi * k / sides) + y * sin(2 * pi * k / sides)) * radius for k in range(sides)]
-    s.solid([*ring, b], [tuple(range(sides)), *((k, (k + 1) % sides, sides) for k in range(sides))], color, bone, **{"crease": 80, **kw})
-
-
-def decal(s, trunk, rows, columns, colors, bone, *, proud=.012, **kw):
-    """A marking laid on a trunk, with its own thickness.
-
-    rows: (t, middle angle, half width in degrees) along the marking. columns: a colour index per strip across it.
-    """
-    wide = len(columns)
-    top = [[trunk.on(t, mid + (2 * i / wide - 1) * half, -proud / .25)[0] for i in range(wide + 1)] for t, mid, half in rows]
-    verts = [p for row in top for p in row]
-    faces, fc = [], []
-    for j in range(len(rows) - 1):
-        for i in range(wide):
-            a = j * (wide + 1) + i
-            faces.append((a, a + 1, a + wide + 2, a + wide + 1))
-            fc.append(columns[i])
-    last = (len(rows) - 1) * (wide + 1)
-    rim = [*range(wide + 1), *(j * (wide + 1) + wide for j in range(1, len(rows))), *(last + i for i in range(wide - 1, -1, -1)),
-           *(j * (wide + 1) for j in range(len(rows) - 2, 0, -1))]
-    base = len(verts)
-    for v in rim:                                       # the same outline, pushed inside the trunk
-        j, i = divmod(v, wide + 1)
-        t, mid, half = rows[j]
-        verts.append(trunk.on(t, mid + (2 * i / wide - 1) * half, .05)[0])
-    for k, v in enumerate(rim):
-        n = (k + 1) % len(rim)
-        faces.append((v, rim[n], base + n, base + k))
-        fc.append(columns[0])
-    faces.append(tuple(range(base, base + len(rim))))
-    fc.append(columns[0])
-    s.solid(verts, faces, colors, bone, face_colors=fc, **{"crease": 70, "ao": .4, **kw})
+    s.limb([(a, radius), ((a + b) / 2 + Vector(bend), radius * .68), (b, radius * .06)], color, bone, sides=sides, **{"crease": 50, **kw})
 
 
 def planted(t, *, duty, front, travel, lift, peak=.45, snap=.55):
@@ -170,7 +146,7 @@ def planted(t, *, duty, front, travel, lift, peak=.45, snap=.55):
     return lift * sin(pi * v) ** 1.25, z
 
 
-def posed(solve, rig, seconds, frames, *, base, impact=0.0, extra=None):
+def posed(solve, rig, seconds, frames, *, base, impact=0.0):
     """One-shot clip from key poses (see rig.keys) for a rig with its own solver."""
     lanes = keys(seconds, frames, base=base, impact=impact)
-    return Clip(seconds, lambda t: solve(rig, {**lanes.pose(t), **(extra(t, lanes.pose(t)) if extra else {})}), False, impact)
+    return Clip(seconds, lambda t: solve(rig, lanes.pose(t)), False, impact)
