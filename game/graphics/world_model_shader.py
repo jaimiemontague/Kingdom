@@ -121,9 +121,10 @@ flat in int material;
 flat in float variety;
 in float above;
 out vec4 fragColor;
-{SUNLIT_GLSL}
+{SUNLIT_GLSL}{env_grade.SUNNY_GLSL}
 const vec3 SUN = vec3{SUN_DIR_WORLD};
 const vec3 FILL = vec3{FILL_DIR_WORLD};
+const float SPOILED = {env_grade.GRIME:.3f};
 const float GRIME = 15.0;
 const float EARTH = 13.0;
 
@@ -134,6 +135,10 @@ const float TONE[15]   = float[]( 0.30, 0.80, 1.00,  0.85, 1.00,  1.10, 1.05, 1.
 const float FILTH[15]  = float[]( 0.25, 0.90, 0.80,  0.70, 0.95,  0.55, 0.70, 0.90, 0.80, 0.75, 0.60, 0.60, 0.45, 0.30, 0.85);
 const float RUNS[15]   = float[]( 0.00, 0.40, 0.00,  0.20, 1.00,  0.10, 0.45, 0.20, 0.70, 0.35, 0.40, 0.55, 0.15, 0.00, 0.85);
 const float MOSS[15]   = float[]( 0.00, 0.00, 0.00,  0.00, 0.30,  0.75, 0.40, 0.25, 0.85, 0.75, 0.80, 1.00, 0.90, 0.60, 0.85);
+// What each material looks like in good light: honey timber, golden thatch, warm stone, red tiles, blue slate.
+const vec3 GLAD[15] = vec3[](vec3(1.02), vec3(1.07, 1.02, 0.99), vec3(1.10, 1.01, 0.92), vec3(1.04), vec3(1.08, 1.05, 0.98),
+    vec3(1.20, 1.10, 0.90), vec3(1.25, 1.12, 0.97), vec3(1.05, 1.03, 0.98), vec3(1.12, 1.08, 1.00), vec3(1.17, 1.02, 0.92),
+    vec3(0.98, 1.03, 1.10), vec3(1.04, 1.03, 1.00), vec3(1.10, 1.01, 0.91), vec3(1.10, 1.03, 0.92), vec3(1.12, 1.08, 1.00));
 
 vec4 project(vec3 p, vec3 w, float layer, out vec3 lean) {{
     vec4 a = texture(surfaces, vec3(p.zy, layer));
@@ -162,7 +167,7 @@ void cover(float alpha) {{
 
 void main() {{
     vec3 eye = p3d_ViewMatrixInverse[3].xyz;
-    float shelter = state.x, dirt = state.z * 2.0;
+    float shelter = state.x, dirt = state.z * 2.0 * SPOILED;
     vec3 lit;
 
     if ((material & {LEAF}) != 0) {{
@@ -174,15 +179,15 @@ void main() {{
         a *= smoothstep(0.06, 0.26, abs(dot(normalize(flat_ + 1e-9), normalize(eye - at))));
         cover(clamp((a - 0.42) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0));
         vec3 N = normalize(toWorld * restNormal);
-        vec3 col = paint.rgb * leaf.rgb * 2.0;
+        vec3 col = sunny(paint.rgb * leaf.rgb * 2.0) * vec3(1.10, 1.12, 0.98);
         col *= 1.0 + (variety - 0.5) * vec3(0.20, 0.10, 0.06);
         col = mix(col, dot(col, vec3(0.35, 0.5, 0.15)) * vec3(0.62, 0.52, 0.42), battered * 0.7);     // singed
         float sun = dot(N, SUN);
         float open_ = sunlit(at + N * 0.05, 1.0) * (1.0 - 0.65 * shelter);
         float key = max(sun * 0.75 + 0.25, 0.0) * open_;
-        lit = col * (0.40 + 0.14 * N.y + 0.72 * key + 0.16 * max(dot(N, FILL), 0.0)) * (1.0 - 0.45 * shelter);
+        lit = col * (SKYLIGHT * (0.45 + 0.14 * N.y + 0.16 * max(dot(N, FILL), 0.0)) + SUNLIGHT * 0.72 * key) * (1.0 - 0.38 * shelter);
         // Sun through the leaf, seen from its dark side.
-        lit += col * vec3(0.90, 1.05, 0.35) * max(-dot(normalize(eye - at), SUN) * 0.5 + 0.35, 0.0) * open_ * 0.16;
+        lit += col * vec3(0.95, 1.05, 0.35) * max(-dot(normalize(eye - at), SUN) * 0.5 + 0.35, 0.0) * open_ * 0.24;
     }} else {{
 #ifdef GL_ARB_sample_shading
         gl_SampleMask[0] = -1;
@@ -199,21 +204,21 @@ void main() {{
         lean = back(lean, axis);
         vec4 mark = project(rest * 0.55 + shift, w, GRIME, sag);
         vec4 runs = project(rest * vec3(1.9, 0.22, 1.9) + shift.zyx, w, GRIME, damp);
-        float tone = (fine.z * 2.0 - 1.0) * TONE[kind];
+        float tone = (fine.z * 2.0 - 1.0) * TONE[kind] * 0.92;
         float blot = mark.z - 0.5;
         vec3 N = toWorld * normalize(n0 + lean * RELIEF[kind] + sag * 0.16);
         vec3 up = normalize(toWorld * n0);
         float wall = 1.0 - abs(up.y);
 
         // ---- paint, then what the weather has done to it
-        vec3 col = paint.rgb;
+        vec3 col = sunny(paint.rgb) * GLAD[kind];
         float grey = dot(col, vec3(0.35, 0.5, 0.15));
         col *= 1.0 + (variety - 0.5) * vec3(0.14, 0.11, 0.07) + blot * 0.20;
         float bare = smoothstep(0.05, 0.28, worn + (fine.w - 0.5) * 0.22);
         float soak = FILTH[kind] * dirt;
         if (kind == 6) {{                    // timber silvers where sun and rain reach it
             float silver = (0.18 + 0.42 * max(up.y, 0.0) + 0.30 * bare) * (1.0 - shelter) * smoothstep(0.25, 0.75, mark.w + 0.15);
-            col = mix(col, vec3(grey * 1.18 + 0.045) * vec3(1.0, 0.985, 0.95), silver * min(1.0, dirt));
+            col = mix(col, vec3(grey * 1.16 + 0.045) * vec3(1.02, 0.985, 0.92), silver * min(1.0, dirt));
         }}
         else if (kind == 1) col = mix(col, vec3(grey) * vec3(1.12, 1.06, 0.94), 0.12 + 0.18 * max(up.y, 0.0) + 0.16 * bare);
         else if (kind == 5) col = mix(col, vec3(grey) * vec3(1.02, 0.99, 0.92), 0.30 * smoothstep(0.35, 0.75, mark.w) * min(1.0, dirt));
@@ -230,11 +235,11 @@ void main() {{
         // Rain draws dirt down the walls; folds and corners keep it.
         float run = smoothstep(0.42, 0.86, runs.w * 0.75 + runs.z * 0.45) * wall * RUNS[kind];
         float stain = clamp((shelter * 0.85 + blot * 0.75 + (mark.w - 0.45) * 0.40) * soak + run * 0.55 * min(1.0, dirt), 0.0, 1.0);
-        col = mix(col, col * vec3(0.47, 0.42, 0.35), stain * 0.78);
+        col = mix(col, col * vec3(0.52, 0.46, 0.39), stain * 0.78);
         // Mud splashed up from the ground.
         float splash = clamp((0.13 * min(dirt, 1.6) + blot * 0.16 + (runs.w - 0.5) * 0.10 - above) / 0.10, 0.0, 1.0);
         splash *= (0.35 + 0.65 * wall) * min(1.0, soak + 0.15) * 0.80;
-        if (kind != 13 && kind != 11 && kind != 12) col = mix(col, vec3(0.270, 0.210, 0.145) * (1.0 + tone * 0.5 + blot * 0.6), splash);
+        if (kind != 13 && kind != 11 && kind != 12) col = mix(col, vec3(0.375, 0.290, 0.195) * (1.0 + tone * 0.5 + blot * 0.6), splash);
         // Moss likes level, damp, shaded places.
         float green = MOSS[kind] * dirt * (0.62 * max(up.y, 0.0) + 0.30 * max(-dot(up, SUN), 0.0) + 0.42 * shelter + 0.30 * smoothstep(0.35, 0.0, above));
         green = smoothstep(0.42, 0.72, green * 0.62 + (mark.w - 0.5) * 0.85 + blot * 0.45 + (fine.w - 0.5) * 0.18) * min(1.0, 2.5 * MOSS[kind] * dirt);
@@ -242,7 +247,7 @@ void main() {{
             vec3 tuft;
             vec4 turf = project(rest * 2.6, w, EARTH, tuft);
             N = mix(N, toWorld * normalize(n0 + tuft * 1.2), green * 0.8);
-            col = mix(col, mix(vec3(0.185, 0.215, 0.085), vec3(0.345, 0.365, 0.150), turf.w) * (0.75 + turf.z * 0.55), green * 0.86);
+            col = mix(col, mix(vec3(0.255, 0.325, 0.110), vec3(0.440, 0.500, 0.185), turf.w) * (0.75 + turf.z * 0.55), green * 0.86);
             metal *= 1.0 - green;
         }}
         if (battered > 0.0) {{               // soot and scorch from below
@@ -255,7 +260,7 @@ void main() {{
         float sun = dot(N, SUN);
         float key = max(sun, 0.0);
         if (key > 0.0) key *= sunlit(at + up * 0.02, max(dot(up, SUN), 0.0));
-        float shade = 0.42 + 0.12 * N.y + 0.72 * key + 0.19 * max(dot(N, FILL), 0.0);
+        vec3 shade = SKYLIGHT * (0.46 + 0.12 * N.y + 0.19 * max(dot(N, FILL), 0.0)) + SUNLIGHT * 0.72 * key;
         lit = col * shade;
         vec3 V = normalize(eye - at);
         vec3 R = reflect(-V, N);
@@ -280,7 +285,7 @@ void main() {{
             lit += lampColor * lampColor * vec3(0.52, 0.52, 0.58) * paint.a * lampLevel * (0.35 + col);
         }}
     }}
-    lit *= mix(vec3(1.0), p3d_ColorScale.rgb, 0.35);
+    lit = ease(lit) * mix(vec3(1.0), p3d_ColorScale.rgb, 0.35);
     vec4 mist = texture(sightMap, at.xz * sightScale);
     lit = mix(lit, mist.rgb, mist.a * 0.85);
 {_FOG}

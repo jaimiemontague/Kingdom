@@ -27,6 +27,7 @@ from PIL import Image  # noqa: E402
 import preview as characters  # noqa: E402  (the characters' studio)
 from game.graphics import env_grade  # noqa: E402
 from game.graphics.sun_shadow import SUNLIT_GLSL, SunMap, shadows_changed  # noqa: E402
+from game.graphics.terrain_fog_shader import SHADE  # noqa: E402
 from game.graphics.unit_model_asset import load_model  # noqa: E402
 from game.graphics.world_model_asset import TEXTURE_DIR  # noqa: E402
 from game.graphics.world_model_node import prepare_world, tile_array, world_model, world_model_node  # noqa: E402
@@ -41,13 +42,13 @@ uniform sampler2DArray ground;
 uniform float worn;                 // radius of trodden earth round the model
 in vec3 at;
 out vec4 fragColor;
-{SUNLIT_GLSL}
+{SUNLIT_GLSL}{env_grade.SUNNY_GLSL}
 void main() {{
     vec4 turf = texture(ground, vec3(at.x, at.z, 0.0) * vec3(0.25, 0.25, 1.0));
     vec4 earth = texture(ground, vec3(at.x * 0.25, at.z * 0.25, 2.0));
     float t = smoothstep(worn + 0.5, worn - 0.3, length(at.xz) + (turf.a - 0.5) * 0.8);
     vec3 col = mix(turf.rgb, earth.rgb, t);
-    fragColor = vec4(col * mix(0.52, 1.0, sunlit(at, 1.0)), 1.0);
+    fragColor = vec4(ease(sunny(col * vec3(1.16, 1.20, 1.04)) * mix(SKYLIGHT * {SHADE:.3f}, vec3(1.0), sunlit(at, 1.0))), 1.0);
 }}
 """]
 
@@ -164,7 +165,7 @@ def main():
             s.look((0, tall * .46, 0), 24, 27, fov=np.degrees(2 * np.arctan(max(wide * .74, tall * .66) / 24)))
             icons = ROOT / "assets" / "ui" / "buildings"
             icons.mkdir(parents=True, exist_ok=True)
-            s.shot().crop((300, 0, 1300, 1000)).resize((48, 48), Image.LANCZOS).point(lambda v: min(255, int(v * 1.3))).save(icons / f"{name}.png", optimize=True)
+            s.shot().crop((300, 0, 1300, 1000)).resize((48, 48), Image.LANCZOS).point(lambda v: min(255, int(v * 1.12))).save(icons / f"{name}.png", optimize=True)
         if "turn" in views:
             sheet = Image.new("RGB", (1600, 1500))
             for i in range(4):

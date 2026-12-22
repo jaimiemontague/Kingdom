@@ -120,6 +120,31 @@ TERRAIN_AMBIENT: float = 0.62
 TERRAIN_DIFFUSE: float = (1.0 - TERRAIN_AMBIENT) / SUN_DIR_WORLD[1]
 
 # ---------------------------------------------------------------------------
+# A fair day (wk207): the light and paint of the whole world, shared by the ground, the water,
+# the buildings, the plants and the characters. The models keep the dull colours they were
+# sculpted in; ``sunny`` lifts them, so the world gets lighter without losing any detail.
+# ---------------------------------------------------------------------------
+SUNLIGHT_RGB: tuple[float, float, float] = (1.09, 1.03, 0.91)       # what falls in full sun: warm
+SKYLIGHT_RGB: tuple[float, float, float] = (0.97, 1.01, 1.07)       # what is left in the shade: cool
+PAINT_LIFT: float = 0.78        # below 1 lightens dark paint most; black and white stay
+PAINT_RICHNESS: float = 1.04    # the lift washes colours out a little: put some of that back
+GRIME: float = 0.64             # share of the baked dirt, rain marks, mud and rust that shows
+
+SUNNY_GLSL: str = f"""
+const vec3 SUNLIGHT = vec3{SUNLIGHT_RGB};
+const vec3 SKYLIGHT = vec3{SKYLIGHT_RGB};
+vec3 sunny(vec3 paint) {{
+    paint = pow(max(paint, 0.0), vec3({PAINT_LIFT:.3f}));
+    return max(mix(vec3(dot(paint, vec3(0.30, 0.55, 0.15))), paint, {PAINT_RICHNESS:.3f}), 0.0);
+}}
+// Bright things ease into white instead of burning out.
+vec3 ease(vec3 light) {{
+    vec3 over = max(light - 0.78, 0.0);
+    return min(light, 0.78) + 0.22 * (1.0 - exp(-over / 0.22));
+}}
+"""
+
+# ---------------------------------------------------------------------------
 # Sky / horizon / fog-of-war palette
 # ---------------------------------------------------------------------------
 # Legacy flat sky (WK53) — kept as the knob-off value and the zone-fog rest
@@ -131,14 +156,13 @@ LEGACY_SKY_RGB: tuple[float, float, float] = (0.53, 0.72, 0.88)
 SKY_ZENITH_RGB: tuple[float, float, float] = (0.40, 0.60, 0.84)
 SKY_HORIZON_RGB: tuple[float, float, float] = (0.66, 0.78, 0.90)
 
-# Fog-of-war retint: charcoal -> blue-slate (harmonizes with the horizon).
-# Round 2 live loop: SEEN darkened from (56,66,88) — at the 50% overlay
-# alpha the brighter slate washed the whole explored ground toward pale
-# mint; the darker value keeps the blue "memory veil" reading while the
-# ground stays green underneath.
+# Fog of war: pale cloud over land nobody has seen, a thin haze over land nobody
+# sees now (its strength: config.URSINA_FOG_SEEN_ALPHA). Explored land stays about as
+# bright as watched land but loses its colour, which tells the two apart without
+# putting most of the screen in the dark (wk207; it was a dark slate before).
 FOW_UNSEEN_LEGACY: tuple[int, int, int] = (51, 51, 58)
-FOW_UNSEEN_SLATE: tuple[int, int, int] = (40, 48, 66)
-FOW_SEEN_SLATE: tuple[int, int, int] = (46, 54, 70)
+FOW_UNSEEN_SLATE: tuple[int, int, int] = (112, 129, 148)
+FOW_SEEN_SLATE: tuple[int, int, int] = (88, 104, 118)
 
 # World-edge fade width in fog-UV units (map fraction): ~6 tiles on a 250
 # tile map.

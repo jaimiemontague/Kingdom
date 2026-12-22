@@ -27,7 +27,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 for key, value in (("KINGDOM_URSINA_REVEAL_ON_START", "1"), ("KINGDOM_URSINA_EDITORCAMERA", "0"),
                    ("KINGDOM_URSINA_DISABLE_NEUTRAL_SPAWN", "1"), ("KINGDOM_URSINA_FPS_OVERLAY", "0"),
                    ("KINGDOM_SKIP_WELCOME", "1")):
-    os.environ.setdefault(key, value)
+    os.environ.setdefault(key, "0" if key.startswith("KINGDOM_URSINA_REVEAL") and "--mist" in sys.argv else value)
 
 HEROES = ("warrior", "ranger", "rogue", "wizard", "cleric")
 MONSTERS = ("goblin", "wolf", "skeleton", "skeleton_archer", "spider", "bandit", "zombie")
@@ -164,6 +164,7 @@ def add_camera_options(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--msaa", type=int, default=None, help="edge smoothing samples per pixel (default: the game's)")
     ap.add_argument("--hud", action="store_true", help="keep the HUD in the picture")
+    ap.add_argument("--mist", action="store_true", help="fog of war as in play: clear near the aim, misty further out, unknown beyond")
 
 
 def play(name: str, stage, args) -> None:
@@ -202,6 +203,12 @@ def play(name: str, stage, args) -> None:
         engine.peasants, engine.guards, engine.heroes, engine.enemies = [], [], [], []
         engine.sim.spawner.spawn_interval = 1e9
         pin, cx, cy, span = stage(engine, castle)
+        if args.mist:
+            for j, row in enumerate(engine.world.visibility):
+                for i in range(len(row)):
+                    away = math.hypot(i + .5 - cx / T, j + .5 - cy / T)
+                    row[i] = 2 if away < 9 else 1 if away < 19 + 3 * math.sin(i * .5) else 0
+            engine._fog_revision += 1
         span = args.span or span
         engine.screenshot_hide_ui = not args.hud
         pin()

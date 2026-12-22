@@ -13,7 +13,7 @@ so no two goblins are equally filthy.
 """
 from __future__ import annotations
 
-from game.graphics.env_grade import FILL_DIR_WORLD, SUN_DIR_WORLD
+from game.graphics.env_grade import FILL_DIR_WORLD, GRIME, SUN_DIR_WORLD, SUNNY_GLSL
 
 INSTANCE_TEXELS = 3
 SHADE = 15          # material number of the soft dark patch under every unit's feet
@@ -107,8 +107,9 @@ const mat4 bayer = mat4(0.0, 12.0, 3.0, 15.0, 8.0, 4.0, 11.0, 7.0,
                         2.0, 14.0, 1.0, 13.0, 10.0, 6.0, 9.0, 5.0);
 const vec3 SUN = vec3{SUN_DIR_WORLD};
 const vec3 FILL = vec3{FILL_DIR_WORLD};
+const float SPOILED = {GRIME:.3f};
 const float GRIME = 10.0;
-
+{SUNNY_GLSL}
 //                              plain cloth leather metal skin  fur   wood  bone  hide  mail
 const float REPEAT[10] = float[](2.5,  7.0,  2.9,   2.1,  6.5,  3.1,  2.8,  3.0,  2.4,  4.6);
 const float RELIEF[10] = float[](0.25, 0.75, 0.85,  0.60, 0.40, 0.95, 0.90, 0.80, 1.00, 1.10);
@@ -131,7 +132,7 @@ vec3 along(vec3 v, int axis) {{ return axis == 0 ? v : axis == 1 ? v.xzy : v.yxz
 void main() {{
     if (material == {SHADE}) {{        // state.xy runs -1..1 across the patch
         vec2 out_ = state.yz * 2.0 - 1.0;
-        float dark = 0.60 * (1.0 - smoothstep(0.10, 1.0, length(out_))) * flashOpacityVariety.y;
+        float dark = 0.52 * (1.0 - smoothstep(0.10, 1.0, length(out_))) * flashOpacityVariety.y;
         float grain = (bayer[int(gl_FragCoord.x) & 3][int(gl_FragCoord.y) & 3] + 0.5) / 16.0;
         // Fill only some of the pixel's edge-smoothing samples: soft, with no blending or sorting.
         // Without edge smoothing there is no shadow; dots would look worse than nothing.
@@ -154,7 +155,8 @@ void main() {{
     if (flashOpacityVariety.y <= (bayer[cell.x][cell.y] + 0.5) / 16.0) discard;
 
     int kind = material & 15, axis = material >> 4;
-    float glow = state.x, shelter = state.y, worn = state.z - 0.5, dirt = state.w * 2.0;
+    float glow = state.x, shelter = state.y, worn = state.z - 0.5, dirt = state.w * 2.0 * SPOILED;
+    vec3 paint = mix(sunny(albedo), albedo, glow);
     float variety = flashOpacityVariety.z;
 
     vec3 n0 = normalize(restNormal);
@@ -165,12 +167,12 @@ void main() {{
     vec4 fine = project(along(restPos, axis) * REPEAT[kind], along(w, axis), float(kind), lean);
     lean = along(lean, axis);
     vec4 mark = project(restPos * 0.62 + variety * vec3(3.1, 0.37, 5.3), w, GRIME, sag);
-    float tone = (fine.z * 2.0 - 1.0) * TONE[kind];
+    float tone = (fine.z * 2.0 - 1.0) * TONE[kind] * 0.92;
     float blot = mark.z - 0.5;
     vec3 N = normalize(toWorld * normalize(n0 + lean * RELIEF[kind] + sag * 0.30));
 
     // ---- paint, then what the road has done to it
-    vec3 col = albedo;
+    vec3 col = paint;
     col *= 1.0 + (variety - 0.5) * vec3(0.16, 0.12, 0.05);
     float wear = fine.w;
     float bare = smoothstep(0.05, 0.28, worn + (wear - 0.5) * 0.22);
@@ -184,26 +186,26 @@ void main() {{
     float metal = kind == 3 ? 1.0 : kind == 9 ? 0.75 : 0.0;
     if (metal > 0.0) {{
         // Iron rusts, brass and gold only tarnish.
-        vec3 spoiled = mix(vec3(0.33, 0.185, 0.105), albedo * vec3(0.46, 0.42, 0.33), smoothstep(0.10, 0.28, albedo.r - albedo.b));
+        vec3 spoiled = mix(vec3(0.33, 0.185, 0.105), paint * vec3(0.52, 0.47, 0.37), smoothstep(0.10, 0.28, paint.r - paint.b));
         float rust = smoothstep(0.38, 0.95, wear * 0.75 + shelter * 0.55 + blot * 0.85) * min(1.0, soak * 1.1) * (1.0 - bare);
         col = mix(col, spoiled * (1.0 + tone), rust * 0.85);
         metal *= 1.0 - rust * 0.85;
-        col = mix(col, albedo * 1.35 + 0.05, bare * 0.55);
+        col = mix(col, paint * 1.30 + 0.05, bare * 0.55);
     }}
     float stain = clamp((shelter * 0.95 + blot * 0.95 + (mark.w - 0.42) * 0.45) * soak, 0.0, 1.0);
-    col = mix(col, col * vec3(0.44, 0.38, 0.31), stain * 0.80);
+    col = mix(col, col * vec3(0.50, 0.44, 0.37), stain * 0.80);
     // Mud: solid at the feet, breaking up towards the knee, flecks above.
     float tide = (0.30 * min(dirt, 1.6) + blot * 0.42 - restPos.y) / 0.20;
     float mud = clamp(tide, 0.0, 1.0) * 0.82 + smoothstep(0.80, 0.95, mark.w) * smoothstep(1.05, 0.25, restPos.y) * 0.55;
     mud = clamp(mud * soak, 0.0, 0.88);
-    col = mix(col, vec3(0.285, 0.215, 0.145) * (1.0 + tone * 0.5 + blot * 0.7), mud);
+    col = mix(col, vec3(0.385, 0.295, 0.200) * (1.0 + tone * 0.5 + blot * 0.7), mud);
     metal *= 1.0 - mud;
 
     // ---- light
     float sun = dot(N, SUN);
     float key = max(sun, 0.0);
     float soft = kind == 4 || kind == 8 ? max(sun * 0.80 + 0.20, 0.0) : key;     // skin lets a little light round the corner
-    float shade = 0.43 + 0.12 * N.y + 0.70 * soft + 0.20 * max(dot(N, FILL), 0.0);
+    vec3 shade = SKYLIGHT * (0.47 + 0.12 * N.y + 0.20 * max(dot(N, FILL), 0.0)) + SUNLIGHT * 0.70 * soft;
     shade *= mix(0.70, 1.0, smoothstep(-0.02, 0.20, lift));      // the ground's own shadow round the feet
     vec3 V = normalize(toEye);
     vec3 R = reflect(-V, N);
@@ -220,9 +222,9 @@ void main() {{
     }}
     float edge = 1.0 - abs(dot(V, N));
     lit += edge * edge * edge * (0.5 + 0.5 * N.y) * (col * 0.28 + vec3(0.030, 0.038, 0.050));
-    lit = mix(lit, albedo * 1.25, glow);
+    lit = mix(ease(lit), albedo * 1.25, glow);
     // A hit whitens the body but keeps its light and shadow, so the shape still reads.
-    fragColor = vec4(mix(lit, vec3(0.42 + 0.58 * shade), flashOpacityVariety.x * 0.85), 1.0);
+    fragColor = vec4(mix(lit, 0.42 + 0.58 * shade, flashOpacityVariety.x * 0.85), 1.0);
 }}
 """
 

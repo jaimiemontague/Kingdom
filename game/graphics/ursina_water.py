@@ -12,16 +12,16 @@ from __future__ import annotations
 import os
 
 from game.graphics import env_grade
-from game.graphics.env_grade import SUN_DIR_WORLD
+from game.graphics.env_grade import SUN_DIR_WORLD, SUNNY_GLSL
 from game.graphics.sun_shadow import SUNLIT_GLSL
 
 WATER_ENV_ON: bool = str(os.environ.get("KINGDOM_ENV_WATER", "1")).strip().lower() in (
     "1", "true", "yes", "on",
 )
 
-WATER_DEEP_RGB = (0.045, 0.085, 0.088)
-WATER_MURK_RGB = (0.120, 0.165, 0.130)      # what the light has to get through
-WATER_FOAM_RGB = (0.60, 0.63, 0.60)
+WATER_DEEP_RGB = (0.090, 0.230, 0.285)
+WATER_MURK_RGB = (0.185, 0.340, 0.320)      # what the light has to get through
+WATER_FOAM_RGB = (0.82, 0.86, 0.84)
 WATER_DEPTH_NORM = 2.0          # world units below surface that read as "deep"
 
 _water_shader = None
@@ -63,7 +63,7 @@ in vec3 at;
 in vec2 tile;
 in vec4 v_attr;
 out vec4 fragColor;
-{SUNLIT_GLSL}{HAZE_GLSL}
+{SUNLIT_GLSL}{HAZE_GLSL}{SUNNY_GLSL}
 const vec3 SUN = vec3{SUN_DIR_WORLD};
 
 float hash(vec2 c) {{ return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }}
@@ -99,7 +99,7 @@ void main() {{
     vec2 b = (at.xz + wave * 0.16 - V.xz * depth * 0.5) / {TILES_PER_REPEAT:.1f};
     vec3 bed = texture(ground, vec3(b, {float(SHINGLE)})).rgb;
     float weed = smoothstep(0.55, 0.72, texture(ground, vec3(b * 0.21, {float(TURF)})).a) * smoothstep(0.10, 0.45, offshore);
-    bed = mix(bed, vec3(0.105, 0.135, 0.060), weed * 0.75) * 0.72;
+    bed = sunny(mix(bed, vec3(0.105, 0.135, 0.060), weed * 0.75) * 0.80);
     vec3 through = exp(-depth * vec3(5.6, 4.0, 4.4));
     vec3 body = mix(vec3{WATER_MURK_RGB}, vec3{WATER_DEEP_RGB}, smoothstep(0.1, 0.8, depth));
     vec3 col = mix(body, bed, through) * lit;
@@ -107,7 +107,7 @@ void main() {{
     // Sky on top.
     vec3 R = reflect(-V, N);
     float fresnel = 0.025 + 0.975 * pow(1.0 - max(dot(V, N), 0.0), 5.0);
-    vec3 sky = mix(vec3(0.74, 0.77, 0.76), vec3(0.42, 0.51, 0.58), smoothstep(0.1, 0.9, R.y));
+    vec3 sky = mix(vec3(0.82, 0.87, 0.88), vec3(0.46, 0.62, 0.76), smoothstep(0.1, 0.9, R.y));
     col = mix(col, sky, clamp(fresnel * 1.2 + 0.04, 0.0, 1.0) * (0.6 + 0.4 * lit));
     col += vec3(1.0, 0.94, 0.80) * pow(max(dot(R, SUN), 0.0), 90.0) * 0.45 * smoothstep(0.7, 1.0, lit);
 

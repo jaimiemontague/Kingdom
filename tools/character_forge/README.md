@@ -42,7 +42,7 @@ Previews go to `docs/screenshots/forge/<name>_{turn,face,head,clips,game}.png`.
 ## The look
 
 Rugged and believable, never a cartoon. Think of people and beasts who live outdoors
-and fight for a living, seen in overcast daylight. `roster/warrior.py` is the bar.
+and fight for a living, seen on a sunny day (the shader lightens every paint: "A fair day" in `game/graphics/env_grade.py`). `roster/warrior.py` is the bar.
 
 - **Proportions of real bodies.** A person is 6 to 6.5 heads tall; `head_space` shrinks
   heads for you. Fists `size=1.0` or less. Monsters may be exaggerated, but like an

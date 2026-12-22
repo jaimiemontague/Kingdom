@@ -60,7 +60,7 @@ Authoritative lists of **which** `kind` names exist per category are in **`tools
 
 ## Scale and look (replaces legacy “32×32 sprite” rules)
 
-- **Rugged and real, never a cartoon** (Jaimie, wk205/wk206): weathered timber, chipped stone, dull colours, moss, mud and repairs. No clean primitives, no flat colours. `tools/character_forge/README.md` and `tools/world_forge/README.md` describe the look and how to build it.
+- **Rugged and real, never a cartoon** (Jaimie, wk205/wk206): weathered timber, chipped stone, dull colours, moss, mud and repairs. No clean primitives, no flat colours. **But inviting** (Jaimie, wk207): it is a fine day. Sculpt in the muted colours; the shaders lighten all paint, thin out the grime and add warm sun, set in one place, "A fair day" in `game/graphics/env_grade.py`. `tools/character_forge/README.md` and `tools/world_forge/README.md` describe the look and how to build it.
 - **One standard engine grid unit ≈ one logical mesh unit** in authored assets unless Tech/Gameplay specifies otherwise—keep scales consistent so grid placement and renderer loading stay aligned.
 - **No** nearest-neighbor rules for textures on 3D meshes in the sense of pixel sprites; use **readable** UVs and materials that stay clean at runtime resolution.
 

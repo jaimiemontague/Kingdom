@@ -35,5 +35,6 @@ flags, trees, plants and rocks. No downloaded art. Characters have their own for
 
 The same as the characters': rugged and believable, never a cartoon. The shader adds grain, cracks, rain
 marks, moss, rust and mud. The sculpting is the bigger roughness: nothing straight, nothing evenly spaced,
-no two pieces alike, things missing, mended and leaning. Dull, weathered colours. No clean boxes, balls or
-cones where a player can see them.
+no two pieces alike, things missing, mended and leaning. Dull, weathered colours: the game's
+shaders lighten them and thin out the dirt ("A fair day" in `game/graphics/env_grade.py`), so judge colours in
+a preview, not by their hex code. No clean boxes, balls or cones where a player can see them.

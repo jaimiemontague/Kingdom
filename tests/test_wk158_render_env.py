@@ -51,6 +51,17 @@ def test_everything_is_lit_by_the_same_sun_and_fades_into_the_same_haze():
         assert "u_horizonColor" in sources[1], name
 
 
+def test_everything_shares_one_fair_day():
+    """Ground, water, buildings, plants and characters take their light and paint from the same place."""
+    from game.graphics import env_grade, unit_model_shader
+
+    fragments = {name: sources[1] for name, sources in _shader_sources().items()}
+    fragments["characters"] = unit_model_shader.FRAGMENT
+    for name, source in fragments.items():
+        assert env_grade.SUNNY_GLSL in source, name
+        assert source.count("sunny(") > 1, name        # used, not only defined
+
+
 def test_shaders_use_no_reserved_sampler_names_and_all_know_the_fog_of_war():
     import re
 

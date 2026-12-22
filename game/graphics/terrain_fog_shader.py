@@ -13,12 +13,12 @@ from __future__ import annotations
 from ursina.shader import Shader
 
 from game.graphics import env_grade
-from game.graphics.env_grade import SUN_DIR_WORLD
+from game.graphics.env_grade import SUN_DIR_WORLD, SUNNY_GLSL
 from game.graphics.sun_shadow import SUNLIT_GLSL
 from game.graphics.ursina_shoreline import SHORE_ISO, WET_BAND_START, WET_DARKEN
 
 TILES_PER_REPEAT = 4.0
-SHADE = 0.56                # how bright ground in full shadow is, next to ground in full sun
+SHADE = 0.65                # how bright ground in full shadow is, next to ground in full sun
 TURF, LITTER, EARTH, ROAD, SHINGLE, CRAG = range(6)
 
 TERRAIN_VERTEX_SRC = """#version 330
@@ -58,10 +58,21 @@ uniform vec3 u_horizonColor;
 in vec3 at;
 in vec3 up;
 out vec4 fragColor;
-{SUNLIT_GLSL}{HAZE_GLSL}
+{SUNLIT_GLSL}{HAZE_GLSL}{SUNNY_GLSL}
 const vec3 SUN = vec3{SUN_DIR_WORLD};
+//                         turf                     litter                   earth                    road                     shingle                  crag
+const vec3 GLAD[6] = vec3[](vec3(1.25, 1.29, 1.11), vec3(1.30, 1.20, 1.04), vec3(1.18, 1.12, 1.03), vec3(1.20, 1.16, 1.08), vec3(1.10, 1.07, 1.00), vec3(1.20, 1.18, 1.13));
 
-vec4 layer(int kind, vec2 p) {{ return texture(ground, vec3(p, float(kind))); }}
+vec4 layer(int kind, vec2 p) {{ return texture(ground, vec3(p, float(kind))) * vec4(GLAD[kind], 1.0); }}
+
+float speck(vec2 c) {{ return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }}
+
+// Smooth, cloudy noise, 0 to 1.
+float puff(vec2 p) {{
+    vec2 c = floor(p), f = p - c;
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(speck(c), speck(c + vec2(1.0, 0.0)), f.x), mix(speck(c + vec2(0.0, 1.0)), speck(c + 1.0), f.x), f.y);
+}}
 
 // Lay one kind of ground over what is there: all of it at share 1, only its high parts at less.
 void cover(inout vec4 land, vec4 top, float share) {{
@@ -69,14 +80,23 @@ void cover(inout vec4 land, vec4 top, float share) {{
     land = mix(land, top, smoothstep(-0.22, 0.22, s + (top.a - land.a) * 0.9 * (1.0 - abs(s))));
 }}
 
+// Cloud over unknown land drifts: thicker here than there.
+float cloud(vec2 p) {{ return 0.88 + 0.26 * (puff(p * 0.11) * 0.5 + puff(p.yx * 0.27 + 7.0) * 0.3 + puff(p * 0.61 + 3.0) * 0.2); }}
+
 void main() {{
+    vec2 map = at.xz * sightScale;
+    vec4 mist = texture(sightMap, map);
+    vec3 eye = p3d_ViewMatrixInverse[3].xyz;
+    if (mist.a > 0.995) {{                // nobody has been here: do not paint what cannot be seen
+        fragColor = vec4(haze(mist.rgb * cloud(at.xz), at, map, eye), 1.0);
+        return;
+    }}
     vec2 p = at.xz / {TILES_PER_REPEAT:.1f};
     vec2 q = mat2(0.80, 0.60, -0.60, 0.80) * p * 0.83 + 0.37;       // turned and stretched: hides the repeat
     vec2 slow = vec2(layer({EARTH}, p * 0.113).a, layer({ROAD}, p.yx * 0.127).a) - 0.5;
     float patchy = layer({LITTER}, p * 0.031 + 0.21).a * 0.6 + layer({TURF}, q * 0.057).a * 0.4;
     float swap = smoothstep(0.38, 0.62, layer({SHINGLE}, p * 0.071).a + slow.x * 0.4);
 
-    vec2 map = at.xz * sightScale;
     vec2 here = map + slow * 1.5 * abs(sightScale);
     vec4 what = texture(surface_splat, here);
     vec4 rough = texture(surface_rough, here);
@@ -102,15 +122,14 @@ void main() {{
     cover(land, layer({EARTH}, p * 1.3) * vec4(0.92, 0.90, 0.88, 1.0), what.r * 1.15);
     cover(land, layer({ROAD}, p * 2.1), what.r * (0.70 + 0.55 * slow.x));
 
-    vec3 col = land.rgb * texture(surface_tint, map).rgb * 2.0;
+    vec3 col = sunny(land.rgb * texture(surface_tint, map).rgb * 2.0);
     col *= 1.0 - {WET_DARKEN * 1.5:.3f} * smoothstep({WET_BAND_START:.3f}, {SHORE_ISO:.3f}, texture(surface_splat, map).b);
     float key = max(dot(N, SUN), 0.0) / SUN.y;
     if (key > 0.0) key *= sunlit(at, 1.0);
-    col *= {SHADE:.3f} * (0.7 + 0.3 * N.y) + {1 - SHADE:.3f} * key;
+    col = ease(col * (SKYLIGHT * {SHADE:.3f} * (0.7 + 0.3 * N.y) + SUNLIGHT * {1 - SHADE:.3f} * key));
 
-    vec4 mist = texture(sightMap, map);
-    col = mix(col, mist.rgb, mist.a);
-    fragColor = vec4(haze(col, at, map, p3d_ViewMatrixInverse[3].xyz), 1.0);
+    if (mist.a > 0.5) mist.rgb *= mix(1.0, cloud(at.xz), mist.a * 2.0 - 1.0);
+    fragColor = vec4(haze(mix(col, mist.rgb, mist.a), at, map, eye), 1.0);
 }}
 """
 

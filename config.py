@@ -554,7 +554,7 @@ if _ts_env.isdigit():
 
 # --- WK33 terrain readability tuning (Ursina renderer) ---
 # Explored (SEEN) fog tuning knobs.
-URSINA_FOG_SEEN_ALPHA = 0x80  # WK53: ~0.5 alpha (was 0xAA); darker grey mist over explored tiles
+URSINA_FOG_SEEN_ALPHA = 0x70  # wk207: a light haze over explored tiles (its colour: env_grade.FOW_SEEN_SLATE)
 _seen_a_env = os.environ.get("KINGDOM_URSINA_FOG_SEEN_ALPHA", "").strip()
 try:
     _seen_a_i = int(_seen_a_env) if _seen_a_env else -1
