@@ -11,9 +11,9 @@ from roster import model
 from roster.stones import ROCK, crag
 
 SCALE = .333
-TURF = ["#566038", "#4e5833", "#5f683f", "#475130"]      # measured against the painted turf: a shade lighter than what they stand on
-DRY = ["#6a654a", "#625f44", "#726c4f"]
-EARS = ["#5a5c44", "#53563f"]
+TURF = ["#4f6033", "#485a2f", "#576839", "#41532b"]      # measured against the painted turf: a shade lighter than what they stand on
+DRY = ["#5c6340", "#555d3b", "#636843"]
+EARS = ["#5e6242", "#565b3d"]
 
 
 def lean(b, spray, at, yaw, tilt, size, color, *, curl=0.0, sway=.6, shelter=0.0, low=-.03):
@@ -69,36 +69,53 @@ def trodden():
 
 
 # ---- flowers: at most 40 -------------------------------------------------------------------
-OWN = "#6d6d6a"         # flower sprays bring their own colours
+# Seen from above and from far away, so the blossoms are open, face the sky and are larger than life.
+def blossom(b, at, size, colors, heart, petals=5):
+    """One open flower, tipped any way. One triangle a petal, with a gap between them."""
+    x, y, z = at
+    turn, tip, color = b.rng.random() * 6, (b.vary(.35), b.vary(.35)), b.rng.choice(colors)
+    rim = []
+    for k in range(petals * 2):
+        a, r = turn + (k // 2 + (.12, .88)[k % 2]) * 2 * pi / petals, size * (1 + b.vary(.12))
+        rim.append((x + r * sin(a), y + r * (.22 + tip[0] * sin(a) + tip[1] * cos(a)), z + r * cos(a)))
+    b.solid([at, *rim], [(0, 1 + 2 * k, 2 + 2 * k) for k in range(petals)], M.plain(color),
+            paint=lambda p, c: mix(c, heart, 1.0) if abs(p[0] - x) + abs(p[2] - z) < .01 else c, ao=0, dirt=0)
+    normals = b.parts[-1]["normals"]
+    normals[normals[:, 1] < 0] *= -1        # Blender cannot tell the face of a petal from its back: up is the face
 
 
-def patch(b, spray, blooms, leaves, size):
-    """A patch of flowers, more leaf than bloom. blooms, leaves = [(x, z, yaw, tilt)]."""
-    for x, z, yaw, tilt in leaves:
-        lean(b, "grass", (x, z), yaw, tilt, size * b.rng.uniform(.62, .84), b.rng.choice(TURF))
-    for x, z, yaw, tilt in blooms:
-        lean(b, spray, (x, z), yaw + b.vary(15), tilt, size * b.rng.uniform(.86, 1.10), OWN, sway=.8)
+def patch(b, kinds, count, rx, rz):
+    """Blossoms over a low bed of leaves. kinds = [(size, petals, colours, heart)], taken in turn."""
+    for i in range(6):
+        a = i * 2.4
+        k, tilt = ((.35, 60), (.8, 34), (1.0, 26))[i % 3]
+        lean(b, "grass", (rx * sin(a) * k, rz * cos(a) * k), a * 180 / pi, tilt, .74 * b.rng.uniform(.62, .84), b.rng.choice(TURF))
+    for i in range(count):
+        a, k = i * 2.4 + b.vary(.35), ((i + .6) / count) ** .5 * 1.25
+        size, petals, colors, heart = kinds[i % len(kinds)]
+        blossom(b, (rx * sin(a) * k, .40 - .17 * k + b.vary(.05), rz * cos(a) * k), size * b.rng.uniform(.82, 1.15), colors, heart, petals)
     return b
 
 
-def bed(count, rx, rz):
-    """Where the leaves of a patch grow: low ones leaning out all round, a few upright between them."""
-    return [(rx * sin(a) * k, rz * cos(a) * k, a * 180 / pi, t) for i in range(count) for a, k, t in ((i * 2.4, (.35, .8, 1.0)[i % 3], (64, 32, 24)[i % 3]),)]
+DAISY = (.100, 5, ("#ece6d8", "#e4ddcc", "#f0ebe0"), "#c9971f")
+BUTTERCUP = (.076, 4, ("#d9b030", "#e0bb3c"), "#b98a1c")
+POPPY = (.108, 4, ("#c8513a", "#d15f42"), "#4a2a22")
+CORNFLOWER = (.090, 5, ("#5f74bd", "#6c80c8", "#7a78c2"), "#3f4a8c")
 
 
 @model("environment/flower_patch_0_hearthwood.glb", scale=SCALE)
 def daisies():
-    return patch(Build(11), "daisy", [(-.36, .06, 300, 52), (.02, -.14, 170, 60), (.36, .06, 80, 50), (.06, .16, 10, 48), (-.10, .0, 230, 66)], bed(11, .46, .26), .74)
+    return patch(Build(11), [DAISY, DAISY, BUTTERCUP], 6, .46, .28)
 
 
 @model("environment/flower_patch_1_hearthwood.glb", scale=SCALE)
 def poppies():
-    return patch(Build(12), "poppy", [(.32, -.04, 95, 50), (-.12, .10, 340, 58), (-.30, -.10, 235, 50)], bed(13, .46, .26), .74)
+    return patch(Build(12), [POPPY, BUTTERCUP, DAISY], 6, .44, .30)
 
 
 @model("environment/flower_wild_hearthwood.glb", scale=SCALE)
-def bluebells():
-    return patch(Build(13), "bluebell", [(-.22, .02, 290, 50), (.20, .04, 70, 48), (.02, -.08, 180, 58), (.02, .10, 10, 62), (.08, .0, 130, 72)], bed(8, .32, .20), .50)
+def cornflowers():
+    return patch(Build(13), [CORNFLOWER, CORNFLOWER, DAISY], 5, .34, .26)
 
 
 # ---- bushes: 150, the rock 300 ----------------------------------------------------------------

@@ -61,7 +61,7 @@ out vec4 fragColor;
 {SUNLIT_GLSL}{HAZE_GLSL}{SUNNY_GLSL}
 const vec3 SUN = vec3{SUN_DIR_WORLD};
 //                         turf                     litter                   earth                    road                     shingle                  crag
-const vec3 GLAD[6] = vec3[](vec3(1.25, 1.29, 1.11), vec3(1.30, 1.20, 1.04), vec3(1.18, 1.12, 1.03), vec3(1.20, 1.16, 1.08), vec3(1.10, 1.07, 1.00), vec3(1.20, 1.18, 1.13));
+const vec3 GLAD[6] = vec3[](vec3(1.15, 1.21, 1.13), vec3(1.16, 1.18, 1.05), vec3(1.18, 1.12, 1.03), vec3(1.20, 1.16, 1.08), vec3(1.10, 1.07, 1.00), vec3(1.20, 1.18, 1.13));
 
 vec4 layer(int kind, vec2 p) {{ return texture(ground, vec3(p, float(kind))) * vec4(GLAD[kind], 1.0); }}
 
@@ -105,9 +105,9 @@ void main() {{
     vec4 land = mix(layer({TURF}, p), layer({TURF}, q), swap);
     // Lush here, thin and dry there.
     float dry = smoothstep(0.42, 0.68, patchy);
-    land.rgb *= mix(vec3(1.12, 1.08, 1.10), vec3(1.34, 1.16, 1.02), dry);
+    land.rgb *= mix(vec3(1.10, 1.08, 1.12), vec3(1.24, 1.13, 1.04), dry);
     cover(land, mix(layer({LITTER}, p), layer({LITTER}, q), swap), what.a);
-    cover(land, layer({EARTH}, q), max(rough.r, dry * dry * 0.34));
+    cover(land, layer({EARTH}, q), max(rough.r, dry * dry * 0.28));
     float steep = smoothstep(0.84, 0.66, N.y + slow.y * 0.10);
     vec4 crag = mix(layer({CRAG}, p), layer({CRAG}, q), swap);
     if (N.y < 0.9) {{                    // cliffs are painted from the side, or the picture would smear

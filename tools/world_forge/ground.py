@@ -89,16 +89,16 @@ def turf():
     rng = np.random.default_rng(1)
     clump = unit(noise(400, 3, 16))
     dry = unit(noise(401, 1.5, 7))
-    color = ramp(unit(noise(402, 10, 80)), "#2b3018", "#3a3b20", "#463f28")
+    color = ramp(unit(noise(402, 10, 80)), "#36461d", "#425423", "#4d5a2a")
     height = noise(403, 4, 40) * .5
-    codes = [hexed("#46562a", "#53652f", "#637238"), hexed("#6d7440", "#7f7d4a", "#948a58")]
+    codes = [hexed("#466029", "#53702e", "#648038"), hexed("#6f8040", "#7f8a48", "#939452")]
     for i in range(21000):
         x, y = rng.integers(0, SIZE, 2)
         lush = clump[y, x]
         length = rng.uniform(7, 17) * (.65 + .6 * lush)
         mask, t = blade(rng, length, rng.uniform(.8, 1.7), rng.uniform(0, 2 * pi))
-        straw = rng.random() < .05 + .24 * max(0, dry[y, x] - .45)
-        c = codes[int(straw)][rng.integers(3)] * rng.uniform(.80, 1.16) * (.72 + .36 * i / 21000)
+        straw = rng.random() < .04 + .14 * max(0, dry[y, x] - .45)
+        c = codes[int(straw)][rng.integers(3)] * rng.uniform(.86, 1.13) * (.80 + .26 * i / 21000)
         rgb = c * (1 + .24 * t)[..., None]
         stamp(color, height, (x, y), mask * .94, rgb, .5 + 1.6 * i / 21000 + .7 * lush)
     return lit(color * (.86 + .26 * clump)[..., None], height, .55, .62), height
@@ -168,9 +168,9 @@ def earth():
     """Trodden bare ground: cart ruts, scuffs, small stones, straw."""
     rough = noise(420, 4, 60) + .6 * noise(421, 40, 260)
     broad = noise(422, 1.5, 7)
-    color = ramp(unit(broad + .45 * rough), "#4a3a27", "#5b4932", "#6c5a40", "#7b694c")
+    color = ramp(unit(broad + .45 * rough), "#6a5438", "#786143", "#866f4e", "#937c59")
     height = rough * .45 + broad * .5
-    pebbles(423, 1500, 1.5, 9, ("#7d705c", "#8b7d67", "#6a5f4f", "#94866e"), color, height, 1.3)
+    pebbles(423, 1500, 1.5, 9, ("#94866c", "#a19276", "#85775f", "#a99b7e"), color, height, 1.1)
     rng = np.random.default_rng(424)
     for _ in range(420):
         mask, t = blade(rng, rng.uniform(5, 15), .8, rng.uniform(0, 2 * pi))
@@ -181,12 +181,12 @@ def earth():
 def road():
     """An old road: worn field stones trodden into the mud."""
     rough = noise(430, 4, 60) + .6 * noise(431, 40, 260)
-    color = ramp(unit(noise(432, 2, 9) + .4 * rough), "#3f3224", "#50402d", "#614f38")
+    color = ramp(unit(noise(432, 2, 9) + .4 * rough), "#5f4d36", "#6d5941", "#7b664b")
     height = rough * .4 - .4
-    pebbles(433, 1150, 10, 36, ("#7c7566", "#8a8272", "#6c6558", "#948872", "#787263", "#857660"), color, height, 2.6)
-    pebbles(434, 1500, 2, 8, ("#7d705c", "#8b7d67", "#6a5f4f"), color, height, 1.0, .1)
+    pebbles(433, 1150, 10, 36, ("#918875", "#9d9380", "#847b69", "#a59881", "#8e8673", "#9a8a70"), color, height, 2.6)
+    pebbles(434, 1500, 2, 8, ("#94866c", "#a19276", "#85775f"), color, height, 1.0, .1)
     mud = np.clip(noise(435, 2, 12) - .1, 0, 1)[..., None] * .55
-    color = color * (1 - mud) + ramp(unit(rough), "#4b3b29", "#66543b") * mud
+    color = color * (1 - mud) + ramp(unit(rough), "#6b563c", "#806a4c") * mud
     return lit(color, height, .75, .50), height
 
 

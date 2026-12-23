@@ -16,7 +16,8 @@ from ursina.shaders import unlit_shader
 
 from game.graphics.ursina_coords import SCALE, px_to_world
 from game.graphics.ursina_environment import (
-    GROUND_PROP_FLOWER_LOG_MUSHROOM_SCALE,
+    GROUND_PROP_FLOWER_SCALE,
+    GROUND_PROP_LOG_MUSHROOM_SCALE,
     GRASS_SCATTER_SCALE_MULTIPLIER,
     ROCK_SCALE_MULTIPLIER,
     TERRAIN_SCALE_MULTIPLIER,
@@ -235,7 +236,7 @@ def build_3d_terrain(owner, world, buildings) -> None:
                     gm = grass_models[_scatter_model_index(tx, ty, len(grass_models), salt=11 + slot * 17)]
                     g_scale = g_sc * natural_size(tx, ty, 11 + slot)
                     if _stem_is_flower_ground_scatter(Path(gm).stem):
-                        g_scale *= float(GROUND_PROP_FLOWER_LOG_MUSHROOM_SCALE)
+                        g_scale *= GROUND_PROP_FLOWER_SCALE
                     scatter.add(gm, wx + jx, height(wx + jx, wz + jz), wz + jz, g_scale, here)
 
             if tile == TileType.TREE:
@@ -262,7 +263,7 @@ def build_3d_terrain(owner, world, buildings) -> None:
                 dstem = Path(dm).stem
                 dm_scale = rm * natural_size(tx, ty, 29) * (0.85 if "bush" in dstem.lower() else 1.0)
                 if _stem_is_log_or_mushroom_ground_scatter(dstem):
-                    dm_scale *= float(GROUND_PROP_FLOWER_LOG_MUSHROOM_SCALE)
+                    dm_scale *= GROUND_PROP_LOG_MUSHROOM_SCALE
                 dx, dz = wx + jx * 0.55, wz + jz * 0.55
                 scatter.add(dm, dx, height(dx, dz), dz, dm_scale, here)
             elif _zone_scatter_on and _rock_tiles:

@@ -167,7 +167,8 @@ void main() {{
     vec4 fine = project(along(restPos, axis) * REPEAT[kind], along(w, axis), float(kind), lean);
     lean = along(lean, axis);
     vec4 mark = project(restPos * 0.62 + variety * vec3(3.1, 0.37, 5.3), w, GRIME, sag);
-    float tone = (fine.z * 2.0 - 1.0) * TONE[kind] * 0.92;
+    float tone = (fine.z * 2.0 - 1.0) * TONE[kind];
+    tone *= tone < 0.0 ? 0.60 : 0.88;
     float blot = mark.z - 0.5;
     vec3 N = normalize(toWorld * normalize(n0 + lean * RELIEF[kind] + sag * 0.30));
 
@@ -193,12 +194,12 @@ void main() {{
         col = mix(col, paint * 1.30 + 0.05, bare * 0.55);
     }}
     float stain = clamp((shelter * 0.95 + blot * 0.95 + (mark.w - 0.42) * 0.45) * soak, 0.0, 1.0);
-    col = mix(col, col * vec3(0.50, 0.44, 0.37), stain * 0.80);
+    col = mix(col, col * vec3(0.62, 0.55, 0.47), stain * 0.80);
     // Mud: solid at the feet, breaking up towards the knee, flecks above.
     float tide = (0.30 * min(dirt, 1.6) + blot * 0.42 - restPos.y) / 0.20;
     float mud = clamp(tide, 0.0, 1.0) * 0.82 + smoothstep(0.80, 0.95, mark.w) * smoothstep(1.05, 0.25, restPos.y) * 0.55;
     mud = clamp(mud * soak, 0.0, 0.88);
-    col = mix(col, vec3(0.385, 0.295, 0.200) * (1.0 + tone * 0.5 + blot * 0.7), mud);
+    col = mix(col, vec3(0.490, 0.390, 0.270) * (1.0 + tone * 0.5 + blot * 0.7), mud);
     metal *= 1.0 - mud;
 
     // ---- light

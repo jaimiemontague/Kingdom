@@ -124,11 +124,11 @@ TERRAIN_DIFFUSE: float = (1.0 - TERRAIN_AMBIENT) / SUN_DIR_WORLD[1]
 # the buildings, the plants and the characters. The models keep the dull colours they were
 # sculpted in; ``sunny`` lifts them, so the world gets lighter without losing any detail.
 # ---------------------------------------------------------------------------
-SUNLIGHT_RGB: tuple[float, float, float] = (1.09, 1.03, 0.91)       # what falls in full sun: warm
+SUNLIGHT_RGB: tuple[float, float, float] = (1.10, 1.03, 0.89)       # what falls in full sun: warm
 SKYLIGHT_RGB: tuple[float, float, float] = (0.97, 1.01, 1.07)       # what is left in the shade: cool
-PAINT_LIFT: float = 0.78        # below 1 lightens dark paint most; black and white stay
-PAINT_RICHNESS: float = 1.04    # the lift washes colours out a little: put some of that back
-GRIME: float = 0.64             # share of the baked dirt, rain marks, mud and rust that shows
+PAINT_LIFT: float = 0.70        # below 1 lightens dark paint most; black and white stay
+PAINT_RICHNESS: float = 1.14    # the lift washes colours out a little: put some of that back
+GRIME: float = 0.26             # share of the baked dirt, rain marks, mud and rust that shows
 
 SUNNY_GLSL: str = f"""
 const vec3 SUNLIGHT = vec3{SUNLIGHT_RGB};
@@ -161,8 +161,8 @@ SKY_HORIZON_RGB: tuple[float, float, float] = (0.66, 0.78, 0.90)
 # bright as watched land but loses its colour, which tells the two apart without
 # putting most of the screen in the dark (wk207; it was a dark slate before).
 FOW_UNSEEN_LEGACY: tuple[int, int, int] = (51, 51, 58)
-FOW_UNSEEN_SLATE: tuple[int, int, int] = (112, 129, 148)
-FOW_SEEN_SLATE: tuple[int, int, int] = (88, 104, 118)
+FOW_UNSEEN_SLATE: tuple[int, int, int] = (142, 162, 182)
+FOW_SEEN_SLATE: tuple[int, int, int] = (128, 146, 156)
 
 # World-edge fade width in fog-UV units (map fraction): ~6 tiles on a 250
 # tile map.

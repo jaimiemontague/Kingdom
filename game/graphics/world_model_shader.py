@@ -136,9 +136,9 @@ const float FILTH[15]  = float[]( 0.25, 0.90, 0.80,  0.70, 0.95,  0.55, 0.70, 0.
 const float RUNS[15]   = float[]( 0.00, 0.40, 0.00,  0.20, 1.00,  0.10, 0.45, 0.20, 0.70, 0.35, 0.40, 0.55, 0.15, 0.00, 0.85);
 const float MOSS[15]   = float[]( 0.00, 0.00, 0.00,  0.00, 0.30,  0.75, 0.40, 0.25, 0.85, 0.75, 0.80, 1.00, 0.90, 0.60, 0.85);
 // What each material looks like in good light: honey timber, golden thatch, warm stone, red tiles, blue slate.
-const vec3 GLAD[15] = vec3[](vec3(1.02), vec3(1.07, 1.02, 0.99), vec3(1.10, 1.01, 0.92), vec3(1.04), vec3(1.08, 1.05, 0.98),
-    vec3(1.20, 1.10, 0.90), vec3(1.25, 1.12, 0.97), vec3(1.05, 1.03, 0.98), vec3(1.12, 1.08, 1.00), vec3(1.17, 1.02, 0.92),
-    vec3(0.98, 1.03, 1.10), vec3(1.04, 1.03, 1.00), vec3(1.10, 1.01, 0.91), vec3(1.10, 1.03, 0.92), vec3(1.12, 1.08, 1.00));
+const vec3 GLAD[15] = vec3[](vec3(1.02), vec3(1.07, 1.02, 0.99), vec3(1.10, 1.01, 0.92), vec3(1.04), vec3(1.38, 1.32, 1.18),
+    vec3(1.20, 1.10, 0.90), vec3(1.30, 1.13, 0.93), vec3(1.05, 1.03, 0.98), vec3(1.12, 1.07, 0.97), vec3(1.17, 1.02, 0.92),
+    vec3(0.96, 1.03, 1.12), vec3(1.06, 1.04, 0.99), vec3(1.12, 1.02, 0.90), vec3(1.14, 1.05, 0.90), vec3(1.12, 1.07, 0.97));
 
 vec4 project(vec3 p, vec3 w, float layer, out vec3 lean) {{
     vec4 a = texture(surfaces, vec3(p.zy, layer));
@@ -179,7 +179,7 @@ void main() {{
         a *= smoothstep(0.06, 0.26, abs(dot(normalize(flat_ + 1e-9), normalize(eye - at))));
         cover(clamp((a - 0.42) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0));
         vec3 N = normalize(toWorld * restNormal);
-        vec3 col = sunny(paint.rgb * leaf.rgb * 2.0) * vec3(1.10, 1.12, 0.98);
+        vec3 col = sunny(paint.rgb * leaf.rgb * 2.0) * vec3(1.10, 1.18, 0.94);
         col *= 1.0 + (variety - 0.5) * vec3(0.20, 0.10, 0.06);
         col = mix(col, dot(col, vec3(0.35, 0.5, 0.15)) * vec3(0.62, 0.52, 0.42), battered * 0.7);     // singed
         float sun = dot(N, SUN);
@@ -204,7 +204,8 @@ void main() {{
         lean = back(lean, axis);
         vec4 mark = project(rest * 0.55 + shift, w, GRIME, sag);
         vec4 runs = project(rest * vec3(1.9, 0.22, 1.9) + shift.zyx, w, GRIME, damp);
-        float tone = (fine.z * 2.0 - 1.0) * TONE[kind] * 0.92;
+        float tone = (fine.z * 2.0 - 1.0) * TONE[kind];
+        tone *= tone < 0.0 ? 0.55 : 0.85;    // gaps and cracks are there to be seen, not to blacken the wall
         float blot = mark.z - 0.5;
         vec3 N = toWorld * normalize(n0 + lean * RELIEF[kind] + sag * 0.16);
         vec3 up = normalize(toWorld * n0);
@@ -213,7 +214,7 @@ void main() {{
         // ---- paint, then what the weather has done to it
         vec3 col = sunny(paint.rgb) * GLAD[kind];
         float grey = dot(col, vec3(0.35, 0.5, 0.15));
-        col *= 1.0 + (variety - 0.5) * vec3(0.14, 0.11, 0.07) + blot * 0.20;
+        col *= 1.0 + (variety - 0.5) * vec3(0.14, 0.11, 0.07) + blot * 0.10;
         float bare = smoothstep(0.05, 0.28, worn + (fine.w - 0.5) * 0.22);
         float soak = FILTH[kind] * dirt;
         if (kind == 6) {{                    // timber silvers where sun and rain reach it
@@ -235,11 +236,11 @@ void main() {{
         // Rain draws dirt down the walls; folds and corners keep it.
         float run = smoothstep(0.42, 0.86, runs.w * 0.75 + runs.z * 0.45) * wall * RUNS[kind];
         float stain = clamp((shelter * 0.85 + blot * 0.75 + (mark.w - 0.45) * 0.40) * soak + run * 0.55 * min(1.0, dirt), 0.0, 1.0);
-        col = mix(col, col * vec3(0.52, 0.46, 0.39), stain * 0.78);
+        col = mix(col, col * vec3(0.64, 0.57, 0.48), stain * 0.78);
         // Mud splashed up from the ground.
         float splash = clamp((0.13 * min(dirt, 1.6) + blot * 0.16 + (runs.w - 0.5) * 0.10 - above) / 0.10, 0.0, 1.0);
         splash *= (0.35 + 0.65 * wall) * min(1.0, soak + 0.15) * 0.80;
-        if (kind != 13 && kind != 11 && kind != 12) col = mix(col, vec3(0.375, 0.290, 0.195) * (1.0 + tone * 0.5 + blot * 0.6), splash);
+        if (kind != 13 && kind != 11 && kind != 12) col = mix(col, vec3(0.490, 0.390, 0.270) * (1.0 + tone * 0.5 + blot * 0.6), splash);
         // Moss likes level, damp, shaded places.
         float green = MOSS[kind] * dirt * (0.62 * max(up.y, 0.0) + 0.30 * max(-dot(up, SUN), 0.0) + 0.42 * shelter + 0.30 * smoothstep(0.35, 0.0, above));
         green = smoothstep(0.42, 0.72, green * 0.62 + (mark.w - 0.5) * 0.85 + blot * 0.45 + (fine.w - 0.5) * 0.18) * min(1.0, 2.5 * MOSS[kind] * dirt);
@@ -251,8 +252,8 @@ void main() {{
             metal *= 1.0 - green;
         }}
         if (battered > 0.0) {{               // soot and scorch from below
-            float burn = smoothstep(0.60, 0.22, mark.z * 0.95 + runs.w * 0.28 + (fine.w - 0.5) * 0.24);
-            col = mix(col * (1.0 - 0.20 * battered), vec3(0.060, 0.052, 0.046) * (1.0 + tone), burn * 0.78 * battered);
+            float burn = smoothstep(0.72, 0.18, mark.z * 0.95 + runs.w * 0.28 + (fine.w - 0.5) * 0.24);
+            col = mix(col * (1.0 - 0.24 * battered), vec3(0.150, 0.122, 0.100) * (1.0 + tone), burn * 0.70 * battered);
         }}
         N = normalize(N);
 
