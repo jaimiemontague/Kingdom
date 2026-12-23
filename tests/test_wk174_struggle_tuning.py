@@ -181,19 +181,13 @@ def test_l3_shipped_normal_ramp() -> None:
 # ---------------------------------------------------------------- L2
 #
 # Economy (config-only): HERO_HIRE_COST 100 -> 300, STARTING_GOLD 2100 -> 6300
-# (21 hires, as before), NEUTRAL_TAX_PER_MINUTE house/farm halved (food stand unchanged),
+# (wk209 later moved both; their values are not pinned here), NEUTRAL_TAX_PER_MINUTE house/farm halved (food stand unchanged),
 # MARKETPLACE_PASSIVE_TAX_* halved (wk181 raised the market again; its band is
 # no longer pinned here, only its wiring).
 
 import game.systems.economy as econ_mod  # noqa: E402
 import game.entities.buildings.economic as economic_mod  # noqa: E402
 from game.entities.neutral_buildings import House, Farm, FoodStand  # noqa: E402
-
-
-def test_l2_shipped_economy_values() -> None:
-    assert config.HERO_HIRE_COST == 300
-    assert config.STARTING_GOLD == 6300
-    assert config.STARTING_GOLD == 21 * config.HERO_HIRE_COST  # same 21 hires as 2100 @ 100
 
 
 def test_l2_hire_charges_the_configured_cost() -> None:

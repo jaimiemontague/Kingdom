@@ -27,7 +27,7 @@ For later games, run just the last command. No API key is needed. If the `noise`
 ## Your first five minutes
 
 1. **Pick a pace.** Choose Easy for time to build or Normal for early skirmishes. Press Enter to begin. On Normal, lairs can send their first scouts 12 seconds in. They still have to reach town.
-2. **Staff both guilds.** Start with 6,300 gold, a castle, warrior and ranger guilds, a marketplace, a food stand and a guardhouse. Tap **H** to hire at 300 gold each. Filling the 12 starting slots leaves 2,700 gold for construction and replacements.
+2. **Staff both guilds.** Start with 4,800 gold, a castle, warrior and ranger guilds, a marketplace, a food stand and a guardhouse. Tap **H** to hire at 200 gold each. Filling the 12 starting slots leaves 2,400 gold for construction and replacements.
 3. **Watch the roads.** The wave warning shows where to look. Press **C** for Call to Arms if the town is threatened. Use **B** to fund exploration, target a discovered lair or defend a building under attack.
 4. **Decide where to expand.** Select the castle and choose **Edit Wall Outline** to plan the perimeter. Check the price, then use **Fortify Town** to send masons. Leave room for an inn, a temple or a new guild.
 5. **Follow a story.** Build a Herald's Post and open the Quest Journal with **J**. A newly discovered fortress, ruin or dragon cave can lead to a longer adventure. Pin a hero to watch the trip in 3D while you manage town.

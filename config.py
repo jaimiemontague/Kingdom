@@ -279,8 +279,8 @@ PLAYER_GUILD_EXTRA_VISION_TILES = 2
 # 2026-12-16, "I should always feel like I need more heroes and never have enough
 # gold to afford them"): 100 -> 300, so a replacement costs ~a minute of income
 # instead of ~15 s. The UI reads this constant (hire button, H hotkey, welcome
-# card). STARTING_GOLD scales with it (16 hires). ONE-LINE REVERT: 100.
-HERO_HIRE_COST = 300
+# card). wk209 (Jaimie, 2026-12-23): 300 -> 200.
+HERO_HIRE_COST = 200
 HERO_BASE_HP = 60  # WK61-TUNE-004: reduced from 100 (heroes fragile early, tough with levels)
 HERO_BASE_ATTACK = 10
 HERO_BASE_DEFENSE = 5
@@ -642,8 +642,9 @@ QUEST_EXPLORE_REVEAL_RADIUS_TILES = 3  # explore_far completion radius
 # 21 hires at the new 300 hire cost: 16 fill both starting guilds for the 0:30
 # warband and 5 replace its casualties, exactly as 2100 did at 100. (16 hires =
 # 4800 left no reserve: HARD's warband kills 3-9 heroes in minute one and the
-# keeper lost the castle before 6:00 on 3/4 HARD seeds.) ONE-LINE REVERT: 2100.
-STARTING_GOLD = 6300
+# keeper lost the castle before 6:00 on 3/4 HARD seeds.)
+# wk209 (Jaimie, 2026-12-23): 6300 -> 4800, which is 24 hires at the new 200.
+STARTING_GOLD = 4800
 
 # Castle fortification orders. A 22 x 22 ring with four 2-tile gates costs 800g.
 WALL_GOLD_PER_TILE = 8
@@ -651,8 +652,9 @@ WALL_GATE_GOLD = 48
 WALL_TOWN_RADIUS = 12
 WALL_INITIAL_MARGIN = 4
 WALL_OUTER_MARGIN = 8
-WALL_HP = 220
-WALL_GATE_HP = 340
+# wk209 (Jaimie: "make walls stronger"): 3x, from 220 / 340.
+WALL_HP = 660
+WALL_GATE_HP = 1020
 WALL_GATE_TRAVEL_S = 0.55
 WALL_CREW_SIZE = 6
 WALL_STONE_PER_LOAD = 6
